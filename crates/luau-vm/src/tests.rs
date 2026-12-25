@@ -716,7 +716,7 @@ impl ErrorCode for Missing {
 }
 
 /// A VM that takes its memory through [`allocate`].
-fn vm_with_refusing_allocator() -> Result<Vm, crate::Error> {
+pub(crate) fn vm_with_refusing_allocator() -> Result<Vm, crate::Error> {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state. No test
     // gives the VM a limit.
     unsafe {
@@ -1102,6 +1102,25 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
     }
 }
 
+/// The same in a collection that comes because Rust values hold much memory.
+#[test]
+fn a_collection_for_rust_values_stops_nothing() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object::new(vec![0_u8; 70 << 20]))
+        .unwrap();
+    vm.limit(memory_limit(3_800_000));
+    vm.run(
+        c"=test",
+        b"local weak = setmetatable({}, { __mode = 'vs' })
+        for key = 1, 33000 do weak[-key] = true end
+        for key = 20000, 33000 do weak[-key] = nil end
+        local kept = buffer.create(600000)
+        for _ = 1, 3 do make() end
+        assert(buffer.len(kept) == 600000 and weak[-1])",
+    )
+    .unwrap();
+}
+
 #[test]
 fn a_limit_is_told_as_it_was_set() {
     let mut vm = Vm::new().unwrap();
@@ -1431,14 +1450,7 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
         }
     }
 
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let mut vm = unsafe {
-        Vm::open(
-            lua_newstate(Some(allocate), ptr::null_mut()),
-            Rc::new(Limiter::new()),
-        )
-    }
-    .unwrap();
+    let mut vm = vm_with_refusing_allocator().unwrap();
     vm.offer(c"make", || {
         ALLOCATIONS_LEFT.set(Some(0));
         Object::new(Bomb)

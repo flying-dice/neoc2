@@ -50,10 +50,10 @@ pub struct lua_Debug {
 }
 
 pub const LUA_GCRESTART: c_int = 1;
-pub const LUA_GCSTEP: c_int = 6;
 pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCCOUNT: c_int = 3;
+pub const LUA_GCSTEP: c_int = 6;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
@@ -135,10 +135,10 @@ unsafe extern "C-unwind" {
     pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
+    pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
-    pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgetptagged(
         l: *mut lua_State,
         table_index: c_int,

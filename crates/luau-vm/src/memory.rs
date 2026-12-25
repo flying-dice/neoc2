@@ -10,7 +10,7 @@ use std::{
 
 use luau_sys::*;
 
-use crate::tags;
+use crate::{limits::collect, tags};
 
 /// Rust's own allocator, which also counts what the program holds. One that gives scripts
 /// [objects](crate::Object) needs it:
@@ -141,7 +141,7 @@ unsafe fn collect_if_over_threshold(l: *mut lua_State) {
         // SAFETY: as above. What a function uses is on the stack of its call, so it stays. A full collection raises
         // no error: it only frees and shrinks, and what it drops does not unwind.
         unsafe {
-            lua_gc(l, LUA_GCCOLLECT, 0);
+            collect(l);
             threshold.set(next_threshold(l));
         }
     }
