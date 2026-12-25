@@ -4,8 +4,6 @@ use std::{
     cell::RefCell,
     io,
     path::{Path, PathBuf},
-    ptr,
-    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -13,13 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use luau_sys::lua_newstate;
-
 use crate::{
-    Error, Files, Module, Permissions, Vm,
-    limits::{Limiter, Limits},
-    task_functions,
-    tests::{ALLOCATIONS_LEFT, allocate},
+    Error, Files, Module, Permissions, Vm, limits::Limits, task_functions, tests::ALLOCATIONS_LEFT,
     worker_functions,
 };
 
@@ -581,14 +574,7 @@ fn a_script_and_its_workers_have_limits_of_their_own() {
 /// Valgrind sees what leaks, and what is used after it was freed.
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let vm = unsafe {
-        Vm::open(
-            lua_newstate(Some(allocate), ptr::null_mut()),
-            Rc::new(Limiter::new()),
-        )
-    };
-    let mut vm = with_notes(vm.unwrap());
+    let mut vm = with_notes(Vm::without_native_code().unwrap());
     add_shop(&mut vm, Arc::default()).unwrap();
     vm.add_workers(worker_vm);
     vm.offer(c"refuse_after", |allocations: u32| {
