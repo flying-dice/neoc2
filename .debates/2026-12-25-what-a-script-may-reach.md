@@ -67,4 +67,6 @@ an added name asks again. Without a terminal the file does not count. The questi
 ## Not known
 
 How often people say yes without reading. Nobody had a number. Some advisories and pull requests were read in a summary, not in full.
-`neoc install` builds native modules, so their build scripts run before any of this. That is for the decision about packages.
+
+**Corrected after the debate:** the question told the experts that `neoc install` builds native modules, and several warned that build scripts would run
+before any permission. neoc does not build them: it downloads libraries that are already built, and runs nothing of a package.
