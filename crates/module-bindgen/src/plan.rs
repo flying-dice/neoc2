@@ -309,8 +309,8 @@ impl Plan {
     /// Fails:
     ///
     /// - without a plan.
-    /// - for one that is for several systems already. It no longer says which of its types were public on which system, so types
-    ///   could stay apart that are one.
+    /// - for one that is for several systems already. A type that is hidden on only some of them would
+    ///   count as hidden on all, so types could stay apart that are one.
     /// - for plans of different crates.
     /// - for two plans that are about one [`System`], such as for Linux with another C library. The bindings could not tell them apart.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {

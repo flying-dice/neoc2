@@ -120,8 +120,9 @@ where
     let borrow = borrow_shared::<T>(&state, 1);
     let owned = state.object::<T>(1).expect("it is borrowed");
     // SAFETY: only the lifetime changes, and nothing uses the value or the `Ref` after it has ended: `Stored` ends all loops in the
-    // list before it drops the value, which stays in its place until then. The loop is in the list before anything here can raise
-    // or panic again.
+    // list before it drops the value, which stays in its place until then. The loop is in the list as soon as there is an iterator. If
+    // `into_iter` panics before that, the `Ref` goes while the script's argument still keeps the value. No entry stays behind either:
+    // `give` takes one of any lifetime, and its result is of one type for all of them.
     let (borrow, value) = unsafe {
         let borrow = mem::transmute::<Ref<'_, T>, Ref<'static, T>>(borrow);
         let value: &'static T = &*ptr::from_ref(&*borrow);

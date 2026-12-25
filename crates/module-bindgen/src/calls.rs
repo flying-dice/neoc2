@@ -55,11 +55,13 @@ pub struct Calls<'tcx> {
 /// Another function that calls one of them is still offered, because its signature does not say so. `std::process::exit` is
 /// none: it ends the program as a script may want it.
 const ABORTING: &[(Symbol, &str)] = &[
-    // `alloc`
-    (sym::Vec, "::alloc::handle_alloc_error"),
-    // `std`
-    (sym::HashMap, "::process::abort"),
+    (KNOWN_IN_ALLOC, "::alloc::handle_alloc_error"),
+    (KNOWN_IN_STD, "::process::abort"),
 ];
+
+/// A type that rustc knows by name, and that is in the crate `alloc`.
+const KNOWN_IN_ALLOC: Symbol = sym::Vec;
+const KNOWN_IN_STD: Symbol = sym::HashMap;
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -223,7 +225,7 @@ impl<'tcx> Calls<'tcx> {
         let name = tcx.item_name(id);
         let reserves_memory =
             ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
-        let is_of_rust = [sym::Vec, sym::HashMap]
+        let is_of_rust = [KNOWN_IN_ALLOC, KNOWN_IN_STD]
             .iter()
             .any(|of_crate| self.is_in_crate_with(*of_crate, id));
         if !(reserves_memory && is_of_rust) {

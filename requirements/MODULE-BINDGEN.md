@@ -94,7 +94,8 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
   error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
-  If the function gives an `Option`, a script gets what is inside or `nil`, and for a pair it gets two results. For an `Option` of a pair it gets
+  If the function gives an `Option`, a script gets what is inside or `nil`, and for a pair it gets two results. A pair in a
+  pair adds its own: `((u32, bool), f64)` is three. For an `Option` of a pair it gets
   two results or, for `None`, a single `nil`: with two variables for them, it finds `nil` in both, and the first one says whether there is any.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
@@ -109,9 +110,9 @@ A line of the report says one of these:
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
     them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
     described below.
-  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
-    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
-    still offered, such as those of other crates.
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type of
+    Rust's own that has a `try_reserve`. If one of these three cannot have the memory, the program ends. Others that allocate as much as a script says
+    are still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
@@ -225,7 +226,8 @@ by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
 The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
 functions from the program that offers them, and nothing from here.
 
-- They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
+- They have every function that the report offers, under the same path, and nothing else. The table of a module or a type is
+  only in there if it has one inside, or if scripts can loop over the type. The file still exports every type whose values scripts can hold.
 - If Rust lets the caller choose a type among several, the function has all its signatures, as in `((value: number) -> string) & ((value: string) ->
   string)`.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the

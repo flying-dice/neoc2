@@ -239,11 +239,13 @@ impl ObjectType {
     ///
     /// During a loop, functions can use the value as `&T`. One that takes it as `&mut T` or for itself ends the loop: the next step
     /// is an error that names the function.
+    ///
+    /// The type can go to a VM on another thread, so the closure cannot have captured what must stay on this one.
     pub const fn of_iterable<T, F, R>(give: F) -> Self
     where
         T: 'static,
         for<'a> &'a T: IntoIterator,
-        F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Copy + 'static,
+        F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Copy + Send + Sync + 'static,
         R: for<'call> Value<During<'call> = R> + 'static,
     {
         Self {

@@ -171,29 +171,30 @@ pub mod parts {
         loop {}
     }
 
+    type Double<T> = Option<(T, T)>;
     // The number says how often it was doubled, so the last one has more than 2^25 values.
-    type Doubled4 = Option<(Eight, Eight)>;
-    type Doubled5 = Option<(Doubled4, Doubled4)>;
-    type Doubled6 = Option<(Doubled5, Doubled5)>;
-    type Doubled7 = Option<(Doubled6, Doubled6)>;
-    type Doubled8 = Option<(Doubled7, Doubled7)>;
-    type Doubled9 = Option<(Doubled8, Doubled8)>;
-    type Doubled10 = Option<(Doubled9, Doubled9)>;
-    type Doubled11 = Option<(Doubled10, Doubled10)>;
-    type Doubled12 = Option<(Doubled11, Doubled11)>;
-    type Doubled13 = Option<(Doubled12, Doubled12)>;
-    type Doubled14 = Option<(Doubled13, Doubled13)>;
-    type Doubled15 = Option<(Doubled14, Doubled14)>;
-    type Doubled16 = Option<(Doubled15, Doubled15)>;
-    type Doubled17 = Option<(Doubled16, Doubled16)>;
-    type Doubled18 = Option<(Doubled17, Doubled17)>;
-    type Doubled19 = Option<(Doubled18, Doubled18)>;
-    type Doubled20 = Option<(Doubled19, Doubled19)>;
-    type Doubled21 = Option<(Doubled20, Doubled20)>;
-    type Doubled22 = Option<(Doubled21, Doubled21)>;
-    type Doubled23 = Option<(Doubled22, Doubled22)>;
-    type Doubled24 = Option<(Doubled23, Doubled23)>;
-    type Doubled25 = Option<(Doubled24, Doubled24)>;
+    type Doubled4 = Double<Eight>;
+    type Doubled5 = Double<Doubled4>;
+    type Doubled6 = Double<Doubled5>;
+    type Doubled7 = Double<Doubled6>;
+    type Doubled8 = Double<Doubled7>;
+    type Doubled9 = Double<Doubled8>;
+    type Doubled10 = Double<Doubled9>;
+    type Doubled11 = Double<Doubled10>;
+    type Doubled12 = Double<Doubled11>;
+    type Doubled13 = Double<Doubled12>;
+    type Doubled14 = Double<Doubled13>;
+    type Doubled15 = Double<Doubled14>;
+    type Doubled16 = Double<Doubled15>;
+    type Doubled17 = Double<Doubled16>;
+    type Doubled18 = Double<Doubled17>;
+    type Doubled19 = Double<Doubled18>;
+    type Doubled20 = Double<Doubled19>;
+    type Doubled21 = Double<Doubled20>;
+    type Doubled22 = Double<Doubled21>;
+    type Doubled23 = Double<Doubled22>;
+    type Doubled24 = Double<Doubled23>;
+    type Doubled25 = Double<Doubled24>;
 
     /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
     pub fn millions() -> Doubled25 {

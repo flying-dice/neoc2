@@ -30,7 +30,7 @@ pub const CHANGES_IN_STD: Module = Module {
         vec![
             Module {
                 functions: || vec![Offer::new(c"exit", exit)],
-                refused: || refuse("abort", "it would lose what the script has printed"),
+                refused: || one_refusal("it would lose what the script has printed", "abort"),
                 ..nothing_in(c"process")
             },
             Module {
@@ -38,7 +38,7 @@ pub const CHANGES_IN_STD: Module = Module {
                 ..nothing_in(c"sync")
             },
             Module {
-                refused: || refuse("park", NOTHING_WAKES_IT),
+                refused: || one_refusal(NOTHING_WAKES_IT, "park"),
                 ..nothing_in(c"thread")
             },
         ]
@@ -52,11 +52,11 @@ fn changes_in_sync() -> Vec<Module> {
             Module {
                 // Without a loop, which could wait for ever too.
                 methods_of: Some(ObjectType::of::<Receiver<Item>>()),
-                refused: || refuse("recv", "it could wait for ever, use `try_recv`"),
+                refused: || one_refusal("it could wait for ever, use `try_recv`", "recv"),
                 ..nothing_in(c"Receiver")
             },
             Module {
-                refused: || refuse("send", "it could wait for ever, use `try_send`"),
+                refused: || one_refusal("it could wait for ever, use `try_send`", "send"),
                 ..nothing_in(c"SyncSender")
             },
         ]
@@ -67,15 +67,15 @@ fn changes_in_sync() -> Vec<Module> {
     };
     vec![
         Module {
-            refused: || refuse("wait", NOTHING_WAKES_IT),
+            refused: || one_refusal(NOTHING_WAKES_IT, "wait"),
             ..nothing_in(c"Barrier")
         },
         Module {
-            refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
+            refused: || one_refusal(NOTHING_WAKES_IT, "wait wait_force"),
             ..nothing_in(c"Once")
         },
         Module {
-            refused: || refuse("wait", NOTHING_WAKES_IT),
+            refused: || one_refusal(NOTHING_WAKES_IT, "wait"),
             ..nothing_in(c"OnceLock")
         },
         mpsc,
@@ -92,7 +92,7 @@ const fn nothing_in(name: &'static CStr) -> Module {
     }
 }
 
-fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
+fn one_refusal(reason: &'static str, names: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 

@@ -22,8 +22,7 @@ const FUNCTIONS_SUFFIX: &str = "Functions";
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
     pub fn luau_types(&self) -> String {
-        let held_types = self.held_types();
-        let root = self.root_with(&held_types);
+        let (root, held_types) = self.root_and_held_types();
         let mut text = START.to_owned();
         let printer = SignaturePrinter::new(&self.crate_name, held_types.keys().copied());
         for (of, held_on) in &held_types {

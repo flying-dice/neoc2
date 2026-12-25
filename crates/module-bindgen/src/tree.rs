@@ -39,15 +39,12 @@ pub struct Entry<'a> {
 impl Plan {
     /// The table of the crate.
     pub(crate) fn root(&self) -> Entry<'_> {
-        self.root_with(&self.held_types())
+        self.root_and_held_types().0
     }
 
-    /// The table of the crate, in which that of each held type knows its type. `held_types` must be all of [`Plan::held_types`], which
-    /// this does not find again.
-    pub(crate) fn root_with<'a>(
-        &'a self,
-        held_types: &BTreeMap<&'a HeldType, Systems>,
-    ) -> Entry<'a> {
+    /// The table of the crate, in which that of each held type knows its type, and all of [`Plan::held_types`].
+    pub(crate) fn root_and_held_types(&self) -> (Entry<'_>, BTreeMap<&HeldType, Systems>) {
+        let held_types = self.held_types();
         let mut root = Entry::default();
         for item in &self.items {
             // Of a type without a name, a script cannot even ask for what is inside.
@@ -79,7 +76,7 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for (of, systems) in held_types {
+        for (of, systems) in &held_types {
             let public_on = of.public_on(systems);
             if !public_on.is_empty()
                 && let Some(mut names) = names_inside(&self.crate_name, &of.path)
@@ -89,7 +86,7 @@ impl Plan {
                 entry.held_type = Some((of, public_on));
             }
         }
-        root
+        (root, held_types)
     }
 }
 

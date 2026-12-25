@@ -120,6 +120,15 @@ impl Returns {
         }
     }
 
+    fn is_as_it_is(&self) -> bool {
+        match self {
+            Self::AsItIs(_) => true,
+            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => false,
+            Self::Optional(inside) => inside.is_as_it_is(),
+            Self::Pair(both) => both.iter().all(Self::is_as_it_is),
+        }
+    }
+
     fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
@@ -133,7 +142,7 @@ impl Returns {
     /// `for_plain_result` does not come here.
     fn converted(&self, value: &str) -> String {
         match self {
-            _ if self.as_it_is().is_some() => value.to_owned(),
+            _ if self.is_as_it_is() => value.to_owned(),
             Self::Optional(inside) => {
                 let converter = inside.converter();
                 format!("::std::option::Option::map({value}, {converter})")
@@ -167,7 +176,7 @@ impl Returns {
             // No source can name it.
             Self::Object(of) if !of.hidden_on.is_empty() => "::luau_vm::Object::new".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
-            Self::Borrowed(inside) if inside.as_it_is().is_some() => CLONE.to_owned(),
+            Self::Borrowed(inside) if inside.is_as_it_is() => CLONE.to_owned(),
             Self::Borrowed(_) | Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
             }
@@ -208,16 +217,17 @@ impl Fitting<'_> {
             || passed.any(|passed| !matches!(passed, Passed::AsItIs(_)));
         let closure = self.binding(None, closure);
         if needs_closure {
-            return Alternatives {
-                function: Some(self.function),
-                best: closure,
-                otherwise: None,
-            };
+            return self.alternatives(closure, None);
         }
+        let itself = self.binding(None, format!("::{}", self.path));
+        self.alternatives(itself, Some(closure))
+    }
+
+    fn alternatives(&self, best: Binding, otherwise: Option<Binding>) -> Alternatives {
         Alternatives {
             function: Some(self.function),
-            best: self.binding(None, format!("::{}", self.path)),
-            otherwise: Some(closure),
+            best,
+            otherwise,
         }
     }
 
@@ -225,7 +235,7 @@ impl Fitting<'_> {
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
     fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
         let returns = &self.result_in_source;
-        let call = if returns.as_it_is().is_some() {
+        let call = if returns.is_as_it_is() {
             call.to_owned()
         } else {
             format!(
@@ -243,11 +253,8 @@ impl Fitting<'_> {
         let kind = CodeSource::Kind {
             otherwise: code.to_owned(),
         };
-        Alternatives {
-            function: Some(self.function),
-            best: self.binding(Some(kind), by_kind),
-            otherwise: Some(self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type)),
-        }
+        let by_type = self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type);
+        self.alternatives(self.binding(Some(kind), by_kind), Some(by_type))
     }
 
     fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {
