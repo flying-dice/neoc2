@@ -35,7 +35,8 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - A metamethod, the function given to `table.sort`, and a module while it loads cannot wait. Each says so in its error.
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
-- Cancelling a coroutine drops the future that it waits for.
+- However a coroutine ends, one function takes away its turn, its arguments and the future that it waits for: by returning, by an error, when it is closed, or
+  when something else resumed it until its end. When that coroutine is the script, the script goes on to a cleanup phase, which keeps the first error.
 - When a script fails, it still runs what it left for its end, until that waits. Its tasks just stop, and what they left for their end does not run.
   Go, Deno, Bun and Node.js do the same. We first closed the others one by one, but what they run then can start, resume and wait for more, without an end.
 - We first let the error of a task end the script, as Go, Deno, Bun and Node.js do. But one bad request must not end a server, so there each task would have to

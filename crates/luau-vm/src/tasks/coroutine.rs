@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{has_ended, is_script, is_waiting, resume_script, stop_waiting, unschedule};
+use super::{has_ended, is_script, is_waiting, resume_script, retire};
 use crate::{schedule::Coroutine, state::raise};
 
 /// Puts these in the place of Luau's own.
@@ -44,7 +44,7 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
         let can_close = !coroutine.is_null()
             && (lua_costatus(l, coroutine) == LUA_COSUS || has_ended(l, coroutine));
         if can_close {
-            stop_waiting(l, coroutine);
+            retire(l, coroutine);
         }
         call_in_place(l, FIRST_UPVALUE)
     }
@@ -65,7 +65,7 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
             lua_pushstring(l, CANNOT_RESUME_WAITING.as_ptr());
             return 2;
         }
-        let _guard = UnscheduleIfEnded { l, coroutine };
+        let _guard = RetireIfEnded { l, coroutine };
         let is_suspended_script =
             is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS;
         if is_suspended_script {
@@ -76,21 +76,20 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     }
 }
 
-/// The schedule must not hold a coroutine that has ended, whose arguments would also stay in memory. This takes the turn of one away at the end of
-/// the scope, also when an error of Luau leaves that.
+/// [`retire`]s a coroutine at the end of the scope if it has ended by then, also when an error of Luau leaves the scope.
 ///
 /// `l` must be running a call, and the coroutine must stay alive as long as this.
-struct UnscheduleIfEnded {
+struct RetireIfEnded {
     l: *mut lua_State,
     coroutine: Coroutine,
 }
 
-impl Drop for UnscheduleIfEnded {
+impl Drop for RetireIfEnded {
     fn drop(&mut self) {
         // SAFETY: as the type requires. Neither of the two raises an error.
         unsafe {
             if has_ended(self.l, self.coroutine) {
-                unschedule(self.l, self.coroutine);
+                retire(self.l, self.coroutine);
             }
         }
     }
@@ -114,7 +113,7 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
             if is_waiting(coroutine) {
                 raise(l, &CANNOT_RESUME_WAITING.to_string_lossy());
             }
-            let _guard = UnscheduleIfEnded { l, coroutine };
+            let _guard = RetireIfEnded { l, coroutine };
             call_in_place(l, LUAU_FUNCTION)
         }
     }
