@@ -6,7 +6,7 @@ use std::{
     fs::{self, File, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use same_file::Handle;
@@ -24,7 +24,7 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` empties the file, `x` makes a new one, and `a` writes to its end.
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    let options = options_for_mode(mode);
+    let options = write_options_for_mode(mode);
     let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, &options)
 }
@@ -34,14 +34,14 @@ pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
 pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let options = match mode.strip_suffix('+') {
         Some("r") => Some(OpenOptions::new().write(true).clone()),
-        Some(mode) => options_for_mode(mode),
+        Some(mode) => write_options_for_mode(mode),
         None => None,
     };
     let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, options.read(true))
 }
 
-fn options_for_mode(mode: &str) -> Option<OpenOptions> {
+fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
     let mut options = OpenOptions::new();
     match mode {
         "w" => options.write(true).create(true).truncate(true),
@@ -114,9 +114,7 @@ pub fn file_type(path: &[u8]) -> Result<String, Error> {
     Ok(type_label(found.file_type()).to_owned())
 }
 
-/// What the system knows of the file or folder that a path leads to: what [`file_type`] says, its size in bytes,
-/// whether nobody may write to it, and when it was made, last read and last written to, in nanoseconds since 1970.
-/// Not every system says when it was made.
+/// What the system knows of the file or folder that a path leads to.
 pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
     let path = path_of(path)?;
     let found = fs::metadata(path).and_then(|found| {
@@ -134,15 +132,17 @@ pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
 }
 
 /// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970.
+/// times in nanoseconds since 1970. `read_only` is what the file system has noted for it,
+/// and does not say whether this program may write to it. Not every system says when it was created.
 pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
 
-/// As far as an `i64` reaches, which is the year 2262.
+/// As far as an `i64` reaches, which is from the year 1677 to 2262.
 fn nanoseconds_since_1970(time: SystemTime) -> i64 {
-    let limited = |distance: Duration| i64::try_from(distance.as_nanos()).unwrap_or(i64::MAX);
     match time.duration_since(UNIX_EPOCH) {
-        Ok(since) => limited(since),
-        Err(before) => -limited(before.duration()),
+        Ok(since) => i64::try_from(since.as_nanos()).unwrap_or(i64::MAX),
+        Err(before) => 0_i64
+            .checked_sub_unsigned(before.duration().as_nanos().try_into().unwrap_or(u64::MAX))
+            .unwrap_or(i64::MIN),
     }
 }
 
@@ -223,9 +223,10 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies what is in the file. A new file can be used by whoever may use the source. A file that is there is replaced in
-/// place, as `cp` does it: it keeps its owner, who may use it, and its other names. Unlike this, Lute then gives it the
-/// permissions of the source. A file copied onto itself stays as it is, whatever names it has.
+/// Copies what is in the file. A new file gets the permissions of the source, without the set-user-ID, set-group-ID and
+/// sticky bits and without what the umask takes away. A file that is there keeps its owner and its other names, but loses
+/// what its permissions give to others and the source does not. Lute differs: it gives any target all permissions of the
+/// source. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
@@ -246,8 +247,10 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(about_source.permissions().mode());
+        options.mode(about_source.permissions().mode() & 0o777);
     }
+    #[cfg(not(unix))]
+    let is_new = !target.exists();
     let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut target = match options.open(target) {
         Ok(target) => target,
@@ -260,13 +263,35 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     }
     // A pipe or a device cannot be emptied.
     if target.metadata()?.is_file() {
+        #[cfg(unix)]
+        hide_as(&about_source, &target)?;
         target.set_len(0)?;
     }
-    io::copy(&mut source, &mut target).map(|_| ())
+    io::copy(&mut source, &mut target)?;
+    // Without a mode, whether a file is read only is all that there is to take over.
+    #[cfg(not(unix))]
+    if is_new {
+        target.set_permissions(about_source.permissions())?;
+    }
+    Ok(())
 }
 
-/// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at. Other systems have
-/// no pipes among their files.
+/// Takes from others what they may do with the target and not with the source. Before the target is emptied, so that it
+/// keeps what is in it if this is not allowed.
+#[cfg(unix)]
+fn hide_as(about_source: &fs::Metadata, target: &File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    const OF_THE_OWNER: u32 = 0o700;
+    let mode = target.metadata()?.permissions().mode() & 0o7777;
+    let hidden = mode & (about_source.permissions().mode() | OF_THE_OWNER);
+    if hidden == mode {
+        return Ok(());
+    }
+    target.set_permissions(fs::Permissions::from_mode(hidden))
+}
+
+/// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at.
 fn open_copy_source(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(unix)]

@@ -41,9 +41,11 @@ pub enum Error {
         what: &'static str,
         error: sysinfo::Error,
     },
+    /// A program would get more in its arguments and variables than any system allows.
+    TooLongCommand,
     UnknownHash(String),
     UnknownMode(String),
-    UnknownOutput(String),
+    UnknownStdio(String),
     VariableName(String),
     VariableValue(String),
     VariableWithoutValue(String),
@@ -75,10 +77,11 @@ impl Error {
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
+            Self::TooLongCommand => io::ErrorKind::ArgumentListTooLong,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
-            | Self::UnknownOutput(_)
+            | Self::UnknownStdio(_)
             | Self::VariableName(_)
             | Self::VariableValue(_)
             | Self::VariableWithoutValue(_)
@@ -130,9 +133,12 @@ impl fmt::Display for Error {
             Self::SystemInformation { what, error } => {
                 write!(f, "the system does not say {what}: {error}")
             }
+            Self::TooLongCommand => {
+                f.write_str("the arguments and variables of the program are too long")
+            }
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
-            Self::UnknownOutput(kind) => write!(f, "Invalid stdio kind: {kind}"),
+            Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
             Self::VariableName(name) => {
                 write!(f, "not a name of an environment variable: {name:?}")
             }

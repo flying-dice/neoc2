@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::{io::ErrorKind, time::Duration};
 
 use tempfile::TempDir;
 
@@ -208,30 +208,66 @@ fn a_folder_is_not_copied_not_even_onto_itself() {
 }
 
 #[cfg(unix)]
-#[test]
-fn only_a_new_copy_may_be_used_by_whoever_may_use_the_file() {
+fn mode_of(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
 
-    let folder = TempDir::new().unwrap();
-    let (file, new) = (within(&folder, "file"), within(&folder, "new"));
-    put(&file, b"#!/bin/sh");
-    let mode = std::fs::Permissions::from_mode(0o750);
-    std::fs::set_permissions(folder.path().join("file"), mode.clone()).unwrap();
-    copy(&file, &new).unwrap();
-    let mode_of = |name| {
-        let found = std::fs::metadata(folder.path().join(name)).unwrap();
-        found.permissions().mode() & 0o777
-    };
-    assert_eq!(mode_of("new"), mode.mode());
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
 
-    let old = within(&folder, "old");
-    put(&old, b"mine");
-    std::fs::set_permissions(folder.path().join("old"), PermissionsExt::from_mode(0o600)).unwrap();
-    copy(&file, &old).unwrap();
-    assert_eq!(
-        (contents(&old), mode_of("old")),
-        (b"#!/bin/sh".to_vec(), 0o600)
-    );
+#[cfg(unix)]
+fn put_with_mode(path: &Path, content: &str, mode: u32) {
+    std::fs::write(path, content).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+    std::fs::set_permissions(path, mode).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_copy_gets_the_permissions_of_the_source() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    put_with_mode(&source, "#!/bin/sh", 0o4751);
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    // The umask takes the same from both.
+    let expected = folder.path().join("expected");
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o751);
+    options.open(&expected).unwrap();
+    assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_does_not_show_others_what_the_source_hides() {
+    for (source_mode, old_mode, expected) in [
+        (0o600, 0o644, 0o600),
+        (0o440, 0o666, 0o640),
+        (0o755, 0o600, 0o600),
+    ] {
+        let folder = TempDir::new().unwrap();
+        let old = folder.path().join("old");
+        put_with_mode(&folder.path().join("source"), "new", source_mode);
+        put_with_mode(&old, "mine", old_mode);
+        copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        assert_eq!(mode_of(&old), expected);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_copy_of_a_file_that_is_read_only_is_too() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("source");
+    std::fs::write(&source, "content").unwrap();
+    let mut permissions = std::fs::metadata(&source).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&source, permissions).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
+    let copied = std::fs::metadata(folder.path().join("new")).unwrap();
+    assert!(copied.permissions().readonly());
 }
 
 #[test]
@@ -318,4 +354,19 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert_eq!(listed, [&b"link"[..], b"link", b"odd\xff", b"file"]);
     remove(&odd).unwrap();
     assert!(!exists(&link).unwrap());
+}
+
+#[test]
+fn a_time_goes_as_far_as_its_number() {
+    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
+    let nanosecond = Duration::from_nanos(1);
+    for (time, expected) in [
+        (UNIX_EPOCH - limit, i64::MIN),
+        (UNIX_EPOCH - limit - nanosecond, i64::MIN),
+        (UNIX_EPOCH - nanosecond, -1),
+        (UNIX_EPOCH + (limit - nanosecond), i64::MAX),
+        (UNIX_EPOCH + limit, i64::MAX),
+    ] {
+        assert_eq!(nanoseconds_since_1970(time), expected);
+    }
 }

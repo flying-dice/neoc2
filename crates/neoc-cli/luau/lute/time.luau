@@ -1,8 +1,8 @@
 --!strict
 -- `@lute/time`. A duration or an instant is a frozen table with whole seconds, and the nanoseconds on top of them.
 --
--- A script gets the same numbers as in Lute 1.0.0, also where that loses a nanosecond: `seconds(1.2)` is 1.199999999 in
--- both. What Lute makes a wrong duration of, such as a division by 0, is an error here.
+-- The constructors give the same numbers as in Lute 1.0.0: `seconds(1.2)` is 1.199999999 in both. What Lute makes a wrong
+-- duration of, such as a division by 0, is an error here.
 local time = require("@rust/lute").time
 
 local NANOSECONDS_PER_SECOND = 1_000_000_000
@@ -27,11 +27,12 @@ export type Duration = setmetatable<Span, {
 }>
 
 -- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
--- less than 0. No duration is less than 0. One that is too large, or no number, as after a division by 0, is an error.
+-- less than 0. A result below 0 becomes 0, as in Lute. From 2^53 seconds on, 285 million years, a number does not hold
+-- every second any more, so that is an error, and so is a division by 0.
 local function from_parts(seconds: number, nanoseconds: number): Duration
 	seconds += nanoseconds // NANOSECONDS_PER_SECOND
 	nanoseconds %= NANOSECONDS_PER_SECOND
-	if not (math.abs(seconds) < 2 ^ 63) then
+	if not (math.abs(seconds) < 2 ^ 53) then
 		error("duration is too large", 3)
 	elseif seconds < 0 then
 		seconds, nanoseconds = 0, 0
@@ -91,11 +92,11 @@ function duration_methods.toNanoseconds(self: Duration): number
 end
 
 function duration_methods.toMicroseconds(self: Duration): number
-	return self.seconds * 1_000_000 + self.nanoseconds // 1_000
+	return self.seconds * 1_000_000 + self:subsecmicros()
 end
 
 function duration_methods.toMilliseconds(self: Duration): number
-	return self.seconds * 1_000 + self.nanoseconds // 1_000_000
+	return self.seconds * 1_000 + self:subsecmillis()
 end
 
 function duration_methods.toSeconds(self: Duration): number
@@ -112,11 +113,11 @@ end
 
 -- Lute has only whole days and weeks.
 function duration_methods.toDays(self: Duration): number
-	return in_seconds(self) // SECONDS_PER_DAY
+	return self.seconds // SECONDS_PER_DAY
 end
 
 function duration_methods.toWeeks(self: Duration): number
-	return in_seconds(self) // SECONDS_PER_WEEK
+	return self.seconds // SECONDS_PER_WEEK
 end
 
 function duration_methods.subsecnanos(self: Duration): number
@@ -175,27 +176,24 @@ function instant_methods.elapsed(self: Instant): number
 end
 
 -- In the metatable only now, because they need functions that make a duration with it.
-local operators = {
-	__add = function(left: Span, right: Span): Duration
-		return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)
-	end,
-	__sub = difference,
-	__mul = function(left: Span, factor: number): Duration
-		return from_parts(0, in_nanoseconds(left) * factor // 1)
-	end,
-	__div = function(left: Span, divisor: number): Duration
-		return from_parts(0, in_nanoseconds(left) / divisor // 1)
-	end,
-	__eq = are_equal,
-	__lt = is_less,
-	__le = is_less_or_equal,
-	__tostring = function(self: Span): string
-		return string.format("%d.%09d", self.seconds, self.nanoseconds)
-	end,
-}
-for name, operator in operators :: { [string]: any } do
-	(duration_metatable :: any)[name] = operator
+function duration_metatable.__add(left: Span, right: Span): Duration
+	return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)
 end
+function duration_metatable.__mul(left: Span, factor: number): Duration
+	local seconds = left.seconds * factor
+	return from_parts(seconds // 1, (seconds % 1 * NANOSECONDS_PER_SECOND + left.nanoseconds * factor) // 1)
+end
+function duration_metatable.__div(left: Span, divisor: number): Duration
+	local seconds = left.seconds / divisor
+	return from_parts(seconds // 1, (seconds % 1 * NANOSECONDS_PER_SECOND + left.nanoseconds / divisor) // 1)
+end
+function duration_metatable.__tostring(self: Span): string
+	return string.format("%d.%09d", self.seconds, self.nanoseconds)
+end
+duration_metatable.__sub = difference
+duration_metatable.__eq = are_equal
+duration_metatable.__lt = is_less
+duration_metatable.__le = is_less_or_equal
 for _, shared in { duration_methods, duration_metatable, instant_methods, instant_metatable } :: { any } do
 	table.freeze(shared)
 end
