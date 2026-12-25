@@ -21,7 +21,7 @@ use crate::{
     limits::collect,
     schedule::Finish,
     state::{NativeFunction, Returned, State, abort_on_panic, raise_failure_with_place},
-    tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
+    tasks::{cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
     typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
@@ -29,6 +29,7 @@ use message::{Reply, Request, ScriptName, Start};
 use queue::Queue;
 use scope::{LONGEST_END, Refused, Scope, Slot};
 use serving::serve;
+use stop::{MUST_END, STOPPED};
 
 pub(crate) use outcome::Outcome;
 pub use scope::WorkerLimits;
@@ -156,7 +157,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call with the path of the module, and nothing else.
-unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Arc<Failure>> {
+unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Failure> {
     // SAFETY: as above.
     unsafe {
         let (new_vm, scope) = with_tasks(l, |tasks| {
@@ -169,8 +170,7 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let path = Copied::read(l, 1, budget)?;
         let slot = admit(l, &scope)?;
         let id = slot.0.id;
-        with_tasks(l, watch_workers)
-            .map_err(|error| Failure::of_text(&cannot_wait(&error), budget))?;
+        watch_workers(l).map_err(|error| Failure::of_text(&cannot_wait(&error), budget))?;
         let start = Start {
             script,
             path,
@@ -179,22 +179,9 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let Started { handle, names } = spawn_worker(new_vm, start, slot).map_err(|error| {
             Failure::of_text(&format!("cannot start a thread: {error}"), budget)
         })?;
-        let (serving, limiter, outcome) = with_tasks(l, |tasks| {
-            (
-                tasks.serving.clone(),
-                tasks.limiter.clone(),
-                tasks.outcome.clone(),
-            )
-        });
-        let why_to_end = || {
-            let is_stopped = serving.as_ref().is_some_and(|serving| serving.is_stopped());
-            if limiter.is_too_late() || is_stopped {
-                return Some(Failure::Fixed("the script must end").into());
-            }
-            // It ends the script only once that waits, and may be why this never gets ready.
-            outcome.worker_failure().cloned()
-        };
-        let names = wait_until_ready(&names, why_to_end).inspect_err(|_| {
+        // Neither Luau nor the event loop can interrupt this wait.
+        let must_end = || with_tasks(l, |tasks| tasks.limiter.is_too_late() || tasks.is_stopped());
+        let names = wait_until_ready(&names, must_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
             let stopped = scope.stop(id);
             scope.wait_for(&stopped, LONGEST_END);
@@ -225,7 +212,7 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
             Err(refused)
         });
         admitted.map_err(|refused| match refused {
-            Refused::Stopped => Failure::Fixed(stop::STOPPED),
+            Refused::Stopped => Failure::Fixed(STOPPED),
             Refused::TooMany => {
                 let most = scope.most_workers();
                 let problem = format!("a script and its workers can have {most} workers at once");
@@ -235,19 +222,28 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
     }
 }
 
-/// Lets the error that ends a worker end the script, as soon as that waits. A worker leaves this to its script, also for those that it starts.
-fn watch_workers(tasks: &mut Tasks) -> io::Result<()> {
-    if let Some(workers) = &mut tasks.workers
-        && tasks.serving.is_none()
-        && !workers.is_watching
-    {
-        let outcome = tasks.outcome.clone();
-        tasks
-            .schedule
-            .watch(async move { Err(outcome.worker_error().await) })?;
-        workers.is_watching = true;
+/// Lets the error that ends a worker end the script. A worker leaves this to its script, also for those that it starts.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn watch_workers(l: *mut lua_State) -> io::Result<()> {
+    // SAFETY: as above. `tasks::run` ends this with the script, when it calls `Outcome::finish_run`.
+    unsafe {
+        with_tasks(l, |tasks| {
+            if let Some(workers) = &mut tasks.workers
+                && tasks.serving.is_none()
+                && !workers.is_watching
+            {
+                let outcome = tasks.outcome.clone();
+                tasks
+                    .schedule
+                    .watch(async move { Err(outcome.wait_for_worker_failure().await) })?;
+                tasks.outcome.attach(l);
+                workers.is_watching = true;
+            }
+            Ok(())
+        })
     }
-    Ok(())
 }
 
 struct Started {
@@ -293,23 +289,18 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     })
 }
 
-/// Holds up the script, until there is a reason to end that.
-fn wait_until_ready(
-    names: &mpsc::Receiver<Reply>,
-    why_to_end: impl Fn() -> Option<Arc<Failure>>,
-) -> Result<Copied, Arc<Failure>> {
+/// Holds up the script until the worker is ready or cannot start, or until the script must end.
+fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) -> Reply {
     loop {
-        // Neither Luau nor the event loop can interrupt this, so it looks for itself now and then.
         match names.recv_timeout(Duration::from_millis(20)) {
-            Ok(result) => return result.map_err(Arc::new),
+            Ok(result) => return result,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(Failure::Fixed("the worker ended before it was ready").into());
+                return Err(Failure::Fixed("the worker ended before it was ready"));
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if let Some(failure) = why_to_end() {
-                    return Err(failure);
-                }
+            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => {
+                return Err(Failure::Fixed(MUST_END));
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
 }

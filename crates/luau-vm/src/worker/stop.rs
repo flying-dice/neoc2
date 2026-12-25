@@ -1,4 +1,4 @@
-//! How a script ends its workers, whatever these are doing. This needs no room in any budget, and waits for nothing.
+//! How a script ends its workers, and the error of one ends the script, whatever these are doing. This needs no room in any budget, and waits for nothing.
 
 use std::{
     ffi::c_int,
@@ -24,6 +24,8 @@ pub(crate) struct Stop {
 }
 
 pub(super) const STOPPED: &str = "the script that started this worker has ended";
+/// Only a script that is about to end can see it. Its host gets the reason.
+pub(super) const MUST_END: &str = "the script must end";
 
 impl Stop {
     pub fn stop(&self) {
@@ -57,10 +59,10 @@ impl Stop {
     /// Lets this stop the scripts of a VM.
     ///
     /// # Safety
-    /// `main` must be the main state of an open VM. Call [`detach`](Self::detach) before that closes.
-    pub unsafe fn attach(&self, main: *mut lua_State) {
+    /// `l` must belong to an open VM. Call [`detach`](Self::detach) before that closes.
+    pub unsafe fn attach(&self, l: *mut lua_State) {
         // SAFETY: as above, so nothing uses it after the VM.
-        let interrupt = unsafe { interrupt_of(main) };
+        let interrupt = unsafe { interrupt_of(l) };
         *self.lock() = Some(interrupt);
         if self.is_stopped() {
             interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
@@ -82,7 +84,7 @@ unsafe extern "C-unwind" fn raise_stopped(l: *mut lua_State, collecting: c_int) 
         // SAFETY: Luau calls this in a call of the script.
         unsafe {
             lua_rawcheckstack(l, 2);
-            raise(l, STOPPED)
+            raise(l, MUST_END)
         }
     }
 }

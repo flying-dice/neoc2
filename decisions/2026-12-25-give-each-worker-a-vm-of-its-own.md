@@ -34,7 +34,7 @@ another thread, and gives the script its functions.
   `Vm::wait_for_workers` waits for it.
 - **A worker that nothing can call any more ends** when it has nothing left to do, once Luau has collected everything that could. So work that must be
   finished needs a call that the script waits for.
-- **An error that ends a worker ends the script**, such as that of a limit, also if a worker has started it. All of them share one record for this.
+- **An error that ends a worker ends the script**, such as that of a limit, also if a worker has started it. It stops the script in the same way as a script stops its workers, so catching errors or never waiting does not help. All of them share one record for this.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is

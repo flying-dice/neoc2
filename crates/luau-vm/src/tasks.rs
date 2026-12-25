@@ -17,9 +17,10 @@ use std::{
 use luau_sys::*;
 
 use crate::{
+    copied::Failure,
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
-    state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
+    state::{NativeFunction, abort_on_panic, finish_call, push_failure_value, raise, text_at},
     vm::{Error, Offer, protect},
     worker::{Outcome, Serving, Workers},
 };
@@ -113,6 +114,20 @@ impl Tasks {
             workers: None,
             serving: None,
         }
+    }
+
+    /// Whether the script must end for another one: a worker for that which started it, and any other for a worker that has failed.
+    pub fn is_stopped(&self) -> bool {
+        self.serving.as_ref().map_or_else(
+            || self.outcome.worker_failure().is_some(),
+            |serving| serving.is_stopped(),
+        )
+    }
+
+    /// The error of a worker, if that is why this script must end.
+    fn reason_to_stop(&self) -> Option<Arc<Failure>> {
+        let failure = self.outcome.worker_failure();
+        failure.filter(|_| self.serving.is_none()).cloned()
     }
 }
 
@@ -255,6 +270,7 @@ unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result
                 // They have nobody left to work for, whatever the result is.
                 scope.end();
             }
+            outcome.finish_run();
             result.and_then(|()| outcome.result())
         };
         let result = with_tasks(main, |tasks| {
@@ -575,16 +591,15 @@ unsafe fn keep_as_script(l: *mut lua_State, coroutine: Coroutine) {
 unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
     // SAFETY: as above.
     unsafe {
-        // What stops all, a limit or the end of the script of a worker, can come up in any coroutine.
-        let is_stopped = with_tasks(l, |tasks| {
-            tasks.limiter.was_stopped()
-                || tasks
-                    .serving
-                    .as_ref()
-                    .is_some_and(|serving| serving.is_stopped())
-        });
+        // What stops all can come up in any coroutine.
+        let is_stopped = with_tasks(l, |tasks| tasks.limiter.was_stopped() || tasks.is_stopped());
         if is_script || is_stopped {
             if with_tasks(l, |tasks| tasks.phase.error().is_none()) {
+                if let Some(failure) = with_tasks(l, |tasks| tasks.reason_to_stop()) {
+                    // Not what came of the stop.
+                    push_failure_value(l, &failure);
+                    lua_replace(l, -2);
+                }
                 let error = lua_ref(l, -1);
                 with_tasks(l, |tasks| {
                     tasks

@@ -113,7 +113,7 @@ const FILES: [(&str, &str); 18] = [
     (
         "starts_filling",
         "local worker = vm.create('./echo')
-        return { spin = function() task.spawn(worker.fill) task.wait() while true do end end }",
+        return { spin = function() task.spawn(worker.fill) while true do end end }",
     ),
     (
         "fills_and_never_starts",
@@ -773,7 +773,7 @@ fn a_script_shares_its_limits_with_all_of_its_workers() {
     assert_eq!(notes.matches(too_many).count(), 2, "{notes}");
 }
 
-/// The one between waits just once, for the other to begin, and then never again. So it cannot pass the error on.
+/// The one between never waits after its call, so it cannot pass the error on.
 #[test]
 fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
@@ -787,9 +787,9 @@ fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     assert!(error.contains("needs more memory"), "{error}");
 }
 
-/// The script waits for the one between, which never gets ready. It hears of the other all the same.
+/// In the first two, the script is held up by the one between, which never gets ready.
 #[test]
-fn a_script_that_waits_for_a_start_ends_if_another_worker_fails() {
+fn a_script_that_never_waits_ends_if_a_worker_fails() {
     let mut vm = with_notes(vm_with_memory_limit().unwrap());
     vm.limit(Limits {
         time: Some(Duration::from_secs(60)),
@@ -797,11 +797,24 @@ fn a_script_that_waits_for_a_start_ends_if_another_worker_fails() {
     });
     for source in [
         "vm.create('./fills_and_never_starts')",
-        "pcall(function() vm.create('./fills_and_never_starts') end)",
+        "while true do pcall(function() vm.create('./fills_and_never_starts') end) end",
+        // It never waits.
+        "local worker = vm.create('./echo') task.spawn(worker.fill) while true do pcall(error) end",
     ] {
         let error = run_in(&mut vm, source).1.unwrap_err();
         assert!(error.contains("needs more memory"), "{error}");
     }
+}
+
+#[test]
+fn a_script_that_failed_before_a_worker_keeps_its_error() {
+    let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    let source = "
+        local worker = vm.create('./echo')
+        coroutine.finally(coroutine.running(), function() worker.fill() end)
+        error('first')";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert_eq!(error, "main.luau:4: first");
 }
 
 /// Its module has started a task that would fail after that, or use up its memory.

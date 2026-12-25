@@ -432,7 +432,7 @@ pub(crate) unsafe fn raise_failure_with_place(l: *mut lua_State, failure: &Failu
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
-unsafe fn push_failure_value(l: *mut lua_State, failure: &Failure) {
+pub(crate) unsafe fn push_failure_value(l: *mut lua_State, failure: &Failure) {
     // SAFETY: as above.
     unsafe {
         match failure {
