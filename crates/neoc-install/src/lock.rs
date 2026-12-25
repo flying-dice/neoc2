@@ -101,7 +101,8 @@ impl Lock {
         let mut document = DocumentMut::new();
         document.decor_mut().set_prefix(HEADER);
         document["version"] = value(VERSION);
-        document["dependencies"] = Item::Table(self.dependencies.iter().map(written).collect());
+        document["dependencies"] =
+            Item::Table(self.dependencies.iter().map(dependency_entry).collect());
         let packages: ArrayOfTables = self.packages.values().map(Package::table).collect();
         if !packages.is_empty() {
             document["package"] = Item::ArrayOfTables(packages);
@@ -110,7 +111,7 @@ impl Lock {
     }
 }
 
-fn written((name, release): (&String, &Release)) -> (String, toml_edit::Value) {
+fn dependency_entry((name, release): (&String, &Release)) -> (String, toml_edit::Value) {
     (name.clone(), release.to_string().into())
 }
 
@@ -157,7 +158,8 @@ impl Package {
         table["release"] = value(self.release.to_string());
         table["checksum"] = value(&self.checksum);
         if !self.dependencies.is_empty() {
-            let dependencies: InlineTable = self.dependencies.iter().map(written).collect();
+            let dependencies: InlineTable =
+                self.dependencies.iter().map(dependency_entry).collect();
             table["dependencies"] = value(dependencies);
         }
         if !self.native.is_empty() {

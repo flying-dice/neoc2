@@ -25,7 +25,7 @@ impl Files {
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST_UNPACKED + 1);
         let files = Self::read(&mut unpacked).and_then(|files| {
-            // The checksum of the archive is behind the last file.
+            // Reads the end of the gzip file too, which says whether something is missing or broken.
             io::copy(&mut unpacked, &mut io::sink()).map_err(broken)?;
             Ok(files)
         });
@@ -70,10 +70,13 @@ impl Files {
             .map_err(|_| format!("{path}: it is not a text in UTF-8"))
     }
 
-    /// The paths and texts of the files with this name, in any folder, without those that are not in UTF-8.
+    /// The paths and texts of the files with this name, in any folder and in upper or lower case, without those that are not in UTF-8.
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
         let files = self.0.iter();
-        let files = files.filter(move |(path, _)| path.rsplit('/').next() == Some(name));
+        let files = files.filter(move |(path, _)| {
+            let last = path.rsplit('/').next();
+            last.is_some_and(|last| last.eq_ignore_ascii_case(name))
+        });
         files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
@@ -126,17 +129,19 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
 
 /// On Windows and most Macs, one of two such files would replace the other, or stand where the other needs a folder.
 fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
-    let paths: Vec<_> = paths.map(|path| (path, path.to_lowercase())).collect();
-    let folders: BTreeSet<_> = paths
-        .iter()
-        .flat_map(|(_, name)| name.match_indices('/').map(|(end, _)| &name[..end]))
-        .collect();
+    let collision = |path: &str| {
+        format!("it has two files or folders with the name `{path}`, in upper and lower case")
+    };
     let mut files = BTreeSet::new();
-    for (path, name) in &paths {
-        if folders.contains(name.as_str()) || !files.insert(name) {
-            return Err(format!(
-                "it has two files or folders with the name `{path}`, in upper and lower case"
-            ));
+    for path in paths {
+        if !files.insert(path.to_lowercase()) {
+            return Err(collision(path));
+        }
+    }
+    for path in &files {
+        let mut folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+        if let Some(folder) = folders.find(|folder| files.contains(*folder)) {
+            return Err(collision(folder));
         }
     }
     Ok(())

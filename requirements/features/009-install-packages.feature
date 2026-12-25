@@ -336,6 +336,13 @@ Feature: Install packages
         | example/pears        | aux.luau  | return 1                                    | not every system can have                    |
         | pears                | init.luau | return 1                                    | `pears` is not a repository on GitHub        |
 
+    Scenario: A repository that is not a package
+      Given `example/pears` has released `v1.0.0` with only the file `README.md`
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "`example/pears@v1.0.0` is not a package: it has no `init.luau`"
+      And my project is as it was
+
     Scenario: A folder cannot be made
       Given `other/figs` has released `v1.0.0` with the files:
         | init.luau | return 1 |

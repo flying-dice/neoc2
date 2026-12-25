@@ -23,7 +23,9 @@ pub struct Changes {
 }
 
 enum Undo {
-    Remove(PathBuf),
+    RemoveFile(PathBuf),
+    /// Of a package, so all in it is of neoc.
+    RemoveFolder(PathBuf),
     /// Stays if something is in it, such as what somebody else has put there.
     RemoveEmptyFolder(PathBuf),
     MoveBack {
@@ -68,7 +70,8 @@ impl Changes {
                 return Ok(());
             }
             let kept = self.next_backup();
-            fs::copy(place, &kept)?;
+            // As another name for the same file, so that it comes back with its other links. Not every disk has those.
+            fs::hard_link(place, &kept).or_else(|_| fs::copy(place, &kept).map(drop))?;
             fs::set_permissions(new, fs::metadata(place)?.permissions())?;
             fs::rename(new, place)?;
             self.undo.push(Undo::MoveBack {
@@ -80,8 +83,14 @@ impl Changes {
         if place.symlink_metadata().is_ok() {
             self.take_away(place)?;
         }
+        let is_file = is_file(new);
         fs::rename(new, place)?;
-        self.undo.push(Undo::Remove(place.to_owned()));
+        let place = place.to_owned();
+        self.undo.push(if is_file {
+            Undo::RemoveFile(place)
+        } else {
+            Undo::RemoveFolder(place)
+        });
         Ok(())
     }
 
@@ -129,8 +138,8 @@ impl Drop for Changes {
     fn drop(&mut self) {
         for undo in self.undo.drain(..).rev() {
             let (path, result) = match &undo {
-                Undo::Remove(path) if path.is_dir() => (path, fs::remove_dir_all(path)),
-                Undo::Remove(path) => (path, fs::remove_file(path)),
+                Undo::RemoveFile(path) => (path, fs::remove_file(path)),
+                Undo::RemoveFolder(path) => (path, fs::remove_dir_all(path)),
                 Undo::RemoveEmptyFolder(path) => match fs::remove_dir(path) {
                     Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => (path, Ok(())),
                     result => (path, result),
@@ -227,7 +236,7 @@ mod tests {
             symlink(path("mine"), path("project").join(name)).unwrap();
         }
         let project = Project::in_folder(path("project"));
-        assert_eq!(project.installed(), [""; 0].map(PathBuf::from));
+        assert_eq!(project.installed(), Ok(Vec::new()));
         let temporary = project.temporary_folder().unwrap();
         let mut changes = Changes::new(&project, temporary).unwrap();
         let mut put = |new: &str, place: &str| changes.put(&path(new), Path::new(place));

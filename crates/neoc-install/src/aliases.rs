@@ -68,11 +68,14 @@ fn name_of(property: &CstObjectProp) -> String {
     property.decoded_name().unwrap_or_default()
 }
 
+/// A path that leads back out of the folder with `..` is not in it.
 fn has_prefix(property: &CstObjectProp, path_prefix: &str) -> bool {
     let path = property
         .value()
         .and_then(|value| value.as_string_lit()?.decoded_value().ok());
-    path.is_some_and(|path| path.starts_with(path_prefix))
+    path.is_some_and(|path| {
+        path.starts_with(path_prefix) && !path.split('/').any(|part| part == "..")
+    })
 }
 
 #[cfg(test)]
@@ -101,7 +104,7 @@ mod tests {
     // Mine
     "languageMode": "strict",
     "aliases": {
-        "shop": "./shop", // also mine
+        "shop": "./p/../shop", // also mine
         "old": "./p/old",
         "pears": "./p/pears1"
     }
@@ -117,7 +120,7 @@ mod tests {
     // Mine
     "languageMode": "strict",
     "aliases": {
-        "shop": "./shop", // also mine
+        "shop": "./p/../shop", // also mine
         "pears": "./p/pears2",
         "figs": "./p/figs"
     }

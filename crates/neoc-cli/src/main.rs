@@ -33,7 +33,7 @@ fn main() -> ExitCode {
     })
 }
 
-fn run_command_line() -> Result<ExitCode, Box<dyn Error + Send + Sync>> {
+fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == "install") {
@@ -45,7 +45,7 @@ fn run_command_line() -> Result<ExitCode, Box<dyn Error + Send + Sync>> {
     Ok(ExitCode::SUCCESS)
 }
 
-type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
 fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {

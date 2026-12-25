@@ -32,7 +32,8 @@ pub enum Request {
     Package(String),
 }
 
-/// Installs into the project around the current directory, completely or not at all. Returns lines that say
+/// Installs into the project around the current directory, completely or not at all. Old packages
+/// that cannot be removed are only a warning. Returns lines that say
 /// what was installed and removed, or that nothing was.
 pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
@@ -44,7 +45,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     }
     let old_lock = before.lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
-    let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed().is_empty();
+    let is_empty = lock_fits && manifest.dependencies.is_empty() && project.installed()?.is_empty();
     if is_empty && project_aliases(&project, &before, &old_lock)? == before.aliases {
         return Ok(vec!["nothing to install".to_owned()]);
     }
@@ -328,18 +329,19 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
         .values()
         .map(|package| {
             let folder = project.path("").join(folder_from_project(&package.release));
-            (lower_case_name(&folder), folder)
+            (case_insensitive_key(&folder), folder)
         })
         .collect();
     // To some systems, `v1.0.0-RC.1` and `v1.0.0-rc.1` are one folder.
     let is_needed = |folder: &PathBuf| {
-        let needed = needed.get(&lower_case_name(folder));
+        let needed = needed.get(&case_insensitive_key(folder));
         needed.is_some_and(|needed| same_file::is_same_file(needed, folder).unwrap_or(true))
     };
-    let unneeded = project
-        .installed()
-        .into_iter()
-        .filter(|folder| !is_needed(folder));
+    let installed = match project.installed() {
+        Ok(installed) => installed,
+        Err(error) => return vec![format!("warning: cannot look for old packages in {error}")],
+    };
+    let unneeded = installed.into_iter().filter(|folder| !is_needed(folder));
     unneeded
         .map(|folder| match changes.remove(&folder) {
             Ok(()) => format!("removed {}", folder.display()),
@@ -348,8 +350,8 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
         .collect()
 }
 
-/// The owner and the name of the folder for a package.
-fn lower_case_name(folder: &Path) -> Vec<OsString> {
+/// The name of the folder for a package and then its owner.
+fn case_insensitive_key(folder: &Path) -> Vec<OsString> {
     let parts = folder.iter().rev().take(2);
     parts.map(|part| part.to_ascii_lowercase()).collect()
 }

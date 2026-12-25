@@ -20,8 +20,8 @@ pub fn is_valid(checksum: &str) -> bool {
 pub fn find(list: &str, file: &str) -> Option<String> {
     list.lines()
         .filter_map(|line| line.split_once(' '))
-        // A `*` marks a file that was read as it is.
-        .find(|(_, name)| name.trim_start_matches([' ', '*']).trim_end() == file)
+        // Behind the space is another one, or a `*` for a file that was read as it is.
+        .find(|(_, name)| name.strip_prefix([' ', '*']) == Some(file))
         .map(|(checksum, _)| checksum.to_ascii_lowercase())
         .filter(|checksum| is_valid(checksum))
 }

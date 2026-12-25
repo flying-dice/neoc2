@@ -39,8 +39,12 @@ struct World {
 impl World {
     fn new() -> Self {
         let github = GitHub::start();
+        let project = TempDir::new().unwrap();
+        // neoc would change that one.
+        let mut around = project.path().ancestors();
+        assert!(!around.any(|folder| folder.join("neoc.toml").exists()));
         Self {
-            project: TempDir::new().unwrap(),
+            project,
             url: github.url.clone(),
             github,
             before: BTreeMap::new(),
@@ -124,7 +128,17 @@ fn text(step: &Step) -> &str {
 #[given(regex = "^`(.+)` has (?:released|replaced) `(v[0-9.]+)` (?:with|by) the files:$")]
 fn has_released(world: &mut World, repository: String, tag: String, step: &Step) {
     let file = |row: &Vec<String>| (row[0].clone(), row[1].replace("<my system>", MY_SYSTEM));
-    let files: Vec<_> = rows(step).iter().map(file).collect();
+    let mut files: Vec<_> = rows(step).iter().map(file).collect();
+    // Every package has one, and a scenario says only what matters to it.
+    if files.iter().all(|(path, _)| path != "init.luau") {
+        files.push(("init.luau".to_owned(), "return nil".to_owned()));
+    }
+    world.github.release(&repository, &tag, &files);
+}
+
+#[given(regex = "^`(.+)` has released `(.+)` with only the file `(.+)`$")]
+fn has_released_only(world: &mut World, repository: String, tag: String, file: String) {
+    let files = [(file, String::new())];
     world.github.release(&repository, &tag, &files);
 }
 

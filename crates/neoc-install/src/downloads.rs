@@ -46,19 +46,9 @@ impl Downloads {
             .insert(release.clone(), keep_for_later(&archive)?);
         let manifest = manifest_of(release, &files)?;
         let checksum = files.checksum();
-        let types = files.text(system::TYPES);
-        let has_types = types
-            .map_err(|error| format!("{release}/{error}"))?
-            .is_some();
         let native = if manifest.systems.is_empty() {
             BTreeMap::new()
         } else {
-            if !has_types {
-                return Err(format!(
-                    "`{release}` has native modules, but no `{}` with their types",
-                    system::TYPES
-                ));
-            }
             self.native_checksums(release, &manifest.systems)?
         };
         Ok(Package {
@@ -150,12 +140,30 @@ fn unpack(release: &Release, archive: impl Read) -> Result<Files, Error> {
     Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
 }
 
+/// `Err` also if the files are not those of a package.
 fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
-    let text = files.text(manifest::FILE);
-    let text = text.map_err(|error| format!("{release}/{error}"))?;
+    let text = |path| {
+        let text = files.text(path);
+        text.map_err(|error| format!("{release}/{error}"))
+    };
+    if text("init.luau")?.or(text("init.lua")?).is_none() {
+        return Err(format!(
+            "`{release}` is not a package: it has no `init.luau`"
+        ));
+    }
     // Not `join`: this is no path of this system, and looks the same on all of them.
     let origin = format!("{release}/{}", manifest::FILE);
-    Manifest::parse(text.unwrap_or_default(), Path::new(&origin))
+    let manifest = Manifest::parse(
+        text(manifest::FILE)?.unwrap_or_default(),
+        Path::new(&origin),
+    )?;
+    if !manifest.systems.is_empty() && text(system::TYPES)?.is_none() {
+        return Err(format!(
+            "`{release}` has native modules, but no `{}` with their types",
+            system::TYPES
+        ));
+    }
+    Ok(manifest)
 }
 
 /// Writes a file that goes away with the result. It is not open, because a system has a limit for those.
