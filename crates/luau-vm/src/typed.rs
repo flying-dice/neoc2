@@ -15,6 +15,7 @@ use std::{
 
 use crate::{
     integer::{Kind, whole},
+    schedule::{Call, Finish, catch_panic},
     state::{Returned, State},
 };
 
@@ -42,10 +43,33 @@ pub trait Function<'call, Arguments, R> {
     fn call(&self, state: State<'call>) -> Returned<'call>;
 }
 
+/// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
+#[diagnostic::on_unimplemented(
+    message = "scripts cannot call `{Self}` as an async function",
+    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
+    note = "it can return `()`, `f64`, `String`, whole numbers of up to 64 bits, or a `Result` of one of these and an error \
+            with a `luau_vm::ErrorCode`",
+    note = "what it returns cannot borrow from its arguments"
+)]
+pub trait AsyncFunction<Arguments, R> {
+    /// As in the [`Value`] it returns.
+    const NEEDS_INTEGER_TYPES: bool;
+
+    /// Reads the arguments. The function itself runs when the call is polled for the first time.
+    fn start(&self, state: &State<'_>) -> Call;
+}
+
 /// A type that a function can take.
 pub trait Argument {
     /// The same type, borrowed for one call.
     type During<'call>;
+
+    /// The same type, for as long as an async function runs.
+    type Kept: 'static;
+
+    fn keep(argument: Self::During<'_>) -> Self::Kept;
+
+    fn lend(kept: &Self::Kept) -> Self::During<'_>;
 
     /// Raises an error in the script if it passed something else.
     fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;
@@ -116,14 +140,69 @@ macro_rules! function {
     };
 }
 
-function!(A 1);
-function!(A 1, B 2);
-function!(A 1, B 2, C 3);
-function!(A 1, B 2, C 3, D 4);
-function!(A 1, B 2, C 3, D 4, E 5);
-function!(A 1, B 2, C 3, D 4, E 5, G 6);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
+impl<F, R> AsyncFunction<(), R> for F
+where
+    F: AsyncFn() -> R + Copy + 'static,
+    R: for<'call> Outcome<During<'call> = R> + 'static,
+{
+    const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+    fn start(&self, _: &State<'_>) -> Call {
+        let function = *self;
+        finish_later(async move { function().await })
+    }
+}
+
+macro_rules! async_function {
+    ($($Argument:ident $index:literal),*) => {
+        impl<F, R, $($Argument),*> AsyncFunction<($($Argument,)*), R> for F
+        where
+            // As for the other functions.
+            F: AsyncFn($($Argument),*) -> R + for<'call> AsyncFn($($Argument::During<'call>),*) -> R + Copy + 'static,
+            $($Argument: Argument,)*
+            R: for<'call> Outcome<During<'call> = R> + 'static,
+        {
+            const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+            #[allow(non_snake_case)]
+            fn start(&self, state: &State<'_>) -> Call {
+                let function = *self;
+                $(let $Argument = $Argument::keep($Argument::read(state, $index));)*
+                finish_later(async move { function($($Argument::lend(&$Argument)),*).await })
+            }
+        }
+    };
+}
+
+fn finish_later<R>(call: impl Future<Output = R> + 'static) -> Call
+where
+    R: for<'call> Outcome<During<'call> = R> + 'static,
+{
+    Box::pin(async move {
+        let result = catch_panic(call).await;
+        let finish: Finish = Box::new(move |state| match result {
+            Ok(outcome) => return_or_raise::<R>(state, || outcome),
+            Err(panic) => raise_panic(&state, panic),
+        });
+        finish
+    })
+}
+
+macro_rules! functions {
+    ($($Argument:ident $index:literal),*) => {
+        function!($($Argument $index),*);
+        async_function!($($Argument $index),*);
+    };
+}
+
+functions!(A 1);
+functions!(A 1, B 2);
+functions!(A 1, B 2, C 3);
+functions!(A 1, B 2, C 3, D 4);
+functions!(A 1, B 2, C 3, D 4, E 5);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
 
 #[inline]
 fn return_or_raise<'call, R: Outcome>(
@@ -153,8 +232,24 @@ fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
     state.raise(&message)
 }
 
+/// For what is copied, so it does not matter how long something is borrowed.
+macro_rules! copied {
+    ($Type:ident) => {
+        type During<'call> = $Type;
+        type Kept = $Type;
+
+        fn keep(argument: $Type) -> $Type {
+            argument
+        }
+
+        fn lend(kept: &$Type) -> $Type {
+            *kept
+        }
+    };
+}
+
 impl Argument for f64 {
-    type During<'call> = f64;
+    copied!(f64);
 
     #[inline]
     fn read(state: &State<'_>, argument: c_int) -> f64 {
@@ -164,6 +259,15 @@ impl Argument for f64 {
 
 impl Argument for &str {
     type During<'call> = &'call str;
+    type Kept = String;
+
+    fn keep(argument: &str) -> String {
+        argument.to_owned()
+    }
+
+    fn lend(kept: &String) -> &str {
+        kept
+    }
 
     #[inline]
     fn read<'call>(state: &State<'call>, argument: c_int) -> &'call str {
@@ -218,7 +322,7 @@ fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! 
 macro_rules! whole_number {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {
@@ -248,7 +352,7 @@ whole_number!(i8 i16 i32 u8 u16 u32);
 macro_rules! integer {
     ($($Number:ident $kind:expr),*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {
@@ -297,7 +401,7 @@ const LARGEST_EXACT: i128 = 1 << 53;
 macro_rules! position {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn read(state: &State<'_>, argument: c_int) -> $Number {

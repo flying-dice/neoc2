@@ -9,8 +9,12 @@ use luau_sys::*;
 use crate::{
     integer::add_types,
     require::{Files, Module, Navigator, push_require},
-    state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
-    typed::Function,
+    state::{
+        NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
+        set_function, text_at,
+    },
+    tasks::{self, Tasks},
+    typed::{AsyncFunction, Function},
 };
 
 /// One Luau VM, for one thread.
@@ -19,6 +23,8 @@ pub struct Vm {
     /// From a `Box`, or null. `require` uses it for as long as the VM is open. Not a `Box` here, because
     /// moving the VM would move that too, and Rust then takes the pointer that Luau has as no longer valid.
     navigator: *mut Navigator,
+    /// From a `Box`, for the same reason. The functions that wait use it.
+    tasks: *mut Tasks,
 }
 
 /// Why something could not be done in the VM.
@@ -61,11 +67,13 @@ impl Vm {
         let vm = Self {
             main: l,
             navigator: ptr::null_mut(),
+            tasks: Box::into_raw(Box::new(Tasks::new())),
         };
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
             protect(l, |l| {
                 luaL_openlibs(l);
+                tasks::install(l, vm.tasks);
                 luaL_sandbox(l);
             })?;
         }
@@ -130,11 +138,53 @@ impl Vm {
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
         if <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES {
-            // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
-            // call, on a stack with nothing else on it.
-            unsafe { protect(self.main, |l| add_types(l))? };
+            self.add_integer_types()?;
         }
         self.register(name, move |state| function.call(state))
+    }
+
+    fn add_integer_types(&mut self) -> Result<(), Error> {
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `l` is running a protected
+        // call, on a stack with nothing else on it.
+        unsafe { protect(self.main, |l| add_types(l)) }
+    }
+
+    /// Like [`offer`](Self::offer), for an `async` function. The coroutine that calls it waits until it has finished, and
+    /// the others go on.
+    ///
+    /// ```
+    /// # use std::time::Duration;
+    /// async fn brew(minutes: f64, what: &str) -> String {
+    ///     tokio::time::sleep(Duration::from_millis(minutes as u64)).await;
+    ///     format!("{what} is ready")
+    /// }
+    ///
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// vm.offer_async(c"brew", brew)?;
+    /// vm.run(c"=example", br#"assert(brew(3, "tea") == "tea is ready")"#)?;
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    ///
+    /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
+    /// must not block that thread: `tokio::task::spawn_blocking` is for what does. It gets a text as a copy, and what it returns
+    /// cannot borrow from that.
+    ///
+    /// A script always waits for it, also if it has nothing to wait for itself. If the script ends or closes the coroutine
+    /// before that, the future is dropped.
+    pub fn offer_async<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
+    where
+        F: AsyncFunction<Arguments, R> + 'static,
+    {
+        if F::NEEDS_INTEGER_TYPES {
+            self.add_integer_types()?;
+        }
+        // SAFETY: `async_c_function` makes one that is sound to call from any script.
+        unsafe {
+            self.set_global_function(
+                name,
+                async_c_function(move |state: &State<'_>| function.start(state)),
+            )
+        }
     }
 
     /// Gives every script that runs from now on a global function that reads its arguments itself.
@@ -165,7 +215,7 @@ impl Vm {
     unsafe fn set_global_function(
         &mut self,
         name: &CStr,
-        function: lua_CFunction,
+        function: NativeFunction,
     ) -> Result<(), Error> {
         // SAFETY: as above. `l` is running a protected call, and has room for two values.
         unsafe { self.change_globals(|l| set_function(l, LUA_GLOBALSINDEX, name, function)) }
@@ -211,7 +261,13 @@ impl Vm {
         }
     }
 
-    /// Runs a script with globals and modules of its own.
+    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
+    ///
+    /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
+    /// still waits then is closed, as by `coroutine.close`.
+    ///
+    /// A script cannot wait if this runs inside `async` code. Such a program calls this with `tokio::task::spawn_blocking`, or on a thread
+    /// of its own.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
@@ -222,9 +278,10 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
-        let mut result = Ok(());
-        // SAFETY: the VM is open, and `&mut self` means it is idle. The stack of `main` keeps
-        // `script` alive, which is new, and runs `run_or_raise` in a protected call.
+        let mut script = ptr::null_mut();
+        let mut pin = 0;
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `pin` keeps the script alive, which is new. `protect` gets an
+        // idle state each time.
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
@@ -232,23 +289,27 @@ impl Vm {
                     luarequire_clearcache(main);
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
-                let script = lua_newthread(main);
-                result = protect(script, |script| run_or_raise(script, name, source));
+                script = lua_newthread(main);
+                pin = lua_ref(main, -1);
             })?;
+            let result = load_script(self.main, script, name, source)
+                .and_then(|()| tasks::run(self.main, script));
+            lua_unref(self.main, pin);
+            result
         }
-        result
     }
 }
 
 impl Drop for Vm {
     fn drop(&mut self) {
         // SAFETY: the VM is open, and nobody can use it after this. Then nobody can use the
-        // navigator either, which came from a `Box`.
+        // navigator and the tasks either, which came from a `Box`.
         unsafe {
             lua_close(self.main);
             if !self.navigator.is_null() {
                 drop(Box::from_raw(self.navigator));
             }
+            drop(Box::from_raw(self.tasks));
         }
     }
 }
@@ -256,8 +317,8 @@ impl Drop for Vm {
 /// A Rust function with the name that scripts know it by, for a [`Module`].
 pub struct Offer {
     pub(crate) name: &'static CStr,
-    /// From [`c_function`], so any script may call it.
-    pub(crate) function: lua_CFunction,
+    /// Any script may call it.
+    pub(crate) function: NativeFunction,
     pub(crate) needs_integer_types: bool,
     /// A function can only capture values without a size, but even such a value can be for this thread only.
     this_thread: PhantomData<*const ()>,
@@ -276,16 +337,44 @@ impl Offer {
             this_thread: PhantomData,
         }
     }
+
+    /// Takes the functions that [`Vm::offer_async`] takes.
+    pub fn new_async<F, Arguments, R>(name: &'static CStr, function: F) -> Self
+    where
+        F: AsyncFunction<Arguments, R> + 'static,
+    {
+        Self {
+            name,
+            function: async_c_function(move |state: &State<'_>| function.start(state)),
+            needs_integer_types: F::NEEDS_INTEGER_TYPES,
+            this_thread: PhantomData,
+        }
+    }
+
+    /// For a function that any script may call, and that returns no integer.
+    pub(crate) fn native(name: &'static CStr, function: NativeFunction) -> Self {
+        Self {
+            name,
+            function,
+            needs_integer_types: false,
+            this_thread: PhantomData,
+        }
+    }
 }
 
-/// Runs `body` in a call where Luau catches the errors of `l`, so that none can escape.
+/// Runs `body` with an empty stack, in a call where Luau catches the errors of `l`, so that none can escape.
 ///
 /// # Safety
 /// `l` must be alive, and not running anything.
-unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> Result<(), Error> {
+pub(crate) unsafe fn protect<F: FnMut(*mut lua_State)>(
+    l: *mut lua_State,
+    mut body: F,
+) -> Result<(), Error> {
     unsafe extern "C-unwind" fn run_body<F: FnMut(*mut lua_State)>(l: *mut lua_State) -> c_int {
         // SAFETY: this is the `body` below, which is not used until this call ends.
         let body = unsafe { &mut *lua_touserdata(l, 1).cast::<F>() };
+        // SAFETY: `l` is running this call. The body gets an empty stack.
+        unsafe { lua_settop(l, 0) };
         abort_on_panic(|| body(l));
         0
     }
@@ -305,19 +394,29 @@ unsafe fn protect<F: FnMut(*mut lua_State)>(l: *mut lua_State, mut body: F) -> R
     }
 }
 
-/// Raises what goes wrong as a text, which a script's own `__tostring` may make.
+/// Leaves the script on top of its state as a function.
 ///
 /// # Safety
-/// `l` must be a new script state that is running a protected call.
-unsafe fn run_or_raise(l: *mut lua_State, name: &CStr, source: &[u8]) {
-    // SAFETY: `l` is running a protected call, and has room for the few values pushed here.
+/// `main` must be the idle main state of the VM, and `script` a new one.
+unsafe fn load_script(
+    main: *mut lua_State,
+    script: *mut lua_State,
+    name: &CStr,
+    source: &[u8],
+) -> Result<(), Error> {
+    // SAFETY: as above, and each has room for the few values pushed here. The function waits on `main` because a protected call
+    // leaves nothing on its own state.
     unsafe {
-        luaL_sandboxthread(l);
-        if !load_source(l, name, source) || lua_pcall(l, 0, 0, 0) != LUA_OK {
-            luaL_tolstring(l, -1, ptr::null_mut());
-            lua_error(l);
-        }
+        protect(script, |l| {
+            luaL_sandboxthread(l);
+            if !load_source(l, name, source) {
+                lua_error(l);
+            }
+            lua_xmove(l, main, 1);
+        })?;
+        lua_xmove(main, script, 1);
     }
+    Ok(())
 }
 
 /// Leaves the script on top as a function, or returns `false` and leaves what is wrong with it.

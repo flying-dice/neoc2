@@ -1,0 +1,497 @@
+//! Waiting, where the features do not show it from outside.
+
+use std::{
+    cell::{Cell, RefCell},
+    future::pending,
+    io,
+    path::{Path, PathBuf},
+    ptr,
+    time::{Duration, Instant},
+};
+
+use luau_sys::lua_newstate;
+use tokio::time::sleep;
+
+use crate::{
+    Coded, Error, Files, Module, Vm, task_functions,
+    tests::{ALLOCATIONS_LEFT, allocate},
+};
+
+thread_local! {
+    static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static RUNNING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts the calls that are running, or were not dropped.
+struct Running;
+
+impl Running {
+    fn new() -> Self {
+        RUNNING.set(RUNNING.get() + 1);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.set(RUNNING.get() - 1);
+    }
+}
+
+async fn echo(milliseconds: f64, text: &str) -> String {
+    let _running = Running::new();
+    sleep(Duration::from_secs_f64(milliseconds / 1000.0)).await;
+    text.to_owned()
+}
+
+async fn never() {
+    let _running = Running::new();
+    pending().await
+}
+
+async fn fail(text: &str) -> Result<f64, Coded> {
+    tokio::task::yield_now().await;
+    Err(Coded::new(&io::Error::other(text), "bad_day"))
+}
+
+async fn panics() {
+    tokio::task::yield_now().await;
+    panic!("a bug")
+}
+
+const MODULES: &[Module] = &[Module {
+    name: c"@neoc/task",
+    functions: task_functions,
+    modules: &[],
+}];
+
+/// One file, which waits.
+struct OneFile;
+
+impl Files for OneFile {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/shop").join(name))
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
+    }
+
+    fn real_path(&self, file: &Path) -> Option<PathBuf> {
+        (file == Path::new("/shop/waits.luau")).then(|| file.to_owned())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path == Path::new("/shop")
+    }
+
+    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Ok(b"require('@neoc/task').wait() note('went on') return 1".into())
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
+fn vm() -> Vm {
+    with_functions(Vm::new().unwrap())
+}
+
+fn with_functions(mut vm: Vm) -> Vm {
+    vm.add_require(OneFile, MODULES).unwrap();
+    vm.offer(c"note", |text: &str| {
+        NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
+    })
+    .unwrap();
+    vm.offer(c"running", || RUNNING.get()).unwrap();
+    vm.offer_async(c"echo", echo).unwrap();
+    vm.offer_async(c"never", never).unwrap();
+    vm.offer_async(c"fail", fail).unwrap();
+    vm.offer_async(c"panics", panics).unwrap();
+    vm.offer_async(c"next", async |count: u64| count + 1)
+        .unwrap();
+    vm
+}
+
+/// The notes of the script, one after the other, and how it ended.
+fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
+    NOTES.take();
+    let source = format!("local task = require('@neoc/task') {source}");
+    let result = vm.run(c"@main.luau", source.as_bytes());
+    assert_eq!(RUNNING.get(), 0, "a call was left");
+    (NOTES.take().join(" "), result)
+}
+
+/// The same for a script that must not fail.
+fn notes(source: &str) -> String {
+    let (notes, result) = run_in(&mut vm(), source);
+    result.unwrap();
+    notes
+}
+
+fn failure(source: &str) -> (String, String) {
+    let (notes, result) = run_in(&mut vm(), source);
+    (notes, result.unwrap_err())
+}
+
+#[test]
+fn tasks_run_in_the_order_of_lute() {
+    let source = "
+        local function say(...) note(table.concat({ ... }, '-')) end
+        task.delay(0.6, say, 'late')
+        task.delay(0.5, say, 'soon', '1')
+        task.delay(0.5, say, 'soon', '2')
+        task.spawn(function() say('spawned') task.wait() say('waited') end)
+        task.defer(say, 'deferred')
+        task.defer(function() say('a1') task.deferSelf() say('a2') end)
+        task.defer(function() say('b1') task.deferSelf() say('b2') end)
+        say('main')";
+    assert_eq!(
+        notes(source),
+        "spawned main deferred a1 b1 waited a2 b2 soon-1 soon-2 late"
+    );
+}
+
+#[test]
+fn everything_waits_at_the_same_time() {
+    let start = Instant::now();
+    let source = "
+        for i = 1, 100 do task.spawn(function() note(echo(100, 'x')) end) end
+        for i = 1, 100 do task.spawn(function() assert(task.wait(0.1) >= 0.1) end) end";
+    assert_eq!(notes(source).len(), 199);
+    let time = start.elapsed();
+    assert!((100..2000).contains(&time.as_millis()), "{time:?}");
+}
+
+#[test]
+fn arguments_arrive_with_their_nils() {
+    let source = "
+        local function count(...) note(select('#', ...) .. tostring((select(2, ...)))) end
+        task.defer(count, 1, nil, nil)
+        task.delay(0, count, nil, 2)
+        task.spawn(count, nil, nil)
+        local waits = task.spawn(function(...) count(coroutine.yield()) end)
+        task.defer(waits, nil, 'x', nil)";
+    assert_eq!(notes(source), "2nil 3nil 3x 22");
+}
+
+#[test]
+fn an_async_function_returns_and_raises_as_any_other() {
+    let source = "
+        note(echo(0, 'tea'))
+        note(tostring(next(9007199254740992)))
+        local ok, error = pcall(fail, 'rain')
+        note(error.code .. ':' .. error.message .. ':' .. tostring(error))
+        note(select(2, pcall(panics)))
+        note(select(2, pcall(echo, 1)))
+        note(select(2, pcall(next, -1)))";
+    assert_eq!(
+        notes(source),
+        "tea 9007199254740993 bad_day:rain:rain panics: a bug missing argument #2 to 'echo' (string expected) invalid argument #1 to 'next' (whole number from 0 to 18446744073709551615 expected)"
+    );
+}
+
+#[test]
+fn closing_a_coroutine_drops_what_it_waits_for() {
+    let start = Instant::now();
+    let source = "
+        for _, start in { never, function() task.wait(60) end, function() error('it ran') end } do
+            local waiting = if start == never or _ == 2 then task.spawn(start) else task.delay(60, start, 1)
+            coroutine.finally(waiting, function(how) note(how) end)
+            task.wait()
+            note(running())
+            assert(coroutine.close(waiting))
+            assert(coroutine.status(waiting) == 'dead')
+            task.wait()
+            note(running())
+        end";
+    assert_eq!(notes(source), "1 cancelled 0 0 cancelled 0 0 cancelled 0");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_script_that_fails_leaves_nothing() {
+    let waiting = "
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function(how)
+                note(how)
+                note(select(2, pcall(task.wait)))
+                task.defer(note, 'never')
+            end)
+            never()
+        end)
+        task.delay(60, note, 'never')
+        ";
+    let expected = "cancelled cannot wait here: a metamethod, or a function that Luau's library calls, must return at once";
+    let mut vm = vm();
+    for (end, error) in [
+        ("error('over')", "main.luau:11: over"),
+        ("task.wait() error('over')", "main.luau:11: over"),
+        ("task.spawn(error, 'in a task') never()", "in a task"),
+        ("task.defer(error, 'in a task') never()", "in a task"),
+        ("task.defer(fail, 'rain') never()", "rain"),
+        (
+            "task.wait() error(setmetatable({}, { __tostring = function() return 'own' end }))",
+            "own",
+        ),
+        (
+            "task.wait() error(setmetatable({}, { __tostring = function() error('bad') end }))",
+            "main.luau:11: bad",
+        ),
+    ] {
+        let (notes, result) = run_in(&mut vm, &format!("{waiting}{end}"));
+        assert_eq!(
+            (notes.as_str(), result.unwrap_err().as_str()),
+            (expected, error)
+        );
+        // The next script finds nothing of it.
+        assert_eq!(run_in(&mut vm, "note(running())"), ("0".into(), Ok(())));
+    }
+}
+
+#[test]
+fn the_first_error_is_the_one_to_show() {
+    let source =
+        "task.spawn(error, 'first') task.spawn(error, 'second') note('went on') error('third')";
+    assert_eq!(failure(source), ("went on".into(), "first".into()));
+}
+
+#[test]
+fn what_a_coroutine_leaves_for_its_end_runs() {
+    let source = "
+        local function finally(name)
+            coroutine.finally(coroutine.running(), function(how)
+                task.wait(0.01)
+                note(name .. '-' .. how .. '-' .. echo(1, 'waited'))
+            end)
+        end
+        task.spawn(function() finally('task') task.wait() end)
+        finally('main')
+        note('open')";
+    assert_eq!(
+        notes(source),
+        "open main-finished-waited task-finished-waited"
+    );
+    let source = "
+        coroutine.finally(coroutine.running(), function(how, why) note(how .. ':' .. why) end)
+        task.wait()
+        error('no')";
+    assert_eq!(
+        failure(source),
+        ("error:main.luau:4: no".into(), "main.luau:4: no".into())
+    );
+}
+
+#[test]
+fn a_script_that_waits_for_nothing_is_an_error() {
+    let never_happens = "the script waits for something that never happens";
+    assert_eq!(failure("coroutine.yield()").1, never_happens);
+    let source = "local main = coroutine.running() task.delay(0.01, task.resume, main) coroutine.yield() note('on')";
+    assert_eq!(notes(source), "on");
+}
+
+#[test]
+fn something_else_can_resume_a_coroutine_that_waits() {
+    for resume in ["task.spawn", "task.resume", "coroutine.resume"] {
+        let source = format!(
+            "local waits = task.spawn(function() note(if task.wait(60) < 60 then 'early' else 'late') task.wait() note('end') end)
+            {resume}(waits, 'x')
+            local calls = task.spawn(function() note(select(2, pcall(never))) task.wait() note('end') end)
+            {resume}(calls, 'x')"
+        );
+        assert_eq!(
+            notes(&source),
+            "early something else resumed this coroutine while it waited for 'never' end end"
+        );
+    }
+    // Neither has its turn a second time.
+    let source = "
+        for _, start in { task.defer, function(f) return task.delay(0.01, f) end } do
+            task.spawn(start(function() note('once') coroutine.yield() note('twice') end))
+        end";
+    assert_eq!(notes(source), "once once");
+}
+
+#[test]
+fn what_cannot_be_scheduled_is_an_error() {
+    let source = "
+        local function why(...) note((string.gsub(select(2, pcall(...)), '^main.luau:%d+: ', ''))) end
+        local dead = task.spawn(function() end)
+        local waits = task.spawn(function() task.wait(0.01) end)
+        why(task.defer, dead)
+        why(task.spawn, dead)
+        why(task.spawn, coroutine.running())
+        why(task.delay, 0, waits)
+        why(task.spawn)
+        why(task.resume, print)
+        why(task.delay, 'soon', print)
+        why(task.deferSelf, 1)
+        why(table.sort, { 2, 1 }, function() task.wait() end)
+        why(function() return setmetatable({}, { __index = never }).x end)";
+    let waits_here = "cannot wait here: a metamethod, or a function that Luau's library calls, must return at once";
+    let expected = [
+        "cannot resume dead coroutine",
+        "cannot resume a coroutine that is not suspended",
+        "cannot resume a coroutine that is not suspended",
+        "this coroutine is already waiting or deferred",
+        "missing argument #1 to 'spawn' (function or thread expected)",
+        "invalid argument #1 to 'resume' (thread expected, got function)",
+        "invalid argument #1 to 'delay' (number expected, got string)",
+        "task.deferSelf does not take any arguments",
+        waits_here,
+        waits_here,
+    ];
+    assert_eq!(notes(source), expected.join(" "));
+}
+
+#[test]
+fn odd_times_are_no_time_or_a_very_long_one() {
+    let source = "
+        for _, time in { -1, 0/0, -math.huge } do assert(task.wait(time) < 10) end
+        local waits = task.spawn(function() task.wait(math.huge) end)
+        task.wait(0.01)
+        note(coroutine.status(waits))
+        coroutine.close(waits)";
+    assert_eq!(notes(source), "suspended");
+}
+
+#[test]
+fn a_module_that_waits_does_not_go_on() {
+    let source = "note(select(2, pcall(require, './waits')))";
+    assert!(notes(source).ends_with("module can not yield"));
+}
+
+#[test]
+fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
+    let source = "local function again() task.spawn(again) end again()";
+    assert!(failure(source).1.contains("stack overflow"));
+}
+
+#[test]
+fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
+    let source = "
+        coroutine.finally(coroutine.running(), function() coroutine.yield() end)
+        error('lost')";
+    assert_eq!(failure(source).1, "main.luau:3: lost");
+    let source = "
+        local cleans_up
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() cleans_up = coroutine.running() task.wait(60) end)
+            error('lost')
+        end)
+        coroutine.close(cleans_up)
+        note('closed')";
+    assert_eq!(
+        failure(source),
+        ("closed".into(), "main.luau:5: lost".into())
+    );
+}
+
+#[test]
+fn a_coroutine_that_something_else_resumed_can_go_on_and_wait() {
+    let start = Instant::now();
+    let source = "
+        local function work() note('ran') task.wait() note('end') end
+        assert(coroutine.resume(task.delay(60, work)))
+        assert(coroutine.resume(task.defer(work)))
+        local asks = task.spawn(function() task.deferSelf() coroutine.yield() note('never') end)
+        coroutine.resume(asks)
+        -- This one has ended, so its time holds up nothing.
+        coroutine.resume(task.delay(60, note, 'x'), 'ended')";
+    assert_eq!(notes(source), "ran ran ended end end");
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn what_a_task_yields_goes_nowhere() {
+    let source = "
+        local many = table.create(7900, 1)
+        local asks = task.spawn(function() note(tostring(select('#', coroutine.yield(table.unpack(many))))) end)
+        task.defer(asks, table.unpack(many))";
+    assert_eq!(notes(source), "7900");
+}
+
+#[test]
+fn the_errors_of_close_say_where() {
+    let source = "
+        note(select(2, pcall(function() coroutine.close(coroutine.running()) end)))
+        note(select(2, pcall(function() coroutine.close(5) end)))";
+    assert_eq!(
+        notes(source),
+        "main.luau:2: cannot close running coroutine main.luau:3: invalid argument #1 to 'close' (thread expected, got number)"
+    );
+}
+
+/// The main coroutine only yields, so it is not in the schedule.
+#[test]
+fn a_script_that_another_task_ends_does_what_it_left_for_its_end() {
+    let source = "
+        coroutine.finally(coroutine.running(), note)
+        task.delay(0.01, error, 'no')
+        coroutine.yield()";
+    assert_eq!(failure(source), ("cancelled".into(), "no".into()));
+}
+
+#[test]
+fn a_vm_inside_async_code_says_that_it_cannot_wait() {
+    async fn inner() -> f64 {
+        let error = vm().run(c"=inner", b"echo(1, 'x')").unwrap_err();
+        assert!(error.contains("inside async code"), "{error}");
+        1.0
+    }
+    let mut vm = vm();
+    vm.offer_async(c"inner", inner).unwrap();
+    assert_eq!(run_in(&mut vm, "assert(inner() == 1)").1, Ok(()));
+}
+
+#[test]
+fn what_runs_at_the_end_changes_nothing_for_the_next_script() {
+    let mut vm = vm();
+    let ends = [
+        "error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'no' end }))",
+        "local waiting = task.delay(60, note)
+        coroutine.finally(waiting, function() setfenv(0, {}) end)
+        error('no')",
+        "local waiting = task.delay(60, note)
+        coroutine.finally(waiting, function() task.spawn(error, 'stale') task.spawn(error, 'stale') end)
+        error('no')",
+    ];
+    for end in ends {
+        run_in(&mut vm, end).1.unwrap_err();
+        assert_eq!(run_in(&mut vm, "note('next')"), ("next".to_owned(), Ok(())));
+    }
+}
+
+/// Valgrind sees what leaks, and what is used after it was freed.
+#[test]
+fn running_out_of_memory_leaves_the_vm_in_order() {
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
+    let mut vm = with_functions(vm.unwrap());
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
+    let mut refused = 0;
+    for allocations in 0..60 {
+        let source = format!(
+            "local text = string.rep('x', 2000)
+            local function start(n)
+                coroutine.finally(task.delay(60, print, n), function() end)
+                task.spawn(function(...) task.wait() never(...) end, text .. n)
+                task.defer(function(...) echo(1, ...) end, text .. n, nil)
+                task.wait()
+            end
+            start(1)
+            refuse_after({allocations})
+            for n = 2, 50 do start(n) end
+            error('over')"
+        );
+        let error = run_in(&mut vm, &source).1.unwrap_err();
+        ALLOCATIONS_LEFT.set(None);
+        refused += u32::from(error == "not enough memory");
+        run_in(&mut vm, "task.wait() note(echo(0, 'x'))").1.unwrap();
+    }
+    assert!(refused > 40, "{refused}");
+}

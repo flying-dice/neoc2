@@ -11,7 +11,11 @@ use std::{
 
 use luau_sys::*;
 
-use crate::integer::{Integer, Kind};
+use crate::{
+    integer::{Integer, Kind},
+    schedule::{Call, Finish},
+    tasks::{finish_wait_for_call, wait_for_call},
+};
 
 /// One call from a script to a Rust function.
 ///
@@ -267,13 +271,41 @@ fn check_index(argument: c_int) {
     );
 }
 
+/// What Luau calls for a function, and when the coroutine is resumed in which that yielded.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeFunction {
+    pub call: lua_CFunction,
+    pub resume: Option<lua_Continuation>,
+}
+
 /// Makes a Rust function one that Luau can call. It must be set with [`set_function`].
 ///
 /// It cannot capture anything, so that a call to it goes straight to its code.
-pub(crate) fn c_function<F>(function: F) -> lua_CFunction
+pub(crate) fn c_function<F>(function: F) -> NativeFunction
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
+    forget_function(function);
+    NativeFunction {
+        call: call::<F>,
+        resume: None,
+    }
+}
+
+/// Like [`c_function`], for one that only starts what the script then waits for.
+pub(crate) fn async_c_function<F>(function: F) -> NativeFunction
+where
+    F: Fn(&State<'_>) -> Call + 'static,
+{
+    forget_function(function);
+    NativeFunction {
+        call: start::<F>,
+        resume: Some(finish_wait_for_call),
+    }
+}
+
+/// [`forgotten`] finds the function again.
+fn forget_function<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,
@@ -284,9 +316,14 @@ where
             "what a registered function captures would never be dropped"
         );
     };
-    // `call` finds its `F` forgotten here.
     mem::forget(function);
-    call::<F>
+}
+
+/// # Safety
+/// `F` must have no size, and a value of it must have been forgotten.
+unsafe fn forgotten<F: 'static>() -> &'static F {
+    // SAFETY: the forgotten value has no size, so it is at every aligned address.
+    unsafe { NonNull::<F>::dangling().as_ref() }
 }
 
 /// Sets a function in a table. The function keeps its name as its first upvalue, for
@@ -301,13 +338,13 @@ pub(crate) unsafe fn set_function(
     l: *mut lua_State,
     table: c_int,
     name: &CStr,
-    function: lua_CFunction,
+    function: NativeFunction,
 ) {
     // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
     // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
     unsafe {
         lua_pushstring(l, name.as_ptr());
-        lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
+        lua_pushcclosurek(l, Some(function.call), name.as_ptr(), 1, function.resume);
         lua_setfield(l, table, name.as_ptr());
     }
 }
@@ -318,11 +355,31 @@ pub(crate) unsafe fn set_function(
 /// `F` must have no size, and a value of it must have been forgotten.
 unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
 where
-    F: for<'call> Fn(State<'call>) -> Returned<'call>,
+    F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
-    // SAFETY: the forgotten value has no size, so it is at every aligned address.
-    let function = unsafe { NonNull::<F>::dangling().as_ref() };
+    // SAFETY: as above.
+    let function = unsafe { forgotten::<F>() };
     abort_on_panic(|| function(State(l, PhantomData)).0)
+}
+
+/// What Luau calls for an async `F`.
+///
+/// # Safety
+/// As for [`call`].
+unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut lua_State) -> c_int {
+    // SAFETY: as above, and `l` is running this call.
+    unsafe {
+        let call = abort_on_panic(|| forgotten::<F>()(&State(l, PhantomData)));
+        wait_for_call(l, call)
+    }
+}
+
+/// Runs what is left to do when the call of an async function has finished.
+///
+/// # Safety
+/// `l` must be running a call, with an empty stack.
+pub(crate) unsafe fn finish_call(l: *mut lua_State, finish: Finish) -> c_int {
+    abort_on_panic(|| finish(State(l, PhantomData)).0)
 }
 
 /// Runs Rust that Luau called. A Luau error may unwind from it into Luau, but a panic must not.

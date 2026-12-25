@@ -15,7 +15,9 @@ compile_error!(
 mod coded;
 mod integer;
 mod require;
+mod schedule;
 mod state;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod typed;
@@ -24,5 +26,6 @@ mod vm;
 pub use coded::Coded;
 pub use require::{Files, Module};
 pub use state::{Returned, State, flush_output};
+pub use tasks::task_functions;
 pub use typed::ErrorCode;
 pub use vm::{Error, Offer, Vm};

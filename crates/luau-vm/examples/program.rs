@@ -1,7 +1,7 @@
 //! A program with functions for scripts: `program low-level|ordinary FILE...` runs the files, one
 //! after the other in one VM.
 
-use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
+use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread, time::Duration};
 
 use luau_vm::{ErrorCode, Vm};
 
@@ -40,7 +40,16 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
     // Beyond 2^53, so a script that calls it gets an error.
-    vm.offer(c"last_position", || usize::MAX)
+    vm.offer(c"last_position", || usize::MAX)?;
+    vm.offer_async(c"fetch", fetch)
+}
+
+async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError> {
+    tokio::time::sleep(Duration::from_millis(milliseconds.into())).await;
+    if name == "figs" {
+        return Err(LoadError(name.to_owned()));
+    }
+    Ok(format!("fresh {name}"))
 }
 
 fn copies(text: &str, count: u32) -> String {
