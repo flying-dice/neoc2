@@ -223,34 +223,30 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies what is in the file, and who may use it. Replaces a file that is there. A file copied onto itself stays as
-/// it is, whatever names it has.
+/// Copies what is in the file. A new file can be used by whoever may use the source. A file that is there is replaced in
+/// place, as `cp` does it: it keeps its owner, who may use it, and its other names. Unlike this, Lute then gives it the
+/// permissions of the source. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
 }
 
 /// Not with `fs::copy`, which empties the target before anyone can see that it is the source. As libuv, which Lute has it
-/// from, this compares the open files first. It is stricter than libuv about what it copies, and about who can open the
-/// target meanwhile.
-///
-/// As with libuv and `cp`, a target that is there stays the same file, with its owner and all its names. So whoever has
-/// opened it before can read what comes into it.
+/// from, this compares the open files first.
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    let mut source = open_without_waiting(source)?;
+    let mut source = open_copy_source(source)?;
     let about_source = source.metadata()?;
     if !about_source.is_file() {
         let problem = "the source is not a regular file";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
-    let permissions = about_source.permissions();
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
     // From the start, or others could open a new file before it has the permissions of the source.
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(permissions.mode());
+        options.mode(about_source.permissions().mode());
     }
     let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut target = match options.open(target) {
@@ -262,37 +258,20 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     if Handle::from_file(target.try_clone()?)? == source_identity {
         return Ok(());
     }
-    // A pipe or a device can be neither emptied nor given to someone else.
-    let about_target = target.metadata()?;
-    if about_target.is_file() {
-        // First what can fail, while the target still has its contents. Until these are gone, nobody new may read them.
-        target.set_permissions(shared_permissions(&about_target, &permissions))?;
+    // A pipe or a device cannot be emptied.
+    if target.metadata()?.is_file() {
         target.set_len(0)?;
-        target.set_permissions(permissions)?;
     }
     io::copy(&mut source, &mut target).map(|_| ())
 }
 
-/// Even a pipe that nobody writes to.
-fn open_without_waiting(path: &Path) -> io::Result<File> {
+/// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at. Other systems have
+/// no pipes among their files.
+fn open_copy_source(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
     options.read(true).open(path)
-}
-
-/// What both the file and these permissions allow.
-#[cfg(unix)]
-fn shared_permissions(file: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::Permissions::from_mode(file.permissions().mode() & permissions.mode())
-}
-
-/// These only say whether the file can be written.
-#[cfg(not(unix))]
-fn shared_permissions(_: &fs::Metadata, permissions: &fs::Permissions) -> fs::Permissions {
-    permissions.clone()
 }
 
 /// Without opening what is there, which could wait.
