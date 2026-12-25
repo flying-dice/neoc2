@@ -3,7 +3,7 @@
 use std::{
     cell::Cell,
     collections::{BTreeMap, HashMap},
-    ffi::{CString, c_int, c_void},
+    ffi::{CString, c_int},
     fmt, io,
     marker::PhantomData,
     panic::panic_any,
