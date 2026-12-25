@@ -21,6 +21,8 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
+const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
+
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
 /// name, the later one replaces and refuses functions of the earlier one.
 pub const CHANGES_IN_STD: Module = Module {
@@ -53,7 +55,7 @@ pub const CHANGES_IN_STD: Module = Module {
                         modules: Vec::new,
                         refused: || {
                             vec![Refused {
-                                reason: "nothing could wake the script again",
+                                reason: NOTHING_WAKES_IT,
                                 names: "wait",
                             }]
                         },
@@ -68,7 +70,7 @@ pub const CHANGES_IN_STD: Module = Module {
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
-                        reason: "nothing could wake the script again",
+                        reason: NOTHING_WAKES_IT,
                         names: "park",
                     }]
                 },

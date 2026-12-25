@@ -261,30 +261,26 @@ fn unify_held_types(plans: &mut [Plan]) {
     let of_plans: Vec<_> = plans.iter().map(Plan::held_types).collect();
     let ambiguous = paths_of_several_types(&of_plans);
     let key = |of: &HeldType| {
-        let definitions = ambiguous
-            .contains(&of.path)
-            .then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
+        // A public path leads to one type on each system.
+        let is_ambiguous = of.is_hidden && ambiguous.contains(&of.path);
+        let definitions = is_ambiguous.then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
         (of.path.clone(), definitions)
     };
-    // Whether the type is hidden on all systems, and its definitions.
-    let mut unified: BTreeMap<_, (bool, BTreeMap<Definition, Systems>)> = BTreeMap::new();
+    let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
-        let first = || (true, BTreeMap::new());
-        let (is_hidden, definitions) = unified.entry(key(of)).or_insert_with(first);
-        *is_hidden &= of.is_hidden;
+        let all = unified.entry(key(of)).or_insert_with(|| (*of).clone());
+        all.is_hidden &= of.is_hidden;
         for (definition, systems) in &of.definitions {
-            let already = definitions.entry(definition.clone()).or_default();
+            let already = all.definitions.entry(definition.clone()).or_default();
             already.extend(systems.iter().cloned());
         }
     }
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
-        let (is_hidden, definitions) = &unified[&key(of)];
-        of.is_hidden = *is_hidden;
-        of.definitions.clone_from(definitions);
+        *of = unified[&key(of)].clone();
     }
 }
 
-/// Those that lead to several types on one system.
+/// Those that lead to several types in one plan.
 fn paths_of_several_types(of_plans: &[BTreeMap<&HeldType, Systems>]) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
     for of_plan in of_plans {
