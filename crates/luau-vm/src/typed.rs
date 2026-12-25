@@ -1,6 +1,7 @@
-//! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function.
+//! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
+//! Such a one goes on after the call, so it borrows from what is kept for that long: see [`AsyncArgument`].
 //!
-//! All of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
+//! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
 //! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
 
@@ -469,7 +470,8 @@ macro_rules! async_by_reference {
             type Kept = KeptText<$Type>;
 
             fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
-                state.keep_text(Self::hold(state, argument), argument)
+                // SAFETY: this reads the text from the argument.
+                unsafe { state.keep_text(Self::hold(state, argument), argument) }
             }
 
             fn lend_kept(kept: &KeptText<$Type>) -> &$Type {

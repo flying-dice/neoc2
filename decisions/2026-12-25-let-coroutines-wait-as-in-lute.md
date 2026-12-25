@@ -23,7 +23,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **A script ends when nothing is left to do.** If its main coroutine still waits then, for something that can never happen, that is an error.
 - **Nothing else can resume a coroutine that waits.** Whoever tries gets an error, and the wait goes on. A script that wants to wake a coroutine itself lets that call `coroutine.yield`.
 - **A failed task ends alone.** As in the first neoc, its error is reported at once, on stderr unless the host wants it elsewhere, the others go on, and the
-  script has failed when it ends. An error that the script itself does not catch ends everything. If a task has resumed the script's main coroutine by then, it goes on until it waits. In Lute the first may still count as a success.
+  script has failed when it ends. An error that the script itself does not catch ends everything. If a task has resumed the script's main coroutine by then, it goes on until it waits. In Lute a script can still count as a success when a task has failed.
 - **Where Lute and we could differ otherwise, we do as the first neoc does.** Its scenarios for `@lute/task` pass here, but for those that need `@lute/time`, and two texts of
   errors that begin with the name of a file. Only a coroutine that something else resumes while it waits is another matter: there it goes on waiting without a word.
 
@@ -42,7 +42,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
   catch its own errors.
 - `coroutine.resume` and `coroutine.wrap` look whether the coroutine waits. A step of a generator takes 37 ns and not 31.
 - `coroutine.resume` leaves a coroutine the turn it had from `defer` or `delay`, until it ends or waits itself. `task.spawn` and `task.resume` take that turn.
-- A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script fails when an `async` function that it called is to start, or when all
+- A host that is async itself runs scripts on a thread of their own, and not with `spawn_blocking`: tokio cannot tell that from async code without a panic. Otherwise a script fails when an `async` function that it called is to start, or when all
   that is left of it waits for a time.
 - Calls that do not wait cost what they did. The program grows by about 170 KB, and a run of a script by 13,000 instructions, 0.5% of the smallest one.
 - Open: a hook with which a script gets the errors of its tasks, a timer that does not keep the script alive, and groups of tasks that end together. Nothing here stands in their way.

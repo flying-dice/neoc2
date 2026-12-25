@@ -62,7 +62,6 @@ pub const LUA_OK: c_int = 0;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
-pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_TTHREAD: c_int = 9;
@@ -79,6 +78,10 @@ mod require;
 pub use require::*;
 
 unsafe extern "C-unwind" {
+    /// From `finalizers.cpp`: runs what `move_finalizers` has given, and fails only if a part of that does. Needs `continue_finalizers`.
+    pub fn run_finalizers(l: *mut lua_State) -> c_int;
+    pub fn continue_finalizers(l: *mut lua_State, status: c_int) -> c_int;
+
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_callyieldable(l: *mut lua_State, arguments: c_int, results: c_int) -> c_int;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
@@ -108,7 +111,6 @@ unsafe extern "C-unwind" {
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
-    pub fn lua_rawequal(l: *mut lua_State, index: c_int, other: c_int) -> c_int;
     pub fn lua_pcallyieldable(
         l: *mut lua_State,
         arguments: c_int,
@@ -126,7 +128,6 @@ unsafe extern "C-unwind" {
         upvalues: c_int,
         continuation: Option<lua_Continuation>,
     );
-    pub fn lua_pushfinalizerfunction(l: *mut lua_State, coroutine: *mut lua_State, close: c_int);
     pub fn lua_pushlightuserdatatagged(l: *mut lua_State, value: *mut c_void, tag: c_int);
     pub fn lua_pushlstring(l: *mut lua_State, text: *const c_char, size: usize);
     pub fn lua_pushnil(l: *mut lua_State);
@@ -161,8 +162,6 @@ unsafe extern "C-unwind" {
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
-    /// Three numbers, or null for anything but a vector.
-    pub fn lua_tovector(l: *mut lua_State, index: c_int) -> *const f32;
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
@@ -204,6 +203,9 @@ unsafe extern "C" {
     pub fn flush_stdout();
     /// From `continuation.cpp`: what Luau calls when the C function at this index can go on.
     pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
+    /// From `finalizers.cpp`: moves what a coroutine that has ended left for its end to another one, as the arguments of [`run_finalizers`].
+    /// Returns how many these are.
+    pub fn move_finalizers(from: *mut lua_State, to: *mut lua_State) -> c_int;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;

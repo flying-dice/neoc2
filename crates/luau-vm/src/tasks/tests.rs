@@ -376,6 +376,26 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             error(0 / 0, 0)
         end)";
     assert_eq!(failure(source).0, "!nil !new !nan !nan, 0, 0");
+    // An error of its own counts, also if it looks the same. What shows the first one cannot take away what is left.
+    let source = "
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error('same', 0) end)
+            error('same', 0)
+        end)
+        task.spawn(function()
+            local me = coroutine.running()
+            coroutine.finally(me, function(how) note(how) end)
+            error(setmetatable({}, { __tostring = function() coroutine.close(me) return 'closes' end }))
+        end)
+        local many = table.create(7990, 1)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), note)
+            return table.unpack(many)
+        end)";
+    assert_eq!(
+        failure(source).0,
+        "!same !same !closes error !too many results to invoke finalizer"
+    );
     // What the script leaves is a part of the script.
     let source = "
         task.delay(60, note, 'never')
@@ -656,7 +676,7 @@ fn the_errors_of_close_say_where() {
 fn a_vm_inside_async_code_says_that_it_cannot_wait() {
     async fn inner() -> f64 {
         let error = vm().run(c"=inner", b"echo(1, 'x')").unwrap_err();
-        assert!(error.contains("inside async code"), "{error}");
+        assert!(error.contains("a thread of its own"), "{error}");
         1.0
     }
     let mut vm = vm();
@@ -836,4 +856,15 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
         run_in(&mut vm, "task.wait() note(echo(0, 'x'))").1.unwrap();
     }
     assert!(refused > 40, "{refused}");
+}
+
+#[test]
+fn a_close_that_fails_changes_nothing() {
+    let source = "
+        local waits = task.spawn(function() task.wait(0.01) note('waited') end)
+        local many = table.create(7999, 1)
+        local closes = coroutine.create(function() coroutine.close(waits, table.unpack(many)) end)
+        note(tostring(coroutine.resume(closes)))
+        note(tostring(coroutine.resume(waits)))";
+    assert_eq!(notes(source), "false false waited");
 }

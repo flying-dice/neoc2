@@ -225,9 +225,9 @@ impl Vm {
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
     /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
-    pub fn offer_async<F, Arguments, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
+    pub fn offer_async<F, A, R>(&mut self, name: &CStr, function: F) -> Result<(), Error>
     where
-        F: AsyncFunction<Arguments, R> + 'static,
+        F: AsyncFunction<A, R> + 'static,
     {
         if F::NEEDS_INTEGER_TYPES {
             self.add_integer_types()?;
@@ -354,9 +354,9 @@ impl Vm {
     /// An error that nothing in a task catches ends only that task. It is [reported](Self::report_failed_tasks), and the
     /// script and its other tasks go on. The result is an error then too.
     ///
-    /// On a thread that is running tokio already, a script fails when an `async` function that it called is to start, or when all
-    /// that is left of it waits for a time, because tokio cannot wait inside itself. Such a program calls this on a thread of
-    /// its own, or with `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
+    /// On a thread of tokio, a script fails when an `async` function that it called is to start, or when all
+    /// that is left of it waits for a time, because tokio cannot wait inside itself. That
+    /// includes `tokio::task::spawn_blocking`, whose threads also have too little stack. Such a program calls this on a thread of its own.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
     ///
@@ -450,9 +450,9 @@ impl Offer {
     }
 
     /// Takes the functions that [`Vm::offer_async`] takes.
-    pub fn new_async<F, Arguments, R>(name: &'static CStr, function: F) -> Self
+    pub fn new_async<F, A, R>(name: &'static CStr, function: F) -> Self
     where
-        F: AsyncFunction<Arguments, R> + 'static,
+        F: AsyncFunction<A, R> + 'static,
     {
         let native = async_c_function(move |state: &State<'_>| function.prepare(state));
         // SAFETY: `async_c_function` makes one that is sound to call from any script.
@@ -527,8 +527,8 @@ unsafe fn load_script(
     source: &[u8],
     limiter: &Limiter,
 ) -> Result<(), Error> {
-    // SAFETY: as above, and each has room for the few values pushed here. The function waits on `main` because a protected call
-    // leaves nothing on its own state.
+    // SAFETY: as above, and each has room for the few values pushed here. The function is on `main` for a moment, because a
+    // protected call leaves nothing on its own state.
     unsafe {
         protect(script, |l| {
             luaL_sandboxthread(l);
