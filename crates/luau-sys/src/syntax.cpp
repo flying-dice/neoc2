@@ -12,6 +12,7 @@
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
+//   A comment there that has no end is an error.
 // - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That

@@ -300,6 +300,10 @@ struct TokenSerialize : Luau::AstVisitor
             size_t startOffset = offsetOf(comment->location.begin);
             size_t endOffset = offsetOf(comment->location.end);
 
+            // The parser stops behind an expression, and so does not say this itself.
+            if (comment->type == Luau::Lexeme::BrokenComment)
+                luaL_error(L, "the comment at %d:%d has no end", int(comment->location.begin.line + 1), int(comment->location.begin.column + 1));
+
             std::string_view commentText = source.substr(startOffset, endOffset - startOffset);
 
             // TODO: advancePosition is more of a debug check - we can probably just set currentPosition directly here
@@ -307,7 +311,6 @@ struct TokenSerialize : Luau::AstVisitor
             LUAU_ASSERT(currentPosition == comment->location.end);
 
             // TODO: currently the text includes the `--` / `--[[` characters, should it?
-            LUAU_ASSERT(comment->type != Luau::Lexeme::BrokenComment);
             auto kind = comment->type == Luau::Lexeme::Comment ? Trivia::SingleLineComment : Trivia::MultiLineComment;
             result.emplace_back(Trivia{kind, comment->location, commentText});
         }

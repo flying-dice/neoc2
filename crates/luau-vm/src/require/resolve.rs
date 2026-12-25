@@ -95,7 +95,9 @@ unsafe extern "C-unwind" fn load(
     // before.
     unsafe {
         let path = with_navigator(context, |navigator| navigator.resolved_path());
-        let path = path.unwrap_or_default();
+        let Some(path) = path else {
+            raise(l, "the module that was found is gone");
+        };
         lua_pushlstring(l, path.as_ptr().cast(), path.len());
     }
     1

@@ -327,32 +327,33 @@ impl Navigator {
     }
 
     /// The whole path of the file of the module, with a `/` between its parts, or the name of a Rust module. `None` for a
-    /// path with a zero byte, as in [`Self::tagged_name`].
+    /// path with a zero byte, as in [`Self::name_with_sign`].
     pub(super) fn resolved_path(&self) -> Option<Vec<u8>> {
-        let path = match &self.found {
-            Found::File(file) => file.path.as_os_str().as_encoded_bytes(),
-            Found::Rust(module) => module.name.to_bytes(),
-            Found::Nothing | Found::Folder | Found::Several => return None,
-        };
-        if path.contains(&0) {
-            return None;
+        let (_, mut path) = self.name_with_sign(|file| file.path.clone())?;
+        if cfg!(windows) {
+            for byte in &mut path {
+                if *byte == b'\\' {
+                    *byte = b'/';
+                }
+            }
         }
-        let with_forward_slash = |byte: &u8| match byte {
-            b'\\' if cfg!(windows) => b'/',
-            byte => *byte,
-        };
-        Some(path.iter().map(with_forward_slash).collect())
+        Some(path)
     }
 
-    /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. `None` for a path with a
-    /// zero byte, where Luau's library would cut it. No disk has one, but another host could.
     fn tagged_name(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<Vec<u8>> {
-        let name = match &self.found {
-            Found::File(file) => [b"@", name_of(file).as_os_str().as_encoded_bytes()].concat(),
-            Found::Rust(module) => [b"=", module.name.to_bytes()].concat(),
+        let (sign, name) = self.name_with_sign(name_of)?;
+        Some([&[sign][..], &name].concat())
+    }
+
+    /// The name of the module, and the sign for its kind: `@` for a file, and `=` for a Rust module. `None` for a path with
+    /// a zero byte, where Luau's library would cut it. No disk has one, but another host could.
+    fn name_with_sign(&self, name_of: impl FnOnce(&File) -> PathBuf) -> Option<(u8, Vec<u8>)> {
+        let (sign, name) = match &self.found {
+            Found::File(file) => (b'@', name_of(file).into_os_string().into_encoded_bytes()),
+            Found::Rust(module) => (b'=', module.name.to_bytes().to_owned()),
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
-        (!name.contains(&0)).then_some(name)
+        (!name.contains(&0)).then_some((sign, name))
     }
 
     pub(super) fn is_module_present(&self) -> bool {
