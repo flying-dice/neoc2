@@ -59,10 +59,12 @@ impl Plan {
             text.push('\n');
         }
         let index = self.index_field(of, functions.is_some(), printer);
+        let loops = self.loop_field(of, name, functions.as_ref(), printer);
+        let loops = loops.map_or(String::new(), |field| format!(", {field}"));
         let brand = brand(of);
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
-            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
+            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index}{loops} }}))\n\n"
         );
     }
 
@@ -87,17 +89,48 @@ impl Plan {
             // Otherwise the types for two choices would be the same without a method that has the parameter.
             *text += &format!("{INDENTATION}[\"@{parameter}\"]: {parameter},\n");
         }
+        let itself = format!("{name}<{}>", parameters.join(", "));
+        let inside = printer.at(Place::Type(of));
+        if let Some(field) = self.loop_field(of, &itself, functions, &inside) {
+            *text += &format!("{INDENTATION}{field},\n");
+        }
         if !self.knows_all_methods_of(of) {
             *text += &format!("{INDENTATION}__index: any,\n");
         } else if let Some(functions) = functions {
-            let printer = printer.at(Place::Type(of));
             let methods = functions_with(functions, |binding| as_method(of, binding));
             *text += &format!("{INDENTATION}__index: ");
             let entry = functions.with_functions(&methods);
-            entry.write_table(text, INDENTATION, held_on, &printer);
+            entry.write_table(text, INDENTATION, held_on, &inside);
             *text += ",\n";
         }
         *text += "}))\n\n";
+    }
+
+    /// What the checker takes for a loop over a value, whose type is `itself`.
+    fn loop_field(
+        &self,
+        of: &HeldType,
+        itself: &str,
+        functions: Option<&Entry<'_>>,
+        printer: &SignaturePrinter<'_>,
+    ) -> Option<String> {
+        if !self.knows_all_methods_of(of) {
+            return Some("__iter: any".to_owned());
+        }
+        let loops = &functions?.loops;
+        let entries = loops.iter().map(|(_, entries)| {
+            let mut entries = (*entries).clone();
+            // Luau ends the loop at the first `nil`, and its checker takes that out for the script.
+            entries.result.luau.make_first_optional();
+            entries
+        });
+        let entries: Vec<_> = entries.collect();
+        let entries = match &entries[..] {
+            [] => return None,
+            [entry] => printer.name_of(&entry.result.luau),
+            several => printer.merged_result(&several.iter().collect::<Vec<_>>()),
+        };
+        Some(format!("__iter: ({itself}) -> () -> {entries}"))
     }
 
     /// What the checker takes for the methods of a value, behind another field.

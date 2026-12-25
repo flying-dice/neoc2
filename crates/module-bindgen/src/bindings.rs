@@ -61,19 +61,33 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
 /// The field with the type whose values have the functions as methods.
 fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
     let none = "methods_of: ::std::option::Option::None,\n";
-    let Some((of, systems)) = &entry.held_type else {
+    let Some((of, held_on)) = &entry.held_type else {
         return format!("{indentation}{none}");
     };
-    let object_type = format!("::luau_vm::ObjectType::of::<{}>()", of.in_source());
-    let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
-    match condition(systems, &entry.table_on) {
-        Some(condition) => {
-            format!(
-                "{indentation}#[cfg({condition})] {some}{indentation}#[cfg(not({condition}))] {none}"
-            )
-        }
-        None => format!("{indentation}{some}"),
+    let mut others = held_on.clone();
+    let mut object_types: Vec<(Systems, String)> = Vec::new();
+    for (systems, entries) in &entry.loops {
+        let systems: Systems = systems.intersection(&others).cloned().collect();
+        others.retain(|system| !systems.contains(system));
+        object_types.push((systems, entries.source.clone()));
     }
+    let without_loops = format!("::luau_vm::ObjectType::of::<{}>()", of.in_source());
+    object_types.push((others, without_loops));
+    let mut text = String::new();
+    for (systems, object_type) in object_types {
+        if systems.is_empty() {
+            continue;
+        }
+        let some = format!("methods_of: ::std::option::Option::Some({object_type}),\n");
+        match condition(&systems, &entry.table_on) {
+            Some(condition) => text += &format!("{indentation}#[cfg({condition})] {some}"),
+            None => text += &format!("{indentation}{some}"),
+        }
+    }
+    if let Some(condition) = condition(held_on, &entry.table_on) {
+        text += &format!("{indentation}#[cfg(not({condition}))] {none}");
+    }
+    text
 }
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets.

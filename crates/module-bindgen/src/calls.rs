@@ -26,8 +26,10 @@ use rustc_trait_selection::{
 };
 
 use crate::{
-    names::Through,
-    plan::{Definition, HeldType, LuauType, Parameter, System, Systems, Type, is_luau_name},
+    names::{Named, Target, Through},
+    plan::{
+        Binding, Definition, HeldType, LuauType, Parameter, System, Systems, Type, is_luau_name,
+    },
     rustc::{short, solve},
     source::{Alternatives, Fitting, Passed, Returns},
 };
@@ -240,6 +242,28 @@ impl<'tcx> Calls<'tcx> {
                 && tcx.def_kind(other) == DefKind::AssocFn
                 && tcx.visibility(other).is_public()
         })
+    }
+
+    /// What a script gets from the entries, if Rust can loop over a reference to a value of this type and scripts can hold one.
+    pub fn entries(&self, named: &Named) -> Option<Result<Alternatives, String>> {
+        let Target::Defined(id) = named.target else {
+            return None;
+        };
+        let id = match self.tcx.def_kind(id) {
+            DefKind::Struct | DefKind::Enum | DefKind::Union => id,
+            DefKind::TyAlias => {
+                let of = self.tcx.type_of(id).instantiate_identity().skip_norm_wip();
+                of.ty_adt_def()?.did()
+            }
+            _ => return None,
+        };
+        // Several names can be for one type, and only one of them has its functions as methods.
+        if self.paths_of_types.get(&id) != Some(&named.path) {
+            return None;
+        }
+        solve(self.tcx, |infcx| {
+            Call::new(self, infcx, id, &named.path).entries()
+        })?
     }
 
     /// The parts of a `Result`, or the whole for another type.
@@ -681,6 +705,67 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
+    /// Of the type `self.id`, which is no function.
+    fn entries(&self) -> Option<Result<Alternatives, String>> {
+        let tcx = self.tcx;
+        let written = tcx.type_of(self.id).instantiate_identity().skip_norm_wip();
+        self.parameters_of(written)?;
+        let arguments = ty::GenericArgs::for_item(tcx, self.id, |parameter, before| {
+            let default = parameter.default_value(tcx);
+            let default = default.map(|default| default.instantiate(tcx, before).skip_norm_wip());
+            default.unwrap_or(self.calls.item.into())
+        });
+        let value = tcx.type_of(self.id).instantiate(tcx, arguments);
+        let value = value.skip_norm_wip();
+        let of = self.held_type(value)?;
+        let entry = self.entry_of(value, self.env)?;
+        let written = self.entry_of(written, tcx.param_env(self.id));
+        let written = written.unwrap_or(entry);
+        let refused = |problem: &str| {
+            let entry = self.short(entry, written);
+            Some(Err(format!("each entry would be `{entry}`, {problem}")))
+        };
+        if self.has_too_many_results(entry) {
+            return refused(&format!("so more than {MOST_RESULTS} results"));
+        }
+        let Some((luau, returns)) = self.given(entry, written) else {
+            return refused("which a script cannot have");
+        };
+        if luau.can_start_with_nil() {
+            return refused("and Luau ends a loop at the first `nil`");
+        }
+        Some(Ok(Alternatives {
+            function: None,
+            best: Binding {
+                parameters: Vec::new(),
+                result: self.in_both_languages(entry, written, luau),
+                error: None,
+                source: returns.for_entries_of(&of),
+            },
+            otherwise: None,
+        }))
+    }
+
+    /// What Rust's iterator over a reference to such a value gives, if there is one.
+    fn entry_of(&self, value: Ty<'tcx>, env: ty::ParamEnv<'tcx>) -> Option<Ty<'tcx>> {
+        let into_iterator = self.tcx.get_diagnostic_item(sym::IntoIterator)?;
+        let borrowed = Ty::new_imm_ref(self.tcx, self.during, value);
+        let can_loop = self
+            .infcx
+            .type_implements_trait(into_iterator, [borrowed], env);
+        if !can_loop.must_apply_modulo_regions() {
+            return None;
+        }
+        let mut inside = self.tcx.associated_item_def_ids(into_iterator).iter();
+        let item = inside.find(|&&id| self.tcx.item_name(id) == sym::Item)?;
+        let entry = Ty::new_projection(self.tcx, ty::IsRigid::No, *item, [borrowed]);
+        let entry = ty::Unnormalized::new_wip(entry);
+        let entry = self.ocx.normalize(&self.cause, env, entry);
+        let errors = self.ocx.try_evaluate_obligations();
+        self.check_no_errors(errors).ok()?;
+        Some(self.infcx.deeply_resolve_ignoring_regions(entry))
+    }
+
     fn parameters(
         &self,
         signature: FnSig<'tcx>,
@@ -908,10 +993,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return Some((self.luau_type(value, written)?, Returns::Object(of)));
         }
         if let Some((of, is_borrowed)) = self.chosen(value, written) {
+            let item = Returns::AsItIs("::luau_vm::Item".to_owned());
             let returns = if is_borrowed {
-                Returns::Borrowed
+                Returns::Borrowed(Box::new(item))
             } else {
-                Returns::AsItIs("::luau_vm::Item".to_owned())
+                item
             };
             return Some((of, returns));
         }
@@ -949,6 +1035,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                     Returns::Pair(Box::new([one_returns, other_returns])),
                 )
             }
+            ty::Ref(_, to, Mutability::Not) if self.is_as_good_as_a_clone(to) => {
+                let written = match *written.kind() {
+                    ty::Ref(_, to, _) => to,
+                    _ => written,
+                };
+                let (of, returns) = self.given(to, written)?;
+                (of, Returns::Borrowed(Box::new(returns)))
+            }
             _ if !self.implements(self.calls.value, value) => return None,
             ty::Ref(..) => (self.luau_type(value, written)?, Returns::Text),
             _ => {
@@ -961,6 +1055,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 )
             }
         })
+    }
+
+    /// Whether a script cannot tell a clone of the value from the value: one that Rust copies too, or that Luau has as its own.
+    fn is_as_good_as_a_clone(&self, of: Ty<'tcx>) -> bool {
+        let is_text = self.is_owned_text(of);
+        is_text
+            || self
+                .tcx
+                .lang_items()
+                .copy_trait()
+                .is_some_and(|copy| self.implements(copy, of))
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    plan::{Answer, Binding, HeldType, Offer, Plan, names_in},
+    plan::{Answer, Binding, HeldType, Loop, Offer, Plan, names_in},
     systems::{Systems, restriction},
 };
 
@@ -18,11 +18,13 @@ pub struct Entry<'a> {
     documentation: Vec<(Systems, &'a str)>,
     /// Systems can have different bindings.
     pub functions: Vec<(Systems, &'a [Binding])>,
+    /// What a loop over a value gives, if this is the table of a type.
+    pub loops: Vec<(Systems, &'a Binding)>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
     /// The type that this table belongs to, if scripts can hold values of it, with the systems where
     /// a function has them. Elsewhere it can be a module.
     pub held_type: Option<(&'a HeldType, Systems)>,
-    /// Where it is a table with a function somewhere inside.
+    /// Where it is a table with a function somewhere inside, or of a type that scripts can loop over.
     pub table_on: Systems,
     /// Where it is any of the two.
     pub offered_on: Systems,
@@ -57,8 +59,14 @@ impl Plan {
                 Answer::Offered(offer) => {
                     let documentation = (item.systems.clone(), &*item.documentation);
                     entry.documentation.push(documentation);
-                    if let Offer::Function(bindings) = offer {
-                        entry.functions.push((item.systems.clone(), bindings));
+                    match offer {
+                        Offer::Function(bindings) => {
+                            entry.functions.push((item.systems.clone(), bindings));
+                        }
+                        Offer::Table(Some(Loop::Offered(entries))) => {
+                            entry.loops.push((item.systems.clone(), entries));
+                        }
+                        Offer::Table(_) => {}
                     }
                 }
                 Answer::NotAvailable(reason) => entry.not_available.push((&item.systems, reason)),
@@ -99,6 +107,8 @@ impl<'a> Entry<'a> {
             entry.find_where_offered();
             self.table_on.extend(entry.offered_on.iter().cloned());
         }
+        let of_loops = self.loops.iter().flat_map(|(systems, _)| systems);
+        self.table_on.extend(of_loops.cloned());
         let of_functions = self.functions.iter().flat_map(|(systems, _)| systems);
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
     }
@@ -117,6 +127,7 @@ impl<'a> Entry<'a> {
         Self {
             documentation: those_on(on, &self.documentation),
             functions: those_on(on, &self.functions),
+            loops: those_on(on, &self.loops),
             members: members
                 .map(|(name, one)| (*name, one.only_on(on)))
                 .collect(),

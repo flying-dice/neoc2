@@ -152,11 +152,12 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
-export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
+export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any, __iter: any }))
 
 export type std_vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "alloc::vec::Vec",
     ["@T"]: T,
+    __iter: any,
     __index: any,
 }))
 

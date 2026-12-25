@@ -48,7 +48,7 @@ use rustc_resolve::rustdoc;
 
 use calls::Calls;
 use names::{Named, Target};
-use plan::{Answer, Binding, Item, Offer, Plan, System, Systems};
+use plan::{Answer, Binding, Item, Loop, Offer, Plan, System, Systems};
 use rustc::Rustc;
 use source::Alternatives;
 
@@ -80,7 +80,12 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         documentation: item.documentation,
         systems: systems.clone(),
         answer: match item.found {
-            Found::Table => Answer::Offered(Offer::Table),
+            Found::Table(entries) => Answer::Offered(Offer::Table(entries.map(|entries| {
+                match entries.and_then(|()| built.next().expect("each has an answer")) {
+                    Ok(entries) => Loop::Offered(entries),
+                    Err(reason) => Loop::NotAvailable(reason),
+                }
+            }))),
             Found::Calls(count) => answer_of_function(built.by_ref().take(count)),
             Found::Nothing(reason) => Answer::NotAvailable(reason),
         },
@@ -88,12 +93,14 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     let mut items: Vec<_> = items.collect();
     // Items with the same path stay in the order that the crate gives them.
     items.sort_by(|one, other| one.names().cmp(other.names()));
-    Ok(Plan {
+    let mut plan = Plan {
         crate_name: crate_name.to_owned(),
         crate_ids: BTreeSet::from([unbuilt.crate_id]),
         systems,
         items,
-    })
+    };
+    plan.drop_useless_loops();
+    Ok(plan)
 }
 
 fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> Answer {
@@ -130,7 +137,8 @@ struct UnbuiltItem {
 }
 
 enum Found {
-    Table,
+    /// If Rust can loop over values of this type, either the next one of the calls is for that, or this is why scripts cannot.
+    Table(Option<Result<(), String>>),
     /// So many of the calls, from where those of the item before end.
     Calls(usize),
     Nothing(String),
@@ -200,7 +208,7 @@ fn documentation(tcx: TyCtxt<'_>, id: DefId) -> String {
     documentation
 }
 
-/// Says what there is of an item. If it is a function, its calls go to the end of `all`.
+/// Says what there is of an item. The calls of a function, and the loop over the values of a type, go to the end of `all`.
 fn add_calls(
     tcx: TyCtxt<'_>,
     calls: &Calls<'_>,
@@ -211,7 +219,8 @@ fn add_calls(
         return Found::Nothing(problem.clone());
     }
     if named.is_table {
-        return Found::Table;
+        let entries = calls.entries(named);
+        return Found::Table(entries.map(|entries| entries.map(|entries| all.push(entries))));
     }
     let function = match named.target {
         Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),

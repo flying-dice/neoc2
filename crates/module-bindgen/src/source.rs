@@ -6,8 +6,8 @@ use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
-    /// What the path in the bindings must lead to.
-    pub function: DefPathHash,
+    /// What the path in the bindings must lead to. `None` for a loop, which has none.
+    pub function: Option<DefPathHash>,
     pub best: Binding,
     /// If rustc refuses the best one.
     pub otherwise: Option<Binding>,
@@ -73,6 +73,8 @@ impl Passed {
     }
 }
 
+const CLONE: &str = "::std::clone::Clone::clone";
+
 pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
@@ -80,8 +82,8 @@ pub enum Returns {
     /// A value of this type, which the script holds from now on. The binding names one that has type parameters, since
     /// nothing else in the call has to.
     Object(HeldType),
-    /// A `&Item`, of which the script gets a copy.
-    Borrowed,
+    /// A reference, and the script gets this for a clone of what it leads to.
+    Borrowed(Box<Self>),
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -96,7 +98,9 @@ impl Returns {
             Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Borrowed | Self::Object(_) | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::Borrowed(_) | Self::Object(_) | Self::AsItIs(_) => {
+                false
+            }
         }
     }
 
@@ -104,7 +108,7 @@ impl Returns {
     pub fn as_it_is(&self) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed => None,
+            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => None,
             Self::Optional(inside) => {
                 Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
             }
@@ -118,8 +122,8 @@ impl Returns {
     fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
-            Self::Never | Self::Text | Self::Borrowed | Self::AsItIs(_) => false,
-            Self::Optional(inside) => inside.has_object(),
+            Self::Never | Self::Text | Self::AsItIs(_) => false,
+            Self::Optional(inside) | Self::Borrowed(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
     }
@@ -138,10 +142,20 @@ impl Returns {
                 let (one, other) = (one.converted("one"), other.converted("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed | Self::AsItIs(_) => {
+            Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})")),
+            Self::Never | Self::Text | Self::Object(_) | Self::AsItIs(_) => {
                 format!("{}({value})", self.converter())
             }
         }
+    }
+
+    /// The type for the values that scripts hold, with a loop over them whose entries are this.
+    pub fn for_entries_of(&self, of: &HeldType) -> String {
+        format!(
+            "::luau_vm::ObjectType::of_iterable::<{}, _, _>({})",
+            of.in_source(),
+            self.converter()
+        )
     }
 
     /// The same as a function.
@@ -151,8 +165,8 @@ impl Returns {
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
             Self::Object(of) if of.parameters.is_empty() => "::luau_vm::Object::new".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
-            Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
-            Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
+            Self::Borrowed(inside) if inside.as_it_is().is_some() => CLONE.to_owned(),
+            Self::Borrowed(_) | Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
             }
         }
@@ -193,13 +207,13 @@ impl Fitting<'_> {
         let closure = self.binding(None, closure);
         if needs_closure {
             return Alternatives {
-                function: self.function,
+                function: Some(self.function),
                 best: closure,
                 otherwise: None,
             };
         }
         Alternatives {
-            function: self.function,
+            function: Some(self.function),
             best: self.binding(None, format!("::{}", self.path)),
             otherwise: Some(closure),
         }
@@ -228,7 +242,7 @@ impl Fitting<'_> {
             otherwise: code.to_owned(),
         };
         Alternatives {
-            function: self.function,
+            function: Some(self.function),
             best: self.binding(Some(kind), by_kind),
             otherwise: Some(self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type)),
         }
