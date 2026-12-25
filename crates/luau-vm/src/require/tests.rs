@@ -1,7 +1,8 @@
 //! `require` with files that are only in memory. `neoc-cli` tests it with those on the disk.
 
 use std::{
-    ffi::{CString, c_int},
+    cell::Cell,
+    ffi::{CStr, CString, c_int},
     io,
     path::{Path, PathBuf},
     ptr, thread,
@@ -14,7 +15,7 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Files, Module, Offer, Permission, Permissions, Refused, Vm,
+    Error, Files, Module, Object, ObjectType, Offer, Permission, Permissions, Refused, Vm,
     tests::{ALLOCATIONS_LEFT, allocate},
     vm::load_source,
 };
@@ -86,7 +87,7 @@ fn allowed(permissions: &[Permission]) -> Permissions {
     Permissions {
         allowed: permissions.to_vec(),
         needed_for: |function| match function {
-            ["@rust/disk", "read"] => Some(&[Read]),
+            ["@rust/disk", "read"] | ["@rust/disk", "File", "read"] => Some(&[Read]),
             ["@rust/disk", "files", "copy"] => Some(&[Read, Write]),
             ["@rust/disk", ..] => None,
             _ => Some(&[]),
@@ -99,10 +100,12 @@ fn allowed(permissions: &[Permission]) -> Permissions {
 const SHOP: Module = Module {
     name: c"@rust/shop",
     functions: Vec::new,
+    methods_of: None,
     modules: || {
         vec![Module {
             name: c"numbers",
             functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+            methods_of: None,
             modules: Vec::new,
             refused: Vec::new,
         }]
@@ -259,10 +262,12 @@ fn a_host_can_change_a_module() {
     const CHANGES: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"peek", || "nothing".to_owned())],
+        methods_of: None,
         modules: || {
             vec![Module {
                 name: c"numbers",
                 functions: || vec![Offer::new(c"half", |number: f64| number / 2.0)],
+                methods_of: None,
                 modules: Vec::new,
                 refused: || {
                     vec![Refused {
@@ -299,6 +304,7 @@ fn a_later_function_or_module_takes_the_place_of_the_other() {
     const FUNCTION: Module = Module {
         name: c"@rust/shop",
         functions: || vec![Offer::new(c"numbers", || 4.0)],
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     };
@@ -439,6 +445,7 @@ fn a_file_is_never_taken_for_a_rust_module() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/shop",
         functions: Vec::new,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -978,6 +985,7 @@ fn a_module_brings_the_types_of_its_integers() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/numbers",
         functions: || vec![Offer::new(c"largest", || u64::MAX)],
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     }];
@@ -990,11 +998,198 @@ fn a_module_brings_the_types_of_its_integers() {
 }
 
 #[test]
+fn the_functions_for_a_type_are_the_methods_of_its_objects() {
+    struct Pear {
+        weight: f64,
+    }
+
+    const PEARS: Module = Module {
+        name: c"@rust/pears",
+        functions: || vec![Offer::new(c"same", |pear: Object<Pear>| pear)],
+        methods_of: None,
+        modules: || {
+            vec![Module {
+                name: c"Pear",
+                functions: || {
+                    vec![
+                        Offer::new(c"new", |weight: f64| Object::new(Pear { weight })),
+                        Offer::new(c"weigh", |pear: &Pear| pear.weight),
+                        Offer::new(c"grow", |pear: &mut Pear, by: f64| pear.weight += by),
+                    ]
+                },
+                methods_of: Some(ObjectType::of::<Pear>()),
+                modules: Vec::new,
+                refused: || {
+                    vec![Refused {
+                        reason: "it is unsafe",
+                        names: "peel",
+                    }]
+                },
+            }]
+        },
+        refused: Vec::new,
+    };
+    let mut vm = Vm::new().unwrap();
+    // An object can be there before its methods are.
+    vm.offer(c"found", || Object::new(Pear { weight: 1.0 }))
+        .unwrap();
+    vm.add_require(Memory::new(&[]), &[PEARS], nothing_allowed())
+        .unwrap();
+    let source = b"local early = found()
+        assert(typeof(early) == 'Pear')
+        -- A run before this one had them.
+        assert(not pcall(function() early:weigh() end))
+        local pears = require('@rust/pears')
+        local pear = pears.Pear.new(3)
+        pear:grow(2)
+        assert(pear:weigh() == 5 and pears.Pear.weigh(pear) == 5 and early:weigh() == 1)
+        assert(pear.pip == nil)
+        local _, message = pcall(function() pear:peel() end)
+        assert(string.find(message, 'peel is not available: it is unsafe'), message)
+        local _, message = pcall(pears.Pear.weigh, 3)
+        assert(string.find(message, 'Pear expected, got number'), message)
+        assert(pears.same(pear):weigh() == 5)
+        local _, message = pcall(function() pear:weigh() end)
+        assert(string.find(message, \"the Pear is gone, 'same' took it\"), message)";
+    // Each run loads its modules again.
+    for _ in 0..2 {
+        vm.run(c"@main.luau", source).unwrap();
+    }
+}
+
+#[test]
+fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
+    struct Pear;
+    const fn pear(functions: fn() -> Vec<Offer>) -> Module {
+        Module {
+            name: c"Pear",
+            functions,
+            methods_of: Some(ObjectType::of::<Pear>()),
+            modules: Vec::new,
+            refused: Vec::new,
+        }
+    }
+    const fn pears(name: &'static CStr, modules: fn() -> Vec<Module>) -> Module {
+        Module {
+            name,
+            functions: Vec::new,
+            methods_of: None,
+            modules,
+            refused: Vec::new,
+        }
+    }
+    const GOOD: Module = pears(c"@rust/good", || {
+        vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 1.0)])]
+    });
+    // What it refuses is only found to be too much after the modules inside.
+    const BAD: Module = Module {
+        refused: || {
+            vec![Refused {
+                reason: "it is unsafe",
+                names: "peel",
+            }]
+        },
+        ..pears(c"@rust/bad", || {
+            vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 2.0)])]
+        })
+    };
+    static MODULES: [Module; 258] = {
+        let mut modules = [BAD; 258];
+        modules[0] = GOOD;
+        modules
+    };
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"found", || Object::new(Pear)).unwrap();
+    vm.add_require(Memory::new(&[]), &MODULES, nothing_allowed())
+        .unwrap();
+    let source = b"require('@rust/good')
+        local _, message = pcall(function() require('@rust/bad') end)
+        assert(string.find(message, 'too many modules'), message)
+        assert(found():weigh() == 1)";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+#[test]
+fn a_module_that_runs_out_of_memory_leaves_the_methods_as_they_are() {
+    struct Pear;
+    struct Pip;
+    thread_local! {
+        static OTHERS: Cell<u32> = const { Cell::new(0) };
+        static REFUSED: Cell<bool> = const { Cell::new(false) };
+    }
+    const fn module(
+        name: &'static CStr,
+        functions: fn() -> Vec<Offer>,
+        methods_of: ObjectType,
+        modules: fn() -> Vec<Module>,
+    ) -> Module {
+        Module {
+            name,
+            functions,
+            methods_of: Some(methods_of),
+            modules,
+            refused: Vec::new,
+        }
+    }
+    const ONE: Module = module(
+        c"@rust/one",
+        || vec![Offer::new(c"weigh", |_: &Pear| 1.0)],
+        ObjectType::of::<Pear>(),
+        Vec::new,
+    );
+    const OTHER: Module = module(
+        c"@rust/other",
+        || vec![Offer::new(c"weigh", |_: &Pear| 2.0)],
+        ObjectType::of::<Pear>(),
+        || {
+            let functions = || vec![Offer::new(c"count", |_: &Pip| 3.0)];
+            vec![module(c"Pip", functions, ObjectType::of::<Pip>(), Vec::new)]
+        },
+    );
+    let source = b"require('@rust/one')
+        local others = {}
+        for n = 1, others_before() do others[n] = { { n }, function() return n end, { [others] = n } } end
+        refuse_one()
+        local ok = pcall(function() require('@rust/other') end)
+        refuse_no_more()
+        if ok then
+            assert(pear():weigh() == 2 and pip():count() == 3)
+        else
+            was_refused()
+            assert(pear():weigh() == 1)
+            assert(not pcall(function() pip():count() end))
+        end";
+
+    let mut refused = 0;
+    // Luau asks for memory for many small values at once, so other ones must have it ask at each place.
+    for others in 0..500 {
+        OTHERS.set(others);
+        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        vm.offer(c"pear", || Object::new(Pear)).unwrap();
+        vm.offer(c"pip", || Object::new(Pip)).unwrap();
+        vm.offer(c"others_before", || OTHERS.get()).unwrap();
+        vm.offer(c"refuse_one", || ALLOCATIONS_LEFT.set(Some(0)))
+            .unwrap();
+        vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+            .unwrap();
+        vm.offer(c"was_refused", || REFUSED.set(true)).unwrap();
+        vm.add_require(Memory::new(&[]), &[ONE, OTHER], nothing_allowed())
+            .unwrap();
+        vm.run(c"@main.luau", source).unwrap();
+        refused += u32::from(REFUSED.replace(false));
+    }
+    assert!(refused > 5, "{refused}");
+}
+
+#[test]
 fn a_module_that_has_itself_inside_is_an_error() {
     fn endless() -> Vec<Module> {
         vec![Module {
             name: c"again",
             functions: Vec::new,
+            methods_of: None,
             modules: endless,
             refused: Vec::new,
         }]
@@ -1002,6 +1197,7 @@ fn a_module_that_has_itself_inside_is_an_error() {
     const MODULES: &[Module] = &[Module {
         name: c"@rust/mirror",
         functions: Vec::new,
+        methods_of: None,
         modules: endless,
         refused: Vec::new,
     }];
@@ -1026,10 +1222,12 @@ const DISK: &[Module] = &[Module {
             Offer::new(c"\xff", || 3.0),
         ]
     },
+    methods_of: None,
     modules: || {
         vec![Module {
             name: c"files",
             functions: || vec![Offer::new(c"copy", || 3.0)],
+            methods_of: None,
             modules: Vec::new,
             refused: Vec::new,
         }]
@@ -1076,6 +1274,41 @@ fn a_function_works_only_with_all_the_permissions_that_it_needs() {
     for name in ["read", "files.copy", "unknown"] {
         assert!(is_allowed(&[All], name));
     }
+}
+
+#[test]
+fn a_method_needs_the_permissions_of_its_function() {
+    struct File;
+    const FILES: &[Module] = &[Module {
+        name: c"@rust/disk",
+        functions: Vec::new,
+        methods_of: None,
+        modules: || {
+            vec![Module {
+                name: c"File",
+                functions: || vec![Offer::new(c"read", |_: &File| 3.0)],
+                methods_of: Some(ObjectType::of::<File>()),
+                modules: Vec::new,
+                refused: Vec::new,
+            }]
+        },
+        refused: Vec::new,
+    }];
+    let run = |permissions: &[Permission]| {
+        let mut vm = Vm::new().unwrap();
+        vm.offer(c"file", || Object::new(File)).unwrap();
+        vm.add_require(Memory::new(&[]), FILES, allowed(permissions))
+            .unwrap();
+        vm.run(
+            c"@main.luau",
+            b"require('@rust/disk')\nassert(file():read() == 3)",
+        )
+    };
+    run(&[Permission::Read]).unwrap();
+    assert_eq!(
+        run(&[Permission::Write]).unwrap_err(),
+        "main.luau:2: 'read' needs a permission. Ask for read."
+    );
 }
 
 #[test]

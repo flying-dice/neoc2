@@ -1,4 +1,6 @@
 use std::{
+    cell::RefCell,
+    collections::TryReserveError,
     ffi::{CStr, c_int},
     marker::PhantomData,
     mem, process,
@@ -11,7 +13,11 @@ use std::{
 
 use luau_sys::*;
 
-use crate::integer::{Integer, Kind};
+use crate::{
+    integer::{Integer, Kind},
+    memory,
+    object::{self, Content},
+};
 
 /// One call from a script to a Rust function.
 ///
@@ -80,16 +86,28 @@ impl<'call> State<'call> {
     }
 
     /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,
-    /// is an error. Other keys do not count.
-    pub(crate) fn texts(&self, argument: c_int) -> Vec<&'call [u8]> {
+    /// is an error. Other keys do not count. `read` makes the result of each, and gets its place too.
+    pub(crate) fn texts<T>(
+        &self,
+        argument: c_int,
+        mut read: impl FnMut(c_int, &'call [u8]) -> T,
+    ) -> Vec<T> {
         if !self.is_table(argument) {
             self.refuse_type(argument, c"table");
         }
         // SAFETY: it is a table.
         let count = unsafe { lua_objlen(self.0, argument) };
-        (1..=count)
-            .map(|place| self.text_in_table(argument, place))
-            .collect()
+        let mut results = Vec::new();
+        self.expect_memory(results.try_reserve_exact(count as usize));
+        results.extend((1..=count).map(|place| read(place, self.text_in_table(argument, place))));
+        results
+    }
+
+    /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
+    pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
+        if reserved.is_err() {
+            self.raise("not enough memory");
+        }
     }
 
     /// The argument must be a table.
@@ -174,6 +192,20 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// Nothing if it is something else, an object of another type too.
+    #[inline]
+    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
+        check_index(argument);
+        // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
+        unsafe { object::content(self.0, argument) }
+    }
+
+    #[inline]
+    pub(crate) fn collect_if_due(&self) {
+        // SAFETY: the call is running, and Luau has room for a few values in each.
+        unsafe { memory::collect_if_due(self.0) };
+    }
+
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
     pub(crate) fn type_name(&self, argument: c_int) -> String {
         check_index(argument);
@@ -251,6 +283,12 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
+        unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
     #[inline]
     pub(crate) fn return_nil(self) -> Returned<'call> {
         // SAFETY: as in `return_number`.
@@ -274,6 +312,17 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn return_nothing(self) -> Returned<'call> {
         Returned(0, PhantomData)
+    }
+
+    /// Lets `call` borrow from what is held for the time of the call.
+    #[inline]
+    pub(crate) fn call_with<Held>(
+        self,
+        mut held: Held,
+        call: impl for<'short> FnOnce(&'short mut Held, State<'short>) -> Returned<'short>,
+    ) -> Returned<'call> {
+        let count = call(&mut held, State(self.0, PhantomData)).0;
+        Returned(count, PhantomData)
     }
 
     /// Raises an error in the script, at the line of the call.

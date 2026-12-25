@@ -173,7 +173,10 @@ struct ModuleFinder : Luau::FileResolver
         // The frontend goes through the tree as soon as it has one, so this needs one of its own.
         Luau::Allocator allocator;
         Luau::AstNameTable names(allocator);
-        checkDepth(files.L, Luau::Parser::parse(source->data(), source->size(), names, allocator).root);
+        Luau::ParseResult result = Luau::Parser::parse(source->data(), source->size(), names, allocator);
+        // After some errors the parser gives up, and gives no tree. The frontend knows that.
+        if (result.root)
+            checkDepth(files.L, result.root);
         return Luau::SourceCode{std::move(*source), Luau::SourceCode::Module};
     }
 

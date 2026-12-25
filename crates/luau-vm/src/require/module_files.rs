@@ -79,15 +79,16 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
         };
         lua_createtable(l, 0, 0);
         let mut place = 0;
-        for (path, is_luau) in files {
+        for file in files {
             // One at a time, as only what the VM has counts for its memory limit.
-            let Some(contents) = with_kept_navigator(l, |navigator| navigator.read_located(&path))
-            else {
+            let contents =
+                with_kept_navigator(l, |navigator| navigator.read_located(&file.real_path));
+            let Some(contents) = contents else {
                 continue;
             };
             lua_pushlstring(l, contents.as_ptr().cast(), contents.len());
             lua_rawseti(l, -2, place + 1);
-            lua_pushboolean(l, is_luau.into());
+            lua_pushboolean(l, file.is_luau.into());
             lua_rawseti(l, -2, place + 2);
             place += 2;
         }

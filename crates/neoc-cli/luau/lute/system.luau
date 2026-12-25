@@ -24,9 +24,10 @@ return table.freeze({
 		local total = system.memory()
 		return total / BYTES_PER_MEBIBYTE
 	end,
+	-- What programs can still get, also where the system now keeps parts of files.
 	freeMemory = function(): number
-		local _, free = system.memory()
-		return free / BYTES_PER_MEBIBYTE
+		local _, available = system.memory()
+		return available / BYTES_PER_MEBIBYTE
 	end,
 	-- Only on Linux. On any other system it is an error, because there Rust needs unsafe code for this.
 	cpus = function(): { CpuInfo }

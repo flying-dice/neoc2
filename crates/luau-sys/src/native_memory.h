@@ -10,6 +10,8 @@
 // back at the end. If the allocator refuses, `operator new` throws `std::bad_alloc`, as if the system had no memory left.
 //
 // What the VM itself takes and gives back meanwhile does not count here, also if its allocator uses `operator new`.
+//
+// Meanwhile the VM has an allocator of this class, whose data is not that of the host. The host's is back at the end.
 class NativeMemory
 {
 public:
@@ -30,12 +32,17 @@ private:
         Reserved* next;
         // Without this header.
         size_t size;
+
+        size_t sizeOfBlock() const
+        {
+            return sizeof(Reserved) + size;
+        }
     };
 
     // The allocator of the VM while this lives.
     static void* allocateForVm(void* data, void* block, size_t oldSize, size_t newSize);
 
-    // Asks the allocator that the VM had before.
+    // Asks the allocator that the VM had before. If another one of these lives for the VM, that is its `allocateForVm`.
     void* askVm(void* block, size_t oldSize, size_t newSize);
     bool reserve(size_t size);
     void giveBackUnused();
@@ -43,11 +50,9 @@ private:
     lua_State* L;
     NativeMemory* outer;
     // What the VM had before, and gets back.
-    lua_Alloc replaced;
-    // The same, or the one behind it if another one of these lives for the VM.
-    lua_Alloc allocate;
-    void* data;
-    // Nothing uses this memory, so most systems only give its addresses.
+    lua_Alloc previousAllocator;
+    void* previousData;
+    // The last one asked for is the first. Nothing uses this memory, so most systems only give its addresses.
     Reserved* reserved = nullptr;
     size_t reservedSize = 0;
     size_t used = 0;

@@ -48,7 +48,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = signatures_on_any_system(&signatures);
+        let mut signatures = signatures_by_kinds(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -140,7 +140,7 @@ fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
 
 /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
 /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
+fn signatures_by_kinds(signatures: &[(&Binding, Systems)]) -> Vec<String> {
     let kind = |parameter: &Parameter| match required(&parameter.of.luau) {
         LuauType::U64 | LuauType::I64 => LuauType::Number,
         other => other.clone(),
@@ -154,33 +154,38 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
             None => calls.push((kinds, vec![binding])),
         }
     }
-    let calls = calls.into_iter().map(|(kinds, bindings)| {
-        let mut merged = bindings[0].clone();
-        for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-            let all = bindings.iter().map(|one| &one.parameters[place].of.luau);
-            parameter.of.luau = type_on_all_systems(&all.collect::<Vec<_>>(), &kinds[place]);
+    let calls = calls.iter();
+    calls
+        .map(|(kinds, bindings)| merged_signature(kinds, bindings))
+        .collect()
+}
+
+/// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
+/// union. There is at least one. `kinds` are those of the parameters, of which each has as many.
+fn merged_signature(kinds: &[LuauType], bindings: &[&Binding]) -> String {
+    let mut merged = bindings[0].clone();
+    for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+        let all = bindings.iter().map(|one| &one.parameters[place].of.luau);
+        parameter.of.luau = type_on_all_systems(&all.collect::<Vec<_>>(), &kinds[place]);
+    }
+    let mut results = Vec::new();
+    for binding in bindings {
+        let result = match &binding.result.luau {
+            // The only word for nothing beside another type.
+            LuauType::Nothing => "nil".to_owned(),
+            other => name_of(other),
+        };
+        if !results.contains(&result) {
+            results.push(result);
         }
-        let mut results = Vec::new();
-        let has_several = |binding: &&Binding| matches!(binding.result.luau, LuauType::Several(_));
-        let any_has_several = bindings.iter().any(has_several);
-        for binding in bindings {
-            let result = match &binding.result.luau {
-                // The only word for nothing beside another type.
-                LuauType::Nothing => "nil".to_owned(),
-                other => name_of(other),
-            };
-            if !results.contains(&result) {
-                results.push(result);
-            }
-        }
-        match &results[..] {
-            [_] => signature(&merged),
-            // Luau has no type for a choice between several results and others.
-            _ if any_has_several => format!("{} -> ...any", parameters(&merged)),
-            _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
-        }
-    });
-    calls.collect()
+    }
+    let has_several = |binding: &&Binding| matches!(binding.result.luau, LuauType::Several(_));
+    match &results[..] {
+        [_] => signature(&merged),
+        // Luau has no type for a choice between several results and others.
+        _ if bindings.iter().any(has_several) => format!("{} -> ...any", parameters(&merged)),
+        _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
+    }
 }
 
 /// The type of a parameter that has these on several systems. It is `kind` if they are not the same. A script can only leave

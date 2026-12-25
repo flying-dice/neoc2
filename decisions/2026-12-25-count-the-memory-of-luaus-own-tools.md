@@ -27,4 +27,5 @@ all that it took is free again.
   in C++ that replaces them itself has to choose.
 - Valgrind needs `--soname-synonyms=somalloc=nouserintercepts`, or it puts its own in their place.
 - Not counted: what it takes to compile the scripts and modules that run, because that happens for the host. The
-  VM of a `.config.luau` that is run to check types does not count for the script either, and can take up to 64 MiB. Nor is there a limit on the time.
+  VM of a `.config.luau` that is run to check types does not count for the script either, and can take up to 64 MiB. Each
+  configuration can run for 2 seconds, but there is no limit on the time for parsing, compiling and checking.

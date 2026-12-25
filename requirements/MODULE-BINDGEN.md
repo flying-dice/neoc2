@@ -65,7 +65,8 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 
     module-bindgen --bindings shop
 
-The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts:
+The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts. This gives every script of the VM
+every function, so it is for scripts that you trust:
 
     vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
 
@@ -127,12 +128,14 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as one that ends the program. The types do not know of that.
+  and which can refuse some. Of std, `neoc` refuses `process.abort` and `thread.park`, and its `process.exit` writes the output
+  first. The types do not know of that.
 
-## Lute
+## Rust's standard library and Lute
 
-`neoc` has the bindings of `lute`, and they are committed. A test makes them again and fails if anything but the line endings differs. After a change
-that is meant, this writes the new ones, in seconds:
+[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std, and `neoc` has the bindings of `lute`. All are
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). A test makes them again and fails if anything but the line endings
+differs. After a change that is meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 
@@ -153,7 +156,8 @@ functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
-- An `Option` is a type that can be nil, as in `number?`, and a tuple is several results, as in `(string, number?)`.
+- An `Option` of a single value is a type that can be nil, as in `number?`. A tuple of two to eight single values is several results, as in
+  `(string, number?)`. It cannot be a parameter, and `()` is no single value.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
   documentation says which is where. If they do not agree and one of them gives several results, as `(string, number)` beside `string`, the type is `...any`, because
   Luau has none for that. A parameter can only be left out if it can be on every system.
@@ -178,9 +182,8 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. The generated files of std, in a crate of their own, and `require("@rust/std")` in `neoc`
-2. Objects without type parameters, such as `Duration`
-3. `BTreeMap`
+1. Objects without type parameters, such as `Duration`
+2. `BTreeMap`
 
 ## Later
 

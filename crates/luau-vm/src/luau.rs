@@ -63,6 +63,7 @@ mod tests {
     const LUAU: Module = Module {
         name: c"@test/luau",
         functions: luau_functions,
+        methods_of: None,
         modules: Vec::new,
         refused: Vec::new,
     };
@@ -471,6 +472,32 @@ mod tests {
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
+    /// The parser makes no tree then.
+    #[test]
+    fn a_module_that_the_parser_gives_up_on_can_be_asked_about() {
+        static FILES: LazyLock<Vec<(&str, Option<&str>)>> = LazyLock::new(|| {
+            static SOURCES: LazyLock<[String; 2]> =
+                LazyLock::new(|| ["return ".to_owned() + &"(".repeat(2000), "= ".repeat(200)]);
+            let [nested, wrong] = &*SOURCES;
+            vec![
+                ("/shop/nested.luau", Some(nested)),
+                ("/shop/wrong.luau", Some(wrong)),
+                (
+                    "/shop/pears.luau",
+                    Some("local a = require('./nested') return 3"),
+                ),
+            ]
+        });
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(&FILES), &[LUAU], Permissions::everything())
+            .unwrap();
+        let source = b"local luau = require('@test/luau')
+            for _, name in { 'nested', 'wrong', 'pears' } do
+                assert(luau.type_of_module(`/shop/{name}.luau`).tag == 'typepack')
+            end";
+        vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
     /// Luau's parser, compiler and type checker have memory of their own, and can make much of a short source.
     #[test]
     fn what_a_source_takes_counts_for_the_memory_of_the_vm() {
@@ -520,8 +547,10 @@ mod tests {
 
     /// What is taken for the compiler in advance must not be missing for its result.
     #[test]
-    fn compiling_needs_no_more_than_what_it_uses() {
-        let compiles_with = |left: u32| {
+    fn increasing_the_memory_limit_preserves_successful_compilation() {
+        const STEP: usize = 4096;
+
+        let compiles_with = |left: usize| {
             LIMIT.set(usize::MAX);
             let mut vm = vm_within_limit(Shop);
             vm.offer(c"leave", |left: u32| LIMIT.set(USED.get() + left as usize))
@@ -535,11 +564,12 @@ mod tests {
             vm.run(c"@/shop/main.luau", source.as_bytes()).is_ok()
         };
         let enough = (0..300)
-            .map(|step| step * 4096)
+            .map(|steps| steps * STEP)
             .find(|&left| compiles_with(left));
         let enough = enough.unwrap();
         assert!(enough > 40_000);
-        for more in (0..50).map(|step| step * 4096) {
+        // Over several of the parts that native memory is reserved in, so that each part gets close to the limit once.
+        for more in (0..50).map(|steps| steps * STEP) {
             assert!(compiles_with(enough + more), "{enough} and {more}");
         }
     }

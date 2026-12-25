@@ -44,10 +44,10 @@ pub enum Error {
         what: &'static str,
         error: sysinfo::Error,
     },
-    /// A program would get more in its arguments and variables than any system allows.
+    /// A program would get more in its paths, arguments and variables than any system allows.
     TooLongCommand,
     /// The variables that a script has changed would take too much memory.
-    TooManyVariables,
+    VariablesTooLarge,
     UnknownHash(String),
     UnknownMode(String),
     UnknownStdio(String),
@@ -81,7 +81,7 @@ impl Error {
             | Self::PasswordHash(_)
             | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
-            Self::HandlesExhausted | Self::TooManyVariables => io::ErrorKind::QuotaExceeded,
+            Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
@@ -147,12 +147,12 @@ impl fmt::Display for Error {
             Self::SystemInformation { what, error } => {
                 write!(f, "the system does not say {what}: {error}")
             }
-            Self::TooManyVariables => {
+            Self::VariablesTooLarge => {
                 f.write_str("the changed environment variables are too long together")
             }
-            Self::TooLongCommand => {
-                f.write_str("the arguments and variables of the program are too long")
-            }
+            Self::TooLongCommand => f.write_str(
+                "the paths, arguments and variables of the program are too long together",
+            ),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),

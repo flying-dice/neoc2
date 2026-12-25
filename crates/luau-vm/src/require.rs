@@ -26,6 +26,7 @@ pub(crate) use resolve::{add_resolve, resolve_module};
 
 use crate::{
     integer::add_types,
+    object::{ObjectType, prepare_methods, set_methods},
     permissions::{Permissions, push_denied},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
@@ -93,6 +94,7 @@ pub trait Files {
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     methods_of: None,
 ///     modules: Vec::new,
 ///     refused: Vec::new,
 /// };
@@ -117,7 +119,12 @@ pub struct Module {
     /// for it. Each [`Vm::run`](crate::Vm::run) loads its modules again, and so calls it again. A
     /// panic in it ends the process.
     pub functions: fn() -> Vec<Offer>,
-    /// Makes the modules inside this one, when `functions` makes its functions.
+    /// The type that these functions are for, if it is one. A script can then write `basket:count()` for
+    /// `shop.Basket.count(basket)`, also for a value that it got elsewhere. If several modules are for one type, this
+    /// goes for the one that was loaded last.
+    pub methods_of: Option<ObjectType>,
+    /// Makes the modules inside this one, when `functions` makes its functions. At most 100 can be inside each
+    /// other, this one included: with more, `require` raises an error.
     pub modules: fn() -> Vec<Module>,
     /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
     /// loop over the module leaves it out.
@@ -487,6 +494,7 @@ fn refusal(refused: &[Refused], name: &[u8]) -> Option<&'static str> {
 #[derive(Default)]
 struct Table {
     functions: Vec<Offer>,
+    methods_of: Option<ObjectType>,
     inside: Vec<(&'static CStr, Table)>,
     refused: Vec<RefusedNames>,
 }
@@ -510,6 +518,7 @@ impl Table {
         self.inside
             .retain(|(name, _)| is_not_refused(name) && !is_function(name));
         self.functions.extend(functions);
+        self.methods_of = module.methods_of.or(self.methods_of);
         for module in modules {
             let mut inside = self.inside.iter_mut();
             if let Some((_, table)) = inside.find(|(name, _)| *name == module.name) {
@@ -539,7 +548,10 @@ unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module], permissions
     // SAFETY: as above. Raising drops the table.
     unsafe {
         match added {
-            Ok(()) => push_table(l, path.as_slice(), table, permissions),
+            Ok(()) => {
+                push_table(l, path.as_slice(), &table, permissions);
+                set_methods_of(l, &table);
+            }
             Err(problem) => raise(l, problem),
         }
     }
@@ -549,7 +561,7 @@ unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module], permissions
 ///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: Table, permissions: &Permissions) {
+unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissions: &Permissions) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -561,7 +573,7 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: Table, permission
             add_types(l);
         }
         lua_createtable(l, 0, table.functions.len().try_into().unwrap_or(0));
-        for offer in table.functions {
+        for offer in &table.functions {
             match abort_on_panic(|| permissions.denial(&[path, &[offer.name]].concat())) {
                 None => set_function(l, -2, offer.name, offer.function),
                 Some(denial) => {
@@ -570,7 +582,7 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: Table, permission
                 }
             }
         }
-        for (name, inside) in table.inside {
+        for (name, inside) in &table.inside {
             push_table(l, &[path, &[name]].concat(), inside, permissions);
             lua_setfield(l, -2, name.as_ptr());
         }
@@ -579,6 +591,57 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: Table, permission
             lua_setmetatable(l, -2);
         }
         lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module, so
+/// one that fails leaves the types as they were.
+///
+/// # Safety
+/// `l` must be running a protected call, with the result of `push_table` for the same table on top.
+unsafe fn set_methods_of(l: *mut lua_State, table: &Table) {
+    // SAFETY: as above.
+    unsafe {
+        luaL_checkstack(l, room_for(table), c"modules inside modules".as_ptr());
+        prepare_methods_of(l, table);
+        publish_methods_of(l, table);
+    }
+}
+
+/// Room for a value of each level, and for a few more.
+fn room_for(table: &Table) -> c_int {
+    let inside = table.inside.iter().map(|(_, inside)| room_for(inside));
+    inside.max().map_or(LUA_MINSTACK, |room| room + 1)
+}
+
+/// # Safety
+/// `l` must be running a protected call, with room for a few values.
+unsafe fn prepare_methods_of(l: *mut lua_State, table: &Table) {
+    if let Some(of) = table.methods_of {
+        // SAFETY: as above.
+        unsafe { prepare_methods(l, of) };
+    }
+    for (_, inside) in &table.inside {
+        // SAFETY: as above.
+        unsafe { prepare_methods_of(l, inside) };
+    }
+}
+
+/// Raises no error.
+///
+/// # Safety
+/// As for `set_methods_of`, after `prepare_methods_of` for the same table, and with [`room_for`] it.
+unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
+    // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
+    unsafe {
+        if let Some(of) = table.methods_of {
+            set_methods(l, of);
+        }
+        for (name, inside) in &table.inside {
+            lua_rawgetfield(l, -1, name.as_ptr());
+            publish_methods_of(l, inside);
+            lua_settop(l, -2);
+        }
     }
 }
 

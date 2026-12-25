@@ -103,7 +103,7 @@ static std::string compile(lua_State* L, const std::string& source, const Luau::
     }
 }
 
-static int compileSource(lua_State* L)
+static Luau::CompileOptions readOptions(lua_State* L)
 {
     Luau::CompileOptions opts{};
 
@@ -114,8 +114,11 @@ static int compileSource(lua_State* L)
         opts.debugLevel = checkIntField(L, 2, "debuglevel", 1);
         opts.coverageLevel = checkIntField(L, 2, "coveragelevel", 1);
     }
+    return opts;
+}
 
-    // Only copied now, because a metamethod of the options can call this again.
+static int compileSource(lua_State* L, const Luau::CompileOptions& opts)
+{
     std::string source = checkSource(L, 1);
     std::string bytecode = compile(L, source, opts);
 
@@ -134,7 +137,15 @@ extern "C"
 
 int lute_compile(lua_State* L)
 {
-    return withNativeMemory(L, compileSource);
+    // Before, because their metamethods can run anything, also this again, and that is not what compiling takes.
+    Luau::CompileOptions opts = readOptions(L);
+    return withNativeMemory(
+        L,
+        [&opts](lua_State* L)
+        {
+            return compileSource(L, opts);
+        }
+    );
 }
 
 int lute_load(lua_State* L)

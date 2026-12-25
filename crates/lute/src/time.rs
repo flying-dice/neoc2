@@ -18,8 +18,8 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         let (numerator, halvings) = fraction(factor)?;
         halved(nanoseconds, numerator, halvings)
     };
-    let inexact = seconds * factor + nanoseconds * factor / NANOSECONDS_PER_SECOND as f64;
-    in_parts(exact(), inexact)
+    let inexact = inexact_seconds(seconds, nanoseconds) * factor;
+    in_parts(exact(), inexact, factor.is_finite())
 }
 
 /// As [`multiply`], for a duration that is divided. A part of a nanosecond is left out if the divisor is a whole number.
@@ -29,8 +29,12 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         let (numerator, halvings) = fraction(divisor)?;
         divided(nanoseconds, numerator, halvings)
     };
-    let inexact = seconds / divisor + nanoseconds / divisor / NANOSECONDS_PER_SECOND as f64;
-    in_parts(exact(), inexact)
+    let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
+    in_parts(exact(), inexact, divisor != 0.0)
+}
+
+fn inexact_seconds(seconds: f64, nanoseconds: f64) -> f64 {
+    seconds + nanoseconds / NANOSECONDS_PER_SECOND as f64
 }
 
 fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> Option<u128> {
@@ -94,23 +98,29 @@ fn halved(nanoseconds: u128, numerator: u128, halvings: u32) -> Option<u128> {
 /// Nothing if the divisor is 0 or the result needs more than 128 bits.
 fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
     let mut quotient = nanoseconds.checked_div(divisor)?;
-    let mut rest = nanoseconds % divisor;
+    let mut remainder = nanoseconds % divisor;
     for _ in 0..halvings {
-        rest *= 2;
-        let is_more = rest >= divisor;
-        quotient = quotient.checked_mul(2)? + u128::from(is_more);
-        if is_more {
-            rest -= divisor;
+        remainder *= 2;
+        let next_bit_is_one = remainder >= divisor;
+        quotient = quotient.checked_mul(2)? + u128::from(next_bit_is_one);
+        if next_bit_is_one {
+            remainder -= divisor;
         }
     }
-    let is_rounded_up = halvings > 0 && rest * 2 >= divisor;
+    let is_rounded_up = halvings > 0 && remainder * 2 >= divisor;
     quotient.checked_add(is_rounded_up.into())
 }
 
 /// The seconds and the nanoseconds on top of them. If there is no exact result, it is below 0, infinite or no number, or
 /// longer than any duration, or it is 0 because the divisor is so large. For all of these, `seconds` alone tell enough.
-fn in_parts(nanoseconds: Option<u128>, seconds: f64) -> (f64, f64) {
+/// `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
+fn in_parts(nanoseconds: Option<u128>, seconds: f64, clamp_overflow: bool) -> (f64, f64) {
     let Some(nanoseconds) = nanoseconds else {
+        let seconds = if clamp_overflow {
+            seconds.clamp(f64::MIN, f64::MAX)
+        } else {
+            seconds
+        };
         return (seconds.floor(), 0.0);
     };
     let whole_seconds = nanoseconds / NANOSECONDS_PER_SECOND;
@@ -167,6 +177,15 @@ mod tests {
         assert!(multiply(1.0, 0.0, -1.0).0 < 0.0);
         assert!(multiply(1.0, 0.0, -1e-20).0 < 0.0);
         assert!(divide(0.0, 1.0, -1e300).0 < 0.0);
+        // Below what an `f64` can be, but a script gets 0 for it as for any other result below 0.
+        for (seconds, nanoseconds) in [(0.0, 5e8), (4.0, 0.0)] {
+            for (result, _) in [
+                multiply(seconds, nanoseconds, -1e308),
+                divide(seconds, nanoseconds, -1e-320),
+            ] {
+                assert!(result < 0.0 && result.is_finite());
+            }
+        }
         assert!(!divide(1.0, 0.0, 0.0).0.is_finite());
         assert!(!divide(1.0, 0.0, -0.0).0.is_finite());
         assert!(!divide(0.0, 1.0, -0.0).0.is_finite());

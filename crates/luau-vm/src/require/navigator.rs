@@ -48,6 +48,14 @@ const MAX_FOLDERS_LENGTH: usize = 16 << 20;
 /// The names of the folders around a module are longer than [`MAX_FOLDERS_LENGTH`] together.
 pub(super) struct PathTooLong;
 
+/// What sets the language mode of the modules below its folder.
+pub(super) struct ConfigurationFile {
+    /// For [`Navigator::read_located`].
+    pub(super) real_path: PathBuf,
+    /// Otherwise it is JSON.
+    pub(super) is_luau: bool,
+}
+
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
 #[derive(Clone, Copy)]
 enum Place {
@@ -409,13 +417,12 @@ impl Navigator {
         matches!(self.found, Found::Rust(_))
     }
 
-    /// The configurations of all folders around the module with this name, for [`Self::read_located`], from the
-    /// outermost to the closest, and whether each is written in Luau. As in Lute, the working folder is the outermost for a relative name,
-    /// and a folder with two is left out. The module that was found last does not matter.
+    /// The configurations of all folders around the module with this name, from the outermost to the closest. As in Lute, the working
+    /// folder is the outermost for a relative name, and a folder with two is left out. The module that was found last does not matter.
     pub(super) fn configurations_around(
         &self,
         name: &Path,
-    ) -> Result<Vec<(PathBuf, bool)>, PathTooLong> {
+    ) -> Result<Vec<ConfigurationFile>, PathTooLong> {
         let module = without_detours(name);
         let mut length = 0;
         let mut found = Vec::new();
@@ -427,7 +434,10 @@ impl Navigator {
             let find_file = |name: &str| self.file_named(&folder.join(name));
             let (status, file) = configuration_of(find_file);
             if let Some(file) = file {
-                found.push((file.real_path, status == CONFIG_PRESENT_LUAU));
+                found.push(ConfigurationFile {
+                    real_path: file.real_path,
+                    is_luau: status == CONFIG_PRESENT_LUAU,
+                });
             }
         }
         found.reverse();
