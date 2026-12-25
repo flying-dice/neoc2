@@ -60,7 +60,7 @@ pub trait AsyncFunction<Arguments, R> {
     const NEEDS_INTEGER_TYPES: bool;
 
     /// Reads the arguments. The function itself runs when the call is polled for the first time.
-    fn start(&self, state: &State<'_>) -> Call;
+    fn prepare(&self, state: &State<'_>) -> Call;
 }
 
 /// The later, the better.
@@ -244,7 +244,7 @@ where
 {
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
-    fn start(&self, _: &State<'_>) -> Call {
+    fn prepare(&self, _: &State<'_>) -> Call {
         let function = *self;
         finish_later(async move { function().await })
     }
@@ -262,7 +262,7 @@ macro_rules! async_function {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
             #[allow(non_snake_case)]
-            fn start(&self, state: &State<'_>) -> Call {
+            fn prepare(&self, state: &State<'_>) -> Call {
                 let function = *self;
                 $(let $Argument = $Argument::keep(state, $index);)*
                 finish_later(async move { function($($Argument::lend(&$Argument)),*).await })
