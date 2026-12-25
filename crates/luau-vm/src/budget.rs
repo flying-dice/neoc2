@@ -1,8 +1,12 @@
 //! How much memory the copies between a script and its workers can have together. They are outside of Luau, so no limit of a VM counts them.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    collections::HashMap,
+    hash::Hash,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use crate::limits::size_text;
@@ -10,30 +14,35 @@ use crate::limits::size_text;
 #[derive(Debug)]
 pub(crate) struct Budget {
     used_bytes: AtomicUsize,
-    most_bytes: usize,
+    limit_bytes: AtomicUsize,
 }
 
 /// There is no room until others give theirs back. Nobody waits for that: who would have to give it back can be the one who asks.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Full {
-    most_bytes: usize,
+    limit_bytes: usize,
 }
 
 impl From<Full> for String {
     fn from(full: Full) -> Self {
         format!(
             "the values on their way between a script and its workers can have {} together: wait for some calls first",
-            size_text(full.most_bytes)
+            size_text(full.limit_bytes)
         )
     }
 }
 
 impl Budget {
-    pub fn new(most_bytes: usize) -> Arc<Self> {
+    pub fn new(limit_bytes: usize) -> Arc<Self> {
         Arc::new(Self {
             used_bytes: AtomicUsize::new(0),
-            most_bytes,
+            limit_bytes: limit_bytes.into(),
         })
+    }
+
+    /// What is in use stays, also if it is more than this.
+    pub fn set_limit(&self, bytes: usize) {
+        self.limit_bytes.store(bytes, Ordering::Relaxed);
     }
 
     pub fn room(self: &Arc<Self>) -> Room {
@@ -54,31 +63,57 @@ pub(crate) struct Room {
 impl Room {
     /// Call this before the memory is allocated.
     pub fn grow(&mut self, bytes: usize) -> Result<(), Full> {
-        let Budget {
-            used_bytes,
-            most_bytes,
-        } = &*self.budget;
-        used_bytes
+        let limit_bytes = self.budget.limit_bytes.load(Ordering::Relaxed);
+        self.budget
+            .used_bytes
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(bytes).filter(|used| used <= most_bytes)
+                used.checked_add(bytes).filter(|used| *used <= limit_bytes)
             })
-            .map_err(|_| Full {
-                most_bytes: *most_bytes,
-            })?;
+            .map_err(|_| Full { limit_bytes })?;
         self.bytes += bytes;
         Ok(())
     }
 
-    /// As `Vec::push`, but it makes room first.
+    /// Call this after the memory is given back.
+    fn shrink(&mut self, bytes: usize) {
+        self.bytes -= bytes;
+        self.budget.used_bytes.fetch_sub(bytes, Ordering::Relaxed);
+    }
+
+    /// As `Vec::push`, but it makes room first. While the list moves to a larger place, both count.
     pub fn push<T>(&mut self, all: &mut Vec<T>, item: T) -> Result<(), Full> {
         if all.len() == all.capacity() {
-            let more = all.capacity().max(4);
-            self.grow(more.saturating_mul(size_of::<T>()))?;
+            let old = all.capacity();
+            let more = old.max(4);
+            self.grow((old + more).saturating_mul(size_of::<T>()))?;
             all.reserve_exact(more);
+            self.shrink(old * size_of::<T>());
         }
         all.push(item);
         Ok(())
     }
+
+    /// Makes room for one more entry in a map, and as for a list, both count while it moves.
+    pub fn reserve_one<K: Eq + Hash, V>(&mut self, map: &mut HashMap<K, V>) -> Result<(), Full> {
+        if map.len() == map.capacity() {
+            let old = map.capacity();
+            // What fits in 16 places.
+            let more = old.max(14);
+            self.grow(map_bytes::<K, V>(old + more))?;
+            map.reserve(more);
+            self.shrink(map_bytes::<K, V>(old));
+        }
+        Ok(())
+    }
+}
+
+/// What a map of Rust allocates: a power of two of places, of which it fills seven in eight, each with a byte more, and 16 bytes at the end.
+fn map_bytes<K, V>(entries: usize) -> usize {
+    if entries == 0 {
+        return 0;
+    }
+    let places = (entries * 8).div_ceil(7).next_power_of_two();
+    places * (size_of::<(K, V)>() + 1) + 16
 }
 
 impl Drop for Room {
@@ -109,10 +144,25 @@ mod tests {
 
     #[test]
     fn a_list_grows_only_with_room() {
-        let budget = Budget::new(64);
+        let budget = Budget::new(96);
         let (mut room, mut all) = (budget.room(), Vec::new());
         let fitted = (0_u64..).take_while(|i| room.push(&mut all, *i).is_ok());
         assert_eq!(fitted.count(), 8);
         assert_eq!(all.capacity(), 8);
+        assert_eq!(room.bytes, 64);
+    }
+
+    #[test]
+    fn a_map_grows_only_with_room() {
+        // As much as 32 places of 17 bytes take, and 16 while it moves there.
+        let budget = Budget::new(48 * 17 + 32);
+        let (mut room, mut map) = (budget.room(), HashMap::<u64, u64>::new());
+        let fitted = (0..).take_while(|i| {
+            let has_room = room.reserve_one(&mut map).is_ok();
+            has_room && map.insert(*i, *i).is_none()
+        });
+        assert_eq!(fitted.count(), 28);
+        assert_eq!(map.capacity(), 28);
+        assert_eq!(room.bytes, 32 * 17 + 16);
     }
 }

@@ -335,18 +335,33 @@ impl<'call> State<'call> {
     }
 
     /// # Safety
-    /// So many values must have been pushed.
+    /// So many values must be on top of the stack for the script. They can be arguments of the call.
     pub(crate) unsafe fn return_pushed(self, count: c_int) -> Returned<'call> {
         Returned(count, PhantomData)
     }
 
-    /// Raises an error that came from another VM: the value, if there is one, and the text that it shows as. Each copy must be of one
-    /// value.
-    pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &Copied) -> ! {
-        assert!(value.is_none_or(|value| value.count() == 1) && text.count() == 1);
-        // SAFETY: the call is running, and has room for these values. The second copy is a text: `text` comes from
-        // what shows an error.
-        unsafe { raise_copy(self.0, value, text) }
+    /// Raises a value that came from another VM. The copy must be of one.
+    pub(crate) fn raise_copy(&self, value: &Copied) -> ! {
+        assert_eq!(value.count(), 1);
+        // SAFETY: the call is running, and has room for this value.
+        unsafe {
+            value.push(self.0);
+            lua_error(self.0)
+        }
+    }
+
+    /// Raises a table that came from another VM as an error that shows as `text`, or that text if there is no table. Each copy must be of one value.
+    pub(crate) fn raise_shown(&self, table: Option<&Copied>, text: &Copied) -> ! {
+        let Some(table) = table else {
+            self.raise_copy(text)
+        };
+        assert!(table.count() == 1 && text.count() == 1);
+        // SAFETY: the call is running, and has room for these values.
+        unsafe {
+            table.push(self.0);
+            text.push(self.0);
+            raise_table(self.0)
+        }
     }
 
     /// Raises an error that has its place already, or none.
@@ -362,26 +377,6 @@ impl<'call> State<'call> {
     pub(crate) fn function_name(&self) -> String {
         // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
-    }
-}
-
-/// As [`State::raise_copy`]: a table raises with the text that it shows as, any other value as it is, and the text where there is no value.
-///
-/// # Safety
-/// `l` must be running a call, with room for a few values. Each copy must be of one value, and the second of a text.
-unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text: &Copied) -> ! {
-    // SAFETY: as above.
-    unsafe {
-        if let Some(value) = value {
-            value.push(l);
-            if lua_type(l, -1) != LUA_TTABLE {
-                lua_error(l);
-            }
-            text.push(l);
-            raise_table(l);
-        }
-        text.push(l);
-        lua_error(l)
     }
 }
 

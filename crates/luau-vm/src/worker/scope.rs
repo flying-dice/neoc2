@@ -2,14 +2,13 @@
 //! there. It belongs to the VM of the script and outlives each run, because a worker can too.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
 use super::stop::Stop;
-use crate::{budget::Budget, typed::drop_quietly};
+use crate::budget::Budget;
 
 /// What a script and all of its workers can have together, those that its workers start included. See
 /// [`Vm::add_workers`](crate::Vm::add_workers).
@@ -37,7 +36,6 @@ impl Default for WorkerLimits {
 
 pub(crate) struct Scope {
     pub copy_budget: Arc<Budget>,
-    most_workers: usize,
     registry: Mutex<Registry>,
     /// Told when a worker leaves the registry.
     has_left: Condvar,
@@ -46,20 +44,16 @@ pub(crate) struct Scope {
 /// No two workers of a scope have the same.
 pub(crate) type WorkerId = u64;
 
-#[derive(Default)]
 struct Registry {
+    most_workers: usize,
     workers: BTreeMap<WorkerId, Registered>,
     last_id: WorkerId,
-    /// They have nothing left to do but to end.
-    ending: Vec<JoinHandle<()>>,
 }
 
 struct Registered {
     /// The worker that started it. Nothing if the script did.
     parent: Option<WorkerId>,
     stop: Arc<Stop>,
-    /// Nothing until the thread has started.
-    thread: Option<JoinHandle<()>>,
     /// A script has ended without it. No other waits for it again.
     is_left_behind: bool,
 }
@@ -72,13 +66,25 @@ pub(super) enum Refused {
 }
 
 impl Registry {
-    /// Also those that these have started. Needs no room anywhere, and waits for nothing.
-    fn stop_below(&self, parent: WorkerId) {
+    /// Those that this has started, and that these have.
+    fn below(&self, parent: WorkerId) -> BTreeSet<WorkerId> {
+        let mut found = BTreeSet::new();
+        // Each comes after the one that has started it.
         for (id, worker) in &self.workers {
-            if worker.parent == Some(parent) {
-                worker.stop.stop();
-                self.stop_below(*id);
+            if worker
+                .parent
+                .is_some_and(|other| other == parent || found.contains(&other))
+            {
+                found.insert(*id);
             }
+        }
+        found
+    }
+
+    /// Waits for nothing.
+    fn stop_below(&self, parent: WorkerId) {
+        for id in self.below(parent) {
+            self.workers[&id].stop.stop();
         }
     }
 }
@@ -87,10 +93,19 @@ impl Scope {
     pub fn new(limits: WorkerLimits) -> Arc<Self> {
         Arc::new(Self {
             copy_budget: Budget::new(limits.copied_bytes),
-            most_workers: limits.workers,
-            registry: Mutex::default(),
+            registry: Mutex::new(Registry {
+                most_workers: limits.workers,
+                workers: BTreeMap::new(),
+                last_id: 0,
+            }),
             has_left: Condvar::new(),
         })
+    }
+
+    /// For what is new from now on. All that is there still counts.
+    pub fn set_limits(&self, limits: WorkerLimits) {
+        self.copy_budget.set_limit(limits.copied_bytes);
+        self.lock().most_workers = limits.workers;
     }
 
     /// Nothing panics halfway through a change.
@@ -98,7 +113,7 @@ impl Scope {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes a place for a worker, for its thread to keep. The registry is locked for this and for each stop, so none is missed.
+    /// Makes a place for a worker, for what waits for its thread to keep. The registry is locked for this and for each stop, so none is missed.
     pub(super) fn admit(self: &Arc<Self>, parent: Option<WorkerId>) -> Result<Slot, Refused> {
         let mut registry = self.lock();
         let is_stopped = parent.is_some_and(|parent| {
@@ -108,8 +123,7 @@ impl Scope {
         if is_stopped {
             return Err(Refused::Stopped);
         }
-        registry.ending.retain(|thread| !thread.is_finished());
-        if registry.workers.len() + registry.ending.len() >= self.most_workers {
+        if registry.workers.len() >= registry.most_workers {
             return Err(Refused::TooMany);
         }
         registry.last_id += 1;
@@ -120,24 +134,14 @@ impl Scope {
             Registered {
                 parent,
                 stop: stop.clone(),
-                thread: None,
                 is_left_behind: false,
             },
         );
-        Ok(Slot {
+        Ok(Slot(Member {
             scope: self.clone(),
             id,
             stop,
-        })
-    }
-
-    pub(super) fn keep_thread(&self, id: WorkerId, thread: JoinHandle<()>) {
-        let mut registry = self.lock();
-        match registry.workers.get_mut(&id) {
-            Some(worker) => worker.thread = Some(thread),
-            // It was quicker.
-            None => registry.ending.push(thread),
-        }
+        }))
     }
 
     /// Stops this worker and those below it, whatever they are doing.
@@ -160,7 +164,7 @@ impl Scope {
     }
 
     pub(super) fn most_workers(&self) -> usize {
-        self.most_workers
+        self.lock().most_workers
     }
 
     /// How many have not ended.
@@ -168,14 +172,25 @@ impl Scope {
         self.lock().workers.len()
     }
 
-    /// Waits for a worker to end. Returns whether it has in this time.
-    pub(super) fn wait_for(&self, id: WorkerId, time: Duration) -> bool {
-        self.wait_while(time, |registry| registry.workers.contains_key(&id))
+    /// Waits for a worker to end. If it has not in this time, no other waits for it or those below it.
+    pub(super) fn wait_for(&self, id: WorkerId, time: Duration) {
+        if !self.wait_while(time, |registry| registry.workers.contains_key(&id)) {
+            let mut registry = self.lock();
+            let mut left_behind = registry.below(id);
+            left_behind.insert(id);
+            for id in left_behind {
+                if let Some(worker) = registry.workers.get_mut(&id) {
+                    worker.is_left_behind = true;
+                }
+            }
+        }
     }
 
     /// Waits until there is room for another worker, or until this time is over.
     pub(super) fn wait_for_room(&self, time: Duration) {
-        self.wait_while(time, |registry| registry.workers.len() >= self.most_workers);
+        self.wait_while(time, |registry| {
+            registry.workers.len() >= registry.most_workers
+        });
     }
 
     pub fn wait_for_all(&self, time: Duration) -> bool {
@@ -214,40 +229,31 @@ impl Scope {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        let ending = std::mem::take(&mut registry.ending);
-        drop(registry);
-        for thread in ending {
-            // Rust has shown the panic already, if there was one.
-            drop_quietly(thread.join());
-        }
         true
     }
 }
 
-/// The place of a worker, which the scope gets back when this is dropped. Its thread does so last of all, however long the script has been over.
-pub(super) struct Slot {
-    scope: Arc<Scope>,
+/// One of the workers of a scope.
+#[derive(Clone)]
+pub(crate) struct Member {
+    pub scope: Arc<Scope>,
     pub id: WorkerId,
     pub stop: Arc<Stop>,
 }
 
-impl Slot {
-    pub fn scope(&self) -> &Arc<Scope> {
-        &self.scope
-    }
-}
+/// The place of a worker, which the scope gets back when this is dropped. So keep it until the thread of the worker has ended, however long the
+/// script has been over.
+pub(super) struct Slot(pub Member);
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut registry = self.scope.lock();
+        let Member { scope, id, .. } = &self.0;
+        let mut registry = scope.lock();
         // They have nobody left to work for.
-        registry.stop_below(self.id);
-        let worker = registry.workers.remove(&self.id);
-        registry
-            .ending
-            .extend(worker.and_then(|worker| worker.thread));
+        registry.stop_below(*id);
+        registry.workers.remove(id);
         drop(registry);
-        self.scope.has_left.notify_all();
+        scope.has_left.notify_all();
     }
 }
 
@@ -278,22 +284,48 @@ mod tests {
     }
 
     #[test]
+    fn new_limits_keep_what_is_there() {
+        let scope = scope(1);
+        let slot = scope.admit(None).unwrap();
+        scope.set_limits(WorkerLimits {
+            workers: 2,
+            copied_bytes: 0,
+        });
+        assert_eq!(scope.count(), 1);
+        let _second = scope.admit(None).unwrap();
+        assert_eq!(scope.admit(None).err(), Some(Refused::TooMany));
+        drop(slot);
+        assert_eq!(scope.count(), 1);
+    }
+
+    #[test]
+    fn a_script_waits_only_once_for_what_does_not_end() {
+        let scope = scope(3);
+        let slot = scope.admit(None).unwrap();
+        let _below = scope.admit(Some(slot.0.id)).unwrap();
+        scope.wait_for(slot.0.id, Duration::ZERO);
+        // Neither for this nor for what it has started.
+        scope.wait_at_end(Duration::from_secs(1000));
+        assert_eq!(scope.count(), 2);
+    }
+
+    #[test]
     fn what_is_stopped_starts_nothing_more() {
         let scope = scope(10);
         let parent = scope.admit(None).unwrap();
-        let child = scope.admit(Some(parent.id)).unwrap();
-        let grandchild = scope.admit(Some(child.id)).unwrap();
+        let child = scope.admit(Some(parent.0.id)).unwrap();
+        let grandchild = scope.admit(Some(child.0.id)).unwrap();
         let other = scope.admit(None).unwrap();
-        scope.stop(child.id);
-        assert!(grandchild.stop.is_stopped() && !parent.stop.is_stopped());
+        scope.stop(child.0.id);
+        assert!(grandchild.0.stop.is_stopped() && !parent.0.stop.is_stopped());
         assert_eq!(
-            scope.admit(Some(grandchild.id)).err(),
+            scope.admit(Some(grandchild.0.id)).err(),
             Some(Refused::Stopped)
         );
-        let second = scope.admit(Some(parent.id)).unwrap();
+        let second = scope.admit(Some(parent.0.id)).unwrap();
         drop(parent);
-        assert!(second.stop.is_stopped() && !other.stop.is_stopped());
+        assert!(second.0.stop.is_stopped() && !other.0.stop.is_stopped());
         scope.stop_all();
-        assert!(other.stop.is_stopped());
+        assert!(other.0.stop.is_stopped());
     }
 }

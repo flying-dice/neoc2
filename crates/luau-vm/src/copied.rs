@@ -38,9 +38,6 @@ enum Shared {
     Table(Vec<(Value, Value)>),
 }
 
-/// What the search for something that is there twice needs for each text and table, and a bit more.
-const BYTES_TO_FIND: usize = 4 * size_of::<usize>();
-
 /// How many fields at the start have the keys 1, 2, 3 and so on. Luau gives the items of a list first, in their order.
 fn count_list_prefix(fields: &[(Value, Value)]) -> usize {
     (1..)
@@ -73,6 +70,7 @@ impl Copied {
                 l,
                 list: last + 1,
                 place_by_address: HashMap::new(),
+                room_to_find: budget.room(),
             };
             let copied = reader.read(first..=last, budget.room());
             lua_settop(l, last);
@@ -145,6 +143,8 @@ struct Reader {
     list: c_int,
     /// Where each text and table is in the list, and will be in [`Copied::shared`], which is filled after it.
     place_by_address: HashMap<*const c_void, usize>,
+    /// What that has of the budget.
+    room_to_find: Room,
 }
 
 impl Reader {
@@ -162,7 +162,7 @@ impl Reader {
         // SAFETY: as above. Each index is of something pushed here, or of one of the values.
         unsafe {
             for index in indices {
-                let value = self.value(index, &mut copied.room)?;
+                let value = self.value(index)?;
                 copied.room.push(&mut copied.values, value)?;
             }
             // Each table can add others to the list.
@@ -197,7 +197,7 @@ impl Reader {
                     return Ok(fields);
                 }
                 let top = lua_gettop(l);
-                let field = (self.value(top - 1, room)?, self.value(top, room)?);
+                let field = (self.value(top - 1)?, self.value(top)?);
                 room.push(&mut fields, field)?;
                 lua_settop(l, top - 2);
             }
@@ -206,7 +206,7 @@ impl Reader {
 
     /// # Safety
     /// The call must be running, with a value at this index, the list where this says, and room for one more value.
-    unsafe fn value(&mut self, index: c_int, room: &mut Room) -> Result<Value, String> {
+    unsafe fn value(&mut self, index: c_int) -> Result<Value, String> {
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -214,8 +214,8 @@ impl Reader {
                 LUA_TNIL => Value::Nil,
                 LUA_TBOOLEAN => Value::Boolean(lua_toboolean(l, index) != 0),
                 LUA_TNUMBER => Value::Number(luaL_checknumber(l, index)),
-                LUA_TSTRING => self.add_shared(bytes_at(l, index).as_ptr().cast(), index, room)?,
-                LUA_TTABLE => self.add_shared(lua_topointer(l, index), index, room)?,
+                LUA_TSTRING => self.add_shared(bytes_at(l, index).as_ptr().cast(), index)?,
+                LUA_TTABLE => self.add_shared(lua_topointer(l, index), index)?,
                 _ => {
                     let Some(integer) = any_integer_at(l, index) else {
                         // Lute's words, and what it is.
@@ -233,18 +233,13 @@ impl Reader {
     ///
     /// # Safety
     /// As for [`value`](Self::value), with the address of the value.
-    unsafe fn add_shared(
-        &mut self,
-        address: *const c_void,
-        index: c_int,
-        room: &mut Room,
-    ) -> Result<Value, Full> {
+    unsafe fn add_shared(&mut self, address: *const c_void, index: c_int) -> Result<Value, Full> {
         let next = self.place_by_address.len();
+        self.room_to_find.reserve_one(&mut self.place_by_address)?;
         Ok(Value::SharedAt(
             match self.place_by_address.entry(address) {
                 Entry::Occupied(known) => *known.get(),
                 Entry::Vacant(new) => {
-                    room.grow(BYTES_TO_FIND)?;
                     // SAFETY: as above.
                     unsafe {
                         lua_pushvalue(self.l, index);

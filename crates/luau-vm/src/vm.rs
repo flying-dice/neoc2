@@ -351,13 +351,19 @@ impl Vm {
     ///
     /// The script shares `limits` with all of its workers, and with those that they start. What the VM of a worker has got for that is not used.
     ///
+    /// To call it again changes both for the next scripts. Workers that are [still there](Self::count_workers) go on counting.
+    ///
     /// A panic in `new_vm` is an error for the script.
     pub fn add_workers(
         &mut self,
         limits: WorkerLimits,
         new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
     ) {
-        self.tasks().workers = Some(Workers::new(Arc::new(new_vm), limits));
+        let new_vm = Arc::new(new_vm);
+        match &mut self.tasks().workers {
+            Some(workers) => workers.change(new_vm, limits),
+            none => *none = Some(Workers::new(new_vm, limits)),
+        }
     }
 
     /// How many workers of scripts that this VM has run are still there. [`run`](Self::run) returns when the script is over, but a worker can be

@@ -21,7 +21,7 @@ another thread, and gives the script its functions.
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
 - **A script and all of its workers have one scope**, those that its workers start included. It belongs to the VM of the script and has:
   - how many workers there can be. A worker counts until its thread has ended, even if the script has long been over.
-  - one budget for all copies on their way, arguments and results. Room is taken before the memory is allocated, and given back when the copy is gone. Nobody
+  - one budget for all copies on their way: arguments, results, errors, and what a new worker gets and tells. Room is taken before the memory is allocated, and given back when the copy is gone. Nobody
     waits for room, because who would give it back can be the one who asks: without room, the call is an error.
   - who is still there. The end of a script stops all of its workers. That needs no room and waits for nothing, and what is stopped can start no other.
 - **The host sets both limits**, with `Vm::add_workers`. They are apart from the limits for time and memory, which each VM has for itself. None of
@@ -49,6 +49,8 @@ another thread, and gives the script its functions.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
 - Copies are not memory of a VM, so without the budget nothing would stop a script that fills the queue of a busy worker with large ones. Node.js, Deno and Bun
   have no limit. `neoc` allows 1 GiB and 256 workers. What a copy takes is counted to a few bytes for each value, not exactly.
+- Each worker has a second, small thread that only waits for its end. What is local to a thread goes after its last function, and can block too, so nothing
+  else knows when a worker is really gone.
 - At the most workers, `vm.create` first lets Luau look for those that nothing can call any more, and waits a tenth of a second for them to end.
 - Nothing can stop a function of Rust that blocks, such as one that sleeps. The thread of such a worker ends when the function returns, or with the program. A
   module that must be stopped at any time needs a process of its own, for that job.

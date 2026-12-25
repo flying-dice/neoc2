@@ -36,7 +36,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 12] = [
+const FILES: [(&str, &str); 14] = [
     (
         "gate",
         "local calls = 0
@@ -108,6 +108,8 @@ const FILES: [(&str, &str); 12] = [
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     ("nothing", "return 1"),
     ("nothing_but_busy", "task.defer(function() while true do end end) return 1"),
+    ("long_name", "return { [string.rep('x', 2000000)] = print }"),
+    ("fails_with_long_text", "error(string.rep('x', 2000000), 0)"),
     ("list", "return { print }"),
     ("fails", "error({ code = 'closed' })"),
     ("fails_badly", "error(setmetatable({}, { __tostring = function() error() end }))"),
@@ -170,6 +172,16 @@ fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
         GATE.with_borrow(|gate| gate.load(Ordering::Relaxed))
     })?;
     vm.add_workers(WorkerLimits::default(), worker_vm);
+    Ok(vm)
+}
+
+fn vm_with_memory_limit() -> Result<Vm, Error> {
+    let mut vm = worker_vm()?;
+    vm.add_workers(WorkerLimits::default(), vm_with_memory_limit);
+    vm.limit(Limits {
+        time: None,
+        memory: Some(4 << 20),
+    });
     Ok(vm)
 }
 
@@ -559,15 +571,6 @@ fn a_script_and_its_workers_have_limits_of_their_own() {
         });
         Ok(vm)
     }
-    fn vm_with_memory_limit() -> Result<Vm, Error> {
-        let mut vm = worker_vm()?;
-        vm.add_workers(WorkerLimits::default(), vm_with_memory_limit);
-        vm.limit(Limits {
-            time: None,
-            memory: Some(4 << 20),
-        });
-        Ok(vm)
-    }
     type NewVm = fn() -> Result<Vm, Error>;
     let start = Instant::now();
     for (new_vm, source, expected) in [
@@ -639,11 +642,13 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
 /// Its thread is there until the function of Rust returns, which can take for ever.
 #[test]
 fn a_worker_that_blocks_is_left_behind_but_counts() {
+    static HAS_BEGUN: AtomicBool = AtomicBool::new(false);
     static IS_RELEASED: AtomicBool = AtomicBool::new(false);
 
     fn blocking_vm() -> Result<Vm, Error> {
         let mut vm = worker_vm()?;
         vm.offer(c"is_gate_open", || {
+            HAS_BEGUN.store(true, Ordering::Relaxed);
             while !IS_RELEASED.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(1));
             }
@@ -657,10 +662,20 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
         ..WorkerLimits::default()
     };
     vm.add_workers(limits, blocking_vm);
-    let source = "local blocks = task.spawn(vm.create('./gate').wait) task.wait(0.05) coroutine.close(blocks)";
+    vm.offer(c"has_begun", || HAS_BEGUN.load(Ordering::Relaxed))
+        .unwrap();
+    let source = "
+        local blocks = task.spawn(vm.create('./gate').wait)
+        for _ = 1, 10000 do
+            if has_begun() then break end
+            task.wait(0.001)
+        end
+        coroutine.close(blocks)";
     assert_eq!(run_in(&mut vm, source).1, Ok(()));
     assert_eq!(vm.count_workers(), 1);
     assert!(!vm.wait_for_workers(Duration::ZERO));
+    // It counts for new limits too.
+    vm.add_workers(limits, blocking_vm);
     // The next script does not get its place, and does not wait for it at its end.
     let start = Instant::now();
     let source = "note(select(2, pcall(function() vm.create('./echo') end)))";
@@ -708,23 +723,15 @@ fn a_worker_whose_vm_has_no_workers_answers() {
         local worker = vm.create('./echo')
         note(`{select(2, worker.larger(1))};{select(2, pcall(worker.fail, 'no'))};`)
         note(select(2, pcall(worker.nest, 1)))";
-    let notes = run_in(&mut vm, source);
     let expected = "2;echo.luau:6: no; echo.luau:20: this program has no workers";
-    assert_eq!(notes, (expected.into(), Ok(())));
+    assert_eq!(run_in(&mut vm, source), (expected.into(), Ok(())));
 }
 
 /// Also if it ends as soon as it has caught the error of its call, when the worker is still closing its VM.
 #[test]
 fn a_script_has_failed_if_a_worker_has() {
     let mut vm = with_notes(worker_vm().unwrap());
-    vm.add_workers(WorkerLimits::default(), || {
-        let mut vm = worker_vm()?;
-        vm.limit(Limits {
-            time: None,
-            memory: Some(4 << 20),
-        });
-        Ok(vm)
-    });
+    vm.add_workers(WorkerLimits::default(), vm_with_memory_limit);
     for _ in 0..5 {
         let result = run_in(&mut vm, "pcall(vm.create('./echo').fill)").1;
         let error = result.unwrap_err();
@@ -744,6 +751,12 @@ fn copies_have_a_budget_together() {
         why(other.echo, table.create(100000, 1))
         why(other.give_text, 2000000)
         why(other.fail_with_text, 2000000)
+        -- So are the path of a module, the names of its functions, and what it says of its end.
+        why(function() vm.create('./' .. text .. text) end)
+        why(function() vm.create('./long_name') end)
+        why(function() vm.create('./fails_with_long_text') end)
+        -- An error that is a text goes once.
+        assert(#select(2, pcall(other.fail_with_text, 600000)) > 600000)
         -- What waits for one worker takes the room of another.
         task.spawn(one.wait)
         task.wait(0.05)
@@ -757,7 +770,7 @@ fn copies_have_a_budget_together() {
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(result, Ok(()));
     let full = "the values on their way between a script and its workers can have 1 MiB together: wait for some calls first;";
-    assert_eq!(notes, [full; 5].join(" "));
+    assert_eq!(notes.matches(full).count(), 8, "{notes}");
 }
 
 /// `debug.info` gives a script the functions that run in a coroutine that it knows.

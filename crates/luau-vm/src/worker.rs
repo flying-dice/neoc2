@@ -8,7 +8,7 @@ use std::{
     ffi::{CStr, CString, c_int, c_void},
     io, mem, ptr,
     sync::{Arc, OnceLock, atomic::AtomicBool, mpsc},
-    thread,
+    thread::{self, JoinHandle},
     time::Duration,
 };
 
@@ -23,8 +23,9 @@ use crate::{
     copied::Copied,
     limits::collect,
     schedule::Finish,
-    state::{NativeFunction, abort_on_panic, bytes_at, raise},
+    state::{NativeFunction, abort_on_panic, raise},
     tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
+    typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
 use queue::Queue;
@@ -44,7 +45,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// The function of Lute's `vm`, for a [`Module`](crate::Module) of a VM with [`Vm::add_workers`].
 ///
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
-/// script until then. It returns a table with a function for each one that the module returns, under its name. A call of it waits for the one in
+/// script until then. It returns a table with a function for each one that the module returns under a text as its key. A call of it waits for the one in
 /// the other VM, and others go on. As in Lute, it returns its arguments, which are the same values as before, and then the results. All of them
 /// together can be up to 7,000 values. A table can hold more.
 ///
@@ -82,15 +83,22 @@ type Reply = Result<Copied, Failure>;
 
 /// An error on its way to another VM.
 enum Failure {
-    /// By a script.
-    Raised {
-        /// Nothing if it cannot be copied.
-        value: Option<Copied>,
-        /// How it shows.
+    /// Anything but a table, which shows as what it is.
+    Value(Copied),
+    Shown {
+        /// Nothing if the error cannot be copied.
+        table: Option<Box<Copied>>,
+        /// How it shows, which a script can decide.
         text: Copied,
     },
     /// By Rust.
     Said(String),
+}
+
+impl<T: Into<String>> From<T> for Failure {
+    fn from(problem: T) -> Self {
+        Self::Said(problem.into())
+    }
 }
 
 /// The error that ended a worker. Empty while it runs, and if it ended without one.
@@ -136,6 +144,12 @@ struct Failures {
 const LONGEST_END: Duration = Duration::from_secs(5);
 
 impl Workers {
+    /// For the next scripts.
+    pub fn change(&mut self, new_vm: NewVm, limits: WorkerLimits) {
+        self.new_vm = new_vm;
+        self.scope.set_limits(limits);
+    }
+
     pub fn new(new_vm: NewVm, limits: WorkerLimits) -> Self {
         Self {
             new_vm,
@@ -185,20 +199,28 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values. Each index is of something pushed here.
     abort_on_panic(|| unsafe {
         luaL_checklstring(l, 1, ptr::null_mut());
-        let path = bytes_at(l, 1).to_vec();
-        let (handle, names) = match start_worker(l, path) {
+        lua_settop(l, 1);
+        let (handle, names) = match start_worker(l) {
             Ok(worker) => worker,
-            Err(problem) => raise(l, &problem),
+            Err(Failure::Said(problem)) => raise(l, &problem),
+            Err(Failure::Value(text) | Failure::Shown { text, .. }) => {
+                luaL_where(l, 1);
+                text.push(l);
+                lua_concat(l, 2);
+                lua_error(l)
+            }
         };
         lua_settop(l, 0);
-        lua_createtable(l, 0, names.len().try_into().unwrap_or(0));
+        names.push(l);
+        let count = lua_objlen(l, 1);
+        lua_createtable(l, 0, count);
         push_worker_handle(l, handle);
-        for (index, name) in names.iter().enumerate() {
+        for place in 1..=count {
             // `State::function_name` takes the name from the first upvalue, as for all functions.
-            lua_pushlstring(l, name.as_ptr().cast(), name.len());
+            lua_rawgeti(l, 1, place);
             lua_pushvalue(l, -1);
-            lua_pushvalue(l, 2);
-            lua_pushnumber(l, (index + 1) as f64);
+            lua_pushvalue(l, 3);
+            lua_pushnumber(l, place.into());
             lua_pushcclosurek(
                 l,
                 Some(call),
@@ -206,19 +228,16 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
                 3,
                 Some(finish_with_arguments),
             );
-            lua_rawset(l, 1);
+            lua_rawset(l, 2);
         }
-        lua_settop(l, 1);
+        lua_settop(l, 2);
         1
     })
 }
 
 /// # Safety
-/// `l` must be running a call.
-unsafe fn start_worker(
-    l: *mut lua_State,
-    path: Vec<u8>,
-) -> Result<(Arc<WorkerHandle>, Names), String> {
+/// `l` must be running a call with the path of the module, and nothing else.
+unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Failure> {
     // SAFETY: as above.
     unsafe {
         let (new_vm, scope) = with_tasks(l, |tasks| {
@@ -230,8 +249,9 @@ unsafe fn start_worker(
         let script = script_of_caller(l).ok_or(
             "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n",
         )?;
+        let path = read(l, 1, "paths")?;
         let slot = admit(l, &scope)?;
-        let id = slot.id;
+        let id = slot.0.id;
         let failures = with_tasks(l, failures_of).map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
             script,
@@ -299,8 +319,8 @@ fn failures_of(tasks: &mut Tasks) -> io::Result<Failures> {
 
 struct Started {
     handle: Arc<WorkerHandle>,
-    /// What comes in when the worker is ready, or cannot start.
-    names: mpsc::Receiver<Result<Names, String>>,
+    /// What comes in when the worker is ready, in a list, or why it cannot start.
+    names: mpsc::Receiver<Reply>,
 }
 
 fn spawn_worker(
@@ -309,32 +329,43 @@ fn spawn_worker(
     failures: Failures,
     slot: Slot,
 ) -> Result<Started, String> {
+    /// For a thread that only waits.
+    const SMALL_STACK: usize = 128 << 10;
+
+    let cannot_start = |error| format!("cannot start a thread: {error}");
     let failure = WorkerFailure::default();
     let queue = Arc::new(Queue::new());
     let (ready, names) = mpsc::channel();
-    let id = slot.id;
-    let scope = slot.scope().clone();
+    let worker = slot.0.clone();
+    // Only who waits for a thread knows when it has ended for good, with all that is local to it. The script cannot: that can take for ever.
+    let (thread, started) = mpsc::channel::<JoinHandle<()>>();
+    thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(move || {
+            if let Ok(thread) = started.recv() {
+                // Rust has shown the panic already, if there was one.
+                drop_quietly(thread.join());
+            }
+            drop(slot);
+        })
+        .map_err(cannot_start)?;
     let serving = {
-        let (queue, failure) = (queue.clone(), failure.clone());
+        let (queue, own_failure) = (queue.clone(), failure.clone());
         let first_failure = failures.first.clone();
-        move |slot: &Slot| Serving::new(queue, ready, [failure, first_failure], slot)
+        move || Serving::new(queue, ready, own_failure, first_failure, worker)
     };
     let serve_and_report = move || {
-        // Dropped last, after the VM and all that it holds.
-        let slot = slot;
-        let result = serve(&new_vm, &origin, serving(&slot), &slot);
-        if let Err(error) = result
-            && !slot.stop.is_stopped()
-        {
+        if let Err(error) = serve(&new_vm, &origin, serving()) {
             // It fails if the script has ended already.
             let _ = failures.sender.send(error);
         }
     };
-    let thread = thread::Builder::new()
+    let worker = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
         .spawn(serve_and_report)
-        .map_err(|error| format!("cannot start a thread: {error}"))?;
-    scope.keep_thread(id, thread);
+        .map_err(cannot_start)?;
+    // It waits for this, or for the end of `thread` if there is none.
+    let _ = thread.send(worker);
     Ok(Started {
         handle: Arc::new(WorkerHandle { queue, failure }),
         names,
@@ -342,10 +373,7 @@ fn spawn_worker(
 }
 
 /// Holds up the script, unless that must end.
-fn wait_until_ready(
-    names: &mpsc::Receiver<Result<Names, String>>,
-    must_end: impl Fn() -> bool,
-) -> Result<Names, String> {
+fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) -> Reply {
     loop {
         // Luau cannot interrupt this, so it looks for itself now and then.
         match names.recv_timeout(Duration::from_millis(20)) {
@@ -365,13 +393,10 @@ fn wait_until_ready(
 struct Origin {
     /// The name of the script that started it, from which its module is looked for.
     script: CString,
-    path: Vec<u8>,
+    path: Copied,
     /// That of the script.
     has_failed_task: Arc<AtomicBool>,
 }
-
-/// Of the functions of a worker, in the order of their places.
-type Names = Vec<Box<[u8]>>;
 
 /// That of the script that this VM belongs to. A worker has it also if its own VM can have no workers.
 ///
@@ -383,7 +408,7 @@ unsafe fn copy_budget(l: *mut lua_State) -> Arc<Budget> {
         with_tasks(l, |tasks| {
             let of_workers = tasks.workers.as_ref();
             let of_workers = of_workers.map(|workers| &workers.scope.copy_budget);
-            let of_script = tasks.serving.as_ref().map(|serving| &serving.copy_budget);
+            let of_script = tasks.serving.as_ref().map(|serving| serving.copy_budget());
             let budget = of_script.or(of_workers);
             budget.expect("this has or is a worker").clone()
         })
@@ -443,7 +468,8 @@ fn finish_with_reply(reply: Reply) -> Finish {
             &format!("a call of a worker has room for {MAX_VALUES} arguments and results together"),
         ),
         Ok(results) => state.return_after_arguments(&results),
-        Err(Failure::Raised { value, text }) => state.raise_copy(value.as_ref(), &text),
+        Err(Failure::Value(value)) => state.raise_copy(&value),
+        Err(Failure::Shown { table, text }) => state.raise_shown(table.as_deref(), &text),
         Err(Failure::Said(problem)) => state.raise_text(&problem),
     })
 }
