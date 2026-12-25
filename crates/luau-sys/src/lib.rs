@@ -4,7 +4,7 @@
 
 #![allow(non_camel_case_types)]
 
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_uchar, c_void};
 
 #[repr(C)]
 pub struct lua_State {
@@ -17,6 +17,7 @@ pub type lua_Alloc = unsafe extern "C-unwind" fn(
     old_size: usize,
     new_size: usize,
 ) -> *mut c_void;
+pub type lua_Destructor = unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void);
 pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 pub type lua_Continuation = unsafe extern "C-unwind" fn(*mut lua_State, c_int) -> c_int;
 
@@ -29,6 +30,24 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+/// Where something was called. `lua_getinfo` fills in what it is asked for.
+#[repr(C)]
+pub struct lua_Debug {
+    pub name: *const c_char,
+    pub what: *const c_char,
+    pub source: *const c_char,
+    pub short_src: *const c_char,
+    pub linedefined: c_int,
+    pub currentline: c_int,
+    pub protoid: c_int,
+    pub bytecodeid: c_int,
+    pub nupvals: c_uchar,
+    pub nparams: c_uchar,
+    pub isvararg: c_char,
+    pub userdata: *mut c_void,
+    pub ssbuf: [c_char; 256],
+}
+
 pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
@@ -36,8 +55,10 @@ pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
 pub const LUA_TNIL: c_int = 0;
+pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
+pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
@@ -62,6 +83,12 @@ unsafe extern "C-unwind" {
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_getfield(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
+    pub fn lua_getinfo(
+        l: *mut lua_State,
+        level: c_int,
+        what: *const c_char,
+        place: *mut lua_Debug,
+    ) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
@@ -71,6 +98,11 @@ unsafe extern "C-unwind" {
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
+    pub fn lua_newuserdatadtor(
+        l: *mut lua_State,
+        size: usize,
+        destructor: Option<lua_Destructor>,
+    ) -> *mut c_void;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
@@ -84,11 +116,14 @@ unsafe extern "C-unwind" {
     pub fn lua_pushfinalizerfunction(l: *mut lua_State, coroutine: *mut lua_State, close: c_int);
     pub fn lua_pushlightuserdatatagged(l: *mut lua_State, value: *mut c_void, tag: c_int);
     pub fn lua_pushlstring(l: *mut lua_State, text: *const c_char, size: usize);
+    pub fn lua_pushnil(l: *mut lua_State);
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
     pub fn lua_rawgeti(l: *mut lua_State, index: c_int, place: c_int) -> c_int;
+    pub fn lua_rawiter(l: *mut lua_State, index: c_int, place: c_int) -> c_int;
+    pub fn lua_rawset(l: *mut lua_State, index: c_int);
     pub fn lua_rawseti(l: *mut lua_State, index: c_int, place: c_int);
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
@@ -101,8 +136,10 @@ unsafe extern "C-unwind" {
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
+    pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;

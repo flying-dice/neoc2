@@ -1,0 +1,111 @@
+Feature: Use all cores
+  As a script author
+  I want to spread heavy work over all cores
+  So that it finishes sooner
+
+  A worker is a module that runs on a thread of its own, in a VM of its own. The script calls its functions like any others, and waits for them
+  like for anything else, so other tasks go on. The function that starts one is that of Lute's `vm`.
+
+  A script and its workers share no memory. Arguments and results are copied: `nil`, booleans, numbers, texts, and tables of these.
+
+  Scenario: A worker calculates while the script goes on
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      local vm = require("@lute/vm")
+      local harvest = vm.create("./harvest")
+      task.spawn(harvest.forever)
+      for _ = 1, 3 do
+        task.wait(0.02)
+        print("open")
+      end
+      error("closed")
+      """
+    And a file `harvest.luau` containing:
+      """
+      return { forever = function() while true do end end }
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is:
+      """
+      open
+      open
+      open
+      """
+    And stderr contains "main.luau:9: closed"
+
+  Scenario: Several workers share the work
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      local vm = require("@lute/vm")
+      local total, left, main = 0, 4, coroutine.running()
+      for part = 1, 4 do
+        task.spawn(function()
+          local sum = vm.create("./sum")
+          local sum_of_part = sum.between({ first = part * 100 - 99, last = part * 100 })
+          total += sum_of_part
+          left -= 1
+          if left == 0 then task.defer(main) end
+        end)
+      end
+      coroutine.yield()
+      print(total)
+      """
+    And a file `sum.luau` containing:
+      """
+      local function between(range)
+        local sum = 0
+        for number = range.first, range.last do sum += number end
+        return sum
+      end
+      return { between = between }
+      """
+    When I run `neoc main.luau`
+    Then stdout is "80200"
+
+  Scenario: An error in a worker is an ordinary error
+    Given a file `main.luau` containing:
+      """
+      local vm = require("@lute/vm")
+      local shop = vm.create("./shop")
+      print(pcall(shop.sell, "figs"))
+      """
+    And a file `shop.luau` containing:
+      """
+      return { sell = function(what) error("no " .. what) end }
+      """
+    When I run `neoc main.luau`
+    Then it prints a line containing "shop.luau:1: no figs"
+
+  Scenario: A function cannot go to a worker
+    Given a file `main.luau` containing:
+      """
+      local vm = require("@lute/vm")
+      vm.create("./shop").sell(print)
+      """
+    And a file `shop.luau` containing:
+      """
+      return { sell = function() end }
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:2: a worker shares no memory, so a function cannot go to or from it"
+
+  Scenario: An error that a worker does not catch ends the script
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      local vm = require("@lute/vm")
+      vm.create("./shop").open()
+      task.wait(60)
+      """
+    And a file `shop.luau` containing:
+      """
+      local task = require("@std/task")
+      return { open = function() task.delay(0.01, error, "no pears") end }
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "no pears"

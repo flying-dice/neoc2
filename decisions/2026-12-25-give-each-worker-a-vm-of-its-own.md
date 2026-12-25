@@ -1,0 +1,38 @@
+# Give each worker a VM of its own
+
+Date: 2026-12-25
+
+## Status
+
+Proposed
+
+Answers what [one thread first](2026-12-23-run-on-one-thread-first.md) left open about many threads. Builds on [coroutines that wait](2026-12-25-let-coroutines-wait-as-in-lute.md).
+
+## Context
+
+Heavy work should use all cores. Luau has no way to run two threads in one VM. Lute has `vm.create(path)`: it runs a module in another VM on
+another thread, and gives the script its functions.
+
+## Decision
+
+- **Scripts get Lute's `vm.create`.** A worker is one thread with one VM, which never moves to another thread. A script picks how many it wants.
+- **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables. A table that is
+  there twice, or inside itself, arrives that way. Anything else is an error.
+- **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
+- **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. If nothing can call it any more, it ends once it has nothing
+  left to do.
+- **An error that nothing in a worker catches ends the script**, as in any other task.
+- **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
+
+## Consequences
+
+- With four cores, four times the work took 1.5 times as long with a worker for each part. Starting a worker takes about 1.4 ms, and a call that does nothing 30 µs. So
+  a worker is for work that takes longer than that. These numbers come from one run in a virtual machine, not from our benchmarks.
+- `vm.create` holds up the script until the module is loaded, as `require` does, so that modules can use it too.
+- To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
+  again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
+- A cancelled call goes on in the worker, and its answer is dropped.
+- A call whose coroutine nobody resumes any more waits for ever, unless its caller is cancelled.
+- In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.
+- `lute/vm.test.luau` needs files, so it is still to pass.
+- Open: memory that two VMs share, for large data, and a pool that picks a free worker.

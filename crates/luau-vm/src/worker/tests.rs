@@ -1,0 +1,323 @@
+//! Workers, where the feature does not show it from outside.
+
+use std::{
+    cell::RefCell,
+    io,
+    path::{Path, PathBuf},
+    ptr,
+    time::{Duration, Instant},
+};
+
+use luau_sys::lua_newstate;
+
+use crate::{
+    Error, Files, Module, Vm, task_functions,
+    tests::{ALLOCATIONS_LEFT, allocate},
+    worker_functions,
+};
+
+thread_local! {
+    static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+const MODULES: &[Module] = &[
+    Module {
+        name: c"@neoc/task",
+        functions: task_functions,
+        modules: &[],
+    },
+    Module {
+        name: c"@neoc/vm",
+        functions: worker_functions,
+        modules: &[],
+    },
+];
+
+const FILES: [(&str, &str); 7] = [
+    (
+        "echo",
+        "local calls = 0
+        return {
+            echo = function(...) return ... end,
+            count = function() calls += 1 return calls end,
+            larger = function(number) return number + 1 end,
+            fail = function(error_) error(error_) end,
+            print = function() return print end,
+            cancel = function() task.delay(0, coroutine.close, coroutine.running()) coroutine.yield() end,
+            finish = function(seconds) task.wait(seconds) return 'done' end,
+            break_later = function() task.delay(0, error, 'broken') end,
+            not_a_function = 1,
+        }",
+    ),
+    ("busy", "return { spin = function() while true do pcall(function() error() end) end end }"),
+    ("loads_forever", "while true do end"),
+    ("starts_itself", "return vm.create('./starts_itself')"),
+    ("starts_one_that_loads_forever", "return vm.create('./loads_forever')"),
+    ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
+    ("nothing", "return 1"),
+];
+
+struct Shop;
+
+impl Files for Shop {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/shop").join(name))
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.file_name().unwrap().into()
+    }
+
+    fn real_path(&self, file: &Path) -> Option<PathBuf> {
+        self.read(file).ok().map(|_| file.to_owned())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path == Path::new("/shop")
+    }
+
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        FILES
+            .iter()
+            .find(|(name, _)| file == Path::new("/shop").join(name).with_extension("luau"))
+            .map(|(_, source)| [MODULES_OF_ALL, source].concat().into())
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
+const MODULES_OF_ALL: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
+
+fn worker_vm() -> Result<Vm, Error> {
+    // Without native code, which takes long to make under valgrind.
+    let mut vm = Vm::without_native_code()?;
+    vm.add_require(Shop, MODULES)?;
+    vm.add_workers(worker_vm);
+    Ok(vm)
+}
+
+fn with_notes(mut vm: Vm) -> Vm {
+    vm.offer(c"note", |text: &str| {
+        NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
+    })
+    .unwrap();
+    vm
+}
+
+fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
+    NOTES.take();
+    let source = format!("{MODULES_OF_ALL}{source}");
+    let result = vm.run(c"@main.luau", source.as_bytes());
+    (NOTES.take().join(" "), result)
+}
+
+fn run(source: &str) -> (String, Result<(), Error>) {
+    run_in(&mut with_notes(worker_vm().unwrap()), source)
+}
+
+fn notes(source: &str) -> String {
+    let (notes, result) = run(source);
+    result.unwrap();
+    notes
+}
+
+#[test]
+fn values_arrive_as_they_were() {
+    let source = "
+        local echo = vm.create('./echo').echo
+        local list = { 1, 2, 3, nil, 5, name = 'pears', [0.5] = true, [false] = 'no' }
+        list.itself, list.twice, list.again = list, { 'x' }, nil
+        list.again = list.twice
+        list[list.twice] = 'a key'
+        local copy, none, text, last = echo(list, nil, 'zero\\0\\xff', nil)
+        assert(copy ~= list and copy.itself == copy and copy.twice == copy.again and copy[copy.twice] == 'a key')
+        assert(copy[1] == 1 and copy[3] == 3 and copy[4] == nil and copy[5] == 5)
+        assert(copy.name == 'pears' and copy[0.5] == true and copy[false] == 'no')
+        assert(none == nil and text == 'zero\\0\\xff' and select('#', echo(nil, nil)) == 2 and select('#', echo()) == 0)
+        assert(getmetatable(echo(setmetatable({}, {}))) == nil)
+        -- 40 levels of this would be 2^40 tables, if each were copied as often as it is there.
+        local wide = {}
+        for _ = 1, 40 do wide = { wide, wide } end
+        wide = echo(wide)
+        assert(wide[1] == wide[2])
+        -- One in the other, 100,000 times.
+        local deep = {}
+        for _ = 1, 100000 do deep = { deep } end
+        assert(echo(deep)[1][1])
+        note('same')";
+    assert_eq!(notes(source), "same");
+}
+
+#[test]
+fn integers_keep_every_digit() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.offer(c"largest", || u64::MAX - 1).unwrap();
+    vm.offer(c"smallest", || i64::MIN).unwrap();
+    let source = "
+        local worker = vm.create('./echo')
+        note(tostring(worker.larger(largest())))
+        note(tostring(worker.larger(smallest())))
+        assert(worker.echo(largest()) == largest())";
+    assert_eq!(
+        run_in(&mut vm, source),
+        ("18446744073709551615 -9223372036854775807".into(), Ok(()))
+    );
+}
+
+#[test]
+fn a_worker_keeps_what_it_has() {
+    let source = "
+        local one, two = vm.create('./echo'), vm.create('./echo')
+        note(one.count() .. one.count() .. two.count())
+        assert(one.not_a_function == nil)";
+    assert_eq!(notes(source), "121");
+}
+
+#[test]
+fn every_call_gets_one_answer() {
+    let source = "
+        local worker = vm.create('./echo')
+        local function why(...)
+            local _, problem = pcall(...)
+            note(`{if type(problem) == 'table' then problem.code or '-' else ''}{tostring(problem)};`)
+        end
+        why(worker.fail, 'text')
+        why(worker.fail, { code = 'gone' })
+        why(worker.fail, nil)
+        why(worker.cancel)
+        why(worker.print)
+        why(worker.echo, print)
+        why(worker.echo, { { print } })
+        why(vm.create, './nothing')
+        why(vm.create, './missing')
+        why(vm.create, './starts_itself')
+        why(vm.create)
+        note(worker.finish(0.01))";
+    let notes = notes(source);
+    let expected = [
+        "text;",
+        "gonetable: ",
+        "nil;",
+        "the call was cancelled;",
+        "a worker shares no memory, so a function cannot go to or from it;",
+        "a worker shares no memory, so a function cannot go to or from it;",
+        "a worker shares no memory, so a function cannot go to or from it;",
+        "./nothing: a worker must return a table with functions;",
+        "could not resolve child component \"missing\";",
+        "too many workers that start another one while they load;",
+        "missing argument #1 to 'create' (string expected);",
+        "done",
+    ];
+    let mut rest = notes.as_str();
+    for expected in expected {
+        let found = rest.find(expected);
+        assert!(found.is_some(), "{expected} is not in {rest}, of {notes}");
+        rest = &rest[found.unwrap() + expected.len()..];
+    }
+}
+
+/// All end soon, whatever they are doing.
+#[test]
+fn workers_end_with_the_script() {
+    let start = Instant::now();
+    for (source, end) in [
+        ("task.spawn(vm.create('./busy').spin) task.wait(0.05)", None),
+        (
+            "task.spawn(vm.create('./starts_busy').spin) task.wait(0.05) error('no')",
+            Some("main.luau:1: no"),
+        ),
+        (
+            "task.spawn(vm.create('./echo').finish, 60) task.wait(0.05) error('no')",
+            Some("main.luau:1: no"),
+        ),
+        ("vm.create('./echo')", None),
+    ] {
+        // The script would wait for the call.
+        let source = if end.is_none() && source.contains("spawn") {
+            source.replace("task.spawn(", "local waits = task.spawn(") + " coroutine.close(waits)"
+        } else {
+            source.into()
+        };
+        assert_eq!(run(&source).1.err().as_deref(), end, "{source}");
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn an_error_that_a_worker_does_not_catch_ends_the_script() {
+    let source = "
+        vm.create('./echo').break_later()
+        task.wait(60)";
+    assert_eq!(run(source).1.unwrap_err(), "broken");
+    // The caller has one of its own to show, which must be the same.
+    let source = "
+        local worker = vm.create('./echo')
+        worker.break_later()
+        worker.finish(60)";
+    assert_eq!(run(source).1.unwrap_err(), "broken");
+}
+
+#[test]
+fn a_worker_that_nobody_can_call_ends() {
+    let source = "
+        for _ = 1, 20 do
+            vm.create('./echo').count()
+            -- Luau collects garbage as it makes more of it.
+            for _ = 1, 200 do table.create(10000, 1) end
+            task.wait(0.01)
+        end
+        note('ended')";
+    assert_eq!(notes(source), "ended");
+}
+
+#[test]
+fn a_vm_without_workers_says_so() {
+    let mut vm = Vm::without_native_code().unwrap();
+    vm.add_require(Shop, MODULES).unwrap();
+    let error = vm.run(c"@main.luau", b"require('@neoc/vm').create('./echo')");
+    assert_eq!(
+        error.unwrap_err(),
+        "main.luau:1: this program has no workers"
+    );
+}
+
+/// Valgrind sees what leaks, and what is used after it was freed.
+#[test]
+fn running_out_of_memory_leaves_the_vm_in_order() {
+    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
+    let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
+    let mut vm = with_notes(vm.unwrap());
+    vm.add_require(Shop, MODULES).unwrap();
+    vm.add_workers(worker_vm);
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
+    let mut refused = 0;
+    for allocations in 0..40 {
+        // Half of the times while it starts the worker, and half while it calls one.
+        let refuse = format!("refuse_after({})", allocations / 2);
+        let (first, second) = if allocations % 2 == 0 {
+            (refuse, String::new())
+        } else {
+            (String::new(), refuse)
+        };
+        let source = format!(
+            "{first}
+            local worker = vm.create('./echo')
+            {second}
+            -- Large ones, because Luau has room for several small ones in one allocation.
+            for i = 1, 10 do worker.echo({{ table.create(300, i), string.rep('x', 2000) .. i }}, i) end",
+        );
+        let result = run_in(&mut vm, &source).1;
+        ALLOCATIONS_LEFT.set(None);
+        refused += u32::from(result == Err("not enough memory".into()));
+        run_in(&mut vm, "assert(vm.create('./echo').echo(1) == 1)")
+            .1
+            .unwrap();
+    }
+    assert!(refused > 20, "{refused}");
+}

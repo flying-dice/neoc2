@@ -14,3 +14,6 @@ Asked for event loops, order, errors and cancelling: Lute 1.0.0 by its sources, 
 - A coroutine that returned with results on its stack still counts as suspended. They have to go before anyone asks.
 - A review found 12 defects. Most were one mistake: something else had resumed a coroutine that was still scheduled. Now every function that waits says what
   happens then, and one that has ended holds up nothing.
+- For workers, Lute has a VM for each too, but a call that waits in one answers with nothing, and an error in one ends the process.
+- Under valgrind, threads run one at a time, and a busy one starves the others for minutes. `--fair-sched=yes` lets them take turns.
+- `coroutine.wrap` refuses a coroutine that has something left for its end. `coroutine.resume` runs that.

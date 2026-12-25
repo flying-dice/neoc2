@@ -12,6 +12,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
+    copied::Copied,
     integer::{Integer, Kind},
     schedule::{Call, Finish},
     tasks::{finish_wait_for_call, wait_for_call},
@@ -91,13 +92,7 @@ impl<'call> State<'call> {
     pub(crate) fn integer_of(&self, kind: Kind, argument: c_int) -> Option<Integer> {
         check_index(argument);
         // SAFETY: as in `number`.
-        let stored = unsafe {
-            if lua_lightuserdatatag(self.0, argument) != kind as c_int {
-                return None;
-            }
-            lua_tolightuserdata(self.0, argument)
-        };
-        Some(Integer::from_stored(kind, stored.addr() as u64))
+        unsafe { integer_at(self.0, kind, argument) }
     }
 
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
@@ -118,10 +113,8 @@ impl<'call> State<'call> {
     /// The VM must know the types: see `integer::add_types`.
     #[inline]
     pub(crate) fn return_integer(self, integer: Integer) -> Returned<'call> {
-        const { assert!(size_of::<usize>() == size_of::<u64>()) };
-        let stored = ptr::without_provenance_mut(integer.stored() as usize);
-        // SAFETY: as in `return_number`. Luau never follows this pointer.
-        unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
+        // SAFETY: as in `return_number`.
+        unsafe { push_integer(self.0, integer) };
         Returned(1, PhantomData)
     }
 
@@ -188,13 +181,6 @@ impl<'call> State<'call> {
     /// Raises a table with the code and the message, which shows as the message at the line of the
     /// call.
     pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
-        /// The `__tostring` of the error. Its text is its first upvalue.
-        unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
-            // SAFETY: the call is running, and has room for this one value.
-            unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
-            1
-        }
-
         let l = self.0;
         // SAFETY: the call is running, and has room for the few values pushed here. Each index is
         // of a table made here.
@@ -205,12 +191,30 @@ impl<'call> State<'call> {
             lua_pushlstring(l, message.as_ptr().cast(), message.len());
             lua_setfield(l, -2, c"message".as_ptr());
 
-            // Each error has its own metatable, so there is none that scripts could change for all.
-            lua_createtable(l, 0, 1);
             push_with_place(l, message);
-            lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
-            lua_setfield(l, -2, c"__tostring".as_ptr());
-            lua_setmetatable(l, -2);
+            raise_table(l)
+        }
+    }
+
+    /// Returns what came from another VM.
+    pub(crate) fn return_copy(self, values: &Copied) -> Returned<'call> {
+        // SAFETY: the call is running.
+        Returned(unsafe { values.push(self.0) }, PhantomData)
+    }
+
+    /// Raises an error that came from another VM: one value if it could be copied, and the text that it shows as.
+    pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &[u8]) -> ! {
+        let l = self.0;
+        // SAFETY: the call is running, and has room for these values.
+        unsafe {
+            let is_table =
+                value.is_some_and(|value| value.push(l) == 1 && lua_type(l, -1) == LUA_TTABLE);
+            if value.is_none() || is_table {
+                lua_pushlstring(l, text.as_ptr().cast(), text.len());
+            }
+            if is_table {
+                raise_table(l);
+            }
             lua_error(l)
         }
     }
@@ -219,6 +223,30 @@ impl<'call> State<'call> {
     pub(crate) fn function_name(&self) -> String {
         // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
+    }
+}
+
+/// Raises the table below the text on top of the stack, as an error that shows as that text.
+///
+/// # Safety
+/// `l` must be running a call, with these two on its stack and room for one more value.
+unsafe fn raise_table(l: *mut lua_State) -> ! {
+    /// The `__tostring` of the error. Its text is its first upvalue.
+    unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
+        // SAFETY: the call is running, and has room for this one value.
+        unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+        1
+    }
+
+    // SAFETY: as above.
+    unsafe {
+        lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+        // Each error has its own metatable, so there is none that scripts could change for all.
+        lua_createtable(l, 0, 1);
+        lua_insert(l, -2);
+        lua_setfield(l, -2, c"__tostring".as_ptr());
+        lua_setmetatable(l, -2);
+        lua_error(l)
     }
 }
 
@@ -245,6 +273,32 @@ unsafe fn push_with_place(l: *mut lua_State, message: &str) {
         lua_pushlstring(l, message.as_ptr().cast(), message.len());
         lua_concat(l, 2);
     }
+}
+
+/// Nothing if it is something else, an integer of the other kind too.
+///
+/// # Safety
+/// The index must be one that `l` allows.
+#[inline]
+pub(crate) unsafe fn integer_at(l: *mut lua_State, kind: Kind, index: c_int) -> Option<Integer> {
+    // SAFETY: as above.
+    let stored = unsafe {
+        if lua_lightuserdatatag(l, index) != kind as c_int {
+            return None;
+        }
+        lua_tolightuserdata(l, index)
+    };
+    Some(Integer::from_stored(kind, stored.addr() as u64))
+}
+
+/// # Safety
+/// `l` must have room for one value. The VM must know the types: see `integer::add_types`.
+#[inline]
+pub(crate) unsafe fn push_integer(l: *mut lua_State, integer: Integer) {
+    const { assert!(size_of::<usize>() == size_of::<u64>()) };
+    let stored = ptr::without_provenance_mut(integer.stored() as usize);
+    // SAFETY: as above. Luau never follows this pointer.
+    unsafe { lua_pushlightuserdatatagged(l, stored, integer.kind() as c_int) };
 }
 
 /// # Safety

@@ -5,15 +5,21 @@ mod program;
 
 use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
 
-use luau_vm::{Files, Module, Vm, task_functions};
+use luau_vm::{Files, Module, Vm, task_functions, worker_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK];
+const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK, WORKER];
 
 const TASK: Module = Module {
     name: c"@neoc/task",
     functions: task_functions,
+    modules: &[],
+};
+
+const WORKER: Module = Module {
+    name: c"@neoc/vm",
+    functions: worker_functions,
     modules: &[],
 };
 
@@ -71,12 +77,18 @@ fn run(file: &Path, wants_native_code: bool) -> Outcome {
     };
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
+    new_vm(files, wants_native_code)?.run(&name, &source)?;
+    Ok(())
+}
+
+/// For the script and for each of its workers, which can do the same.
+fn new_vm(files: FilesAndLibrary, wants_native_code: bool) -> Result<Vm, luau_vm::Error> {
     let mut vm = if wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
     vm.add_require(files, MODULES)?;
-    vm.run(&name, &source)?;
-    Ok(())
+    vm.add_workers(move || new_vm(FilesAndLibrary::new(), wants_native_code));
+    Ok(vm)
 }

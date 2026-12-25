@@ -1,7 +1,9 @@
 use std::{
     ffi::{CStr, c_char, c_int},
     marker::PhantomData,
-    ptr, thread,
+    ptr,
+    sync::Arc,
+    thread,
 };
 
 use luau_sys::*;
@@ -261,6 +263,43 @@ impl Vm {
         }
     }
 
+    /// Lets scripts run modules on threads of their own, with [`worker_functions`](crate::worker_functions). Each gets a new VM, which
+    /// `new_vm` makes on that thread, with everything that its scripts may use.
+    ///
+    /// The function that makes the first VM can serve as `new_vm` too, so that workers have the same as the script that starts them:
+    ///
+    /// ```
+    /// use luau_vm::{Error, Vm};
+    ///
+    /// fn new_vm() -> Result<Vm, Error> {
+    ///     let mut vm = Vm::new()?;
+    ///     vm.offer(c"double", |number: f64| number * 2.0)?;
+    ///     vm.add_workers(new_vm);
+    ///     Ok(vm)
+    /// }
+    /// # new_vm()?;
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// A panic in `new_vm` is an error for the script.
+    pub fn add_workers(
+        &mut self,
+        new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
+    ) {
+        self.tasks().new_vm = Some(Arc::new(new_vm));
+    }
+
+    pub(crate) fn tasks(&mut self) -> &mut Tasks {
+        // SAFETY: it lives as long as the VM, which is idle, so nothing else is using it.
+        unsafe { &mut *self.tasks }
+    }
+
+    /// The part of the VM that another thread may use, to stop it.
+    pub(crate) fn callbacks(&self) -> *mut lua_Callbacks {
+        // SAFETY: the VM is open.
+        unsafe { lua_callbacks(self.main) }
+    }
+
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
@@ -275,6 +314,18 @@ impl Vm {
     ///
     /// Returns an error if the thread is panicking.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+        // SAFETY: it adds nothing.
+        unsafe { self.run_with(name, source, |_| ()) }
+    }
+
+    /// # Safety
+    /// `add_globals` must be sound for a new state that runs a protected call. The script finds there what no module does.
+    pub(crate) unsafe fn run_with(
+        &mut self,
+        name: &CStr,
+        source: &[u8],
+        add_globals: impl Fn(*mut lua_State),
+    ) -> Result<(), Error> {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
@@ -292,7 +343,7 @@ impl Vm {
                 script = lua_newthread(main);
                 pin = lua_ref(main, -1);
             })?;
-            let result = load_script(self.main, script, name, source)
+            let result = load_script(self.main, script, name, source, add_globals)
                 .and_then(|()| tasks::run(self.main, script));
             lua_unref(self.main, pin);
             result
@@ -397,18 +448,20 @@ pub(crate) unsafe fn protect<F: FnMut(*mut lua_State)>(
 /// Leaves the script on top of its state as a function.
 ///
 /// # Safety
-/// `main` must be the idle main state of the VM, and `script` a new one.
+/// `main` must be the idle main state of the VM, and `script` a new one. `add_globals` as for [`Vm::run_with`].
 unsafe fn load_script(
     main: *mut lua_State,
     script: *mut lua_State,
     name: &CStr,
     source: &[u8],
+    add_globals: impl Fn(*mut lua_State),
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function waits on `main` because a protected call
     // leaves nothing on its own state.
     unsafe {
         protect(script, |l| {
             luaL_sandboxthread(l);
+            add_globals(l);
             if !load_source(l, name, source) {
                 lua_error(l);
             }

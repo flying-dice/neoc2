@@ -19,7 +19,10 @@ use tokio::{
     time::timeout_at,
 };
 
-use crate::state::{Returned, State};
+use crate::{
+    state::{Returned, State},
+    vm::Error,
+};
 
 /// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
@@ -71,6 +74,8 @@ pub(crate) struct Schedule {
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, u64), Coroutine>,
+    /// Why the script has to end, although none of its coroutines failed.
+    failure: Option<Error>,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
@@ -80,8 +85,13 @@ pub(crate) struct Schedule {
 /// The async Rust functions that are running.
 struct Calls {
     runtime: LocalRuntime,
-    sender: UnboundedSender<Finished>,
-    finished: UnboundedReceiver<Finished>,
+    sender: UnboundedSender<Event>,
+    events: UnboundedReceiver<Event>,
+}
+
+enum Event {
+    Finished(Finished),
+    Failed(Error),
 }
 
 struct Finished {
@@ -126,17 +136,37 @@ impl Schedule {
             let task = calls.runtime.spawn_local(async move {
                 let finish = call.await;
                 // It fails only when the script is over.
-                let _ = sender.send(Finished {
+                let _ = sender.send(Event::Finished(Finished {
                     coroutine,
                     number,
                     finish,
-                });
+                }));
             });
             if let Some(entry) = self.entries.get_mut(&coroutine) {
                 entry.resumed = Resumed::AfterCall(Some(task.abort_handle()));
             }
         }
         Ok(())
+    }
+
+    /// Ends the script if this gives an error, but does not keep it from ending before.
+    pub fn watch(
+        &mut self,
+        watch: impl Future<Output = Result<(), Error>> + 'static,
+    ) -> io::Result<()> {
+        let calls = self.calls()?;
+        let sender = calls.sender.clone();
+        calls.runtime.spawn_local(async move {
+            if let Err(error) = watch.await {
+                // As for a call.
+                let _ = sender.send(Event::Failed(error));
+            }
+        });
+        Ok(())
+    }
+
+    pub fn take_failure(&mut self) -> Option<Error> {
+        self.failure.take()
     }
 
     fn next_number(&mut self) -> u64 {
@@ -232,27 +262,34 @@ impl Schedule {
                 .first_key_value()
                 .map(|((time, _), _)| (*time).into());
             let Calls {
-                runtime, finished, ..
+                runtime, events, ..
             } = self.calls()?;
-            let finished = runtime.block_on(async {
+            let event = runtime.block_on(async {
                 match deadline {
-                    Some(deadline) => timeout_at(deadline, finished.recv()).await.ok()?,
-                    None => finished.recv().await,
+                    Some(deadline) => timeout_at(deadline, events.recv()).await.ok()?,
+                    None => events.recv().await,
                 }
             });
-            if let Some(finished) = finished {
-                self.accept(finished);
+            if let Some(event) = event {
+                self.accept(event);
             }
         }
         while let Some(calls) = &mut self.calls
-            && let Ok(finished) = calls.finished.try_recv()
+            && let Ok(event) = calls.events.try_recv()
         {
-            self.accept(finished);
+            self.accept(event);
         }
         Ok(())
     }
 
-    fn accept(&mut self, finished: Finished) {
+    fn accept(&mut self, event: Event) {
+        let finished = match event {
+            Event::Finished(finished) => finished,
+            Event::Failed(error) => {
+                self.failure.get_or_insert(error);
+                return;
+            }
+        };
         // The coroutine may be gone, or wait for something else by now.
         let entry = self.entries.get(&finished.coroutine);
         if entry.is_some_and(|entry| entry.number == finished.number) {
@@ -293,11 +330,11 @@ impl Schedule {
                     "the program runs this script inside async code; use `tokio::task::spawn_blocking` or a thread",
                 ));
             }
-            let (sender, finished) = unbounded_channel();
+            let (sender, events) = unbounded_channel();
             self.calls = Some(Calls {
                 runtime,
                 sender,
-                finished,
+                events,
             });
         }
         Ok(self.calls.as_mut().expect("it was just made"))
@@ -306,6 +343,7 @@ impl Schedule {
     /// Drops all calls. Work that one has given to another thread goes on there, because nothing can stop it.
     /// Expects that all coroutines were taken out.
     pub fn end(&mut self) {
+        self.failure = None;
         if let Some(calls) = self.calls.take() {
             calls.runtime.shutdown_background();
         }

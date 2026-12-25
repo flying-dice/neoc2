@@ -6,7 +6,8 @@
 
 use std::{
     ffi::c_int,
-    ptr,
+    mem, ptr,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -16,16 +17,23 @@ use crate::{
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
+    worker::{NewVm, Serving, Workers},
 };
 
 pub(crate) struct Tasks {
-    schedule: Schedule,
+    pub schedule: Schedule,
     /// What the coroutine that is about to go on was waiting for.
     finish: Option<Finish>,
     /// A reference to the first error that no script caught. It ends the script.
     failure: Option<c_int>,
     /// Scripts have numbers for times, counted from here.
     start: Instant,
+    /// Makes the VM of each worker, if there can be any.
+    pub new_vm: Option<NewVm>,
+    /// Those that the script has started.
+    pub workers: Workers,
+    /// If the script is a worker itself.
+    pub serving: Option<Rc<Serving>>,
 }
 
 impl Tasks {
@@ -35,6 +43,9 @@ impl Tasks {
             finish: None,
             failure: None,
             start: Instant::now(),
+            new_vm: None,
+            workers: Workers::default(),
+            serving: None,
         }
     }
 }
@@ -89,7 +100,7 @@ pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
 
 /// # Safety
 /// `l` must belong to a VM with [`install`]ed tasks. `ask` must not call Luau, which could come back here.
-unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) -> R {
+pub(crate) unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) -> R {
     // SAFETY: as above, so nothing else is using the tasks.
     abort_on_panic(|| ask(unsafe { &mut *(*lua_callbacks(l)).userdata.cast::<Tasks>() }))
 }
@@ -116,6 +127,8 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             Ok(())
         });
         close_all(main, script);
+        // They have nobody left to work for.
+        let result = result.and(with_tasks(main, |tasks| mem::take(&mut tasks.workers)).end());
         with_tasks(main, |tasks| {
             tasks.finish = None;
             tasks.schedule.end();
@@ -141,6 +154,9 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             }
             with_tasks(main, |tasks| tasks.schedule.let_calls_run())
                 .map_err(|error| cannot_wait(&error))?;
+            if let Some(failure) = with_tasks(main, |tasks| tasks.schedule.take_failure()) {
+                return Err(failure);
+            }
             let end = with_tasks(main, |tasks| tasks.schedule.end_of_round());
             while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end)) {
                 let mut turn = Some(turn);
@@ -183,7 +199,7 @@ unsafe fn protect_on_new_state(
     result
 }
 
-fn cannot_wait(error: &std::io::Error) -> Error {
+pub(crate) fn cannot_wait(error: &std::io::Error) -> Error {
     format!("cannot wait for anything: {error}")
 }
 
@@ -585,7 +601,7 @@ unsafe fn check_can_schedule(l: *mut lua_State, coroutine: Coroutine) {
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn prepare_to_wait(l: *mut lua_State) {
+pub(crate) unsafe fn prepare_to_wait(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         if lua_isyieldable(l) == 0 {

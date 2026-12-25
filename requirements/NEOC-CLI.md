@@ -7,12 +7,13 @@ Every addition is small, tested, and shows what it costs. The spec is in [featur
 
 ## Now
 
-One Luau VM on one thread, without mlua. Scripts start at once, and can call Rust in a loop without slowing down.
+One Luau VM on one thread, without mlua, and one more for each worker. Scripts start at once, and can call Rust in a loop without slowing down.
 They call [ordinary Rust functions](features/007-offer-ordinary-rust-functions.feature) at no extra cost, and `u64` and `i64` keep every digit.
 Where Luau can make it, scripts run as [native code](features/010-run-scripts-as-native-code.feature), unless you turn that off with `--no-native`.
 
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
+[Workers](features/020-use-all-cores.feature) spread heavy work over all cores, each a module on a thread of its own.
 Tasks of a script [wait together](features/019-do-several-things-at-once.feature) for timers and for `async` Rust functions, with the functions of Lute's `task`.
 
 ## Next
@@ -25,4 +26,3 @@ Tasks of a script [wait together](features/019-do-several-things-at-once.feature
 
 - Modules and Luau types for any Rust crate, your own included, from the same [bindgen](MODULE-BINDGEN.md)
 - [Packages](features/009-install-packages.feature), installed as with Node.js: the native module for your system, and its Luau types
-- Many threads
