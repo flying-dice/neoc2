@@ -30,7 +30,6 @@ Feature: Decide what a script may reach
       print(std.fs.read_to_string("prices.txt"))
       """
 
-  @next
   Rule: A script reaches only what I allow
 
     Scenario: A refusal says what was refused, where, and how to allow it
@@ -82,6 +81,7 @@ Feature: Decide what a script may reach
       And stderr contains "helper.luau:1:"
       And stderr contains "--allow=read"
 
+    @next
     Scenario: What reaches nothing needs no permission
       Given a file `main.luau` containing:
         """
@@ -96,7 +96,6 @@ Feature: Decide what a script may reach
 
     neoc never asks, so a script without a terminal does not wait for an answer.
 
-    @next
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau --allow=all`
       Then it exits with status 1
