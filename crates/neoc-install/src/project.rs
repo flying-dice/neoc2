@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use crate::{
     Error,
     disk::{
-        LARGEST_FILE, check_readable, has_content, has_file, in_file, make_folder, read_up_to,
+        LARGEST_FILE, check_size, has_content, has_file, in_file, make_folder, read_up_to,
         subfolders,
     },
     layout::{DEPTH, PACKAGES, RECORD, folder_from_project, record_of},
@@ -74,7 +74,7 @@ impl Project {
                 return Ok(None);
             }
             let text = read_up_to(&mut File::open(&path)?, LARGEST_FILE)?;
-            check_readable(text.len())?;
+            check_size(text.len())?;
             let text = String::from_utf8(text);
             text.map(Some).map_err(io::Error::other)
         };
@@ -140,8 +140,9 @@ impl Project {
     /// A new folder in the project, from which files and folders can be moved to their places if the project is on one disk. It
     /// goes away with the result.
     ///
-    /// Limit: on Windows, everybody who can read the project can read what is in it meanwhile, also a copy of a file that only the user
-    /// can read. Rust's library cannot set access lists there. The decision on packages tells users so.
+    /// Limit: on Windows, what is made in it has the permissions of the project's folder, and keeps them in its place. So whoever can read
+    /// the project can read a file with aliases that neoc has changed, also if only the user could before. Rust's library cannot
+    /// set access lists there. The decision on packages tells users so.
     pub fn temporary_folder(&self) -> Result<TempDir, Error> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(".neoc-install-");

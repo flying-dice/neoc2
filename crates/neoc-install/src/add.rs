@@ -67,7 +67,7 @@ fn new_name(
     lock: &Lock,
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
-    let own_name = downloads.name(release, lock.locked(release))?;
+    let own_name = downloads.fetch_own_name(release, lock.locked(release))?;
     let name = match own_name.filter(|name| names::check_free(name).is_ok()) {
         Some(name) => name,
         None => {
@@ -76,12 +76,12 @@ fn new_name(
             name.to_owned()
         }
     };
-    if let Some((_, other)) = dependencies
+    if let Some((_, existing)) = dependencies
         .iter()
-        .find(|(other, _)| other.eq_ignore_ascii_case(&name))
+        .find(|(existing_name, _)| existing_name.eq_ignore_ascii_case(&name))
     {
         return Err(format!(
-            "`{name}` is already the name of `{other}`. Give one of them another name in {}",
+            "`{name}` is already the name of `{existing}`. Give one of them another name in {}",
             manifest::FILE
         ));
     }

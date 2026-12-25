@@ -133,7 +133,7 @@ fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
     let table = item
         .as_table_like()
         .ok_or("`dependencies` is not a table")?;
-    names::collect(table.iter().map(|(name, release)| {
+    names::checked_dependencies(table.iter().map(|(name, release)| {
         let release = release.as_str();
         let release = release.ok_or_else(|| format!("`{name}` is not a text"))?;
         Ok((name, release.parse()?))

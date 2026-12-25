@@ -17,7 +17,7 @@ use std::{
 
 use module_bindgen::{
     cargo,
-    plan::{Answer, Binding, Offer},
+    plan::{Answer, Binding, HeldType, LuauType, Offer},
 };
 use tempfile::TempDir;
 
@@ -74,6 +74,20 @@ fn std_offers_what_core_and_alloc_offer() {
     }
 }
 
+/// std uses a crate with this name for itself. An id for the only one that others can name would change with each build.
+#[test]
+fn a_crate_can_have_the_name_of_one_that_only_std_uses() {
+    let folder = TempDir::new().unwrap();
+    let source = folder.path().join("hashbrown.rs");
+    fs::write(&source, "pub struct Map; pub fn map() -> Map { Map }").unwrap();
+    compile(&source, folder.path(), &[]);
+    let mut arguments = LUAU_VM.clone();
+    let library = folder.path().join("libhashbrown.rlib");
+    arguments.push(format!("--extern=hashbrown={}", library.display()));
+    let types = printed(ask_for_types("hashbrown", &arguments));
+    assert!(types.contains("\"hashbrown::Map\""), "{types}");
+}
+
 /// A program has the bindings in a file of its own, and can turn warnings into errors.
 #[test]
 fn a_crate_that_denies_warnings_can_have_bindings() {
@@ -112,48 +126,92 @@ fn signature_in_luau(binding: &Binding) -> String {
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let in_luau = |of: &str, is_parameter| match (of, is_parameter) {
-        ("()", false) => "()",
-        ("bool", _) => "boolean",
-        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
-        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
-        ("u64", true) => "number | u64",
-        ("i64", true) => "number | i64",
-        ("u64", false) => "u64",
-        ("i64", false) => "i64",
-        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
-        _ => panic!("std has no such type for scripts yet: {of}"),
+    let in_luau = |rust: &str, luau: &LuauType, is_parameter| {
+        if let LuauType::Held(HeldType { path, .. }) = luau {
+            // The report has the short name.
+            let name = rust.trim_start_matches(['&', ' ']);
+            assert!(path.ends_with(name.trim_start_matches("mut ")));
+            return path.trim_start_matches("std::").replace("::", "_");
+        }
+        let of = match (rust, is_parameter) {
+            ("()", false) => "()",
+            ("bool", _) => "boolean",
+            ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
+            ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+            ("u64", true) => "number | u64",
+            ("i64", true) => "number | i64",
+            ("u64", false) => "u64",
+            ("i64", false) => "i64",
+            ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => {
+                "number"
+            }
+            _ => panic!("std has no such type for scripts yet: {rust}"),
+        };
+        of.to_owned()
     };
     let parameters = parameters.split(", ").filter(|of| !of.is_empty());
-    let parameters: Vec<_> = parameters.map(|of| in_luau(of, true)).collect();
-    format!("({}) -> {}", parameters.join(", "), in_luau(result, false))
+    let parameters = parameters.zip(&binding.parameters);
+    let parameters: Vec<_> = parameters
+        .map(|(rust, parameter)| in_luau(rust, &parameter.of.luau, true))
+        .collect();
+    let result = in_luau(result, &binding.result.luau, false);
+    format!("({}) -> {result}", parameters.join(", "))
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.
 fn functions_in(types: &str, crate_name: &str) -> Vec<(String, Vec<String>)> {
+    let (before, returned) = types.split_once("\nreturn ").unwrap();
+    let tables = tables_of_types(before);
     let mut functions = Vec::new();
     let mut path = vec![crate_name.to_owned()];
-    let lines = types.lines().map(str::trim);
-    for line in lines
-        .skip_while(|line| !line.starts_with("return "))
-        .skip(1)
-    {
-        if line.starts_with("---") {
-            continue;
-        }
-        let Some((name, of)) = line.split_once(": ") else {
-            path.pop();
-            continue;
-        };
-        path.push(name.trim_matches(['[', ']', '"']).to_owned());
-        if of != "{" {
-            let signatures = of.trim_end_matches(',').split(" & ");
-            let signatures = signatures.map(without_names).collect();
-            functions.push((path.join("::"), signatures));
-            path.pop();
-        }
+    for line in returned.lines().skip(1) {
+        read_line(line, &tables, &mut path, &mut functions);
     }
     functions
+}
+
+/// The functions of a type that scripts hold are in a table before the others.
+fn tables_of_types(types: &str) -> BTreeMap<&str, Vec<&str>> {
+    let mut tables = BTreeMap::new();
+    let mut lines = types.lines();
+    while let Some(line) = lines.next() {
+        let start = line.strip_prefix("type ");
+        if let Some(name) = start.and_then(|line| line.strip_suffix(" = {")) {
+            let inside = lines.by_ref().take_while(|line| *line != "}").collect();
+            tables.insert(name, inside);
+        }
+    }
+    tables
+}
+
+/// `path` is that of the table that the line is in, and then that of the next line.
+fn read_line(
+    line: &str,
+    tables: &BTreeMap<&str, Vec<&str>>,
+    path: &mut Vec<String>,
+    functions: &mut Vec<(String, Vec<String>)>,
+) {
+    let line = line.trim();
+    if line.starts_with("---") {
+        return;
+    }
+    let Some((name, of)) = line.split_once(": ") else {
+        path.pop();
+        return;
+    };
+    path.push(name.trim_matches(['[', ']', '"']).to_owned());
+    let of = of.trim_end_matches(',');
+    if let Some(inside) = tables.get(of) {
+        for line in inside {
+            read_line(line, tables, path, functions);
+        }
+        path.pop();
+    } else if of != "{" {
+        let signatures = of.split(" & ");
+        let signatures = signatures.map(without_names).collect();
+        functions.push((path.join("::"), signatures));
+        path.pop();
+    }
 }
 
 fn without_names(signature: &str) -> String {
@@ -188,9 +246,16 @@ fn check_with_both_checkers(crate_name: &str, types: &str) {
 fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<String>>> {
     let mut signatures: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for item in module_bindgen::plan(crate_name, &LUAU_VM).unwrap().items {
+        // As `core::io::empty` is, though `std::io::empty` is stable.
+        if matches!(&item.answer, Answer::NotAvailable(why) if why.contains("not in stable Rust")) {
+            continue;
+        }
         let functions = signatures.entry((item.kind, item.path)).or_default();
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
-            functions.push(bindings.iter().map(Binding::to_string).collect());
+            let printed = bindings.iter().map(Binding::to_string);
+            // Where a type's short name is not enough, it is under the name of the crate.
+            let printed = printed.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
+            functions.push(printed.collect());
         }
     }
     signatures

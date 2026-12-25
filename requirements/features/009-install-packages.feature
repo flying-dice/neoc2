@@ -269,11 +269,11 @@ Feature: Install packages
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: src/shop.luau of `example/pears@v1.2.0` loads `@figs`"
 
-    Scenario: After 20 names that a package does not explain, only their number is told
+    Scenario: After 20 names that a package does not explain, a line says that there are more
       Given `example/pears` has released `v1.2.0` with a file that loads 23 unknown names
       When I run `neoc install example/pears`
       Then stdout has 20 lines containing "but the package does not say what that is"
-      And it prints a line containing "warning: `example/pears@v1.2.0` loads 3 more names"
+      And it prints a line containing "warning: `example/pears@v1.2.0` loads more names that it does not explain"
 
     Scenario: A package can be called batteries
       Only Lute's own library gets those of neoc.

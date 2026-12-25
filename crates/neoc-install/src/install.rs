@@ -12,7 +12,7 @@ use crate::{
     add::add,
     aliases::ConfigurationFile,
     changes::Changes,
-    disk::{check_readable, in_file},
+    disk::{check_size, in_file},
     downloads::Downloads,
     github::GitHub,
     layout::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for, folder_from_project},
@@ -111,7 +111,8 @@ fn change_project(
     missing: &BTreeSet<&Release>,
     prepared: Prepared,
 ) -> Result<Vec<String>, Error> {
-    // Others change the project only before this, which the next line notices, or after all of the changes here.
+    // Another `neoc install` changes the project only before this, which the next line notices, or after all of the changes here. An
+    // editor can still change its files at any time: `Changes` looks again at each.
     let _exclusive_access = project.wait_for_exclusive_access()?;
     if UserFiles::read(project)? != *before || missing_packages(project, packages) != *missing {
         return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
@@ -274,7 +275,7 @@ fn create_folder(folder: &Path) -> Result<PathBuf, Error> {
 
 /// Nothing that the next run would refuse to read.
 fn write_file(file: &Path, text: &str) -> Result<(), Error> {
-    let written = check_readable(text.len()).and_then(|()| fs::write(file, text));
+    let written = check_size(text.len()).and_then(|()| fs::write(file, text));
     written.map_err(|error| in_file(file, &error))
 }
 
@@ -301,13 +302,13 @@ fn updated_settings(
     }
     settings
         .file
-        .replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
+        .replace_aliases(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
         .map_err(|error| in_file(&project.path(settings.file.name()), &error))
 }
 
 fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {
-    ConfigurationFile::Json.replace(
+    ConfigurationFile::Json.replace_aliases(
         "{}",
         FROM_PACKAGE,
         &aliases_for(&package.dependencies, packages, FROM_PACKAGE),

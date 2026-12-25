@@ -74,19 +74,18 @@ impl Manifest {
             luau_data::key(name),
             release.repository
         );
-        let text = if let Some(dependencies) = package.get("dependencies") {
+        let edits = if let Some(dependencies) = package.get("dependencies") {
             let table = table_of(dependencies, "dependencies")?;
             let known = table.get(name).and_then(Value::table);
             match known.and_then(|dependency| dependency.get("rev")) {
-                Some(old) => {
-                    luau_data::apply(&self.text, vec![luau_data::replace(old, quoted_tag)])
-                }
+                Some(old) => vec![luau_data::replace(old, quoted_tag)],
                 None => luau_data::insert(&self.text, table, &[entry]),
             }
         } else {
             let dependencies = format!("dependencies = {{ {entry} }}");
             luau_data::insert(&self.text, package, &[dependencies])
         };
+        let text = luau_data::apply(&self.text, edits);
         // Or else the next run would refuse it.
         luau_data::check_parsable(&text)?;
         self.text = text;
@@ -114,7 +113,7 @@ fn parse_dependencies(value: &Value) -> Result<Dependencies, Error> {
     if !table.items.is_empty() {
         return Err("each of its `dependencies` needs a name, as in `pears = {`".to_owned());
     }
-    names::collect(table.fields.iter().map(|field| {
+    names::checked_dependencies(table.fields.iter().map(|field| {
         let name = field.name.as_str();
         let release = parse_release(table_of(&field.value, name)?);
         Ok((name, release.map_err(|error| format!("`{name}`: {error}"))?))

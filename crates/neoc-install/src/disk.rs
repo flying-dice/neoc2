@@ -17,7 +17,7 @@ use crate::Error;
 pub const LARGEST_FILE: usize = 1 << 24;
 
 /// For a file of the user or `neoc.lock`, when it is read or written.
-pub fn check_readable(length: usize) -> io::Result<()> {
+pub fn check_size(length: usize) -> io::Result<()> {
     if length > LARGEST_FILE {
         return Err(io::Error::other(format!(
             "it has more than {} MB",

@@ -33,6 +33,9 @@ pub fn select(
 
     // Only what the chosen versions need: an older version may have needed more. What it asked for still counts for the versions,
     // as in Go.
+    //
+    // Limit: nothing keeps the checksum of such an older version, so if its tag moves, it can ask for other versions the next time. The
+    // changes in `neoc.lock` show that. The decision on packages says why the file does not have them.
     let mut selected = Packages::new();
     let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
     while let Some(line) = open.pop() {
