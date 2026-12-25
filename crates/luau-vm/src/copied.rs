@@ -26,7 +26,7 @@ enum Value {
     Number(f64),
     Integer(Integer),
     /// The place in what is shared.
-    Shared(usize),
+    SharedAt(usize),
 }
 
 /// What Luau has once, however often it is used.
@@ -177,8 +177,8 @@ impl Reader {
                 LUA_TNIL => Value::Nil,
                 LUA_TBOOLEAN => Value::Boolean(lua_toboolean(l, index) != 0),
                 LUA_TNUMBER => Value::Number(luaL_checknumber(l, index)),
-                LUA_TSTRING => self.shared(bytes_at(l, index).as_ptr().cast(), index),
-                LUA_TTABLE => self.shared(lua_topointer(l, index), index),
+                LUA_TSTRING => self.add_shared(bytes_at(l, index).as_ptr().cast(), index),
+                LUA_TTABLE => self.add_shared(lua_topointer(l, index), index),
                 _ => {
                     let Some(integer) = any_integer_at(l, index) else {
                         let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
@@ -196,9 +196,9 @@ impl Reader {
     ///
     /// # Safety
     /// As for [`value`](Self::value), with the address of the value.
-    unsafe fn shared(&mut self, address: *const c_void, index: c_int) -> Value {
+    unsafe fn add_shared(&mut self, address: *const c_void, index: c_int) -> Value {
         let next = self.found.len();
-        Value::Shared(match self.found.entry(address) {
+        Value::SharedAt(match self.found.entry(address) {
             Entry::Occupied(known) => *known.get(),
             Entry::Vacant(new) => {
                 // SAFETY: as above.
@@ -226,7 +226,7 @@ impl Value {
                     add_types(l);
                     push_integer(l, *integer);
                 }
-                Self::Shared(place) => {
+                Self::SharedAt(place) => {
                     lua_rawgeti(l, list, to_c_int(place + 1));
                 }
             }

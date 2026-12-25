@@ -38,8 +38,9 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 
 /// The function of Lute's `vm`, for a [`Module`](crate::Module) of a VM with [`Vm::add_workers`].
 ///
-/// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It returns a table with a
-/// function for each one that the module returns. A call of it waits for the one in the other VM, and others go on.
+/// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
+/// script until then. It returns a table with a function for each one that the module returns. A call of it waits for the one in
+/// the other VM, and others go on. It takes and returns up to 7,000 values. A table can hold more.
 ///
 /// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
 /// metatables, and not frozen. Everything else, such as a function, is an error.
@@ -380,8 +381,8 @@ type Names = Vec<Box<[u8]>>;
 type Ready = mpsc::Sender<Result<Names, Failure>>;
 
 impl Serving {
-    /// Returns whether this was the first time, so that whoever starts the worker hears of it.
-    fn ready(&self, result: Result<Names, Failure>) -> bool {
+    /// Returns `false` if there was a result before, or if nobody waits for one any more.
+    fn report_start(&self, result: Result<Names, Failure>) -> bool {
         let ready = self.ready.take();
         // It fails if the script was stopped while it waited for this.
         ready.is_some_and(|ready| ready.send(result).is_ok())
@@ -390,7 +391,7 @@ impl Serving {
     /// Tells why the worker ends: whoever starts it, for whom it is an error of `create`, or else its callers. The first reason
     /// counts.
     pub fn fail(&self, error: &Error) {
-        if self.ready(Err(error.clone().into())) {
+        if self.report_start(Err(error.clone().into())) {
             self.has_failed_to_start.set(true);
         }
         if !self.has_failed_to_start.get() {
@@ -459,7 +460,7 @@ fn serve(
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
-            serving.ready(Err(error.into()));
+            serving.report_start(Err(error.into()));
             return Ok(());
         }
     };
@@ -529,14 +530,14 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
         }
         // Nobody waits for it to load any more. So a module that starts itself in a deferred task goes on without a limit.
         with_tasks(l, |tasks| tasks.workers.depth = 0);
-        serving(l).ready(Ok(names));
+        serving(l).report_start(Ok(names));
     }
     0
 }
 
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a text and maybe an error.
-    unsafe { serving(l).ready(Err(failure_at(l, 1))) };
+    unsafe { serving(l).report_start(Err(failure_at(l, 1))) };
     0
 }
 

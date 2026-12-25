@@ -9,7 +9,7 @@ use luau_vm::{Files, Module, Vm, task_functions, worker_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK, WORKER];
+const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK, VM];
 
 const TASK: Module = Module {
     name: c"@neoc/task",
@@ -18,7 +18,7 @@ const TASK: Module = Module {
     refused: Vec::new,
 };
 
-const WORKER: Module = Module {
+const VM: Module = Module {
     name: c"@neoc/vm",
     functions: worker_functions,
     modules: Vec::new,
