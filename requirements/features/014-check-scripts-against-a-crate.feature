@@ -277,7 +277,7 @@ Feature: Check scripts against a crate
         | mine:put("pears", "three")                                |
         | mine:count(5)                                             |
         | mine:push("pears", 3)                                     |
-        | shop.Stock.pour(mine, shop.pears(3, 3))                   |
+        | mine:pour(shop.pears(3, 3))                               |
 
   Rule: A type of another crate is the same one in the types of both
 

@@ -1,4 +1,5 @@
-//! How much memory the Rust values have that scripts hold, which Luau's collector does not see.
+//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this counts what the whole program
+//! asks for, and has Luau collect when that has grown a lot.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -38,7 +39,7 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
     /// `System`.
-    static CHANGE: Uncounted = const { Uncounted(Cell::new(0)) };
+    static UNCOUNTED: Uncounted = const { Uncounted(Cell::new(0)) };
 }
 
 /// What a thread has not added to `HELD` yet.
@@ -52,18 +53,18 @@ impl Drop for Uncounted {
 
 /// A thread adds its changes when they are more than this.
 const MOST_UNCOUNTED: isize = 4 << 10;
-/// To collect for less would cost more time than the memory is worth.
-const LEAST_GARBAGE: isize = 64 << 20;
+/// After how much more memory a collection comes, at least. For less, it would cost more time than the memory is worth.
+const LEAST_GROWTH: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let access = CHANGE.try_with(|Uncounted(uncounted)| {
-        let change = uncounted.get() + change;
-        if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+    let access = UNCOUNTED.try_with(|Uncounted(uncounted)| {
+        let pending = uncounted.get() + change;
+        if pending.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
-            HELD.fetch_add(change, Ordering::Relaxed);
+            HELD.fetch_add(pending, Ordering::Relaxed);
         } else {
-            uncounted.set(change);
+            uncounted.set(pending);
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
@@ -124,7 +125,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 /// `l` must be running a call, with room for a few values.
 #[inline]
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
-    if HELD.load(Ordering::Relaxed) > LEAST_GARBAGE {
+    if HELD.load(Ordering::Relaxed) > LEAST_GROWTH {
         // SAFETY: as above.
         unsafe { collect_if_over_threshold(l) };
     }
@@ -157,7 +158,7 @@ unsafe fn next_threshold(l: *mut lua_State) -> isize {
     // SAFETY: as above.
     let in_luau = unsafe { lua_gc(l, LUA_GCCOUNT, 0) } as isize * 1024;
     let held = HELD.load(Ordering::Relaxed);
-    held.saturating_add(held.max(in_luau).max(LEAST_GARBAGE))
+    held.saturating_add(held.max(in_luau).max(LEAST_GROWTH))
 }
 
 /// The one of this VM. The first call makes it, with the least there can be: no collection has set another one yet.
@@ -177,7 +178,7 @@ unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
         if !is_there {
             lua_settop(l, -2);
             let memory = lua_newuserdatatagged(l, size_of::<Cell<isize>>(), 0);
-            memory.cast::<Cell<isize>>().write(Cell::new(LEAST_GARBAGE));
+            memory.cast::<Cell<isize>>().write(Cell::new(LEAST_GROWTH));
             lua_pushvalue(l, -1);
             lua_rawsetptagged(
                 l,

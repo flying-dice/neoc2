@@ -42,8 +42,8 @@ pub enum Passed {
 }
 
 impl Passed {
-    /// What the closure has as its parameter.
-    fn parameter(&self) -> String {
+    /// The type of the parameter that the closure has for it.
+    fn parameter_type(&self) -> String {
         match self {
             Self::AsItIs(of) => of.clone(),
             Self::Copied(of) => format!("&{of}"),
@@ -94,6 +94,7 @@ impl Returns {
     pub fn can_be_shorter(&self) -> bool {
         match self {
             Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
+            // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
             Self::Never | Self::Text | Self::Borrowed | Self::Object(_) | Self::AsItIs(_) => false,
         }
@@ -160,7 +161,7 @@ impl Fitting<'_> {
         let named = (0..).map(|place| format!("a{place}")).zip(&self.parameters);
         let (typed, passed): (Vec<_>, Vec<_>) = named
             .map(|(name, (_, passed))| {
-                let typed = format!("{name}: {}", passed.parameter());
+                let typed = format!("{name}: {}", passed.parameter_type());
                 (typed, passed.argument(&name))
             })
             .unzip();

@@ -236,11 +236,11 @@ impl<'tcx> Calls<'tcx> {
             tcx.item_name(other) == Symbol::intern("try_reserve")
                 && tcx.def_kind(other) == DefKind::AssocFn
                 && tcx.visibility(other).is_public()
-                && self.fails_without_memory(other)
+                && self.gives_try_reserve_error(other)
         })
     }
 
-    fn fails_without_memory(&self, id: DefId) -> bool {
+    fn gives_try_reserve_error(&self, id: DefId) -> bool {
         let error = self.error_of(id).and_then(Ty::ty_adt_def);
         error.is_some_and(|error| {
             self.is_in_crate_with("Vec", error.did())
@@ -248,7 +248,7 @@ impl<'tcx> Calls<'tcx> {
         })
     }
 
-    /// That of the `Result` that a function gives.
+    /// What a function fails with, if it gives a `Result`.
     fn error_of(&self, id: DefId) -> Option<Ty<'tcx>> {
         self.value_and_error(self.written(id).output()).1
     }
@@ -826,10 +826,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
+    fn comes_with_rustc(&self, krate: CrateNum) -> bool {
+        let folder = &self.tcx.sess.target_tlib_path.dir;
+        let source = self.tcx.used_crate_source(krate);
+        source.paths().any(|path| path.starts_with(folder))
+    }
+
     fn definition(&self, id: DefId) -> Definition {
         let crate_name = self.tcx.crate_name(id.krate);
         let others = self.tcx.crates(()).iter();
-        let mut others = others.filter(|other| **other != id.krate);
+        // What std uses for itself, such as its `hashbrown`, is no other version to anybody else.
+        let mut others =
+            others.filter(|other| **other != id.krate && !self.comes_with_rustc(**other));
         let is_only_one = others.all(|other| self.tcx.crate_name(*other) != crate_name);
         Definition {
             crate_name: crate_name.to_string(),
@@ -893,7 +901,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Tuple(both) if let [one, other] = both[..] => {
                 let (one, one_returns) = self.given(one, written_part(0))?;
                 let (other, other_returns) = self.given(other, written_part(1))?;
-                // What comes behind it would take the place of what is missing.
+                // For `None`, an `Option` of a pair gives one `nil` and not two, so what comes behind it would move forward by one.
                 if one_returns.can_be_shorter() {
                     return None;
                 }
@@ -985,7 +993,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Type { rust, luau }
     }
 
-    /// What a script has for a type that is not made of others.
+    /// What a script has for a type that is not made of others, if bindings can have it.
     fn luau_type(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> Option<LuauType> {
         if self.is_anything(of) {
             return Some(LuauType::Any);

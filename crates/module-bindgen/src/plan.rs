@@ -164,7 +164,7 @@ pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
     /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
-    /// Whether the crate has no public name for it. Then what the crate has at the same path is something else, such as the
+    /// Whether the crate has no public name for it on any system. Then what the crate has at the same path is something else, such as the
     /// type of a newer version of itself.
     pub is_hidden: bool,
     /// The names of its type parameters, for each of which the bindings have `luau-vm`'s `Item`. Those with a default are not
@@ -334,25 +334,26 @@ fn unify_held_types(plans: &mut [Plan]) {
     let of_plans: Vec<_> = plans.iter().map(Plan::held_types).collect();
     let ambiguous = paths_of_several_types(&of_plans);
     let key = |of: &HeldType| {
-        let definitions = ambiguous
-            .contains(&of.path)
-            .then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
+        // A public path leads to one type on each system.
+        let is_ambiguous = of.is_hidden && ambiguous.contains(&of.path);
+        let definitions = is_ambiguous.then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
         (of.path.clone(), definitions)
     };
-    let mut unified: BTreeMap<_, BTreeMap<Definition, Systems>> = BTreeMap::new();
+    let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
-        let definitions = unified.entry(key(of)).or_default();
+        let all = unified.entry(key(of)).or_insert_with(|| (*of).clone());
+        all.is_hidden &= of.is_hidden;
         for (definition, systems) in &of.definitions {
-            let already = definitions.entry(definition.clone()).or_default();
+            let already = all.definitions.entry(definition.clone()).or_default();
             already.extend(systems.iter().cloned());
         }
     }
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
-        of.definitions.clone_from(&unified[&key(of)]);
+        *of = unified[&key(of)].clone();
     }
 }
 
-/// Those that lead to several types on one system.
+/// Those that lead to several types in one plan.
 fn paths_of_several_types(of_plans: &[BTreeMap<&HeldType, Systems>]) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
     for of_plan in of_plans {
