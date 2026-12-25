@@ -50,12 +50,12 @@ impl Plan {
         let functions = functions.map(|entry| entry.only_on(&public_on));
         let functions = functions.filter(Entry::is_table);
         if !of.parameters.is_empty() {
-            self.write_held_type_with_parameters(text, of, &public_on, functions.as_ref(), printer);
+            self.write_held_type_with_parameters(text, of, held_on, functions.as_ref(), printer);
             return;
         }
         if let Some(functions) = &functions {
             *text += &format!("type {} = ", printer.table_name(of));
-            functions.write_table(text, "", &public_on, printer);
+            functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
         let index = self.index_field(of, functions.is_some(), printer);
@@ -72,7 +72,7 @@ impl Plan {
         &self,
         text: &mut String,
         of: &HeldType,
-        public_on: &Systems,
+        held_on: &Systems,
         functions: Option<&Entry<'_>>,
         printer: &SignaturePrinter<'_>,
     ) {
@@ -94,7 +94,7 @@ impl Plan {
             let methods = functions_with(functions, |binding| as_method(of, binding));
             *text += &format!("{INDENTATION}__index: ");
             let entry = functions.with_functions(&methods);
-            entry.write_table(text, INDENTATION, public_on, &printer);
+            entry.write_table(text, INDENTATION, held_on, &printer);
             *text += ",\n";
         }
         *text += "}))\n\n";
@@ -306,14 +306,15 @@ impl<'a> SignaturePrinter<'a> {
     /// several types, or `...any` if the number of results differs too. And if some take 64-bit integers where others take
     /// numbers, it takes what all of them do.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
-        let kind = |parameter: &Parameter| match &parameter.of.luau {
-            LuauType::U64 | LuauType::I64 => LuauType::Number,
-            other => other.clone(),
-        };
-        let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
-        let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+        fn kind(parameter: &Parameter) -> &LuauType {
+            match &parameter.of.luau {
+                LuauType::U64 | LuauType::I64 => &LuauType::Number,
+                other => other,
+            }
+        }
+        let mut calls: Vec<(Vec<&LuauType>, Vec<&Binding>)> = Vec::new();
         for (binding, _) in signatures {
-            let kinds = kinds(binding);
+            let kinds: Vec<_> = binding.parameters.iter().map(kind).collect();
             match calls.iter_mut().find(|(others, _)| *others == kinds) {
                 Some((_, bindings)) => bindings.push(binding),
                 None => calls.push((kinds, vec![binding])),
@@ -327,7 +328,7 @@ impl<'a> SignaturePrinter<'a> {
 
     /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
     /// union. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
-    fn merged_signature(&self, kinds: &[LuauType], bindings: &[&Binding]) -> String {
+    fn merged_signature(&self, kinds: &[&LuauType], bindings: &[&Binding]) -> String {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
             let of = &parameter.of.luau;
