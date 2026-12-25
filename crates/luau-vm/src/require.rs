@@ -207,19 +207,21 @@ unsafe extern "C-unwind" fn reset(
     unsafe { start(context, script, Navigator::start_at_script) }
 }
 
+/// Has the navigator go to the script with this name, in one of the ways that it has for that.
+///
 /// # Safety
 /// As for [`with_navigator`] and [`script_name`].
 unsafe fn start(
     context: *mut c_void,
     script: *const c_char,
-    start: fn(&mut Navigator, &Path) -> NavigateResult,
+    go_to_script: fn(&mut Navigator, &Path) -> NavigateResult,
 ) -> NavigateResult {
     // SAFETY: as above.
     unsafe {
         let Some(name) = script_name(script) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| start(navigator, &name))
+        with_navigator(context, |navigator| go_to_script(navigator, &name))
     }
 }
 

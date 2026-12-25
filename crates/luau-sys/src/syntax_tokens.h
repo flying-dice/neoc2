@@ -55,34 +55,28 @@ struct Span
     uint32_t endColumn;
 };
 
+static uint32_t checkSpanField(lua_State* L, int index, const char* name)
+{
+    if (lua_getfield(L, index, name) == LUA_TNIL)
+        luaL_typeerror(L, index, kSpanType);
+    uint32_t value = lua_tounsigned(L, -1);
+    lua_pop(L, 1);
+    return value;
+}
+
 static Span checkSpan(lua_State* L, int index)
 {
     lua_checkstack(L, 1);
 
     if (!lua_istable(L, index))
-        luaL_typeerror(L, index, "span");
+        luaL_typeerror(L, index, kSpanType);
 
-    if (lua_getfield(L, index, "beginLine") == LUA_TNIL)
-        luaL_typeerror(L, index, "span");
-    int beginLine = lua_tonumber(L, -1);
-    lua_pop(L, 1);
-
-    if (lua_getfield(L, index, "beginColumn") == LUA_TNIL)
-        luaL_typeerror(L, index, "span");
-    int beginColumn = lua_tonumber(L, -1);
-    lua_pop(L, 1);
-
-    if (lua_getfield(L, index, "endLine") == LUA_TNIL)
-        luaL_typeerror(L, index, "span");
-    int endLine = lua_tonumber(L, -1);
-    lua_pop(L, 1);
-
-    if (lua_getfield(L, index, "endColumn") == LUA_TNIL)
-        luaL_typeerror(L, index, "span");
-    int endColumn = lua_tonumber(L, -1);
-    lua_pop(L, 1);
-
-    return {static_cast<uint32_t>(beginLine), static_cast<uint32_t>(beginColumn), static_cast<uint32_t>(endLine), static_cast<uint32_t>(endColumn)};
+    return {
+        checkSpanField(L, index, "beginLine"),
+        checkSpanField(L, index, "beginColumn"),
+        checkSpanField(L, index, "endLine"),
+        checkSpanField(L, index, "endColumn"),
+    };
 }
 
 static int ltSpan(lua_State* L)

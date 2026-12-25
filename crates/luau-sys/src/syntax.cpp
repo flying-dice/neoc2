@@ -36,9 +36,6 @@ namespace
 constexpr const char kCompileResultType[] = "CompileResult";
 constexpr const char kSpanCreateName[] = "span.create";
 
-// Recursively freezes the table at the top of the stack and any descendant tables.
-// The table must be at the top of the stack when called.
-
 // Freezes the table on top of the stack and all that are in it. With a list of what is left to freeze and not by calling
 // itself, because the locals that have shadowed each other are a chain of any length.
 static void deepFreeze(lua_State* L)
@@ -149,12 +146,6 @@ struct AstSerialize final : TokenSerialize
 {
     using TokenSerialize::TokenSerialize;
     using TokenSerialize::serialize;
-
-    void serialize(Luau::AstName& name)
-    {
-        lua_rawcheckstack(L, 1);
-        lua_pushstring(L, name.value);
-    }
 
     void serialize(Luau::AstLocal* local, bool createToken = true, std::optional<Luau::Position> colonPosition = std::nullopt)
     {
@@ -286,14 +277,6 @@ struct AstSerialize final : TokenSerialize
         else
             lua_pushnil(L);
         lua_setfield(L, -2, "separator");
-    }
-
-    void serialize(Luau::AstExprBinary::Op& op)
-    {
-        if (op == Luau::AstExprBinary::Op::Op__Count)
-            luaL_error(L, "encountered illegal operator: Op__Count");
-
-        lua_pushstring(L, Luau::toString(op).data());
     }
 
     void serializeExprs(Luau::AstArray<Luau::AstExpr*>& exprs, size_t nrec = 0)
@@ -1478,21 +1461,6 @@ struct AstSerialize final : TokenSerialize
         lua_setfield(L, -2, "body");
     }
 
-    void serializeStat(Luau::AstStatDeclareFunction* node)
-    {
-        // TODO: declarations
-    }
-
-    void serializeStat(Luau::AstStatDeclareGlobal* node)
-    {
-        // TODO: declarations
-    }
-
-    void serializeStat(Luau::AstStatDeclareExternType* node)
-    {
-        // TODO: declarations
-    }
-
     void serializeStat(Luau::AstStatError* node)
     {
         lua_rawcheckstack(L, 2);
@@ -2033,11 +2001,6 @@ struct AstSerialize final : TokenSerialize
         lua_setfield(L, -2, "default");
     }
 
-    void serializeType(Luau::AstTypeError* node)
-    {
-        // TODO: types
-    }
-
     // With Luau 0.716, the parentheses of `-> (number, ...string)` were not in the tree. Lute 1.0.0 has them in the
     // whitespace of the tokens next to them, and its tests want that. They are in the tree everywhere else.
     void serializeReturnTypes(Luau::AstTypePack* node)
@@ -2338,24 +2301,6 @@ struct AstSerialize final : TokenSerialize
     }
 
     bool visit(Luau::AstStatTypeFunction* node) override
-    {
-        serializeStat(node);
-        return false;
-    }
-
-    bool visit(Luau::AstStatDeclareFunction* node) override
-    {
-        serializeStat(node);
-        return false;
-    }
-
-    bool visit(Luau::AstStatDeclareGlobal* node) override
-    {
-        serializeStat(node);
-        return false;
-    }
-
-    bool visit(Luau::AstStatDeclareExternType* node) override
     {
         serializeStat(node);
         return false;
