@@ -61,6 +61,7 @@ pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_YIELD: c_int = 1;
+pub const LUA_CONOR: c_int = 2;
 
 mod require;
 pub use require::*;
@@ -69,6 +70,7 @@ unsafe extern "C-unwind" {
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
+    pub fn lua_costatus(l: *mut lua_State, coroutine: *mut lua_State) -> c_int;
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
@@ -114,6 +116,7 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);

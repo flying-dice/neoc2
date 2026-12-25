@@ -19,7 +19,7 @@ type Key = (Instant, u64);
 struct Pending {
     alarms: BTreeMap<Key, Target>,
     next_number: u64,
-    is_watched: bool,
+    has_started: bool,
 }
 
 struct Target {
@@ -33,7 +33,7 @@ unsafe impl Send for Target {}
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
     alarms: BTreeMap::new(),
     next_number: 0,
-    is_watched: false,
+    has_started: false,
 });
 static EARLIER_ALARM: Condvar = Condvar::new();
 
@@ -45,11 +45,11 @@ impl Alarm {
     /// `pointer` must be there until the `Alarm` is dropped, which must not be left out.
     pub unsafe fn new(at: Instant, pointer: &AtomicPtr<()>, value: *mut ()) -> io::Result<Self> {
         let mut pending = lock();
-        if !pending.is_watched {
+        if !pending.has_started {
             thread::Builder::new()
                 .name("luau-vm watchdog".into())
                 .spawn(watch)?;
-            pending.is_watched = true;
+            pending.has_started = true;
         }
         let key = (at, pending.next_number);
         pending.next_number += 1;

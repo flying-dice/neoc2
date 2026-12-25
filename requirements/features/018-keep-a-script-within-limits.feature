@@ -9,10 +9,10 @@ Feature: Keep a script within limits
   script runs, with what scripts have made and Luau's own libraries. What a script no longer uses counts until it is collected, so a limit needs
   room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
 
-  A script that goes over a limit stops for good at its next loop turn, call or return, counted for the time from when the operating system has
-  woken the thread that watches it. It gets no time to clean up, while destructors in Rust run.
-  Up to that point, a Rust function that is an error handler or a metamethod of the script may still run. A script that ends by itself, but after
-  its time, has failed too.
+  A script that goes over a limit stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that
+  watches it stops the script, so the script can go on for as long as the operating system takes to wake that thread.
+  It gets no time to clean up, while destructors in Rust run. Until it stops, a Rust function that is an error handler or a metamethod of the script
+  may still run. A script that ends by itself, but after its time, has failed too.
 
   This does not make a hostile script safe to run. The time limit does not stop these, but the script fails after them if they took too long:
   - a Rust function, or one of Luau's own, until it returns. To find a long text in a longer one with `string.find(text, long, 1, true)` can take
