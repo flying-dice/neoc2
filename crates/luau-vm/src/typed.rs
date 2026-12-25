@@ -30,11 +30,12 @@ pub trait ErrorCode: Display {
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
-            bits",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
+            bits, a `Vec` of `&str` or `&[u8]`, and an `Option` of one of these",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
-            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a \
-            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an \
+            `Option` of one of these but `()`, a tuple of two to four of them, or a `Result` of one \
+            of all these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
@@ -64,6 +65,10 @@ pub trait Value {
 
     fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call>;
 }
+
+/// A [`Value`] that is exactly one value in a script, so that it can have a place among others, or
+/// be `nil` instead.
+pub trait Single: Value {}
 
 /// What a function returns: a [`Value`], or a `Result` with one.
 pub trait Outcome {
@@ -192,6 +197,40 @@ impl Argument for &[u8] {
     }
 }
 
+impl Argument for Vec<&[u8]> {
+    type During<'call> = Vec<&'call [u8]>;
+
+    fn read<'call>(state: &State<'call>, argument: c_int) -> Vec<&'call [u8]> {
+        state.texts(argument)
+    }
+}
+
+impl Argument for Vec<&str> {
+    type During<'call> = Vec<&'call str>;
+
+    fn read<'call>(state: &State<'call>, argument: c_int) -> Vec<&'call str> {
+        let texts = (1..).zip(state.texts(argument));
+        let texts = texts.map(|(place, text): (usize, _)| {
+            str::from_utf8(text).unwrap_or_else(|_| {
+                state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+            })
+        });
+        texts.collect()
+    }
+}
+
+/// What a script can leave out.
+impl<T: Argument> Argument for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+
+    #[inline]
+    fn read<'call>(state: &State<'call>, argument: c_int) -> Option<T::During<'call>> {
+        (!state.is_missing(argument)).then(|| T::read(state, argument))
+    }
+}
+
+impl Single for f64 {}
+
 impl Value for f64 {
     type During<'call> = f64;
 
@@ -200,6 +239,8 @@ impl Value for f64 {
         state.return_number(value)
     }
 }
+
+impl Single for bool {}
 
 impl Value for bool {
     type During<'call> = bool;
@@ -213,6 +254,8 @@ impl Value for bool {
 /// Texts, which are bytes in scripts and need not be UTF-8: one alone, and several as a table.
 macro_rules! owned_text {
     ($($Text:ty),*) => {$(
+        impl Single for $Text {}
+
         impl Value for $Text {
             type During<'call> = $Text;
 
@@ -221,6 +264,8 @@ macro_rules! owned_text {
                 state.return_text(value.as_ref())
             }
         }
+
+        impl Single for Vec<$Text> {}
 
         impl Value for Vec<$Text> {
             type During<'call> = Vec<$Text>;
@@ -237,6 +282,8 @@ owned_text!(String, Vec<u8>);
 /// Texts that a function borrows from its arguments.
 macro_rules! borrowed_text {
     ($($Text:ty),*) => {$(
+        impl Single for &$Text {}
+
         impl Value for &$Text {
             type During<'call> = &'call $Text;
 
@@ -258,6 +305,48 @@ impl Value for () {
         state.return_nothing()
     }
 }
+
+impl<T: Single> Single for Option<T> {}
+
+impl<T: Single> Value for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    #[inline]
+    fn give<'call>(value: Option<T::During<'call>>, state: State<'call>) -> Returned<'call> {
+        match value {
+            Some(value) => T::give(value, state),
+            None => state.return_nil(),
+        }
+    }
+}
+
+/// Several results, as Luau's own functions give them. A call has room for four with ease.
+macro_rules! several {
+    ($First:ident $first:ident, $($Next:ident $next:ident),+) => {
+        impl<$First: Single, $($Next: Single),+> Value for ($First, $($Next),+) {
+            type During<'call> = ($First::During<'call>, $($Next::During<'call>),+);
+            const NEEDS_INTEGER_TYPES: bool =
+                $First::NEEDS_INTEGER_TYPES $(|| $Next::NEEDS_INTEGER_TYPES)+;
+
+            #[inline]
+            fn give<'call>(
+                ($first, $($next),+): Self::During<'call>,
+                state: State<'call>,
+            ) -> Returned<'call> {
+                let give = |state| $First::give($first, state);
+                $(let give = |state: State<'call>| {
+                    state.return_both(give, |state| $Next::give($next, state))
+                };)+
+                give(state)
+            }
+        }
+    };
+}
+
+several!(A a, B b);
+several!(A a, B b, C c);
+several!(A a, B b, C c, D d);
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {
@@ -281,6 +370,8 @@ macro_rules! whole_number {
                 whole
             }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;
@@ -311,6 +402,8 @@ macro_rules! integer {
                 value as $Number
             }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;
@@ -359,6 +452,8 @@ macro_rules! position {
                     .unwrap_or_else(|| refuse_number(state, argument, min, LARGEST_EXACT))
             }
         }
+
+        impl Single for $Number {}
 
         impl Value for $Number {
             type During<'call> = $Number;

@@ -32,8 +32,10 @@ static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
+static_assert(LUA_TNIL == 0);
 static_assert(LUA_TNUMBER == 3);
 static_assert(LUA_TSTRING == 5);
+static_assert(LUA_TTABLE == 6);
 static_assert(LUA_TFUNCTION == 7);
 static_assert(LUA_YIELD == 1);
 
@@ -49,14 +51,17 @@ CHECK(lua_mainthread, lua_State* (*)(lua_State*));
 CHECK(lua_lightuserdatatag, int (*)(lua_State*, int));
 CHECK(lua_newstate, lua_State* (*)(lua_Alloc, void*));
 CHECK(lua_newthread, lua_State* (*)(lua_State*));
+CHECK(lua_objlen, int (*)(lua_State*, int));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
 CHECK(lua_pushboolean, void (*)(lua_State*, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
 CHECK(lua_pushlightuserdatatagged, void (*)(lua_State*, void*, int));
 CHECK(lua_pushlstring, void (*)(lua_State*, const char*, size_t));
+CHECK(lua_pushnil, void (*)(lua_State*));
 CHECK(lua_pushnumber, void (*)(lua_State*, double));
 CHECK(lua_pushstring, void (*)(lua_State*, const char*));
 CHECK(lua_pushvalue, void (*)(lua_State*, int));
+CHECK(lua_rawgeti, int (*)(lua_State*, int, int));
 CHECK(lua_rawseti, void (*)(lua_State*, int, int));
 CHECK(lua_remove, void (*)(lua_State*, int));
 CHECK(lua_resume, int (*)(lua_State*, lua_State*, int));

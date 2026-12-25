@@ -34,8 +34,10 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
+pub const LUA_TNIL: c_int = 0;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
+pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_YIELD: c_int = 1;
 
@@ -56,6 +58,7 @@ unsafe extern "C-unwind" {
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
+    pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
@@ -67,9 +70,11 @@ unsafe extern "C-unwind" {
     );
     pub fn lua_pushlightuserdatatagged(l: *mut lua_State, value: *mut c_void, tag: c_int);
     pub fn lua_pushlstring(l: *mut lua_State, text: *const c_char, size: usize);
+    pub fn lua_pushnil(l: *mut lua_State);
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
+    pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_remove(l: *mut lua_State, index: c_int);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;

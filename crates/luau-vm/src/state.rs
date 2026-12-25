@@ -73,6 +73,50 @@ impl<'call> State<'call> {
         }
     }
 
+    /// Whether a script passed `nil`, or nothing at all.
+    #[inline]
+    pub(crate) fn is_missing(&self, argument: c_int) -> bool {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { lua_type(self.0, argument) <= LUA_TNIL }
+    }
+
+    /// The texts in a table from 1 up, as `ipairs` finds them. Other keys do not count.
+    pub(crate) fn texts(&self, argument: c_int) -> Vec<&'call [u8]> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        if unsafe { lua_type(self.0, argument) } != LUA_TTABLE {
+            self.refuse_type(argument, c"table");
+        }
+        // SAFETY: it is a table.
+        let count = unsafe { lua_objlen(self.0, argument) };
+        (1..=count)
+            .map(|place| self.text_in_table(argument, place))
+            .collect()
+    }
+
+    /// The argument must be a table.
+    fn text_in_table(&self, argument: c_int, place: c_int) -> &'call [u8] {
+        // SAFETY: it is a table, and the call has room for this one value.
+        if unsafe { lua_rawgeti(self.0, argument, place) } != LUA_TSTRING {
+            // SAFETY: the value is there, and Luau's names of types are texts that end in 0.
+            let found = unsafe { CStr::from_ptr(luaL_typename(self.0, -1)) };
+            let found = found.to_string_lossy();
+            self.refuse(
+                argument,
+                &format!("string expected at {place}, got {found}"),
+            )
+        }
+        let mut size = 0;
+        // SAFETY: it is a text, so this changes nothing. No script runs during the call, so the
+        // table keeps the text, which never moves or changes, until the call ends.
+        unsafe {
+            let text = lua_tolstring(self.0, -1, &mut size);
+            lua_settop(self.0, -2);
+            slice::from_raw_parts(text.cast(), size)
+        }
+    }
+
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
@@ -178,6 +222,25 @@ impl<'call> State<'call> {
             }
         }
         Returned(1, PhantomData)
+    }
+
+    #[inline]
+    pub(crate) fn return_nil(self) -> Returned<'call> {
+        // SAFETY: as in `return_number`.
+        unsafe { lua_pushnil(self.0) };
+        Returned(1, PhantomData)
+    }
+
+    /// The results of both, in this order. A call has room for a few, so nobody may chain many.
+    #[inline]
+    pub(crate) fn return_both(
+        self,
+        one: impl FnOnce(Self) -> Returned<'call>,
+        other: impl FnOnce(Self) -> Returned<'call>,
+    ) -> Returned<'call> {
+        let Returned(of_one, _) = one(Self(self.0, PhantomData));
+        let Returned(of_other, _) = other(self);
+        Returned(of_one + of_other, PhantomData)
     }
 
     #[inline]

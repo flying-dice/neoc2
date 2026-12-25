@@ -9,6 +9,8 @@ Feature: Offer ordinary Rust functions
 
   A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. It can give `&str` and `String`, or `&[u8]` and `Vec<u8>` for bytes that may be no UTF-8.
 
+  A `Vec` of texts is a table. Where a function takes an `Option`, a script can pass `nil` or leave the argument out, and `None` as a result is `nil`. A tuple is several results, as Luau's own functions give them.
+
   Whole numbers follow two more, "Give 64-bit integers types of their own" and "Calculate with 64-bit integers exactly or not at all". A function that takes or gives one of 128 bits does not compile.
 
   Background:
@@ -22,6 +24,8 @@ Feature: Offer ordinary Rust functions
     And the Rust function `fn opposite(answer: bool) -> bool`
     And the Rust function `fn reversed(text: &[u8]) -> Vec<u8>`, which gives the bytes from the last to the first
     And the Rust function `fn words(text: &str) -> Vec<String>`
+    And the Rust function `fn joined(words: Vec<&str>, separator: Option<&str>) -> String`, which puts a space where it gets no separator
+    And the Rust function `fn first_word(text: &str) -> (&str, Option<&str>)`, which gives the first word, and the rest if there is one
     And the Rust function `fn broken()`, which panics with "a bug"
 
   Scenario: Arguments and results follow from the function
@@ -69,6 +73,37 @@ Feature: Offer ordinary Rust functions
   Scenario: No texts are an empty table
     When a script runs `print(#words(""))`
     Then it prints "0"
+
+  Scenario Outline: A script can pass a table of texts, and leave out what is optional
+    When a script runs `print(joined(<arguments>))`
+    Then it prints "<result>"
+
+    Examples:
+      | arguments                             | result       |
+      | { "pears", "plums" }, "-"             | pears-plums  |
+      | { "pears", "plums" }                  | pears plums  |
+      | { "pears", "plums" }, nil             | pears plums  |
+      | { "pears", "plums", colour = "red" }  | pears plums  |
+
+  Scenario Outline: What is wrong in a table is named with its place
+    When a script runs `joined(<arguments>)`
+    Then it fails with "<error>"
+
+    Examples:
+      | arguments          | error                                                               |
+      | "pears"            | invalid argument #1 to 'joined' (table expected, got string)        |
+      | { "pears", 3 }     | invalid argument #1 to 'joined' (string expected at 2, got number)  |
+      | { "pears", "\\xff" } | invalid argument #1 to 'joined' (UTF-8 text expected at 2)          |
+      | { "pears" }, {}    | invalid argument #2 to 'joined' (string expected, got table)        |
+
+  Scenario Outline: Several results are several values, and what is not there is nil
+    When a script runs `print(first_word("<text>"))`
+    Then it prints a line containing "<results>"
+
+    Examples:
+      | text            | results         |
+      | pears and plums | pears	and plums |
+      | pears           | pears	nil       |
 
   Scenario: A script can tell what failed
     When a script runs `local ok, err = pcall(load, "pears") print(ok, err.code, err)`

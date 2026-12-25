@@ -39,6 +39,8 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"opposite", |answer: bool| !answer)?;
     vm.offer(c"reversed", reversed)?;
     vm.offer(c"words", words)?;
+    vm.offer(c"joined", joined)?;
+    vm.offer(c"first_word", first_word)?;
     vm.offer(c"largest", || u64::MAX)?;
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
@@ -56,6 +58,17 @@ fn reversed(text: &[u8]) -> Vec<u8> {
 
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_owned).collect()
+}
+
+fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
+    words.join(separator.unwrap_or(" "))
+}
+
+fn first_word(text: &str) -> (&str, Option<&str>) {
+    match text.split_once(' ') {
+        Some((first, rest)) => (first, Some(rest)),
+        None => (text, None),
+    }
 }
 
 fn load(name: &str) -> Result<String, LoadError> {

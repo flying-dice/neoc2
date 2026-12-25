@@ -26,7 +26,10 @@
 - function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::size_of_val`: offered as `(&str) -> usize`
+- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>`
+- method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `std::panic::panic_any`: offered as `(f64) -> ()`
+- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
 - method `std::primitive::f64::abs`: offered as `(f64) -> f64`
 - method `std::primitive::f64::abs_sub`: offered as `(f64, f64) -> f64`
 - method `std::primitive::f64::acos`: offered as `(f64) -> f64`
@@ -81,6 +84,7 @@
 - method `std::primitive::f64::round_ties_even`: offered as `(f64) -> f64`
 - method `std::primitive::f64::signum`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sin`: offered as `(f64) -> f64`
+- method `std::primitive::f64::sin_cos`: offered as `(f64) -> (f64, f64)`
 - method `std::primitive::f64::sinh`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sqrt`: offered as `(f64) -> f64`
 - method `std::primitive::f64::tan`: offered as `(f64) -> f64`
@@ -92,12 +96,31 @@
 - method `std::primitive::i16::abs`: offered as `(i16) -> i16`
 - method `std::primitive::i16::abs_diff`: offered as `(i16, i16) -> u16`
 - method `std::primitive::i16::cast_unsigned`: offered as `(i16) -> u16`
+- method `std::primitive::i16::checked_abs`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add_unsigned`: offered as `(i16, u16) -> Option<i16>`
+- method `std::primitive::i16::checked_div`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_div_euclid`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_ilog`: offered as `(i16, i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog10`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog2`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_isqrt`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_mul`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_neg`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_pow`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_rem`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_rem_euclid`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_shl`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_shr`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_sub`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_sub_unsigned`: offered as `(i16, u16) -> Option<i16>`
 - method `std::primitive::i16::count_ones`: offered as `(i16) -> u32`
 - method `std::primitive::i16::count_zeros`: offered as `(i16) -> u32`
 - method `std::primitive::i16::div_euclid`: offered as `(i16, i16) -> i16`
 - associated function `std::primitive::i16::from_be`: offered as `(i16) -> i16`
 - associated function `std::primitive::i16::from_le`: offered as `(i16) -> i16`
 - associated function `std::primitive::i16::from_str_radix`: offered as `(&str, u32) -> i16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i16::highest_one`: offered as `(i16) -> Option<u32>`
 - method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
 - method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
 - method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
@@ -108,9 +131,24 @@
 - method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
 - method `std::primitive::i16::leading_ones`: offered as `(i16) -> u32`
 - method `std::primitive::i16::leading_zeros`: offered as `(i16) -> u32`
+- method `std::primitive::i16::lowest_one`: offered as `(i16) -> Option<u32>`
 - associated function `std::primitive::i16::max_value`: offered as `() -> i16`
 - method `std::primitive::i16::midpoint`: offered as `(i16, i16) -> i16`
 - associated function `std::primitive::i16::min_value`: offered as `() -> i16`
+- method `std::primitive::i16::overflowing_abs`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add_unsigned`: offered as `(i16, u16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_mul`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_neg`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_pow`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shl`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shr`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub_unsigned`: offered as `(i16, u16) -> (i16, bool)`
 - method `std::primitive::i16::pow`: offered as `(i16, u32) -> i16`
 - method `std::primitive::i16::rem_euclid`: offered as `(i16, i16) -> i16`
 - method `std::primitive::i16::reverse_bits`: offered as `(i16) -> i16`
@@ -165,12 +203,31 @@
 - method `std::primitive::i32::abs`: offered as `(i32) -> i32`
 - method `std::primitive::i32::abs_diff`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::cast_unsigned`: offered as `(i32) -> u32`
+- method `std::primitive::i32::checked_abs`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add_unsigned`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_div`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_div_euclid`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_ilog`: offered as `(i32, i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog10`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog2`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_isqrt`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_mul`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_neg`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_pow`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem_euclid`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_shl`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_shr`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub_unsigned`: offered as `(i32, u32) -> Option<i32>`
 - method `std::primitive::i32::count_ones`: offered as `(i32) -> u32`
 - method `std::primitive::i32::count_zeros`: offered as `(i32) -> u32`
 - method `std::primitive::i32::div_euclid`: offered as `(i32, i32) -> i32`
 - associated function `std::primitive::i32::from_be`: offered as `(i32) -> i32`
 - associated function `std::primitive::i32::from_le`: offered as `(i32) -> i32`
 - associated function `std::primitive::i32::from_str_radix`: offered as `(&str, u32) -> i32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i32::highest_one`: offered as `(i32) -> Option<u32>`
 - method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
 - method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
@@ -181,9 +238,24 @@
 - method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
 - method `std::primitive::i32::leading_ones`: offered as `(i32) -> u32`
 - method `std::primitive::i32::leading_zeros`: offered as `(i32) -> u32`
+- method `std::primitive::i32::lowest_one`: offered as `(i32) -> Option<u32>`
 - associated function `std::primitive::i32::max_value`: offered as `() -> i32`
 - method `std::primitive::i32::midpoint`: offered as `(i32, i32) -> i32`
 - associated function `std::primitive::i32::min_value`: offered as `() -> i32`
+- method `std::primitive::i32::overflowing_abs`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add_unsigned`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_mul`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_neg`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_pow`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shl`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shr`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub_unsigned`: offered as `(i32, u32) -> (i32, bool)`
 - method `std::primitive::i32::pow`: offered as `(i32, u32) -> i32`
 - method `std::primitive::i32::rem_euclid`: offered as `(i32, i32) -> i32`
 - method `std::primitive::i32::reverse_bits`: offered as `(i32) -> i32`
@@ -238,12 +310,31 @@
 - method `std::primitive::i64::abs`: offered as `(i64) -> i64`
 - method `std::primitive::i64::abs_diff`: offered as `(i64, i64) -> u64`
 - method `std::primitive::i64::cast_unsigned`: offered as `(i64) -> u64`
+- method `std::primitive::i64::checked_abs`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add_unsigned`: offered as `(i64, u64) -> Option<i64>`
+- method `std::primitive::i64::checked_div`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_div_euclid`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_ilog`: offered as `(i64, i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog10`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog2`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_isqrt`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_mul`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_neg`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_pow`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_rem`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_rem_euclid`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_shl`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_shr`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_sub`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_sub_unsigned`: offered as `(i64, u64) -> Option<i64>`
 - method `std::primitive::i64::count_ones`: offered as `(i64) -> u32`
 - method `std::primitive::i64::count_zeros`: offered as `(i64) -> u32`
 - method `std::primitive::i64::div_euclid`: offered as `(i64, i64) -> i64`
 - associated function `std::primitive::i64::from_be`: offered as `(i64) -> i64`
 - associated function `std::primitive::i64::from_le`: offered as `(i64) -> i64`
 - associated function `std::primitive::i64::from_str_radix`: offered as `(&str, u32) -> i64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i64::highest_one`: offered as `(i64) -> Option<u32>`
 - method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
 - method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
 - method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
@@ -254,9 +345,24 @@
 - method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
 - method `std::primitive::i64::leading_ones`: offered as `(i64) -> u32`
 - method `std::primitive::i64::leading_zeros`: offered as `(i64) -> u32`
+- method `std::primitive::i64::lowest_one`: offered as `(i64) -> Option<u32>`
 - associated function `std::primitive::i64::max_value`: offered as `() -> i64`
 - method `std::primitive::i64::midpoint`: offered as `(i64, i64) -> i64`
 - associated function `std::primitive::i64::min_value`: offered as `() -> i64`
+- method `std::primitive::i64::overflowing_abs`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add_unsigned`: offered as `(i64, u64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_mul`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_neg`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_pow`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shl`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shr`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub_unsigned`: offered as `(i64, u64) -> (i64, bool)`
 - method `std::primitive::i64::pow`: offered as `(i64, u32) -> i64`
 - method `std::primitive::i64::rem_euclid`: offered as `(i64, i64) -> i64`
 - method `std::primitive::i64::reverse_bits`: offered as `(i64) -> i64`
@@ -311,12 +417,31 @@
 - method `std::primitive::i8::abs`: offered as `(i8) -> i8`
 - method `std::primitive::i8::abs_diff`: offered as `(i8, i8) -> u8`
 - method `std::primitive::i8::cast_unsigned`: offered as `(i8) -> u8`
+- method `std::primitive::i8::checked_abs`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add_unsigned`: offered as `(i8, u8) -> Option<i8>`
+- method `std::primitive::i8::checked_div`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_div_euclid`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_ilog`: offered as `(i8, i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog10`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog2`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_isqrt`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_mul`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_neg`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_pow`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_rem`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_rem_euclid`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_shl`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_shr`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_sub`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_sub_unsigned`: offered as `(i8, u8) -> Option<i8>`
 - method `std::primitive::i8::count_ones`: offered as `(i8) -> u32`
 - method `std::primitive::i8::count_zeros`: offered as `(i8) -> u32`
 - method `std::primitive::i8::div_euclid`: offered as `(i8, i8) -> i8`
 - associated function `std::primitive::i8::from_be`: offered as `(i8) -> i8`
 - associated function `std::primitive::i8::from_le`: offered as `(i8) -> i8`
 - associated function `std::primitive::i8::from_str_radix`: offered as `(&str, u32) -> i8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i8::highest_one`: offered as `(i8) -> Option<u32>`
 - method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
 - method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
 - method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
@@ -327,9 +452,24 @@
 - method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
 - method `std::primitive::i8::leading_ones`: offered as `(i8) -> u32`
 - method `std::primitive::i8::leading_zeros`: offered as `(i8) -> u32`
+- method `std::primitive::i8::lowest_one`: offered as `(i8) -> Option<u32>`
 - associated function `std::primitive::i8::max_value`: offered as `() -> i8`
 - method `std::primitive::i8::midpoint`: offered as `(i8, i8) -> i8`
 - associated function `std::primitive::i8::min_value`: offered as `() -> i8`
+- method `std::primitive::i8::overflowing_abs`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add_unsigned`: offered as `(i8, u8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_mul`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_neg`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_pow`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shl`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shr`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub_unsigned`: offered as `(i8, u8) -> (i8, bool)`
 - method `std::primitive::i8::pow`: offered as `(i8, u32) -> i8`
 - method `std::primitive::i8::rem_euclid`: offered as `(i8, i8) -> i8`
 - method `std::primitive::i8::reverse_bits`: offered as `(i8) -> i8`
@@ -384,12 +524,31 @@
 - method `std::primitive::isize::abs`: offered as `(isize) -> isize`
 - method `std::primitive::isize::abs_diff`: offered as `(isize, isize) -> usize`
 - method `std::primitive::isize::cast_unsigned`: offered as `(isize) -> usize`
+- method `std::primitive::isize::checked_abs`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add_unsigned`: offered as `(isize, usize) -> Option<isize>`
+- method `std::primitive::isize::checked_div`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_div_euclid`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_ilog`: offered as `(isize, isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog10`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog2`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_isqrt`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_mul`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_neg`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_pow`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_rem`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_rem_euclid`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_shl`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_shr`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_sub`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_sub_unsigned`: offered as `(isize, usize) -> Option<isize>`
 - method `std::primitive::isize::count_ones`: offered as `(isize) -> u32`
 - method `std::primitive::isize::count_zeros`: offered as `(isize) -> u32`
 - method `std::primitive::isize::div_euclid`: offered as `(isize, isize) -> isize`
 - associated function `std::primitive::isize::from_be`: offered as `(isize) -> isize`
 - associated function `std::primitive::isize::from_le`: offered as `(isize) -> isize`
 - associated function `std::primitive::isize::from_str_radix`: offered as `(&str, u32) -> isize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::isize::highest_one`: offered as `(isize) -> Option<u32>`
 - method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
 - method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
 - method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
@@ -400,9 +559,24 @@
 - method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
 - method `std::primitive::isize::leading_ones`: offered as `(isize) -> u32`
 - method `std::primitive::isize::leading_zeros`: offered as `(isize) -> u32`
+- method `std::primitive::isize::lowest_one`: offered as `(isize) -> Option<u32>`
 - associated function `std::primitive::isize::max_value`: offered as `() -> isize`
 - method `std::primitive::isize::midpoint`: offered as `(isize, isize) -> isize`
 - associated function `std::primitive::isize::min_value`: offered as `() -> isize`
+- method `std::primitive::isize::overflowing_abs`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add_unsigned`: offered as `(isize, usize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_mul`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_neg`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_pow`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shl`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shr`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub_unsigned`: offered as `(isize, usize) -> (isize, bool)`
 - method `std::primitive::isize::pow`: offered as `(isize, u32) -> isize`
 - method `std::primitive::isize::rem_euclid`: offered as `(isize, isize) -> isize`
 - method `std::primitive::isize::reverse_bits`: offered as `(isize) -> isize`
@@ -459,6 +633,7 @@
 - method `std::primitive::str::contains`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::ends_with`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::eq_ignore_ascii_case`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::find`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
 - associated function `std::primitive::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
 - method `std::primitive::str::is_ascii`: offered as `(&str) -> bool`
@@ -468,6 +643,8 @@
 - method `std::primitive::str::repeat`: offered as `(&str, usize) -> String`, which a script writes as `["repeat"]`
 - method `std::primitive::str::replace`: offered as `(&str, &str, &str) -> String`
 - method `std::primitive::str::replacen`: offered as `(&str, &str, &str, usize) -> String`
+- method `std::primitive::str::rfind`: offered as `(&str, &str) -> Option<usize>`
+- method `std::primitive::str::split_at`: offered as `(&str, usize) -> (&str, &str)`
 - method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
@@ -489,7 +666,30 @@
 - method `std::primitive::str::trim_suffix`: offered as `(&str, &str) -> &str`
 - method `std::primitive::u16::abs_diff`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::bit_width`: offered as `(u16) -> u32`
+- method `std::primitive::u16::borrowing_sub`: offered as `(u16, u16, bool) -> (u16, bool)`
+- method `std::primitive::u16::carrying_add`: offered as `(u16, u16, bool) -> (u16, bool)`
+- method `std::primitive::u16::carrying_mul`: offered as `(u16, u16, u16) -> (u16, u16)`
+- method `std::primitive::u16::carrying_mul_add`: offered as `(u16, u16, u16, u16) -> (u16, u16)`
 - method `std::primitive::u16::cast_signed`: offered as `(u16) -> i16`
+- method `std::primitive::u16::checked_add`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_add_signed`: offered as `(u16, i16) -> Option<u16>`
+- method `std::primitive::u16::checked_div`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_div_euclid`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_ilog`: offered as `(u16, u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog10`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog2`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_mul`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_neg`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_multiple_of`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_power_of_two`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_pow`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_rem`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_rem_euclid`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_shl`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_shr`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_signed_diff`: offered as `(u16, u16) -> Option<i16>`
+- method `std::primitive::u16::checked_sub`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_sub_signed`: offered as `(u16, i16) -> Option<u16>`
 - method `std::primitive::u16::count_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::count_zeros`: offered as `(u16) -> u32`
 - method `std::primitive::u16::div_ceil`: offered as `(u16, u16) -> u16`
@@ -497,6 +697,7 @@
 - associated function `std::primitive::u16::from_be`: offered as `(u16) -> u16`
 - associated function `std::primitive::u16::from_le`: offered as `(u16) -> u16`
 - associated function `std::primitive::u16::from_str_radix`: offered as `(&str, u32) -> u16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u16::highest_one`: offered as `(u16) -> Option<u32>`
 - method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
 - method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
 - method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
@@ -507,11 +708,25 @@
 - method `std::primitive::u16::isqrt`: offered as `(u16) -> u16`
 - method `std::primitive::u16::leading_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::leading_zeros`: offered as `(u16) -> u32`
+- method `std::primitive::u16::lowest_one`: offered as `(u16) -> Option<u32>`
 - associated function `std::primitive::u16::max_value`: offered as `() -> u16`
 - method `std::primitive::u16::midpoint`: offered as `(u16, u16) -> u16`
 - associated function `std::primitive::u16::min_value`: offered as `() -> u16`
 - method `std::primitive::u16::next_multiple_of`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::next_power_of_two`: offered as `(u16) -> u16`
+- method `std::primitive::u16::overflowing_add`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_add_signed`: offered as `(u16, i16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_mul`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_neg`: offered as `(u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_pow`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shl`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shr`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub_signed`: offered as `(u16, i16) -> (u16, bool)`
 - method `std::primitive::u16::pow`: offered as `(u16, u32) -> u16`
 - method `std::primitive::u16::rem_euclid`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::reverse_bits`: offered as `(u16) -> u16`
@@ -559,7 +774,30 @@
 - method `std::primitive::u16::wrapping_sub_signed`: offered as `(u16, i16) -> u16`
 - method `std::primitive::u32::abs_diff`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::bit_width`: offered as `(u32) -> u32`
+- method `std::primitive::u32::borrowing_sub`: offered as `(u32, u32, bool) -> (u32, bool)`
+- method `std::primitive::u32::carrying_add`: offered as `(u32, u32, bool) -> (u32, bool)`
+- method `std::primitive::u32::carrying_mul`: offered as `(u32, u32, u32) -> (u32, u32)`
+- method `std::primitive::u32::carrying_mul_add`: offered as `(u32, u32, u32, u32) -> (u32, u32)`
 - method `std::primitive::u32::cast_signed`: offered as `(u32) -> i32`
+- method `std::primitive::u32::checked_add`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_add_signed`: offered as `(u32, i32) -> Option<u32>`
+- method `std::primitive::u32::checked_div`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_div_euclid`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog10`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog2`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_mul`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_neg`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_multiple_of`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_power_of_two`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_pow`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem_euclid`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shl`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shr`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_signed_diff`: offered as `(u32, u32) -> Option<i32>`
+- method `std::primitive::u32::checked_sub`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_sub_signed`: offered as `(u32, i32) -> Option<u32>`
 - method `std::primitive::u32::count_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::count_zeros`: offered as `(u32) -> u32`
 - method `std::primitive::u32::div_ceil`: offered as `(u32, u32) -> u32`
@@ -567,6 +805,7 @@
 - associated function `std::primitive::u32::from_be`: offered as `(u32) -> u32`
 - associated function `std::primitive::u32::from_le`: offered as `(u32) -> u32`
 - associated function `std::primitive::u32::from_str_radix`: offered as `(&str, u32) -> u32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u32::highest_one`: offered as `(u32) -> Option<u32>`
 - method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
 - method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
@@ -577,11 +816,25 @@
 - method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_zeros`: offered as `(u32) -> u32`
+- method `std::primitive::u32::lowest_one`: offered as `(u32) -> Option<u32>`
 - associated function `std::primitive::u32::max_value`: offered as `() -> u32`
 - method `std::primitive::u32::midpoint`: offered as `(u32, u32) -> u32`
 - associated function `std::primitive::u32::min_value`: offered as `() -> u32`
 - method `std::primitive::u32::next_multiple_of`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::next_power_of_two`: offered as `(u32) -> u32`
+- method `std::primitive::u32::overflowing_add`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_add_signed`: offered as `(u32, i32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_mul`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_neg`: offered as `(u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_pow`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shl`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shr`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub_signed`: offered as `(u32, i32) -> (u32, bool)`
 - method `std::primitive::u32::pow`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::rem_euclid`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::reverse_bits`: offered as `(u32) -> u32`
@@ -629,7 +882,30 @@
 - method `std::primitive::u32::wrapping_sub_signed`: offered as `(u32, i32) -> u32`
 - method `std::primitive::u64::abs_diff`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::bit_width`: offered as `(u64) -> u32`
+- method `std::primitive::u64::borrowing_sub`: offered as `(u64, u64, bool) -> (u64, bool)`
+- method `std::primitive::u64::carrying_add`: offered as `(u64, u64, bool) -> (u64, bool)`
+- method `std::primitive::u64::carrying_mul`: offered as `(u64, u64, u64) -> (u64, u64)`
+- method `std::primitive::u64::carrying_mul_add`: offered as `(u64, u64, u64, u64) -> (u64, u64)`
 - method `std::primitive::u64::cast_signed`: offered as `(u64) -> i64`
+- method `std::primitive::u64::checked_add`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_add_signed`: offered as `(u64, i64) -> Option<u64>`
+- method `std::primitive::u64::checked_div`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_div_euclid`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_ilog`: offered as `(u64, u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog10`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog2`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_mul`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_neg`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_multiple_of`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_power_of_two`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_pow`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_rem`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_rem_euclid`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_shl`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_shr`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_signed_diff`: offered as `(u64, u64) -> Option<i64>`
+- method `std::primitive::u64::checked_sub`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_sub_signed`: offered as `(u64, i64) -> Option<u64>`
 - method `std::primitive::u64::count_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::count_zeros`: offered as `(u64) -> u32`
 - method `std::primitive::u64::div_ceil`: offered as `(u64, u64) -> u64`
@@ -637,6 +913,7 @@
 - associated function `std::primitive::u64::from_be`: offered as `(u64) -> u64`
 - associated function `std::primitive::u64::from_le`: offered as `(u64) -> u64`
 - associated function `std::primitive::u64::from_str_radix`: offered as `(&str, u32) -> u64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u64::highest_one`: offered as `(u64) -> Option<u32>`
 - method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
 - method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
 - method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
@@ -647,11 +924,25 @@
 - method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
 - method `std::primitive::u64::leading_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::leading_zeros`: offered as `(u64) -> u32`
+- method `std::primitive::u64::lowest_one`: offered as `(u64) -> Option<u32>`
 - associated function `std::primitive::u64::max_value`: offered as `() -> u64`
 - method `std::primitive::u64::midpoint`: offered as `(u64, u64) -> u64`
 - associated function `std::primitive::u64::min_value`: offered as `() -> u64`
 - method `std::primitive::u64::next_multiple_of`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::next_power_of_two`: offered as `(u64) -> u64`
+- method `std::primitive::u64::overflowing_add`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_add_signed`: offered as `(u64, i64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_mul`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_neg`: offered as `(u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_pow`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shl`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shr`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub_signed`: offered as `(u64, i64) -> (u64, bool)`
 - method `std::primitive::u64::pow`: offered as `(u64, u32) -> u64`
 - method `std::primitive::u64::rem_euclid`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::reverse_bits`: offered as `(u64) -> u64`
@@ -699,7 +990,30 @@
 - method `std::primitive::u64::wrapping_sub_signed`: offered as `(u64, i64) -> u64`
 - method `std::primitive::u8::abs_diff`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::bit_width`: offered as `(u8) -> u32`
+- method `std::primitive::u8::borrowing_sub`: offered as `(u8, u8, bool) -> (u8, bool)`
+- method `std::primitive::u8::carrying_add`: offered as `(u8, u8, bool) -> (u8, bool)`
+- method `std::primitive::u8::carrying_mul`: offered as `(u8, u8, u8) -> (u8, u8)`
+- method `std::primitive::u8::carrying_mul_add`: offered as `(u8, u8, u8, u8) -> (u8, u8)`
 - method `std::primitive::u8::cast_signed`: offered as `(u8) -> i8`
+- method `std::primitive::u8::checked_add`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_add_signed`: offered as `(u8, i8) -> Option<u8>`
+- method `std::primitive::u8::checked_div`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_div_euclid`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_ilog`: offered as `(u8, u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog10`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog2`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_mul`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_neg`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_multiple_of`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_power_of_two`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_pow`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_rem`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_rem_euclid`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_shl`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_shr`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_signed_diff`: offered as `(u8, u8) -> Option<i8>`
+- method `std::primitive::u8::checked_sub`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_sub_signed`: offered as `(u8, i8) -> Option<u8>`
 - method `std::primitive::u8::count_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::count_zeros`: offered as `(u8) -> u32`
 - method `std::primitive::u8::div_ceil`: offered as `(u8, u8) -> u8`
@@ -707,6 +1021,7 @@
 - associated function `std::primitive::u8::from_be`: offered as `(u8) -> u8`
 - associated function `std::primitive::u8::from_le`: offered as `(u8) -> u8`
 - associated function `std::primitive::u8::from_str_radix`: offered as `(&str, u32) -> u8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u8::highest_one`: offered as `(u8) -> Option<u32>`
 - method `std::primitive::u8::ilog`: offered as `(u8, u8) -> u32`
 - method `std::primitive::u8::ilog10`: offered as `(u8) -> u32`
 - method `std::primitive::u8::ilog2`: offered as `(u8) -> u32`
@@ -717,11 +1032,25 @@
 - method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
 - method `std::primitive::u8::leading_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::leading_zeros`: offered as `(u8) -> u32`
+- method `std::primitive::u8::lowest_one`: offered as `(u8) -> Option<u32>`
 - associated function `std::primitive::u8::max_value`: offered as `() -> u8`
 - method `std::primitive::u8::midpoint`: offered as `(u8, u8) -> u8`
 - associated function `std::primitive::u8::min_value`: offered as `() -> u8`
 - method `std::primitive::u8::next_multiple_of`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::next_power_of_two`: offered as `(u8) -> u8`
+- method `std::primitive::u8::overflowing_add`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_add_signed`: offered as `(u8, i8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_mul`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_neg`: offered as `(u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_pow`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shl`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shr`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub_signed`: offered as `(u8, i8) -> (u8, bool)`
 - method `std::primitive::u8::pow`: offered as `(u8, u32) -> u8`
 - method `std::primitive::u8::rem_euclid`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::reverse_bits`: offered as `(u8) -> u8`
@@ -769,7 +1098,30 @@
 - method `std::primitive::u8::wrapping_sub_signed`: offered as `(u8, i8) -> u8`
 - method `std::primitive::usize::abs_diff`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::bit_width`: offered as `(usize) -> u32`
+- method `std::primitive::usize::borrowing_sub`: offered as `(usize, usize, bool) -> (usize, bool)`
+- method `std::primitive::usize::carrying_add`: offered as `(usize, usize, bool) -> (usize, bool)`
+- method `std::primitive::usize::carrying_mul`: offered as `(usize, usize, usize) -> (usize, usize)`
+- method `std::primitive::usize::carrying_mul_add`: offered as `(usize, usize, usize, usize) -> (usize, usize)`
 - method `std::primitive::usize::cast_signed`: offered as `(usize) -> isize`
+- method `std::primitive::usize::checked_add`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_add_signed`: offered as `(usize, isize) -> Option<usize>`
+- method `std::primitive::usize::checked_div`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_div_euclid`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_ilog`: offered as `(usize, usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog10`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog2`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_mul`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_neg`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_multiple_of`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_power_of_two`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_pow`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_rem`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_rem_euclid`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_shl`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_shr`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_signed_diff`: offered as `(usize, usize) -> Option<isize>`
+- method `std::primitive::usize::checked_sub`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_sub_signed`: offered as `(usize, isize) -> Option<usize>`
 - method `std::primitive::usize::count_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::count_zeros`: offered as `(usize) -> u32`
 - method `std::primitive::usize::div_ceil`: offered as `(usize, usize) -> usize`
@@ -777,6 +1129,7 @@
 - associated function `std::primitive::usize::from_be`: offered as `(usize) -> usize`
 - associated function `std::primitive::usize::from_le`: offered as `(usize) -> usize`
 - associated function `std::primitive::usize::from_str_radix`: offered as `(&str, u32) -> usize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::usize::highest_one`: offered as `(usize) -> Option<u32>`
 - method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
 - method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
 - method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
@@ -787,11 +1140,25 @@
 - method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
 - method `std::primitive::usize::leading_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::leading_zeros`: offered as `(usize) -> u32`
+- method `std::primitive::usize::lowest_one`: offered as `(usize) -> Option<u32>`
 - associated function `std::primitive::usize::max_value`: offered as `() -> usize`
 - method `std::primitive::usize::midpoint`: offered as `(usize, usize) -> usize`
 - associated function `std::primitive::usize::min_value`: offered as `() -> usize`
 - method `std::primitive::usize::next_multiple_of`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::next_power_of_two`: offered as `(usize) -> usize`
+- method `std::primitive::usize::overflowing_add`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_add_signed`: offered as `(usize, isize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_mul`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_neg`: offered as `(usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_pow`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shl`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shr`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub_signed`: offered as `(usize, isize) -> (usize, bool)`
 - method `std::primitive::usize::pow`: offered as `(usize, u32) -> usize`
 - method `std::primitive::usize::rem_euclid`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::reverse_bits`: offered as `(usize) -> usize`
