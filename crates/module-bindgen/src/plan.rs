@@ -98,10 +98,10 @@ pub enum LuauType {
 pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`.
     pub path: String,
-    /// The crate that defines it, such as `core`. With the place, it is the same whichever crate offers the type.
-    pub crate_name: String,
+    /// The crate that defines it, such as `core`. With the path there, it is the same whichever crate offers the type.
+    pub defining_crate: String,
     /// Where it is defined in that crate, such as `::time::Duration`.
-    pub place: String,
+    pub definition_path: String,
 }
 
 /// Where the code of a function's error comes from. Every code is a name as in `not_found`.
@@ -135,6 +135,8 @@ impl Plan {
             items: Vec::new(),
         };
         let mut items = BTreeMap::new();
+        // Each system can define a type somewhere else, as `std` does in `sys`. To scripts, it is one type.
+        let mut held_types = BTreeMap::new();
         for plan in iter::once(first).chain(plans) {
             if plan.crate_name != merged.crate_name {
                 let (one, other) = (merged.crate_name, plan.crate_name);
@@ -147,7 +149,11 @@ impl Plan {
             }
             merged.systems.extend(plan.systems);
             let mut occurrences = BTreeMap::new();
-            for item in plan.items {
+            for mut item in plan.items {
+                for of in held_types_in(&mut item.answer) {
+                    let first = held_types.entry(of.path.clone());
+                    of.clone_from(first.or_insert_with(|| of.clone()));
+                }
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
                 let key = (names, item.kind, item.answer.clone());
                 // A crate can have several items with the same path and answer.
@@ -183,6 +189,23 @@ impl Plan {
         });
         held.collect()
     }
+}
+
+fn held_types_in(answer: &mut Answer) -> impl Iterator<Item = &mut HeldType> {
+    let bindings = match answer {
+        Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
+        _ => &mut [],
+    };
+    let types = bindings.iter_mut().flat_map(|binding| {
+        let parameters = binding.parameters.iter_mut();
+        parameters
+            .map(|parameter| &mut parameter.of)
+            .chain([&mut binding.result])
+    });
+    types.filter_map(|of| match &mut of.luau {
+        LuauType::Held(of) => Some(of),
+        _ => None,
+    })
 }
 
 /// The names in a path, as scripts have them: without the `r#` of keywords.

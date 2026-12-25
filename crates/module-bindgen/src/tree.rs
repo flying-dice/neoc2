@@ -18,7 +18,7 @@ pub struct Entry<'a> {
     /// Systems can have different bindings.
     pub functions: Vec<(&'a Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
-    /// If scripts hold values of this type, this.
+    /// The type that this table belongs to, if scripts can hold values of it.
     pub held_type: Option<&'a HeldType>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,

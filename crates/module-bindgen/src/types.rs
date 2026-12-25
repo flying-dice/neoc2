@@ -18,47 +18,64 @@ impl Plan {
     pub fn luau_types(&self) -> String {
         let root = self.root();
         let mut text = START.to_owned();
-        let names = SignaturePrinter::new(self);
-        for (of, name) in &names.0 {
-            let functions = root.find(&self.crate_name, &of.path);
-            let functions = functions.filter(|entry| entry.is_table());
-            if let Some(functions) = functions {
-                text += &format!("type {name}{FUNCTIONS} = ");
-                functions.write_table(&mut text, "", &names);
-                text.push('\n');
-            }
-            let index = match functions {
-                // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
-                // also takes the type for the one in the file of that crate.
-                _ if !self.defines(of) => "__index: any".to_owned(),
-                Some(_) => format!("__index: {name}{FUNCTIONS}"),
-                None => String::new(),
-            };
-            // What makes this type another one than all that have the same functions.
-            let brand = format!("[\"@type\"]: \"{}{}\"", of.crate_name, of.place);
-            // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
-            text += &format!(
-                "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
-            );
+        let printer = SignaturePrinter::new(self);
+        for of in printer.names.keys() {
+            self.write_held_type(&mut text, of, &root, &printer);
         }
         write_documentation(&mut text, "", root.documentation);
         text += "return (nil :: any) :: ";
-        root.write_table(&mut text, "", &names);
+        root.write_table(&mut text, "", &printer);
         text + "\n"
     }
 
-    fn defines(&self, of: &HeldType) -> bool {
-        // Those of `std` include what it offers of the two others.
+    fn write_held_type(
+        &self,
+        text: &mut String,
+        of: &HeldType,
+        root: &Entry<'_>,
+        printer: &SignaturePrinter<'_>,
+    ) {
+        let name = &printer.names[of];
+        let functions = root.find(&self.crate_name, &of.path);
+        let functions = functions.filter(|entry| entry.is_table());
+        if let Some(functions) = functions {
+            *text += &format!("type {name}{FUNCTIONS} = ");
+            functions.write_table(text, "", printer);
+            text.push('\n');
+        }
+        let index = match functions {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
+            // also takes the type for the one in the file of that crate.
+            _ if !self.brings_methods_of(of) => "__index: any".to_owned(),
+            Some(_) => format!("__index: {name}{FUNCTIONS}"),
+            None => String::new(),
+        };
+        // What makes this type another one than all that have the same functions.
+        let brand = format!(
+            "[\"@type\"]: \"{}{}\"",
+            of.defining_crate, of.definition_path
+        );
+        // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
+        *text += &format!(
+            "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
+        );
+    }
+
+    /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
+    fn brings_methods_of(&self, of: &HeldType) -> bool {
         let crates = match &*self.crate_name {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
         };
-        crates.contains(&&*of.crate_name)
+        crates.contains(&&*of.defining_crate)
     }
 }
 
-/// Writes types and signatures. It knows how the file calls the types of the values that scripts hold, for each type.
-struct SignaturePrinter<'a>(BTreeMap<&'a HeldType, String>);
+/// Writes types and signatures.
+struct SignaturePrinter<'a> {
+    /// How the file calls the types of the values that scripts hold.
+    names: BTreeMap<&'a HeldType, String>,
+}
 
 impl<'a> SignaturePrinter<'a> {
     /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
@@ -82,7 +99,7 @@ impl<'a> SignaturePrinter<'a> {
             }
             names.insert(of, name);
         }
-        Self(names)
+        Self { names }
     }
 
     fn of<'b>(&'b self, luau: &LuauType) -> &'b str {
@@ -95,7 +112,7 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
             // It has the types of all bindings.
-            LuauType::Held(of) => &self.0[of],
+            LuauType::Held(of) => &self.names[of],
         }
     }
 
@@ -179,11 +196,11 @@ impl<'a> SignaturePrinter<'a> {
 }
 
 impl Entry<'_> {
-    fn write_table(&self, text: &mut String, indentation: &str, names: &SignaturePrinter<'_>) {
+    fn write_table(&self, text: &mut String, indentation: &str, printer: &SignaturePrinter<'_>) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, &self.table_on, names);
+            entry.write(text, &deeper, name, &self.table_on, printer);
         }
         *text += &format!("{indentation}}}");
     }
@@ -194,13 +211,13 @@ impl Entry<'_> {
         indentation: &str,
         name: &str,
         all: &Systems,
-        names: &SignaturePrinter<'_>,
+        printer: &SignaturePrinter<'_>,
     ) {
         let signatures = self.signatures();
         let paragraphs = [
             self.documentation.trim_end().to_owned(),
-            self.about_errors(&signatures, all, names),
-            self.about_systems(&signatures, all, names),
+            self.about_errors(&signatures, all, printer),
+            self.about_systems(&signatures, all, printer),
         ];
         let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
         let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
@@ -212,7 +229,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = names.signatures_for_all_systems(&signatures);
+        let mut signatures = printer.signatures_for_all_systems(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -225,8 +242,8 @@ impl Entry<'_> {
                 *text += " & ";
             }
             match self.held_type {
-                Some(of) => *text += &format!("{}{FUNCTIONS}", names.0[of]),
-                None => self.write_table(text, indentation, names),
+                Some(of) => *text += &format!("{}{FUNCTIONS}", printer.names[of]),
+                None => self.write_table(text, indentation, printer),
             }
         }
         *text += ",\n";
@@ -237,7 +254,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &SignaturePrinter<'_>,
+        printer: &SignaturePrinter<'_>,
     ) -> String {
         let whole =
             restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
@@ -249,7 +266,7 @@ impl Entry<'_> {
                 let on = restriction(systems, all)?;
                 Some(format!(
                     "`{}` is only there {on}.",
-                    names.signature(binding)
+                    printer.signature(binding)
                 ))
             });
         let table = Some(&self.table_on).filter(|systems| differs(systems));
@@ -265,7 +282,7 @@ impl Entry<'_> {
         &self,
         signatures: &[(&Binding, Systems)],
         all: &Systems,
-        names: &SignaturePrinter<'_>,
+        printer: &SignaturePrinter<'_>,
     ) -> String {
         let bindings =
             self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);
@@ -285,7 +302,7 @@ impl Entry<'_> {
             let on = on.map_or(String::new(), |on| format!(" {on}"));
             Some(format!(
                 "If `{}` fails{on}, {about}",
-                names.signature(binding)
+                printer.signature(binding)
             ))
         });
         failing.collect::<Vec<_>>().join("\n")

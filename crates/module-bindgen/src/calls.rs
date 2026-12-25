@@ -190,8 +190,10 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
 }
 
 fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
+    if let LuauType::Held(_) = luau {
+        return Returns::Object;
+    }
     match value.kind() {
-        _ if matches!(luau, LuauType::Held(_)) => Returns::Object,
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
         // The short name can be one that only the crate has for it.
@@ -485,8 +487,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let path = self.calls.paths_of_types.get(&id).cloned();
         Some(HeldType {
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
-            crate_name: self.tcx.crate_name(id.krate).to_string(),
-            place: self.tcx.def_path(id).to_string_no_crate_verbose(),
+            defining_crate: self.tcx.crate_name(id.krate).to_string(),
+            definition_path: self.tcx.def_path(id).to_string_no_crate_verbose(),
         })
     }
 
