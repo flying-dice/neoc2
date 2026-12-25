@@ -8,7 +8,7 @@ use std::{
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use crate::{Error, checksum};
+use crate::{Error, checksum, names};
 
 /// A package that is larger once unpacked is refused, because all of it is in memory.
 const LARGEST: u64 = 1 << 29;
@@ -70,6 +70,12 @@ impl Files {
         paths.filter_map(|path| Some((path.as_str(), self.text(path)?)))
     }
 
+    /// The paths and texts of the files with this name, in any folder.
+    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        let files = self.texts(name);
+        files.filter(move |(path, _)| path.rsplit('/').next() == Some(name))
+    }
+
     pub fn write(&self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
         for (path, content) in &self.0 {
@@ -91,35 +97,21 @@ fn path_in_package(path: &Path) -> Result<String, Error> {
             path.display()
         )
     };
-    let mut names = Vec::new();
+    let mut parts = Vec::new();
     for part in path.components().skip(1) {
         let Component::Normal(name) = part else {
             return Err(refused());
         };
         let name = name.to_str().ok_or_else(refused)?;
-        let is_portable =
-            !name.contains(|letter: char| letter.is_control() || r#"\:*?"<>|"#.contains(letter));
-        if !is_portable || name.ends_with(['.', ' ']) || is_device(name) {
+        if !names::is_portable(name) {
             return Err(refused());
         }
-        names.push(name);
+        parts.push(name);
     }
-    if names.is_empty() {
+    if parts.is_empty() {
         return Err(refused());
     }
-    Ok(names.join("/"))
-}
-
-/// Whether Windows takes this name for a device, whatever is behind a dot, as in `aux.luau`.
-fn is_device(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).trim_end();
-    let stem = stem.to_ascii_uppercase();
-    let has_number =
-        |rest: &str| ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"].contains(&rest);
-    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str())
-        || ["COM", "LPT"]
-            .iter()
-            .any(|port| stem.strip_prefix(port).is_some_and(has_number))
+    Ok(parts.join("/"))
 }
 
 /// On Windows and most Macs, one of two such files would replace the other.

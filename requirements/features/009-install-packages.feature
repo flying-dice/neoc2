@@ -222,6 +222,13 @@ Feature: Install packages
       When I run `neoc install example/pears`
       Then it prints a line containing "warning: it loads `@plums`, which its neoc.toml does not name"
 
+    Scenario: The names of a `.config.luau` are not known, so nothing is said about them
+      Given `example/pears` has released `v1.0.0` with the files:
+        | a.luau       | return require("@src/b")                     |
+        | .config.luau | return { luau = { aliases = { src = "./src" } } } |
+      When I run `neoc install example/pears`
+      Then stdout is "installed example/pears@v1.0.0"
+
     Scenario: An `init.luau` does not see the names in the `.luaurc` next to it
       Given `example/pears` has released `v1.0.0` with the files:
         | init.luau | return require("@src/a")              |

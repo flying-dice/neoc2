@@ -66,20 +66,25 @@ impl Changes {
             return Ok(());
         }
         if place.symlink_metadata().is_ok() {
-            self.remove(place)?;
+            self.take_away(place)?;
         }
         fs::rename(new, place)?;
         self.undo.push(Undo::Remove(place.to_owned()));
         Ok(())
     }
 
-    /// Takes what is at this path away, all of it in one step: a part of it could be taken for a package.
+    /// Takes the file or folder at this place in the project away.
     pub fn remove(&mut self, place: &Path) -> io::Result<()> {
+        self.take_away(&self.project.join(place))
+    }
+
+    /// Takes all of it away in one step: a part of it could be taken for a package.
+    fn take_away(&mut self, path: &Path) -> io::Result<()> {
         let kept = self.old.join(self.undo.len().to_string());
-        fs::rename(place, &kept)?;
+        fs::rename(path, &kept)?;
         self.undo.push(Undo::MoveBack {
             from: kept,
-            to: place.to_owned(),
+            to: path.to_owned(),
         });
         Ok(())
     }
@@ -153,7 +158,7 @@ mod tests {
             .put(&path("new"), Path::new("sub/folder/file"))
             .unwrap();
         assert_eq!(fs::read(path("project/pears/a")).unwrap(), b"new");
-        changes.remove(&path("project/figs")).unwrap();
+        changes.remove(Path::new("figs")).unwrap();
         assert!(!path("project/figs").exists());
         assert!(changes.put(&path("missing"), Path::new("file")).is_err());
         drop(changes);

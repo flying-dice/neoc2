@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use crate::{
     Error,
@@ -89,16 +93,13 @@ impl Downloads {
     }
 
     /// Writes a package into this folder, with the native module for this system. Returns the names that it does not
-    /// explain, if there are any.
-    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Option<String>, Error> {
+    /// explain.
+    pub fn write(&mut self, package: &Package, folder: &Path) -> Result<BTreeSet<String>, Error> {
         let release = &package.release;
         let library = self.library(package)?;
         let files = self.files(release)?;
         check(&files.checksum(), &package.checksum, &release.to_string())?;
-        let undeclared: Vec<_> = undeclared::find(files, package)
-            .iter()
-            .map(|name| format!("`@{name}`"))
-            .collect();
+        let undeclared = undeclared::find(files, package);
 
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, release);
@@ -108,7 +109,7 @@ impl Downloads {
             fs::write(library_in(folder, release), library).map_err(in_folder)?;
         }
         write_record(folder, package).map_err(in_folder)?;
-        Ok((!undeclared.is_empty()).then(|| undeclared.join(", ")))
+        Ok(undeclared)
     }
 
     fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {

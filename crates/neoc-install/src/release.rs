@@ -22,6 +22,10 @@ impl FromStr for Repository {
 
     fn from_str(text: &str) -> Result<Self, Error> {
         match text.split_once('/') {
+            // Both are names of folders in a project.
+            Some((owner, name)) if ![owner, name].into_iter().all(names::is_portable) => Err(
+                format!("`{text}` has a name that not every system can have for a folder"),
+            ),
             Some((owner, name)) if names::is_valid(owner) && names::is_valid(name) => Ok(Self {
                 owner: owner.to_ascii_lowercase(),
                 name: name.to_ascii_lowercase(),
@@ -130,6 +134,8 @@ mod tests {
             "example/",
             "a\\b/c",
             "https://x/y",
+            "example/aux",
+            "con/pears",
         ] {
             assert!(name.parse::<Repository>().is_err(), "{name}");
         }
