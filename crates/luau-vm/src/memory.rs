@@ -22,17 +22,25 @@ use luau_sys::*;
 /// object there has Luau collect all garbage first. What Luau itself holds does not count, since its collector knows
 /// that. But it is the time that a collection takes, so a VM that holds more than this waits for as much.
 ///
-/// A VM only collects its own garbage, and only when it makes an object. Each thread that ends can leave up to 4 KB
-/// too much or too little in the count.
+/// A VM only collects its own garbage, and only when it makes or uses an object.
 pub struct CountingAllocator;
 
 /// How many bytes the program asked for, less those that it gave back.
 static HELD: AtomicIsize = AtomicIsize::new(0);
 
 thread_local! {
-    /// What this thread has not added to `HELD` yet, so that threads seldom wait for each other. It has nothing to
-    /// initialise and nothing to drop, so it needs no memory, and works while a thread ends.
-    static CHANGE: Cell<isize> = const { Cell::new(0) };
+    /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
+    /// `System`.
+    static CHANGE: Uncounted = const { Uncounted(Cell::new(0)) };
+}
+
+/// What a thread has not added to `HELD` yet.
+struct Uncounted(Cell<isize>);
+
+impl Drop for Uncounted {
+    fn drop(&mut self) {
+        HELD.fetch_add(self.0.get(), Ordering::Relaxed);
+    }
 }
 
 /// A thread adds its changes when they are more than this.
@@ -44,12 +52,18 @@ const THRESHOLD_KEY: c_int = 4;
 
 #[inline]
 fn count(change: isize) {
-    let change = CHANGE.get() + change;
-    if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
-        CHANGE.set(0);
+    let is_kept = CHANGE.try_with(|Uncounted(uncounted)| {
+        let change = uncounted.get() + change;
+        if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
+            uncounted.set(0);
+            HELD.fetch_add(change, Ordering::Relaxed);
+        } else {
+            uncounted.set(change);
+        }
+    });
+    // At its end, a thread can still ask for memory after it added its last changes.
+    if is_kept.is_err() {
         HELD.fetch_add(change, Ordering::Relaxed);
-    } else {
-        CHANGE.set(change);
     }
 }
 

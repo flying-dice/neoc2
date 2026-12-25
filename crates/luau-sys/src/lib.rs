@@ -64,6 +64,7 @@ unsafe extern "C-unwind" {
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_newuserdatatagged(l: *mut lua_State, size: usize, tag: c_int) -> *mut c_void;
+    pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
@@ -75,9 +76,12 @@ unsafe extern "C-unwind" {
     );
     pub fn lua_pushlightuserdatatagged(l: *mut lua_State, value: *mut c_void, tag: c_int);
     pub fn lua_pushlstring(l: *mut lua_State, text: *const c_char, size: usize);
+    pub fn lua_pushnil(l: *mut lua_State);
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
+    pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
+    pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawgetptagged(
         l: *mut lua_State,
         table_index: c_int,

@@ -1,7 +1,7 @@
 //! `require` with files that are only in memory. `neoc-cli` tests it with those on the disk.
 
 use std::{
-    ffi::{CString, c_int},
+    ffi::{CStr, CString, c_int},
     io,
     path::{Path, PathBuf},
     ptr, thread,
@@ -973,6 +973,8 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     vm.add_require(Memory::new(&[]), &[PEARS]).unwrap();
     let source = b"local early = found()
         assert(typeof(early) == 'Pear')
+        -- A run before this one had them.
+        assert(not pcall(function() early:weigh() end))
         local pears = require('@rust/pears')
         local pear = pears.Pear.new(3)
         pear:grow(2)
@@ -989,6 +991,58 @@ fn the_functions_for_a_type_are_the_methods_of_its_objects() {
     for _ in 0..2 {
         vm.run(c"@main.luau", source).unwrap();
     }
+}
+
+#[test]
+fn a_module_that_cannot_be_loaded_leaves_the_methods_as_they_are() {
+    struct Pear;
+    const fn pear(functions: fn() -> Vec<Offer>) -> Module {
+        Module {
+            name: c"Pear",
+            functions,
+            methods_of: Some(ObjectType::of::<Pear>()),
+            modules: Vec::new,
+            refused: Vec::new,
+        }
+    }
+    const fn pears(name: &'static CStr, modules: fn() -> Vec<Module>) -> Module {
+        Module {
+            name,
+            functions: Vec::new,
+            methods_of: None,
+            modules,
+            refused: Vec::new,
+        }
+    }
+    const GOOD: Module = pears(c"@rust/good", || {
+        vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 1.0)])]
+    });
+    // What it refuses is only found to be too much after the modules inside.
+    const BAD: Module = Module {
+        refused: || {
+            vec![Refused {
+                reason: "it is unsafe",
+                names: "peel",
+            }]
+        },
+        ..pears(c"@rust/bad", || {
+            vec![pear(|| vec![Offer::new(c"weigh", |_: &Pear| 2.0)])]
+        })
+    };
+    static MODULES: [Module; 258] = {
+        let mut modules = [BAD; 258];
+        modules[0] = GOOD;
+        modules
+    };
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"found", || Object(Pear)).unwrap();
+    vm.add_require(Memory::new(&[]), &MODULES).unwrap();
+    let source = b"require('@rust/good')
+        local _, message = pcall(function() require('@rust/bad') end)
+        assert(string.find(message, 'too many modules'), message)
+        assert(found():weigh() == 1)";
+    vm.run(c"@main.luau", source).unwrap();
 }
 
 #[test]

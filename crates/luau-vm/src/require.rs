@@ -521,7 +521,10 @@ unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
     // SAFETY: as above. Raising drops the table.
     unsafe {
         match added {
-            Ok(()) => push_table(l, table),
+            Ok(()) => {
+                push_table(l, &table);
+                set_methods_of(l, &table);
+            }
             Err(problem) => raise(l, problem),
         }
     }
@@ -529,7 +532,7 @@ unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module]) {
 
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_table(l: *mut lua_State, table: Table) {
+unsafe fn push_table(l: *mut lua_State, table: &Table) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -541,10 +544,10 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
             add_types(l);
         }
         lua_createtable(l, 0, table.functions.len().try_into().unwrap_or(0));
-        for offer in table.functions {
+        for offer in &table.functions {
             set_function(l, -2, offer.name, offer.function);
         }
-        for (name, inside) in table.inside {
+        for (name, inside) in &table.inside {
             push_table(l, inside);
             lua_setfield(l, -2, name.as_ptr());
         }
@@ -553,8 +556,25 @@ unsafe fn push_table(l: *mut lua_State, table: Table) {
             lua_setmetatable(l, -2);
         }
         lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Gives the types their methods, from the table on top of the stack. It comes after all that can fail in a module,
+/// so one that fails leaves the types as they were. Only running out of memory can stop it halfway.
+///
+/// # Safety
+/// `l` must be running a protected call, with the result of `push_table` for the same table on top.
+unsafe fn set_methods_of(l: *mut lua_State, table: &Table) {
+    // SAFETY: as above. Each level has one value on the stack, for which `push_table` made room.
+    unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
         if let Some(of) = table.methods_of {
             set_methods(l, of);
+        }
+        for (name, inside) in &table.inside {
+            lua_rawgetfield(l, -1, name.as_ptr());
+            set_methods_of(l, inside);
+            lua_settop(l, -2);
         }
     }
 }
