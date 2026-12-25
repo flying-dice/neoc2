@@ -26,6 +26,8 @@ struct World {
     dir: TempDir,
     /// Which functions the example `program` gives its scripts.
     functions: &'static str,
+    /// Flags of the example that limit its scripts.
+    limits: Vec<String>,
     command: Command,
     output: Option<Output>,
 }
@@ -35,6 +37,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             functions: "low-level",
+            limits: Vec::new(),
             command: Command::new(""),
             output: None,
         }
@@ -46,7 +49,7 @@ impl World {
         fs::write(path, text).unwrap();
     }
 
-    fn run(&mut self, program: &str, arguments: &[&str]) {
+    fn run(&mut self, program: &str, arguments: &[impl AsRef<OsStr>]) {
         let folder = self.dir.path().to_path_buf();
         self.run_in(&folder, program, arguments);
     }
@@ -59,7 +62,10 @@ impl World {
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
-        self.run("examples/program", &[&[self.functions], files].concat());
+        let mut arguments = self.limits.clone();
+        arguments.push(self.functions.into());
+        arguments.extend(files.iter().map(|file| file.to_string()));
+        self.run("examples/program", &arguments);
     }
 
     fn output(&self) -> &Output {
@@ -133,6 +139,16 @@ fn a_type(_: &mut World) {}
     "`load(\"pears\")` fails with the code \"not_found\" and the message \"there are no pears\""
 )]
 fn load_fails(_: &mut World) {}
+
+#[given(regex = "^a time limit of ([0-9]+) ms$")]
+fn a_time_limit(world: &mut World, limit: String) {
+    world.limits.extend(["--time".into(), limit]);
+}
+
+#[given(regex = "^a memory limit of ([0-9]+) MiB$")]
+fn a_memory_limit(world: &mut World, limit: String) {
+    world.limits.extend(["--memory".into(), limit]);
+}
 
 /// It runs when the same VM runs the next one.
 #[given(regex = "^a script that ran `(.+)`$")]
