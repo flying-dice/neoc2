@@ -261,14 +261,14 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn return_both(
         self,
-        one: impl FnOnce(Self) -> Returned<'call>,
-        other: impl FnOnce(Self) -> Returned<'call>,
+        first: impl FnOnce(Self) -> Returned<'call>,
+        second: impl FnOnce(Self) -> Returned<'call>,
     ) -> Returned<'call> {
-        let count = one(Self(self.0, PhantomData)).0;
-        // Both can be pairs themselves, so there is no end to what `one` can leave on the stack.
+        let count = first(Self(self.0, PhantomData)).0;
+        // Both can be pairs themselves, so there is no end to what `first` can leave on the stack.
         // SAFETY: the call is running.
         unsafe { luaL_checkstack(self.0, LUA_MINSTACK, c"results".as_ptr()) };
-        Returned(count + other(self).0, PhantomData)
+        Returned(count + second(self).0, PhantomData)
     }
 
     /// Lets `call` borrow from what is held for the time of the call.

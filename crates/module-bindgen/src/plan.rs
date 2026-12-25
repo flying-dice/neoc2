@@ -13,6 +13,8 @@ pub use crate::systems::{System, Systems};
 /// The answers for one crate.
 pub struct Plan {
     pub crate_name: String,
+    /// As in [`Definition::crate_id`], of this crate on each system.
+    pub(crate) crate_ids: BTreeSet<u64>,
     pub systems: Systems,
     /// Sorted by path.
     pub items: Vec<Item>,
@@ -164,9 +166,9 @@ pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
     /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
-    /// Whether the crate has no public name for it on any system. Then what the crate has at the same path is something else, such as the
-    /// type of a newer version of itself.
-    pub is_hidden: bool,
+    /// Where a function has it, but the crate has no public path to it. If the crate has something at the path there, that is something
+    /// else, such as the type of a newer version of itself.
+    pub hidden_on: Systems,
     /// The names of its type parameters, for each of which the bindings have `luau-vm`'s `Item`. Those with a default are not
     /// here, since that is what the bindings have for them.
     pub parameters: Vec<String>,
@@ -196,6 +198,11 @@ impl HeldType {
         }
         let items = vec!["::luau_vm::Item"; self.parameters.len()];
         format!("::{path}<{}>", items.join(", "))
+    }
+
+    /// Those of these systems where the path leads to the type.
+    pub(crate) fn public_on(&self, systems: &Systems) -> Systems {
+        systems.difference(&self.hidden_on).cloned().collect()
     }
 
     /// No two types in a plan have the same. A type has the same one in the plans of all crates, with these limits, which only
@@ -259,6 +266,7 @@ impl Plan {
         let first = plans.first().ok_or("there is no plan to merge")?;
         let mut merged = Self {
             crate_name: first.crate_name.clone(),
+            crate_ids: BTreeSet::new(),
             systems: Systems::new(),
             items: Vec::new(),
         };
@@ -273,6 +281,7 @@ impl Plan {
             if let Some(System { os, arch }) = merged.systems.intersection(&plan.systems).next() {
                 return Err(format!("two plans are for {os} with {arch}"));
             }
+            merged.crate_ids.extend(plan.crate_ids);
             merged.systems.extend(plan.systems);
             let mut occurrences = BTreeMap::new();
             for item in plan.items {
@@ -335,14 +344,14 @@ fn unify_held_types(plans: &mut [Plan]) {
     let ambiguous = paths_of_several_types(&of_plans);
     let key = |of: &HeldType| {
         // A public path leads to one type on each system.
-        let is_ambiguous = of.is_hidden && ambiguous.contains(&of.path);
+        let is_ambiguous = !of.hidden_on.is_empty() && ambiguous.contains(&of.path);
         let definitions = is_ambiguous.then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
         (of.path.clone(), definitions)
     };
     let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
         let all = unified.entry(key(of)).or_insert_with(|| (*of).clone());
-        all.is_hidden &= of.is_hidden;
+        all.hidden_on.extend(of.hidden_on.iter().cloned());
         for (definition, systems) in &of.definitions {
             let already = all.definitions.entry(definition.clone()).or_default();
             already.extend(systems.iter().cloned());
