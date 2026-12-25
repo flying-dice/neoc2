@@ -5,6 +5,7 @@ use std::{
     cmp::Ordering,
     ffi::c_int,
     hash::{Hash, Hasher},
+    marker::PhantomData,
     rc::Rc,
 };
 
@@ -60,9 +61,22 @@ pub struct Key(pub Item);
 
 /// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is
 /// gone for the script. Of others, the function gets nothing.
-pub struct Anything(
-    #[expect(dead_code, reason = "it is only there to be dropped")] Option<Object<Box<dyn Any>>>,
-);
+///
+/// As a `&str`, it is only there for the call, so no object can keep one. Otherwise a script could put one into another
+/// without an end, and to drop them all would need more stack than there is:
+///
+/// ```compile_fail
+/// # let mut vm = luau_vm::Vm::new().unwrap();
+/// fn wrap(value: luau_vm::Anything<'_>) -> luau_vm::Object<luau_vm::Anything<'_>> {
+///     luau_vm::Object::new(value)
+/// }
+/// vm.offer(c"wrap", wrap);
+/// ```
+pub struct Anything<'call> {
+    #[expect(dead_code, reason = "it is only there to be dropped")]
+    object: Option<Object<Box<dyn Any>>>,
+    during: PhantomData<&'call ()>,
+}
 
 impl Item {
     /// Where the kind is in the order.
@@ -198,8 +212,8 @@ impl Argument for Key {
     }
 }
 
-impl Argument for Anything {
-    type During<'call> = Self;
+impl Argument for Anything<'_> {
+    type During<'call> = Anything<'call>;
     type Held<'state> = Option<Box<dyn Taker + 'state>>;
 
     fn fits(_: &State<'_>, _: c_int) -> bool {
@@ -211,8 +225,11 @@ impl Argument for Anything {
         object::hold_any(state, argument)
     }
 
-    fn lend(held: &mut Self::Held<'_>) -> Self {
-        Self(held.as_mut().map(|taker| Object::new(taker.take_boxed())))
+    fn lend<'call>(held: &'call mut Self::Held<'_>) -> Anything<'call> {
+        Anything {
+            object: held.as_mut().map(|taker| Object::new(taker.take_boxed())),
+            during: PhantomData,
+        }
     }
 }
 

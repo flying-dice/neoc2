@@ -22,7 +22,8 @@ use crate::tags;
 ///
 /// Luau has a collector that runs by itself, but only for what scripts make. The count adds collections of all garbage,
 /// for when the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before
-/// a call that makes an object, or that uses one whose type has something to drop.
+/// a call that makes an object, that uses one whose type has something to drop, or that takes any object as
+/// [`Anything`](crate::Anything).
 ///
 /// What Luau itself holds does not count, since its collector knows that. But it is the time that a collection takes, so
 /// a VM that holds more than this waits for as much. A VM only collects its own garbage.

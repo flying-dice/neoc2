@@ -96,8 +96,9 @@ A line of the report says one of these:
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
-  - "it aborts the program": that is so for `std::process::abort` and `std::alloc::handle_alloc_error`. That a function of a crate calls one of
-    them, no compiled crate says.
+  - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
+    them is still offered, because a compiled crate does not say so. A second `Module` can refuse it, as described below.
+  - "in Rust, its path leads to the variant with the same name": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.

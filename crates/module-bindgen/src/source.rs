@@ -56,11 +56,7 @@ pub enum Returns {
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
     /// A value that the script holds from now on.
-    Object {
-        /// Its type, if the crate has a name for it. With that, rustc refuses the binding if the path leads to another
-        /// function than the bindgen saw, such as a variant that hides it.
-        named: Option<String>,
-    },
+    Object,
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -73,7 +69,7 @@ impl Returns {
     pub fn as_it_is(&self) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
-            Self::Never | Self::Text | Self::Object { .. } => None,
+            Self::Never | Self::Text | Self::Object => None,
             Self::Optional(inside) => {
                 Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
             }
@@ -86,7 +82,7 @@ impl Returns {
 
     fn has_object(&self) -> bool {
         match self {
-            Self::Object { .. } => true,
+            Self::Object => true,
             Self::Never | Self::Text | Self::AsItIs(_) => false,
             Self::Optional(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
@@ -115,8 +111,7 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
-            Self::Object { named: Some(of) } => format!("::luau_vm::Object::<{of}>::new"),
-            Self::Object { named: None } => "::luau_vm::Object::new".to_owned(),
+            Self::Object => "::luau_vm::Object::new".to_owned(),
             _ => format!("|result| {}", self.convert("result")),
         }
     }

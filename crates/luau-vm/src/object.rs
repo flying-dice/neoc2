@@ -430,6 +430,8 @@ fn borrow_shared<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Re
 
 /// As [`borrow_shared`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
 /// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
+///
+/// `Slot::taker` does the same with an error as its result. To share that costs each call of a method 3 instructions.
 #[inline]
 fn borrow_exclusively<'call, T: 'static>(
     state: &State<'call>,

@@ -19,9 +19,9 @@ const FUNCTIONS: &str = "Functions";
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
     pub fn luau_types(&self) -> String {
-        let root = self.root();
-        let mut text = START.to_owned();
         let held_types = self.held_types();
+        let root = self.root_with(&held_types);
+        let mut text = START.to_owned();
         let printer = SignaturePrinter::new(&self.crate_name, held_types.keys().copied());
         for (of, held_on) in &held_types {
             self.write_held_type(&mut text, of, held_on, &root, &printer);
@@ -83,22 +83,11 @@ struct SignaturePrinter<'a> {
 }
 
 impl<'a> SignaturePrinter<'a> {
-    /// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
     fn new(crate_name: &str, held_types: impl Iterator<Item = &'a HeldType>) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
         for of in held_types {
-            let mut in_path: Vec<_> = names_in(&of.path).collect();
-            if in_path[0] == crate_name {
-                in_path.remove(0);
-            }
-            let is_in_luau = |character: char| character.is_ascii_alphanumeric();
-            let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
-            // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
-            let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
-            if can_clash_with_luau || name.ends_with(FUNCTIONS) {
-                name.push('_');
-            }
+            let mut name = luau_name(&of.path, crate_name);
             while !taken.insert(name.clone()) {
                 name.push('_');
             }
@@ -211,20 +200,36 @@ impl<'a> SignaturePrinter<'a> {
     }
 }
 
+/// As in `time_Duration` for `std::time::Duration`, or `std_time_Duration` in the file of another crate.
+fn luau_name(path: &str, crate_name: &str) -> String {
+    let mut in_path: Vec<_> = names_in(path).collect();
+    if in_path[0] == crate_name {
+        in_path.remove(0);
+    }
+    let is_in_luau = |character: char| character.is_ascii_alphanumeric();
+    let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
+    // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
+    let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
+    if can_clash_with_luau || name.ends_with(FUNCTIONS) {
+        name.push('_');
+    }
+    name
+}
+
 impl Entry<'_> {
-    /// `on` are the systems where a script has this table, or a value with its functions as methods. What is not there on
-    /// all of them says so.
+    /// `all` are the systems where a script has this table, or a value with its functions as methods. What is not there on each
+    /// of them says so.
     fn write_table(
         &self,
         text: &mut String,
         indentation: &str,
-        on: &Systems,
+        all: &Systems,
         printer: &SignaturePrinter<'_>,
     ) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, on, printer);
+            entry.write(text, &deeper, name, all, printer);
         }
         *text += &format!("{indentation}}}");
     }
