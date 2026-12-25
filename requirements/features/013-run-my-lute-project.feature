@@ -108,16 +108,6 @@ Feature: Run my Lute project
       true
       """
 
-  Scenario: A file that is older than 1970 counts as from 1970, because no duration is less than 0
-    Given a file `prices` that was last changed in 1960
-    And a file `main.luau` containing:
-      """
-      local fs = require("@lute/fs")
-      print(fs.stat("prices").type, fs.stat("prices").modified:toSeconds())
-      """
-    When I run `neoc main.luau`
-    Then stdout is "file	0"
-
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:
       """
@@ -166,16 +156,18 @@ Feature: Run my Lute project
       """
       local duration = require("@lute/time").duration
       print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
-      print(tostring(duration.create(10000000, 1) * 1))
+      print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
       print(tostring(duration.create(4, 2) / 3))
+      print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
       print(duration.create(18143999, 999999999):toDays())
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
       1.199999999	1.200000000
-      10000000.000000001
+      10000000.000000001	1099511627776.000000000
       1.333333334
+      1.200000000	1.200000000
       209
       """
 

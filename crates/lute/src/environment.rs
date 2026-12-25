@@ -14,8 +14,13 @@ use std::{
 
 use crate::{error::Error, os_text};
 
-/// Each variable that a script has changed, by the [`key`] of its name.
-type Changes = BTreeMap<OsString, Change>;
+/// What a script has changed.
+struct Changes {
+    /// By the [`key`] of the name.
+    variables: BTreeMap<OsString, Change>,
+    /// Of all of them together.
+    size: usize,
+}
 
 struct Change {
     /// As the script wrote it.
@@ -34,7 +39,12 @@ impl Change {
 }
 
 thread_local! {
-    static CHANGES: RefCell<Changes> = const { RefCell::new(Changes::new()) };
+    static CHANGES: RefCell<Changes> = const {
+        RefCell::new(Changes {
+            variables: BTreeMap::new(),
+            size: 0,
+        })
+    };
 }
 
 /// Nothing if there is no such variable.
@@ -52,17 +62,19 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
     CHANGES.with_borrow_mut(|changes| {
         let key = key(&name);
-        let others = changes.iter().filter(|&(other, _)| *other != key);
-        let size: usize = others.map(|(_, change)| change.size()).sum();
-        if size + name.len() + value.map_or(0, OsStr::len) > MAX_SIZE_OF_CHANGES {
+        let before = changes.variables.get(&key).map_or(0, Change::size);
+        if value == env::var_os(&name).as_deref() {
+            changes.variables.remove(&key);
+            changes.size -= before;
+            return Ok(());
+        }
+        let size = changes.size - before + name.len() + value.map_or(0, OsStr::len);
+        if size > MAX_SIZE_OF_CHANGES {
             return Err(Error::TooManyVariables);
         }
         let value = value.map(OsStr::to_owned);
-        if value == env::var_os(&name) {
-            changes.remove(&key);
-        } else {
-            changes.insert(key, Change { name, value });
-        }
+        changes.variables.insert(key, Change { name, value });
+        changes.size = size;
         Ok(())
     })
 }
@@ -73,9 +85,10 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
     CHANGES.with_borrow(|changes| {
         let unchanged = env::vars_os().filter(|(name, _)| {
             let is_hidden = name.as_encoded_bytes().starts_with(b"=");
-            !is_hidden && !changes.contains_key(&key(name))
+            !is_hidden && !changes.variables.contains_key(&key(name))
         });
         let changed = changes
+            .variables
             .values()
             .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
         unchanged
@@ -86,7 +99,7 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
 }
 
 pub(crate) fn value(name: &OsStr) -> Option<OsString> {
-    CHANGES.with_borrow(|changes| match changes.get(&key(name)) {
+    CHANGES.with_borrow(|changes| match changes.variables.get(&key(name)) {
         Some(change) => change.value.clone(),
         None => env::var_os(name),
     })
@@ -95,7 +108,7 @@ pub(crate) fn value(name: &OsStr) -> Option<OsString> {
 /// Gives the program what scripts see, and on top of it these variables: each name, and behind it the value.
 pub(crate) fn give_to(command: &mut Command, extra_variables: &[&[u8]]) -> Result<(), Error> {
     CHANGES.with_borrow(|changes| {
-        for Change { name, value } in changes.values() {
+        for Change { name, value } in changes.variables.values() {
             match value {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
@@ -169,7 +182,7 @@ mod tests {
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
         // Whoever runs the tests may have it.
-        let is_kept = CHANGES.with_borrow(|changes| !changes.is_empty());
+        let is_kept = CHANGES.with_borrow(|changes| !changes.variables.is_empty());
         assert_eq!(is_kept, env::var_os("LUTE_PEARS").is_some());
         assert_eq!(get(b"LUTE=PEARS").unwrap(), None);
         for (name, value) in [("", "3"), ("A=B", "3"), ("A\0B", "3"), ("A", "3\0")] {

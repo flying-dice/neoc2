@@ -1,9 +1,9 @@
 use std::{
     env,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::mpsc,
+    sync::mpsc::{self, SyncSender},
     thread,
 };
 
@@ -77,7 +77,8 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
         .iter()
         .copied()
         .flatten()
-        .map(|text| size_of::<OsString>() + text.len());
+        // As the system keeps them: with a zero at the end, and with a pointer to each.
+        .map(|text| text.len() + 1 + size_of::<usize>());
     let size = sizes.try_fold(0_usize, |size, more| {
         size.checked_add(more).filter(|&size| size <= MAX_SIZE)
     });
@@ -159,30 +160,49 @@ const MAX_OUTPUT_SIZE: usize = 1 << 30;
 
 /// What the program writes to stdout and to stderr until it closes them. An error as soon as one is longer than `size`.
 fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error> {
-    let (sender, receiver) = mpsc::channel();
+    // The threads wait if this one cannot keep up.
+    let (sender, receiver) = mpsc::sync_channel(1);
     let read = |place, source: Box<dyn Read + Send>| {
         let sender = sender.clone();
-        // Nobody waits for the thread after an error, because what the program has started can keep the pipe open.
-        thread::spawn(move || sender.send((place, read_within(source, size))));
+        thread::Builder::new().spawn(move || send_parts(source, &sender, place))
     };
     let is_piped = "both are piped";
-    read(0, Box::new(program.stdout.take().expect(is_piped)));
-    read(1, Box::new(program.stderr.take().expect(is_piped)));
+    read(0, Box::new(program.stdout.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
+    read(1, Box::new(program.stderr.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
+    drop(sender);
     let mut both = [Vec::new(), Vec::new()];
-    for (place, output) in receiver.iter().take(2) {
-        both[place] = output.map_err(Error::ProgramOutput)?;
+    for (place, part) in receiver {
+        let output = &mut both[place];
+        output.extend(part.map_err(Error::ProgramOutput)?);
+        if output.len() > size {
+            return Err(Error::ProgramOutput(io::ErrorKind::FileTooLarge.into()));
+        }
     }
     Ok(both)
 }
 
-fn read_within(source: impl Read, size: usize) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    // One more, to tell whether there is more.
-    let read = source.take(size as u64 + 1).read_to_end(&mut output)?;
-    if read > size {
-        return Err(io::ErrorKind::FileTooLarge.into());
+/// Sends what comes from there until its end, or until nobody receives it any more. After an error nobody does. What the
+/// program has started can then still keep the pipe open, and the thread with it, but no more than a part of the output.
+fn send_parts(
+    mut source: impl Read,
+    receiver: &SyncSender<(usize, io::Result<Vec<u8>>)>,
+    place: usize,
+) {
+    const SIZE_OF_PART: usize = 64 << 10;
+
+    let mut part = vec![0; SIZE_OF_PART];
+    loop {
+        let read = match source.read(&mut part) {
+            Ok(0) => return,
+            Ok(size) => Ok(part[..size].to_vec()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => Err(error),
+        };
+        let has_failed = read.is_err();
+        if receiver.send((place, read)).is_err() || has_failed {
+            return;
+        }
     }
-    Ok(output)
 }
 
 fn with_unix_lines(text: Vec<u8>) -> Vec<u8> {

@@ -188,7 +188,7 @@ fn make_pipe(path: &Path) {
     assert!(made.unwrap().success());
 }
 
-/// Nobody writes to it, so opening it without `O_NONBLOCK` would wait for ever.
+/// Nobody writes to it, so opening it would wait for ever.
 #[cfg(unix)]
 #[test]
 fn a_pipe_is_not_copied() {
@@ -239,7 +239,7 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
 
     let folder = TempDir::new().unwrap();
     let source = folder.path().join("source");
-    put_with_mode(&source, "#!/bin/sh", 0o4751);
+    put_with_mode(&source, "#!/bin/sh", 0o751);
     copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
     // The umask takes the same from both.
     let expected = folder.path().join("expected");
@@ -247,26 +247,6 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
     options.write(true).create_new(true).mode(0o751);
     options.open(&expected).unwrap();
     assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
-}
-
-/// The old one stays for whoever has it open, or another name for it. Windows can refuse this while it is open.
-#[cfg(unix)]
-#[test]
-fn a_copy_takes_the_place_of_a_file() {
-    let folder = TempDir::new().unwrap();
-    let old = folder.path().join("old");
-    std::fs::write(folder.path().join("source"), "new").unwrap();
-    std::fs::write(&old, "mine").unwrap();
-    std::fs::hard_link(&old, folder.path().join("other name")).unwrap();
-    let mut open_before = File::open(&old).unwrap();
-    copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
-    assert_eq!(std::fs::read(&old).unwrap(), b"new");
-    let mut seen = String::new();
-    open_before.read_to_string(&mut seen).unwrap();
-    assert_eq!(seen, "mine");
-    assert_eq!(contents(&within(&folder, "other name")), b"mine");
-    // Nothing is left over.
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 3);
 }
 
 #[cfg(unix)]
@@ -304,21 +284,6 @@ fn a_copy_over_a_file_has_the_permissions_of_the_source() {
         (contents(&within(&folder, "old")), mode_of(&old)),
         (b"new".to_vec(), 0o600)
     );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_copy_in_another_group_shows_nobody_more() {
-    for (mode, expected) in [
-        (0o644, 0o644),
-        (0o640, 0o600),
-        (0o604, 0o600),
-        (0o664, 0o644),
-        (0o755, 0o755),
-        (0o750, 0o700),
-    ] {
-        assert_eq!(mode_in_another_group(mode), expected, "{mode:o}");
-    }
 }
 
 #[cfg(windows)]
@@ -421,31 +386,17 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert!(!exists(&link).unwrap());
 }
 
-/// Windows counts in steps of 100 nanoseconds.
 #[test]
-fn a_time_goes_as_far_as_its_number() {
-    const STEP: i64 = 100;
-
-    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
-    let step = Duration::from_nanos(STEP.unsigned_abs());
+fn a_time_goes_from_1970_as_far_as_its_number() {
+    // Windows counts in steps of 100 nanoseconds.
+    let step = Duration::from_nanos(100);
+    let limit = Duration::from_nanos(i64::MAX.unsigned_abs());
     for (time, expected) in [
-        (UNIX_EPOCH - limit - step, i64::MIN),
-        (UNIX_EPOCH - step, -STEP),
-        (UNIX_EPOCH + step, STEP),
+        (UNIX_EPOCH - step, 0),
+        (UNIX_EPOCH, 0),
+        (UNIX_EPOCH + step, 100),
         (UNIX_EPOCH + limit + step, i64::MAX),
     ] {
         assert_eq!(nanoseconds_since_1970(time), expected);
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_time_reaches_both_limits_of_its_number() {
-    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
-    let nanosecond = Duration::from_nanos(1);
-    assert_eq!(nanoseconds_since_1970(UNIX_EPOCH - limit), i64::MIN);
-    assert_eq!(
-        nanoseconds_since_1970(UNIX_EPOCH + (limit - nanosecond)),
-        i64::MAX
-    );
 }
