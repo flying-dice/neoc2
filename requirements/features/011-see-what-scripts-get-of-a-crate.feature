@@ -137,7 +137,53 @@ Feature: See what scripts get of a crate
         - function `shop::sleep`: offered as `(&Duration) -> ()`
         """
 
-    Scenario: A borrowed value, or one of a type with parameters, is not available
+    Scenario: A script can also hold a value of a crate that only the crate itself uses
+      Given a Rust crate `prices`, which `shop` calls `inner`, containing:
+        """
+        pub struct Price(pub u32);
+        """
+      And a Rust crate `shop` containing:
+        """
+        pub fn price() -> inner::Price { inner::Price(3) }
+        pub fn show(price: &inner::Price) -> u32 { price.0 }
+        pub fn pay(price: inner::Price) -> u32 { price.0 }
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - function `shop::pay`: offered as `(prices::Price) -> u32`
+        - function `shop::price`: offered as `() -> prices::Price`
+        - function `shop::show`: offered as `(&prices::Price) -> u32`
+        """
+
+    Scenario: A script gets the way to reserve memory that can fail, and not the one that aborts
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Basket(Vec<u8>);
+        impl Basket {
+            pub fn with_capacity(most: usize) -> Self { Self(Vec::with_capacity(most)) }
+            pub fn reserve(&mut self, more: usize) { self.0.reserve(more) }
+            pub fn try_reserve(&mut self, more: usize) -> Result<(), std::collections::TryReserveError> {
+                self.0.try_reserve(more)
+            }
+        }
+        pub struct Till;
+        impl Till { pub fn reserve(&self, _: u32) {} }
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Basket`: a table
+        - method `shop::Basket::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+        - method `shop::Basket::try_reserve`: offered as `(&mut Basket, usize) -> (), or the error 'try_reserve_error'`
+        - associated function `shop::Basket::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
+        - struct `shop::Till`: a table
+        - method `shop::Till::reserve`: offered as `(&Till, u32) -> ()`
+        """
+
+    Scenario: A borrowed result, or a value of a type with parameters, is not available
       Given a Rust crate `shop` containing:
         """
         pub struct Fruit;

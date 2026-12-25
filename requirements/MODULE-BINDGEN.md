@@ -28,7 +28,7 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   tries `f64` and `&str`, since a script has mostly numbers and texts.
+   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -97,7 +97,10 @@ A line of the report says one of these:
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
-    them is still offered, because a compiled crate does not say so. A second `Module` can refuse it, as described below.
+    them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
+    described below.
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
+    that has `try_reserve` too. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are still offered.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
@@ -131,11 +134,11 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones,
-  and which can refuse some, such as `thread::park` of std. The types do not know of that.
+  and which can refuse some, such as `thread::park` or `process::exit` of std. The types do not know of that.
 
 ## Values that scripts hold
 
-A script can hold a value of any struct, enum or union without parameters, also none for lifetimes, such as `Basket` or `Duration`. A function can
+A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
 give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
 and `&mut String` are not available.
 
@@ -145,8 +148,8 @@ and `&mut String` are not available.
   another one, their types get an id that the files of others do not have. And a type that each system defines somewhere else is only the same one in
   the files of two crates if both have it on the same systems.
 - Between crates, there are three mistakes that the checker does not find, and that are errors when the script runs:
-  - a method that does not exist, on a value from a function of another crate, as in `local age = shop.age()` and then `age:refuel()`. Only the file
-    of the type's own crate has its methods.
+  - a method that does not exist, or a wrong use of one, on a value from a function of another crate, as in `local age = shop.age()` and then
+    `age:refuel()`. Only the file of the type's own crate says what its methods are.
   - with Luau's new solver, a variable of the wrong type between two crates, as in `local opened = shop.opened()`, which gives an `Instant`, and
     then `std.thread.sleep(opened)`, which takes a `Duration`. This solver finds no difference between a type with methods and one that may have any.
   - a value of one version of a crate for a function that takes another version, if the two functions are in the files of two crates that each know
@@ -154,7 +157,7 @@ and `&mut String` are not available.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The Luau types have one for each type of such a value, for a script to name, as in `basket: shop.Basket`. It has the names of the path, as in
-  `time_Duration` for `std::time::Duration`. In the file of another crate it is `std_time_Duration`. There is a `_` behind a name without a capital
+  `time_Duration` for `std::time::Duration`. In the file of another crate it is `std_time_Duration`. What Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`. There is a `_` behind a name without a capital
   letter, such as `held_number_` for `held::number`, behind one that ends in `Functions`, and behind one that another type has already.
 
 What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.

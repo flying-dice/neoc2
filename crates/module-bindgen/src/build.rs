@@ -144,13 +144,11 @@ fn attempted(calls: &[Attempt]) -> Vec<Attempted<'_>> {
 
 /// Goes on to the alternative, or keeps what rustc says if there is none.
 fn refuse(call: &mut Attempt, message: String) {
-    let next = call
-        .as_mut()
-        .ok()
-        .and_then(|call| Some((call.function, call.otherwise.take()?)));
-    *call = next.ok_or(message).map(|(function, best)| Alternatives {
-        function,
-        best,
-        otherwise: None,
-    });
+    if let Ok(call) = call
+        && let Some(otherwise) = call.otherwise.take()
+    {
+        call.best = otherwise;
+    } else {
+        *call = Err(message);
+    }
 }

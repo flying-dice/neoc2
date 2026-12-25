@@ -223,7 +223,7 @@
 - function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
-- function `signatures::not_yet::private_type`: not available: rustc refuses it: struct `Hidden` is private
+- function `signatures::not_yet::private_type`: not available: rustc refuses it: type `not_yet::Hidden` is private
 - module `signatures::not_yet::shared`: a table
 - function `signatures::not_yet::shared`: not available: a module or a type has the same path
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`

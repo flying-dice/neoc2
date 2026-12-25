@@ -143,16 +143,16 @@ fn check_names(tcx: TyCtxt<'_>, named: &[Option<DefPathHash>]) {
     let functions = functions.map(|item| item.owner_id.def_id);
     let functions = functions.filter(|&id| tcx.def_kind(id) == DefKind::Fn);
     for (id, named) in functions.zip(named) {
-        let mut names = Names {
+        let mut paths = ResolvedPaths {
             tcx,
             types: tcx.typeck(id),
             found: Vec::new(),
         };
-        names.visit_body(tcx.hir_body_owned_by(id));
+        paths.visit_body(tcx.hir_body_owned_by(id));
         // rustc has refused a function with errors already.
         if let Some(named) = named
-            && names.types.tainted_by_errors.is_none()
-            && !names.found.contains(named)
+            && paths.types.tainted_by_errors.is_none()
+            && !paths.found.contains(named)
         {
             let message = "its path leads to another item";
             tcx.dcx().span_err(tcx.def_span(id), message);
@@ -161,13 +161,13 @@ fn check_names(tcx: TyCtxt<'_>, named: &[Option<DefPathHash>]) {
 }
 
 /// Finds what the paths in a function lead to, also in its closures.
-struct Names<'tcx> {
+struct ResolvedPaths<'tcx> {
     tcx: TyCtxt<'tcx>,
     types: &'tcx TypeckResults<'tcx>,
     found: Vec<DefPathHash>,
 }
 
-impl<'tcx> Visitor<'tcx> for Names<'tcx> {
+impl<'tcx> Visitor<'tcx> for ResolvedPaths<'tcx> {
     type NestedFilter = OnlyBodies;
 
     fn maybe_tcx(&mut self) -> TyCtxt<'tcx> {
