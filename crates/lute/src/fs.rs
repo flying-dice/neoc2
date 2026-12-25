@@ -24,7 +24,7 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` empties the file, `x` makes a new one, and `a` writes to its end.
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    let options = options_for_mode(mode);
+    let options = write_options_for_mode(mode);
     let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, &options)
 }
@@ -34,14 +34,14 @@ pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
 pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let options = match mode.strip_suffix('+') {
         Some("r") => Some(OpenOptions::new().write(true).clone()),
-        Some(mode) => options_for_mode(mode),
+        Some(mode) => write_options_for_mode(mode),
         None => None,
     };
     let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     open(path, options.read(true))
 }
 
-fn options_for_mode(mode: &str) -> Option<OpenOptions> {
+fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
     let mut options = OpenOptions::new();
     match mode {
         "w" => options.write(true).create(true).truncate(true),
@@ -223,9 +223,10 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies what is in the file, as `cp` does it. A new file gets the permissions of the source, without those that the
-/// umask takes away, and does not run as its owner (set-user-ID) where the source does. A file that is there keeps its owner, its permissions and its other names. Lute differs: it gives any
-/// target all permissions of the source. A file copied onto itself stays as it is, whatever names it has.
+/// Copies what is in the file. A new file gets the permissions of the source, without the set-user-ID, set-group-ID and
+/// sticky bits and without what the umask takes away. A file that is there keeps its owner and its other names, but loses
+/// what its permissions give to others and the source does not. Lute differs: it gives any target all permissions of the
+/// source. A file copied onto itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
@@ -248,6 +249,8 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         options.mode(about_source.permissions().mode() & 0o777);
     }
+    #[cfg(not(unix))]
+    let is_new = !target.exists();
     let source_identity = Handle::from_file(source.try_clone()?)?;
     let mut target = match options.open(target) {
         Ok(target) => target,
@@ -260,9 +263,32 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     }
     // A pipe or a device cannot be emptied.
     if target.metadata()?.is_file() {
+        #[cfg(unix)]
+        hide_as(&about_source, &target)?;
         target.set_len(0)?;
     }
-    io::copy(&mut source, &mut target).map(|_| ())
+    io::copy(&mut source, &mut target)?;
+    // Without a mode, whether a file is read only is all that there is to take over.
+    #[cfg(not(unix))]
+    if is_new {
+        target.set_permissions(about_source.permissions())?;
+    }
+    Ok(())
+}
+
+/// Takes from others what they may do with the target and not with the source. Before the target is emptied, so that it
+/// keeps what is in it if this is not allowed.
+#[cfg(unix)]
+fn hide_as(about_source: &fs::Metadata, target: &File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    const OF_THE_OWNER: u32 = 0o700;
+    let mode = target.metadata()?.permissions().mode() & 0o7777;
+    let hidden = mode & (about_source.permissions().mode() | OF_THE_OWNER);
+    if hidden == mode {
+        return Ok(());
+    }
+    target.set_permissions(fs::Permissions::from_mode(hidden))
 }
 
 /// On Unix this does not wait at a pipe until someone writes to it, so that its type can be looked at.
