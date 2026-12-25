@@ -342,7 +342,6 @@ fn a_folder_lists_names_and_types_in_order() {
 }
 
 /// On Windows, whoever runs it must be allowed to make links.
-#[cfg(any(unix, windows))]
 #[test]
 fn removing_a_link_to_a_folder_keeps_the_folder() {
     let folder = TempDir::new().unwrap();
