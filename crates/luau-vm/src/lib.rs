@@ -25,7 +25,7 @@ mod watchdog;
 
 pub use coded::Coded;
 pub use limits::Limits;
-pub use require::{Files, Module};
+pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
-pub use typed::ErrorCode;
+pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};

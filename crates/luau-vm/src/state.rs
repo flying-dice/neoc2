@@ -84,10 +84,35 @@ impl<'call> State<'call> {
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
+        self.is_number(argument).then(|| self.number(argument))
+    }
+
+    #[inline]
+    pub(crate) fn argument_count(&self) -> c_int {
+        // SAFETY: the call is running, and has nothing but its arguments on the stack yet.
+        unsafe { lua_gettop(self.0) }
+    }
+
+    #[inline]
+    pub(crate) fn is_number(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TNUMBER
+    }
+
+    #[inline]
+    pub(crate) fn is_boolean(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TBOOLEAN
+    }
+
+    #[inline]
+    pub(crate) fn is_text(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TSTRING
+    }
+
+    #[inline]
+    fn luau_type(&self, argument: c_int) -> c_int {
         check_index(argument);
         // SAFETY: as in `number`.
-        let is_number = unsafe { lua_type(self.0, argument) } == LUA_TNUMBER;
-        is_number.then(|| self.number(argument))
+        unsafe { lua_type(self.0, argument) }
     }
 
     /// Nothing if it is something else.

@@ -1,20 +1,13 @@
 //! Prints the offered functions of a plan as Luau types, for Luau's checker and editors.
 
-use std::collections::BTreeMap;
-
-use crate::plan::{Answer, Binding, CodeSource, LuauType, Offer, Parameter, Plan, is_luau_name};
+use crate::{
+    plan::{Binding, CodeSource, LuauType, Parameter, Plan, is_luau_name},
+    systems::{Systems, restriction},
+    tree::{Entry, INDENTATION},
+};
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
-const INDENTATION: &str = "    ";
-
-/// What scripts find under a name: a function if there are bindings, and otherwise a table.
-#[derive(Default)]
-struct Place<'a> {
-    documentation: &'a str,
-    bindings: &'a [Binding],
-    inside: BTreeMap<&'a str, Place<'a>>,
-}
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -26,52 +19,28 @@ impl Plan {
         root.write_table(&mut text, "");
         text + "\n"
     }
-
-    /// The table of the crate.
-    fn root(&self) -> Place<'_> {
-        let mut root = Place::default();
-        for item in &self.items {
-            let Answer::Offered(offer) = &item.answer else {
-                continue;
-            };
-            let mut place = &mut root;
-            // The first name is the one of the crate.
-            for name in item.names().skip(1) {
-                place = place.inside.entry(name).or_default();
-            }
-            place.documentation = &item.documentation;
-            if let Offer::Function(bindings) = offer {
-                place.bindings = bindings;
-            }
-        }
-        root
-    }
 }
 
-impl Place<'_> {
-    fn has_functions(&self) -> bool {
-        !self.bindings.is_empty() || self.inside.values().any(Place::has_functions)
-    }
-
+impl Entry<'_> {
     fn write_table(&self, text: &mut String, indentation: &str) {
         *text += "{\n";
         let deeper = format!("{indentation}{INDENTATION}");
-        for (name, place) in &self.inside {
-            // A module or a type in which nothing is for scripts is no table in the bindings either.
-            if place.has_functions() {
-                place.write(text, &deeper, name);
-            }
+        for (name, entry) in self.offered() {
+            entry.write(text, &deeper, name, &self.table_on);
         }
         *text += &format!("{indentation}}}");
     }
 
-    fn write(&self, text: &mut String, indentation: &str, name: &str) {
-        write_documentation(text, indentation, self.documentation);
-        let errors = about_errors(self.bindings);
-        if !self.documentation.is_empty() && !errors.is_empty() {
-            *text += &format!("{indentation}---\n");
-        }
-        write_documentation(text, indentation, &errors);
+    fn write(&self, text: &mut String, indentation: &str, name: &str, all: &Systems) {
+        let signatures = self.signatures();
+        let paragraphs = [
+            self.documentation.trim_end().to_owned(),
+            self.about_errors(&signatures, all),
+            self.about_systems(&signatures, all),
+        ];
+        let paragraphs = paragraphs.into_iter().filter(|text| !text.is_empty());
+        let documentation = paragraphs.collect::<Vec<_>>().join("\n\n");
+        write_documentation(text, indentation, &documentation);
         *text += indentation;
         if is_luau_name(name) {
             *text += name;
@@ -79,18 +48,140 @@ impl Place<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        match self.bindings {
-            [] => self.write_table(text, indentation),
-            [only] => *text += &signature(only),
-            all => {
-                let all = all
-                    .iter()
-                    .map(|binding| format!("({})", signature(binding)));
-                *text += &all.collect::<Vec<_>>().join(" & ");
+        let mut signatures = signatures_on_any_system(&signatures);
+        // Luau takes no other type beside one without parentheses.
+        if signatures.len() > 1 || self.is_table() {
+            for signature in &mut signatures {
+                *signature = format!("({signature})");
             }
+        }
+        *text += &signatures.join(" & ");
+        if self.is_table() {
+            if !signatures.is_empty() {
+                *text += " & ";
+            }
+            self.write_table(text, indentation);
         }
         *text += ",\n";
     }
+
+    /// Luau's types are the same on all systems, so words say what only some of them have.
+    fn about_systems(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+        let whole =
+            restriction(&self.offered_on, all).map(|on| format!("Scripts only get it {on}."));
+        let differs = |systems: &Systems| !systems.is_empty() && *systems != self.offered_on;
+        let calls = signatures
+            .iter()
+            .filter(|(_, systems)| differs(systems))
+            .filter_map(|(binding, systems)| {
+                let on = restriction(systems, all)?;
+                Some(format!("`{}` is only there {on}.", signature(binding)))
+            });
+        let table = Some(&self.table_on).filter(|systems| differs(systems));
+        let table = table.and_then(|systems| restriction(systems, all));
+        let table = table.map(|on| format!("It is only a table {on}."));
+        let sentences = whole.into_iter().chain(calls).chain(table);
+        sentences.collect::<Vec<_>>().join("\n")
+    }
+
+    /// Luau's types have no word for errors. Each choice of types can have an error of its own, or none, and so can
+    /// each system.
+    fn about_errors(&self, signatures: &[(&Binding, Systems)], all: &Systems) -> String {
+        let bindings =
+            self.distinct(|one, other| has_same_types(one, other) && one.error == other.error);
+        let [(first, _), others @ ..] = &bindings[..] else {
+            return String::new();
+        };
+        if others.iter().all(|(other, _)| other.error == first.error) {
+            let error = first.error.as_ref().map(about_error);
+            return error.map_or(String::new(), |about| format!("If it fails, {about}"));
+        }
+        let failing = bindings.iter().filter_map(|(binding, systems)| {
+            let about = about_error(binding.error.as_ref()?);
+            let fails_wherever_it_is = signatures
+                .iter()
+                .any(|(other, on)| has_same_types(binding, other) && on == systems);
+            let on = restriction(systems, all).filter(|_| !fails_wherever_it_is);
+            let on = on.map_or(String::new(), |on| format!(" {on}"));
+            Some(format!("If `{}` fails{on}, {about}", signature(binding)))
+        });
+        failing.collect::<Vec<_>>().join("\n")
+    }
+
+    /// One binding for each signature that any system has, with all systems that have it.
+    fn signatures(&self) -> Vec<(&Binding, Systems)> {
+        self.distinct(has_same_types)
+    }
+
+    fn distinct(&self, is_same: impl Fn(&Binding, &Binding) -> bool) -> Vec<(&Binding, Systems)> {
+        let mut distinct: Vec<(&Binding, Systems)> = Vec::new();
+        for (systems, bindings) in &self.functions {
+            for binding in *bindings {
+                let mut before = distinct.iter_mut();
+                match before.find(|(other, _)| is_same(other, binding)) {
+                    Some((_, already)) => already.extend(systems.iter().cloned()),
+                    None => distinct.push((binding, (*systems).clone())),
+                }
+            }
+        }
+        distinct
+    }
+}
+
+/// For Luau, whatever the errors are and how the parameters are called.
+fn has_same_types(one: &Binding, other: &Binding) -> bool {
+    types_of(one).eq(types_of(other))
+}
+
+fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+    let all = binding.parameters.iter().map(|parameter| &parameter.of);
+    all.chain([&binding.result]).map(|of| &of.luau)
+}
+
+/// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
+/// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    let kind = |parameter: &Parameter| match parameter.of.luau {
+        LuauType::U64 | LuauType::I64 => LuauType::Number,
+        other => other,
+    };
+    let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
+    let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+    for (binding, _) in signatures {
+        let kinds = kinds(binding);
+        match calls.iter_mut().find(|(others, _)| *others == kinds) {
+            Some((_, bindings)) => bindings.push(binding),
+            None => calls.push((kinds, vec![binding])),
+        }
+    }
+    let calls = calls.into_iter().map(|(kinds, bindings)| {
+        let mut merged = bindings[0].clone();
+        for (place, parameter) in merged.parameters.iter_mut().enumerate() {
+            let of = parameter.of.luau;
+            if bindings
+                .iter()
+                .any(|one| one.parameters[place].of.luau != of)
+            {
+                parameter.of.luau = kinds[place];
+            }
+        }
+        let mut results = Vec::new();
+        for binding in bindings {
+            let result = match binding.result.luau {
+                // The only word for nothing beside another type.
+                LuauType::Nothing => "nil",
+                other => name_of(other),
+            };
+            if !results.contains(&result) {
+                results.push(result);
+            }
+        }
+        match &results[..] {
+            [_] => signature(&merged),
+            _ => format!("{} -> ({})", parameters(&merged), results.join(" | ")),
+        }
+    });
+    calls.collect()
 }
 
 /// Luau ends a comment at a carriage return or a zero too, and what follows would be source.
@@ -106,22 +197,6 @@ fn write_documentation(text: &mut String, indentation: &str, documentation: &str
     }
 }
 
-/// Luau's types have no word for errors. Each choice of types can have an error of its own, or none.
-fn about_errors(bindings: &[Binding]) -> String {
-    let [first, others @ ..] = bindings else {
-        return String::new();
-    };
-    if others.iter().all(|other| other.error == first.error) {
-        let error = first.error.as_ref().map(about_error);
-        return error.map_or(String::new(), |about| format!("If it fails, {about}"));
-    }
-    let failing = bindings.iter().filter_map(|binding| {
-        let about = about_error(binding.error.as_ref()?);
-        Some(format!("If `{}` fails, {about}\n", signature(binding)))
-    });
-    failing.collect()
-}
-
 fn about_error(error: &CodeSource) -> String {
     match error {
         CodeSource::Fixed(code) => format!("the `code` of the error is `{code}`."),
@@ -132,9 +207,16 @@ fn about_error(error: &CodeSource) -> String {
 }
 
 fn signature(binding: &Binding) -> String {
+    format!(
+        "{} -> {}",
+        parameters(binding),
+        name_of(binding.result.luau)
+    )
+}
+
+fn parameters(binding: &Binding) -> String {
     let parameters = binding.parameters.iter().map(parameter);
-    let parameters = parameters.collect::<Vec<_>>().join(", ");
-    format!("({parameters}) -> {}", name_of(binding.result.luau))
+    format!("({})", parameters.collect::<Vec<_>>().join(", "))
 }
 
 fn parameter(parameter: &Parameter) -> String {
@@ -142,9 +224,12 @@ fn parameter(parameter: &Parameter) -> String {
     let of = match parameter.of.luau {
         // `luau-vm` takes whole numbers here too.
         LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-        LuauType::Number | LuauType::Boolean | LuauType::Text => of.to_owned(),
-        // `luau-vm` only gives these, and takes no argument of such a type.
-        LuauType::Nothing | LuauType::Texts => of.to_owned(),
+        // `luau-vm` only gives the last two, and takes no argument of such a type.
+        LuauType::Number
+        | LuauType::Boolean
+        | LuauType::Text
+        | LuauType::Nothing
+        | LuauType::Texts => of.to_owned(),
     };
     match &parameter.name {
         Some(name) if is_luau_name(name) => format!("{name}: {of}"),

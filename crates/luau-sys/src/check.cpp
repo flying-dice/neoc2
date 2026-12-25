@@ -41,6 +41,7 @@ static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
+static_assert(LUA_TBOOLEAN == 1);
 static_assert(LUA_TNUMBER == 3);
 static_assert(LUA_TSTRING == 5);
 static_assert(LUA_TFUNCTION == 7);
