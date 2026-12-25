@@ -201,7 +201,8 @@ pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     copy_file(source, target).map_err(failed_between("Error creating copy of", source, target))
 }
 
-/// Everything is asked of the open files, so it does not matter if the paths lead to others in between.
+/// Everything is asked of the open files, so it does not matter if the paths lead to others in between. Only a target
+/// that does not open is found by its path again.
 #[cfg(unix)]
 fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -237,7 +238,7 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     if !about_target.is_file() {
         return io::copy(&mut source, &mut target).map(drop);
     }
-    // Until all is copied, only who may open both files can open the target.
+    // Until all is copied, the target has only the permissions that both files have.
     let mode_of_both = about_target.permissions().mode() & mode;
     target.set_permissions(fs::Permissions::from_mode(mode_of_both))?;
     target.set_len(0)?;
@@ -250,9 +251,11 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
     if !fs::metadata(source)?.is_file() {
         return Err(not_regular());
     }
-    // An error if there is no target yet.
-    if same_file::is_same_file(source, target).unwrap_or(false) {
-        return Ok(());
+    match same_file::is_same_file(source, target) {
+        Ok(true) => return Ok(()),
+        // There is no target yet.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        result => drop(result?),
     }
     fs::copy(source, target).map(drop)
 }
