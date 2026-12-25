@@ -249,7 +249,8 @@ fn a_new_copy_gets_the_permissions_of_the_source() {
     assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
 }
 
-/// The old one stays for whoever has it open, or another name for it.
+/// The old one stays for whoever has it open, or another name for it. Windows can refuse this while it is open.
+#[cfg(unix)]
 #[test]
 fn a_copy_takes_the_place_of_a_file() {
     let folder = TempDir::new().unwrap();

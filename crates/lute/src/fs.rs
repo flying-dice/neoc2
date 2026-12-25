@@ -198,11 +198,20 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 
 /// Copies the file: a new one takes the place of the target in one step, when all is in it. So whoever has the old one
 /// open, or another name for it, keeps that one. The new file belongs to whoever runs this, and has the permissions of
-/// the source, except the set-user-ID, set-group-ID and sticky bits, what the umask takes away, and what would let
-/// people read it who cannot read the source. Lute differs, which writes into a target that is there.
+/// the source, except the set-user-ID, set-group-ID and sticky bits, and what the umask takes away. If its folder gives
+/// it another group than the source has, the group and all others may only do what both of them could. Lute differs,
+/// which writes into a target that is there.
 ///
 /// A target that may not be written is an error. A link stays, and the file that it leads to is replaced or made. What is
 /// no regular file, such as a pipe, is written to. A file copied onto itself stays as it is, whatever names it has.
+///
+/// # Limits
+/// - This is not safe from other programs that may change the folder of the target and do so at the same time. Links, the
+///   target and the new file are found by their paths, as Rust's library has no other way. So a link can lead elsewhere
+///   in between, or a file that has just come to be there is replaced.
+/// - Access control lists, which are all that Windows has, are not taken over, because Rust's library does not know them.
+///   The new file has the one that its folder gives it. So copy a private file into a folder that is private as well.
+/// - Windows can refuse to replace a file that is open, which is an error.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
     let (source, target) = (path_of(source)?, path_of(target)?);
     copy_file(source, target).map_err(failed_between("Error copying file", source, "to", target))
