@@ -66,7 +66,10 @@ impl Lock {
             {
                 let package = Package::read(table)?;
                 if let Some(other) = packages.insert(package.release.release_line(), package) {
-                    return Err(format!("`{}` is there twice", other.release));
+                    return Err(format!(
+                        "it has two compatible versions of a package, and one of them is `{}`",
+                        other.release
+                    ));
                 }
             }
         }

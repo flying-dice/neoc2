@@ -22,10 +22,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// For a project that has none yet.
-    pub fn new(project_name: &str) -> Self {
-        let name = if names::is_valid(project_name) {
-            project_name
+    /// For a project or a package without one. `folder` can become its name.
+    pub fn new(folder: &str) -> Self {
+        let name = if names::is_valid(folder) {
+            folder
         } else {
             "app"
         };
@@ -107,7 +107,12 @@ fn table_of<'a>(value: &'a Value, name: &str) -> Result<&'a Table, Error> {
 
 fn parse_dependencies(value: &Value) -> Result<Dependencies, Error> {
     let mut dependencies = Dependencies::new();
-    for (name, dependency) in &table_of(value, "dependencies")?.fields {
+    for luau_data::Field {
+        name,
+        value: dependency,
+        ..
+    } in &table_of(value, "dependencies")?.fields
+    {
         let release = parse_release(table_of(dependency, name)?);
         let release = release.map_err(|error| format!("`{name}`: {error}"))?;
         names::add(&mut dependencies, name, release)?;
@@ -132,7 +137,7 @@ fn parse_release(dependency: &Table) -> Result<Release, Error> {
     })
 }
 
-/// Loom takes the address in every form that GitHub does.
+/// As people copy it from a browser or for `git clone`: with or without `.git` or a `/` at the end.
 fn parse_source(source: &str) -> Result<Repository, Error> {
     let start = source.get(..GITHUB.len());
     if !start.is_some_and(|start| start.eq_ignore_ascii_case(GITHUB)) {

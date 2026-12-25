@@ -384,18 +384,24 @@ fn settings_do_not_contain(world: &mut World, package: String, unexpected: Strin
     file_does_not_contain(world, settings_of(&package), unexpected);
 }
 
-#[then(regex = "^`@([^`]+)` is a file with \"(.+)\"$")]
+#[then(regex = "^`@([^`]+)` has the entry \"(.+)\"$")]
 fn alias_is(world: &mut World, alias: String, content: String) {
     assert!(world.output().status.success(), "{world:?}");
     let file = world.follow("", &alias).join("init.luau");
     assert_eq!(fs::read_to_string(file).unwrap(), content);
 }
 
-#[then(regex = "^in `(.+)`, `@(.+)` is a file with \"(.+)\"$")]
+#[then(regex = "^in `(.+)`, `@(.+)` has the entry \"(.+)\"$")]
 fn alias_in_package_is(world: &mut World, package: String, alias: String, content: String) {
     assert!(world.output().status.success(), "{world:?}");
     let file = world.follow(&folder_of(&package), &alias);
     assert_eq!(fs::read_to_string(file.join("init.luau")).unwrap(), content);
+}
+
+#[then(regex = "^in `(.+)` there is no `@(.+)`$")]
+fn alias_in_package_is_missing(world: &mut World, package: String, alias: String) {
+    let settings = world.read(&format!("{}/.luaurc", folder_of(&package)));
+    assert!(!settings.contains(&format!("\"{alias}\"")), "{settings}");
 }
 
 #[then(regex = "^`@(.+)` has the native module for my system next to it, and no other$")]

@@ -66,11 +66,6 @@ impl Project {
         name.and_then(|name| name.to_str()).unwrap_or_default()
     }
 
-    pub fn has_file(&self, name: &str) -> Result<bool, Error> {
-        let path = self.path(name);
-        has_file(&path).map_err(|error| in_file(&path, &error))
-    }
-
     /// `None` if there is no such file.
     pub fn read(&self, name: &str) -> Result<Option<String>, Error> {
         let path = self.path(name);

@@ -34,8 +34,11 @@ as in `--allow=read,network`. neoc has no functions for these yet, so for now `-
 
 ## Publish a package
 
-A package is a public repository on GitHub with an `init.luau`. For a new version, push a tag such as `v1.2.0` and make a release of it. If the package
-uses others, commit the `loom.config.luau` that `neoc install` has written. In `init.luau`, `@self/file` is a file next to it.
+A package is a public repository on GitHub with an `init.luau`, at the top or in `src`. Without one, scripts load its files one by one. For a new version,
+push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
+
+If the package uses others, commit the `loom.config.luau` that `neoc install` has written. The `name` in it is the one that `require` gets in new
+projects. Without that file, it is the name of the repository.
 
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To keep new users from a bad
 version, mark another one as the latest. Projects that have it already keep it until they name another. Never change a release: a project that has locked it gets an error the next time it downloads it. If you
@@ -47,7 +50,7 @@ it as a package from another project.
 
 GitHub leaves some files out of a release, and neoc does not notice: those of submodules, and what `.gitattributes` excludes. Of files in
 Git LFS it has only the pointers, unless you turn on "Include Git LFS objects in archives" for the repository. With `export-subst`
-in `.gitattributes`, files can change after the release, which every project then refuses.
+in `.gitattributes`, files can change after the release, which every project that has locked it then refuses.
 
 A package can also bring native modules, which scripts cannot load yet. [What a release needs for that](../decisions/2026-12-25-lock-packages-and-name-them-in-luaurc.md)
 is in the decision.

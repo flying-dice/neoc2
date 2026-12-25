@@ -28,7 +28,7 @@ pub enum Kind {
 
 pub struct Table {
     /// In the order of the file.
-    pub fields: Vec<(String, Value)>,
+    pub fields: Vec<Field>,
     /// What has no name.
     pub items: Vec<Value>,
     /// Where its `}` is.
@@ -37,12 +37,19 @@ pub struct Table {
     last_entry: Option<(usize, bool)>,
 }
 
+pub struct Field {
+    pub name: String,
+    pub value: Value,
+    /// From its name to the comma behind it, if there is one.
+    place: Range<usize>,
+}
+
 impl Table {
     pub fn get(&self, name: &str) -> Option<&Value> {
         let mut fields = self.fields.iter();
         fields
-            .find(|(other, _)| other == name)
-            .map(|(_, value)| value)
+            .find(|field| field.name == name)
+            .map(|field| &field.value)
     }
 }
 
@@ -74,32 +81,34 @@ pub fn parse(file: &str) -> Result<Table, Error> {
 
 /// Puts an entry such as `pears = 1` at the end of a table, laid out as the others there.
 pub fn insert(file: &str, table: &Table, entry: &str) -> String {
-    let line_start = file[..table.end].rfind('\n').map_or(0, |at| at + 1);
-    let indent = &file[line_start..table.end];
-    let ends_on_own_line = line_start > 0 && indent.trim().is_empty();
-    let (before, rest) = match table.last_entry {
-        Some((end, has_comma)) => {
-            let comma = if has_comma { "" } else { "," };
-            (format!("{}{comma}", &file[..end]), end)
+    let (file, end) = match table.last_entry {
+        Some((last, false)) => {
+            let with_comma = format!("{},{}", &file[..last], &file[last..]);
+            (with_comma, table.end + 1)
         }
-        None => (String::new(), 0),
+        _ => (file.to_owned(), table.end),
     };
-    if ends_on_own_line {
-        return format!(
-            "{before}{}{indent}\t{entry},\n{}",
-            &file[rest..line_start],
-            &file[line_start..]
-        );
+    let (before, after) = file.split_at(end);
+    let last_line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let indent = &last_line[..last_line.len() - last_line.trim_start().len()];
+    if last_line == indent {
+        format!("{before}\t{entry},\n{indent}{after}")
+    } else if table.last_entry.is_some() {
+        format!("{} {entry} {after}", before.trim_end())
+    } else {
+        // An empty table on one line gets lines of its own.
+        format!("{}\n{indent}\t{entry},\n{indent}{after}", before.trim_end())
     }
-    let inside = file[rest..table.end].trim_end();
-    let end = &file[table.end..];
-    if table.last_entry.is_some() {
-        return format!("{before}{inside} {entry} {end}");
+}
+
+/// Takes a field out of its table, with its line if nothing else is on that.
+pub fn remove(file: &str, field: &Field) -> String {
+    let (before, after) = (&file[..field.place.start], &file[field.place.end..]);
+    let line_start = before.trim_end_matches([' ', '\t']);
+    match after.trim_start_matches([' ', '\t']).strip_prefix('\n') {
+        Some(next_line) if line_start.ends_with('\n') => format!("{line_start}{next_line}"),
+        _ => format!("{before}{}", after.trim_start_matches(' ')),
     }
-    // An empty table on one line gets lines of its own.
-    let line = &file[line_start..];
-    let indent = &line[..line.len() - line.trim_start().len()];
-    format!("{inside}\n{indent}\t{entry},\n{indent}{end}")
 }
 
 pub fn replace(file: &str, place: &Range<usize>, value: &str) -> String {
@@ -280,20 +289,27 @@ impl<'a> Reader<'a> {
             if table.last_entry.is_some_and(|(_, has_comma)| !has_comma) {
                 return Err(self.not_data());
             }
-            match self.name()? {
-                Some(name) if table.get(&name).is_some() => {
-                    return Err(format!("`{name}` is there twice"));
-                }
-                Some(name) => {
-                    let value = self.value(depth)?;
-                    table.fields.push((name, value));
-                }
-                None => table.items.push(self.value(depth)?),
+            let start = self.at;
+            let name = self.name()?;
+            if let Some(name) = &name
+                && table.get(name).is_some()
+            {
+                return Err(format!("`{name}` is there twice"));
             }
+            let value = self.value(depth)?;
             let end = self.at;
             self.skip_space()?;
             let has_comma = self.take(",") || self.take(";");
-            table.last_entry = Some((if has_comma { self.at } else { end }, has_comma));
+            let end = if has_comma { self.at } else { end };
+            table.last_entry = Some((end, has_comma));
+            match name {
+                Some(name) => table.fields.push(Field {
+                    name,
+                    value,
+                    place: start..end,
+                }),
+                None => table.items.push(value),
+            }
         }
     }
 
@@ -367,6 +383,21 @@ return { -- ü
         assert!(error("return {").contains("the end of the line"));
         assert!(error("").contains("the end of the line"));
         assert!(error(&format!("return {}", "{".repeat(100_000))).contains("too many tables"));
+    }
+
+    #[test]
+    fn a_field_goes_with_its_line() {
+        for (before, after) in [
+            ("return { a = 1, b = 2 }", "return { b = 2 }"),
+            ("return { b = 2, a = 1 }", "return { b = 2, }"),
+            ("return {\n\ta = 1,\n\tb = 2,\n}", "return {\n\tb = 2,\n}"),
+            ("return {\n\ta = 1, -- one\n}", "return {\n\t-- one\n}"),
+        ] {
+            let table = parse(before).unwrap();
+            let field = table.fields.iter().find(|field| field.name == "a");
+            assert_eq!(remove(before, field.unwrap()), after);
+            parse(after).unwrap();
+        }
     }
 
     #[test]

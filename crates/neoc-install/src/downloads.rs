@@ -45,7 +45,7 @@ impl Downloads {
 
     /// Finds out about a release that nobody has locked yet.
     pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let files = self.files(release)?;
+        let files = self.get_files(release)?;
         check_package(release, &files)?;
         let manifest = manifest_of(release, &files)?;
         let checksum = files.checksum();
@@ -65,11 +65,12 @@ impl Downloads {
 
     /// What the package calls itself.
     pub fn name(&mut self, release: &Release) -> Result<Option<String>, Error> {
-        let files = self.files(release)?;
+        let files = self.get_files(release)?;
         Ok(manifest_of(release, &files)?.name)
     }
 
-    fn files(&mut self, release: &Release) -> Result<Files, Error> {
+    /// Downloads them, unless that was done before.
+    fn get_files(&mut self, release: &Release) -> Result<Files, Error> {
         let unpack = |archive: &mut dyn Read| {
             Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))
         };
@@ -107,7 +108,7 @@ impl Downloads {
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<(), Error> {
         let release = &package.release;
         let library = self.library(package)?;
-        let files = self.files(release)?;
+        let files = self.get_files(release)?;
         self.archives.remove(release);
         verify_checksum(&files.checksum(), &package.checksum, &release.to_string())?;
         let manifest = manifest_of(release, &files)?;
@@ -209,8 +210,18 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 /// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
 /// would hide the ones that neoc writes for the package. A broken file stays, and Luau says so when it needs it.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
-    for (path, text) in files.named(aliases::FILE) {
-        if let Ok(text) = aliases::replace(text, FROM_PROJECT, &Aliases::new()) {
+    let json = files.named(aliases::FILE);
+    let json =
+        json.map(|(path, text)| (path, aliases::replace(text, FROM_PROJECT, &Aliases::new())));
+    let luau = files.named(aliases::LUAU_FILE);
+    let luau = luau.map(|(path, text)| {
+        (
+            path,
+            aliases::replace_in_luau(text, FROM_PROJECT, &Aliases::new()),
+        )
+    });
+    for (path, changed) in json.chain(luau) {
+        if let Ok(text) = changed {
             fs::write(folder.join(path), text)?;
         }
     }

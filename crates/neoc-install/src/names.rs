@@ -36,7 +36,8 @@ fn is_device(name: &str) -> bool {
             .any(|port| stem.strip_prefix(port).is_some_and(has_number))
 }
 
-/// Adds a name, which nobody has checked yet. It can be [taken](is_taken): then it stays what it is, and the package has none.
+/// Reads a name that somebody has chosen. It can be [taken](is_taken), because packages for Lute do that. Then the package gets
+/// no alias, and `@lute` stays the one of neoc.
 pub fn add(dependencies: &mut Dependencies, name: &str, release: Release) -> Result<(), Error> {
     if !is_valid(name) {
         return Err(cannot_be(name));
@@ -57,7 +58,8 @@ fn cannot_be(name: &str) -> Error {
     format!("`{name}` cannot be the name of a package: use letters, digits, `-`, `_` and `.`")
 }
 
-pub fn check(name: &str) -> Result<(), Error> {
+/// For a name that neoc chooses, which must become an alias.
+pub fn check_free(name: &str) -> Result<(), Error> {
     if !is_valid(name) {
         return Err(cannot_be(name));
     }
@@ -83,7 +85,7 @@ mod tests {
         assert!(add("lute").unwrap_err().contains("twice"));
         assert!(add("my pears").unwrap_err().contains("cannot be the name"));
         assert!(
-            check("std")
+            check_free("std")
                 .unwrap_err()
                 .contains("neoc has an `@std` itself")
         );

@@ -53,7 +53,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
             .is_ok_and(|installed| installed.is_empty())
     };
     let is_empty = lock_fits && manifest.dependencies.is_empty() && has_none();
-    if is_empty && project_aliases(&project, &before, &old_lock)? == before.aliases {
+    if is_empty && project_aliases(&project, &before.settings, &old_lock)? == before.settings.text {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let lock = if lock_fits {
@@ -108,8 +108,39 @@ fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&
 struct UserFiles {
     manifest: Option<String>,
     lock: Option<String>,
-    aliases: Option<String>,
-    has_luau_settings: bool,
+    settings: Settings,
+}
+
+/// The file with the aliases of the project, or the one to get them.
+#[derive(PartialEq)]
+struct Settings {
+    file: &'static str,
+    text: Option<String>,
+}
+
+impl Settings {
+    fn read(project: &Project) -> Result<Self, Error> {
+        let text = project.read(aliases::FILE)?;
+        let luau_text = project.read(aliases::LUAU_FILE)?;
+        if text.is_some() && luau_text.is_some() {
+            return Err(format!(
+                "{}: there is a {} too, and Luau does not take both",
+                project.path(aliases::LUAU_FILE).display(),
+                aliases::FILE
+            ));
+        }
+        Ok(if luau_text.is_some() {
+            Self {
+                file: aliases::LUAU_FILE,
+                text: luau_text,
+            }
+        } else {
+            Self {
+                file: aliases::FILE,
+                text,
+            }
+        })
+    }
 }
 
 impl UserFiles {
@@ -117,8 +148,7 @@ impl UserFiles {
         Ok(Self {
             manifest: project.read(manifest::FILE)?,
             lock: project.read(lock::FILE)?,
-            aliases: project.read(aliases::FILE)?,
-            has_luau_settings: project.has_file(aliases::LUAU_FILE)?,
+            settings: Settings::read(project)?,
         })
     }
 
@@ -167,10 +197,10 @@ fn known_name(
     repository: &Repository,
     dependencies: &Dependencies,
 ) -> Result<Option<String>, Error> {
-    let of_it = |(_, release): &(&String, &Release)| release.repository == *repository;
+    let is_from_repository = |(_, release): &(&String, &Release)| release.repository == *repository;
     let known: Vec<_> = dependencies
         .iter()
-        .filter(of_it)
+        .filter(is_from_repository)
         .map(|(name, _)| name.as_str())
         .collect();
     match known.as_slice() {
@@ -193,9 +223,9 @@ fn new_name(
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
     let own_name = downloads.name(release)?;
-    let own_name = own_name.filter(|name| names::check(name).is_ok());
+    let own_name = own_name.filter(|name| names::check_free(name).is_ok());
     let name = own_name.unwrap_or_else(|| release.repository.name().to_owned());
-    names::check(&name)?;
+    names::check_free(&name)?;
     if let Some((_, other)) = dependencies
         .iter()
         .find(|(other, _)| other.eq_ignore_ascii_case(&name))
@@ -254,8 +284,8 @@ fn prepare_files(
     prepared: &mut Prepared,
 ) -> Result<(), Error> {
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(aliases) = project_aliases(project, before, lock)? {
-        prepared.add_file(Path::new(aliases::FILE), &aliases)?;
+    if let Some(settings) = project_aliases(project, &before.settings, lock)? {
+        prepared.add_file(Path::new(before.settings.file), &settings)?;
     }
     Ok(())
 }
@@ -315,27 +345,26 @@ fn installed_line(package: &Package) -> String {
     format!("installed {}{kind}", package.release)
 }
 
-/// `None` if the project has no such file and needs none. Luau does not take an empty one.
+/// The settings with the aliases for all packages. `None` if the project has none and needs none: Luau does not take an
+/// empty file.
 fn project_aliases(
     project: &Project,
-    before: &UserFiles,
+    settings: &Settings,
     lock: &Lock,
 ) -> Result<Option<String>, Error> {
-    let text = before.aliases.as_deref();
+    let text = settings.text.as_deref();
     if text.is_none() && lock.dependencies.is_empty() {
         return Ok(None);
     }
-    if before.has_luau_settings {
-        return Err(format!(
-            "{}: neoc adds the names of packages to a {} only, and Luau does not take both. Move the settings there",
-            project.path(aliases::LUAU_FILE).display(),
-            aliases::FILE
-        ));
-    }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
-    aliases::replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
+    let replace = if settings.file == aliases::LUAU_FILE {
+        aliases::replace_in_luau
+    } else {
+        aliases::replace
+    };
+    replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
-        .map_err(|error| in_file(&project.path(aliases::FILE), &error))
+        .map_err(|error| in_file(&project.path(settings.file), &error))
 }
 
 fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {

@@ -53,7 +53,8 @@ owner wants for every open design.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Every alias of a project that leads into `neoc_packages` belongs to neoc, which removes it if no package has that name.
-- A project with a `.config.luau` must move its settings to a `.luaurc`, because Luau does not take both, and neoc does not change a program.
+- If the project's settings are in a `.config.luau`, the aliases go there, as in the old neoc. One that computes something is refused, because neoc does
+  not run it.
 - `neoc` and `neoc-install` must be shipped together.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.
 - Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which a script cannot load one yet.
