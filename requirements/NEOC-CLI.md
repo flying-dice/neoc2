@@ -27,8 +27,8 @@ such as `thread.park`, with a reason of its own.
 [Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, and a script loads one with `require("@pears")`.
 [How to publish one](../docs/publish-a-package.md).
 
-For files, the network, other programs and environment variables, a script needs a [permission](features/017-decide-what-a-script-may-reach.feature),
-as in `--allow=read,network`.
+A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each module of `@lute` and `@rust/std`, as in
+`--allow @lute/process,@rust/std/fs`. Those that reach nothing outside of the script need none.
 
 ## Next
 

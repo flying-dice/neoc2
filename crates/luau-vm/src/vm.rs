@@ -301,8 +301,8 @@ impl Vm {
     /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
     /// some functions itself.
     ///
-    /// The permissions are for the functions in `modules`, and stay the same for the life of the VM. Loading a Luau
-    /// file needs none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every
+    /// The permissions are for `modules`, and for the files that [`Files::module_to_allow`] names. Loading any other
+    /// Luau file needs none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every
     /// script.
     ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
@@ -311,7 +311,7 @@ impl Vm {
         &mut self,
         files: impl Files + 'static,
         modules: &'static [Module],
-        permissions: Permissions,
+        permissions: impl Permissions + 'static,
     ) -> Result<(), Error> {
         if !self.navigator.is_null() {
             return Err("`add_require` was called before, and works once for each VM".into());
@@ -319,7 +319,7 @@ impl Vm {
         self.navigator = Box::into_raw(Box::new(Navigator::new(
             Box::new(files),
             modules,
-            permissions,
+            Rc::new(permissions),
         )));
         let navigator = self.navigator;
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.

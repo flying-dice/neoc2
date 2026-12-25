@@ -32,6 +32,8 @@ another thread, and gives the script its functions.
 - **The end of a script stops all of its workers**, whatever they are doing, and waits for them, 5 seconds at most for all together. Only one that blocks in
   Rust takes longer. Nobody takes its results any more, but it stays a worker until its thread has ended: `Vm::count_workers` counts it, and
   `Vm::wait_for_workers` waits for it.
+- **In `neoc`, workers have the permissions of their script**, and share the answers that people give at the terminal. While neoc asks there, all other
+  threads wait before they print, so that none can write over the question.
 - **A worker that nothing can call any more ends** when it has nothing left to do, once Luau has collected everything that could. So work that must be
   finished needs a call that the script waits for.
 - **An error that ends a worker which has started ends the script**, such as that of a limit, also if another worker has started it. It stops the script in the same way as a script stops its workers, so catching errors or never waiting does not help. All of them share one record for this. If a worker cannot start, that is only an error of `vm.create`, which the script can catch.

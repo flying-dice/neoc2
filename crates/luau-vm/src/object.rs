@@ -315,30 +315,15 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
     }
 }
 
-/// Lets scripts write `value:name()` for the functions of the table on top of the stack, until [`forget_methods`].
-/// Raises no error.
-///
-/// # Safety
-/// `l` must be running a protected call, with room for a few values and a table on top. [`prepare_methods`] must have
-/// been called for the type, and not `forget_methods` since then.
-pub(crate) unsafe fn publish_methods(l: *mut lua_State, of: ObjectType) {
-    // SAFETY: as above. The metatable is there and has room for both of its fields, whose names Luau keeps, so
-    // nothing here needs memory.
-    unsafe {
-        push_metatable(l, of);
-        lua_pushvalue(l, -2);
-        set_index(l);
-        lua_settop(l, -2);
-    }
-}
-
-/// Does all of [`publish_methods`] that can run out of memory, and notes the type for [`forget_methods`].
+/// Pushes the metatable of the type, for [`set_methods`], and notes it for [`forget_methods`]. All that can run out of
+/// memory is done here, so that `set_methods` needs none.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
-pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
+pub(crate) unsafe fn push_prepared_metatable(l: *mut lua_State, of: ObjectType) {
     // SAFETY: as above.
     unsafe {
+        push_metatable(l, of);
         if lua_rawgetptagged(
             l,
             LUA_REGISTRYINDEX,
@@ -356,9 +341,16 @@ pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
                 tags::light::METHODS_KEY,
             );
         }
-        push_metatable(l, of);
-        lua_rawseti(l, -2, lua_objlen(l, -2) + 1);
-        lua_settop(l, -2);
+        // The metatable is also a key, so that the list has it once.
+        lua_pushvalue(l, -2);
+        if lua_rawget(l, -2) == LUA_TNIL {
+            lua_pushvalue(l, -3);
+            lua_rawseti(l, -3, lua_objlen(l, -3) + 1);
+            lua_pushvalue(l, -3);
+            lua_pushboolean(l, 1);
+            lua_rawset(l, -4);
+        }
+        lua_settop(l, -3);
     }
 }
 
@@ -367,7 +359,7 @@ pub(crate) unsafe fn prepare_methods(l: *mut lua_State, of: ObjectType) {
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
 pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
-    // SAFETY: as above. Only `prepare_methods` uses the key, for a list of metatables.
+    // SAFETY: as above. Only `push_prepared_metatable` uses the key, for a list of metatables.
     unsafe {
         if lua_rawgetptagged(
             l,
@@ -379,7 +371,7 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
             for place in 1..=lua_objlen(l, -1) {
                 lua_rawgeti(l, -1, place);
                 lua_pushnil(l);
-                set_index(l);
+                set_methods(l);
                 lua_settop(l, -2);
             }
             lua_pushnil(l);
@@ -394,12 +386,13 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
     }
 }
 
-/// Takes a value off the stack, and gives it to the metatable of a type below it.
+/// Takes a table off the stack, and lets scripts write `value:name()` for its functions, until [`forget_methods`]. With
+/// `nil` there are no methods. Raises no error, because the metatable has room for the field, whose name Luau keeps.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a value. On its stack must be a metatable from
-/// [`push_metatable`], and the value on top of it.
-unsafe fn set_index(l: *mut lua_State) {
+/// [`push_prepared_metatable`], and the table or `nil` on top of it.
+pub(crate) unsafe fn set_methods(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         lua_setreadonly(l, -2, 0);

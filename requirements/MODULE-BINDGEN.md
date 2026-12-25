@@ -68,10 +68,10 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts. This gives every script of the VM
 every function, so it is for scripts that you trust:
 
-    vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
+    vm.add_require(files, &[bindings::MODULE], luau_vm::Everything)?;
 
-For scripts that are not to get every function, the package says instead [what each one
-needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+For scripts that are not to get every module, the package passes a value of its own instead of `Everything`. Its type implements the
+trait `luau_vm::Permissions`, which says which modules they get. [Why it is by module](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not

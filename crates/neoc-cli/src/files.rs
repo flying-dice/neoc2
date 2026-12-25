@@ -5,6 +5,8 @@ use std::{
 
 use luau_vm::Files;
 
+use crate::sources::Sources;
+
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
@@ -12,12 +14,15 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
+    /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
+    sources: Option<Sources>,
 }
 
 impl FilesAndLibrary {
-    pub fn new() -> Self {
+    pub fn new(sources: Option<Sources>) -> Self {
         Self {
             current_directory: env::current_dir().unwrap_or_default(),
+            sources,
         }
     }
 
@@ -178,11 +183,21 @@ impl Files for FilesAndLibrary {
         }
     }
 
+    fn note_source(&self, name: &Path, source: &[u8]) {
+        if let Some(sources) = &self.sources {
+            sources.add(name, source);
+        }
+    }
+
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
         let folder = PathBuf::from(format!("@{name}"));
         // As in Lute, a script needs its own copy of the batteries.
         let is_offered = name != "batteries" || has_library_prefix(from);
         (is_offered && self.is_directory(&folder)).then_some(folder)
+    }
+
+    fn module_to_allow(&self, file: &Path) -> Option<String> {
+        module_of_lute(file.to_str()?)
     }
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
@@ -195,8 +210,21 @@ impl Files for FilesAndLibrary {
     }
 }
 
+/// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
+/// because they reach the system only through these.
+pub fn modules_of_lute() -> Vec<String> {
+    let files = LIBRARY.iter();
+    files.filter_map(|(file, _)| module_of_lute(file)).collect()
+}
+
+fn module_of_lute(file: &str) -> Option<String> {
+    let name = file.strip_suffix(".luau")?;
+    let name = name.strip_suffix("/init").unwrap_or(name);
+    name.starts_with("@lute/").then(|| name.to_owned())
+}
+
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
-fn home_folder() -> Option<PathBuf> {
+pub fn home_folder() -> Option<PathBuf> {
     env::home_dir().filter(|home| home.is_absolute())
 }
 

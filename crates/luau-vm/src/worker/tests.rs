@@ -15,7 +15,7 @@ use std::{
 
 use super::scope::Scope;
 use crate::{
-    Coded, Error, Files, Module, Permissions, Vm, WorkerLimits, limits::Limits, task_functions,
+    Coded, Error, Everything, Files, Module, Vm, WorkerLimits, limits::Limits, task_functions,
     tests::ALLOCATIONS_LEFT, worker_functions,
 };
 
@@ -182,11 +182,7 @@ impl Files for Shop {
 const PRELUDE: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
 
 fn add_shop(vm: &mut Vm, counted: Arc<()>) -> Result<(), Error> {
-    vm.add_require(
-        Shop { _counted: counted },
-        MODULES,
-        Permissions::everything(),
-    )
+    vm.add_require(Shop { _counted: counted }, MODULES, Everything)
 }
 
 fn worker_vm() -> Result<Vm, Error> {
@@ -856,7 +852,7 @@ fn a_script_keeps_its_own_error_if_a_worker_fails_after_it() {
 
 /// In the last one, the error of the script never gets to its text.
 #[test]
-fn an_error_that_came_of_a_worker_failure_does_not_hide_it() {
+fn a_worker_failure_interrupts_the_script_or_what_shows_its_error() {
     for source in [
         "local _, result = pcall(function() let_worker_fail() while true do end end)
         local _ = result.field.field",

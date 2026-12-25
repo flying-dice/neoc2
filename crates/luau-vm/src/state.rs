@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     ffi::{CStr, c_int},
+    io::{self, StderrLock, StdoutLock},
     marker::PhantomData,
     mem, process,
     ptr::{self, NonNull},
@@ -658,6 +659,35 @@ pub(crate) fn abort_on_panic<R>(rust: impl FnOnce() -> R) -> R {
 pub fn flush_output() {
     // SAFETY: needs nothing.
     unsafe { flush_stdout() };
+}
+
+/// Writes out what scripts have printed, and holds up all that other threads print or write to stdout and stderr until this is dropped. So
+/// a question at the terminal stays as it is while the workers of a script go on.
+pub struct HeldOutput {
+    _rust: (StdoutLock<'static>, StderrLock<'static>),
+}
+
+impl HeldOutput {
+    pub fn new() -> Self {
+        let rust = (io::stdout().lock(), io::stderr().lock());
+        // SAFETY: needs nothing. `drop` runs on the same thread, because the locks of Rust stay on theirs.
+        unsafe { lock_stdout() };
+        flush_output();
+        Self { _rust: rust }
+    }
+}
+
+impl Default for HeldOutput {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for HeldOutput {
+    fn drop(&mut self) {
+        // SAFETY: `new` has locked it, on this thread.
+        unsafe { unlock_stdout() };
+    }
 }
 
 /// Luau's `print`, but it writes each line in one piece, because the scripts of several threads can print.

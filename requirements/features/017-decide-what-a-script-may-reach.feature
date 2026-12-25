@@ -1,68 +1,70 @@
 Feature: Decide what a script may reach
   As someone who runs a script that I did not write
-  I want to say what it may reach on my machine
+  I want to say which modules it may load
   So that running it is not the same as trusting it with everything
 
-  A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. It can ask
-  about the program that runs it: its arguments and process ID, the system and its processor, and the paths of neoc, the current folder, the home folder
-  and the folder for temporary files. It can end that program with a status of its own. For anything else it needs a permission:
+  A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
+  module of `@lute` and `@rust/std` needs your permission, but for those that reach nothing outside of the script. What Lute's modules are made of, such as
+  `@rust/lute`, has the permission of the `@lute` module. Native modules of packages will need one too, but are not built yet. A permission is for all
+  that the module can do:
 
-  | permission    | what the script can do with it                                        | what else that means                                              |
-  | `read`        | read files and folders                                                | on Linux, also the environment variables, in `/proc/self/environ` |
-  | `write`       | create, change and delete files and folders                           | as good as `all`: it can change a file that you run later         |
-  | `network`     | connect to others, let others connect, and look up addresses          |                                                                   |
-  | `environment` | read and change environment variables, where many keep their passwords |                                                                   |
-  | `programs`    | start other programs, or control them                                 | as good as `all`: neoc does not hold back what those programs do  |
-  | `all`         | everything, also what neoc has no other permission for                |                                                                   |
+  | module          | what a script can do with it                                                                                      |
+  | `@lute/fs`      | read, change and delete every file that you can                                                                   |
+  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
+  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
+  | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
+  | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
+  | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
 
-  This is consent, not a sandbox. It holds back what scripts get from neoc, for the whole program and everything that it loads. A flaw in neoc
-  or in a Rust crate can let a script do more, so code that may be hostile also needs the walls of the operating system around it.
+  These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  `string` of `@rust/std`, which only calculate.
+
+  Lute's `@std` needs none itself, but for what it loads of `@lute`.
+
+  This is consent, not a sandbox. A script that can write files or start programs can get everything else with it. A flaw in neoc or in a Rust
+  crate can let a script do more, so code that may be hostile also needs the walls of the operating system around it.
 
   Background:
-    Given a file `prices.txt` containing:
+    Given a file `main.luau` containing:
       """
-      pears 3
-      """
-    And a file `main.luau` containing:
-      """
-      local std = require("@rust/std")
       print("open")
-      print(std.fs.read_to_string("prices.txt"))
+      local process = require("@lute/process")
+      print(#process.args)
       """
 
-  Rule: A script reaches only what I allow
+  Rule: A script loads only what I allow
 
     Scenario: A refusal says what was refused, where, and how to allow it
       When I run `neoc main.luau`
       Then it exits with status 1
       And stdout is "open"
-      And stderr contains "main.luau:3: 'read_to_string' needs a permission. To allow it, run neoc with --allow=read"
+      And stderr contains "main.luau:2: permission denied for module `@lute/process`"
+      And stderr contains "--allow @lute/process"
 
     Scenario Outline: What I allow works
-      When I run `neoc --allow=<permissions> main.luau`
+      When I run `neoc <flags> main.luau`
       Then it exits with status 0
-      And it prints a line containing "pears 3"
+      And it prints a line containing "1"
 
       Examples:
-        | permissions  |
-        | read         |
-        | network,read |
-        | all          |
+        | flags                                       |
+        | --allow @lute/process                       |
+        | --allow=@lute/process                       |
+        | --allow @lute/system,@lute/process          |
+        | --allow @lute/system --allow @lute/process  |
+        | --no-prompt --allow @lute/process           |
+        | -A                                          |
+        | --allow-all                                 |
 
-    Scenario: One permission does not bring another
-      Given a file `main.luau` containing:
-        """
-        require("@rust/std").fs.remove_file("prices.txt")
-        """
-      When I run `neoc --allow=read main.luau`
+    Scenario: One module does not bring another
+      When I run `neoc --allow @lute/system main.luau`
       Then it exits with status 1
-      And stderr contains "--allow=write"
+      And stderr contains "--allow @lute/process"
 
     Scenario: A script can go on without what was refused
       Given a file `main.luau` containing:
         """
-        local std = require("@rust/std")
-        print(pcall(std.fs.read_to_string, "prices.txt") == false)
+        print(pcall(require, "@lute/process") == false)
         """
       When I run `neoc main.luau`
       Then stdout is "true"
@@ -70,40 +72,114 @@ Feature: Decide what a script may reach
     Scenario: Another file gets no more than the script
       Given a file `helper.luau` containing:
         """
-        return require("@rust/std").fs.read_to_string("prices.txt")
+        return require("@lute/process")
         """
       And a file `main.luau` containing:
         """
-        print(require("./helper"))
+        require("./helper")
         """
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "helper.luau:1:"
-      And stderr contains "--allow=read"
+      And stderr contains "helper.luau:1: permission denied"
 
-    @next
-    Scenario: What reaches nothing needs no permission
+    Scenario: Lute's own library asks for what it loads
       Given a file `main.luau` containing:
         """
-        local stock = require("@rust/std").collections.BTreeMap.new()
-        stock:insert("pears", 3)
-        print(stock:len())
+        require("@std/path")
+        """
+      When I run `neoc --allow @lute/process main.luau`
+      Then it exits with status 1
+      And stderr contains "--allow @lute/system"
+
+    Scenario Outline: What Lute's library is made of is no way around the permission
+      Given a file `main.luau` containing:
+        """
+        <script>
         """
       When I run `neoc main.luau`
-      Then stdout is "1"
+      Then it exits with status 1
+      And stderr contains "--allow <module>"
 
-  Rule: Only the person who runs neoc gives permissions
+      Examples:
+        | script                                                               | module        |
+        | print(require("@rust/lute").fs)                                      | @lute/fs      |
+        | print(require("@neoc/program"))                                      | @lute/process |
+        | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
+        | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |
 
-    neoc never asks, so a script without a terminal does not wait for an answer.
+    Scenario: Each module of Rust's standard library is allowed by itself
+      Given a file `prices.txt` containing:
+        """
+        pears 3
+        """
+      And a file `main.luau` containing:
+        """
+        local std = require("@rust/std")
+        print(std.fs.read_to_string("prices.txt"))
+        print(std.process.id())
+        """
+      When I run `neoc --allow @rust/std/fs main.luau`
+      Then it exits with status 1
+      And it prints a line containing "pears 3"
+      And stderr contains "main.luau:3: permission denied for module `@rust/std/process`"
+
+    Scenario: What reaches nothing outside of the script needs no permission
+      Given a file `main.luau` containing:
+        """
+        require("@lute/task").wait(0)
+        print(require("@rust/std").primitive.f64.sqrt(16))
+        """
+      When I run `neoc main.luau`
+      Then stdout is "4"
+
+    Scenario: The whole standard library is allowed by its name
+      Given a file `main.luau` containing:
+        """
+        local std = require("@rust/std")
+        print(std.process.id() > 0 and std.fs.exists("main.luau"))
+        """
+      When I run `neoc --allow @rust/std main.luau`
+      Then stdout is "true"
+
+  Rule: Permissions can come from the environment
+
+    `NEOC_ALLOW` takes the same names as `--allow`, such as for CI, where nobody can answer.
+
+    Scenario: The environment allows modules in addition to the flags
+      Given a file `main.luau` containing:
+        """
+        require("@std/path")
+        print("found")
+        """
+      And the environment variable `NEOC_ALLOW` is " @lute/system,"
+      When I run `neoc --allow @lute/process main.luau`
+      Then stdout is "found"
+
+  Rule: At a terminal, neoc asks
+
+    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, or `once` for all of this run. It keeps no answers yet, and
+    does not read what a project lists under `allow` in its `neoc.json`. The workers of a script have the same permissions, and an answer counts for all of
+    them. While neoc asks, nothing that they print comes in between.
+
+    Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
+    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
+    terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left.
+
+    Scenario: Without a terminal a script does not wait for an answer
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr does not contain "[n]o"
+
+  Rule: A script cannot give itself permissions
 
     Scenario: Flags behind the script are for the script, and allow nothing
-      When I run `neoc main.luau --allow=all`
+      When I run `neoc main.luau -A`
       Then it exits with status 1
-      And stderr contains "--allow=read"
+      And stderr contains "--allow @lute/process"
 
-    Scenario: A permission that does not exist is a mistake, not ignored
-      When I run `neoc --allow=reed main.luau`
+    Scenario: A name with an `@` that no module of neoc has is a mistake, not ignored
+      When I run `neoc --allow @lute/proces main.luau`
       Then it exits with status 1
       And stdout is empty
-      And stderr contains "there is no permission `reed`"
-      And stderr contains "read, write, network, environment, programs, all"
+      And stderr contains "there is no module `@lute/proces` to allow"
+      And stderr contains "@lute/process"

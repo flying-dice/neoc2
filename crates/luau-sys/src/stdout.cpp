@@ -21,6 +21,16 @@ extern "C" void write_line(const char* const* texts, const size_t* sizes, size_t
     funlockfile(stdout);
 }
 
+extern "C" void lock_stdout()
+{
+    flockfile(stdout);
+}
+
+extern "C" void unlock_stdout()
+{
+    funlockfile(stdout);
+}
+
 extern "C" void flush_stdout()
 {
     fflush(stdout);
