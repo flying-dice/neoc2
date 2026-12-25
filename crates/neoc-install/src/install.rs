@@ -17,7 +17,7 @@ use crate::{
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{Project, check_size, in_file},
+    project::{Project, check_readable, in_file},
     release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
@@ -419,7 +419,7 @@ fn create_folder(folder: &Path) -> Result<PathBuf, Error> {
 
 /// Nothing that the next run would refuse to read.
 fn write_file(file: &Path, text: &str) -> Result<(), Error> {
-    let written = check_size(text.len()).and_then(|()| fs::write(file, text));
+    let written = check_readable(text.len()).and_then(|()| fs::write(file, text));
     written.map_err(|error| in_file(file, &error))
 }
 

@@ -99,7 +99,7 @@ impl Value {
 
 /// The table that a file returns.
 pub fn parse(file: &str) -> Result<Table, Error> {
-    check_size(file)?;
+    check_parsable(file)?;
     let mut reader = Reader::new(file, 0);
     reader.returned_table().map_err(|Mistake { at, what }| {
         let line = file[..at].matches('\n').count() + 1;
@@ -108,7 +108,7 @@ pub fn parse(file: &str) -> Result<Table, Error> {
 }
 
 /// Refuses a file that is too large to be parsed. JSON needs the same limit, because each `1,` becomes a value there too.
-pub fn check_size(file: &str) -> Result<(), Error> {
+pub fn check_parsable(file: &str) -> Result<(), Error> {
     if file.len() > LARGEST {
         return Err(format!("it is larger than {LARGEST} bytes"));
     }

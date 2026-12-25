@@ -1,0 +1,104 @@
+//! What a package calls the packages that it uses, and what Luau finds by those names.
+
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+use crate::{
+    aliases::{Aliases, ConfigurationFile},
+    archive::Files,
+    layout::FROM_PROJECT,
+    lock::Package,
+    luau_data, names,
+};
+
+/// For the names in one package. Nobody reads more, and a package can have a million.
+const MOST_WARNINGS: usize = 20;
+
+/// A file with aliases, as a package gets installed with it.
+pub struct Configuration<'a> {
+    pub path: &'a str,
+    file: ConfigurationFile,
+    pub text: Cow<'a, str>,
+}
+
+/// The author of a package installs what it uses in the same way. Those aliases lead to folders that are not here, and
+/// would hide the ones that neoc writes for the package, so they are left out. A broken file stays, and
+/// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
+pub fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configuration<'_>> {
+    let mut configurations = Vec::new();
+    for file in ConfigurationFile::ALL {
+        for (path, text) in files.named(file.name()) {
+            // The author's packages are at the top of the repository, or next to this file.
+            let to_top = "../".repeat(path.matches('/').count());
+            let at_top = format!("{to_top}{FROM_PROJECT}");
+            let without = |text: &str, packages| file.replace(text, packages, &Aliases::new());
+            let changed = without(text, &at_top).and_then(|text| without(&text, FROM_PROJECT));
+            configurations.push(Configuration {
+                path,
+                file,
+                text: changed.map_or(text.into(), Cow::Owned),
+            });
+        }
+    }
+    configurations
+}
+
+/// A line for each name that a file of the package loads and that nothing explains. It is no error: whoever installs a package
+/// cannot repair it, and may never need that file, such as a test.
+pub fn warnings_for_names(
+    package: &Package,
+    files: &Files,
+    configurations: &[Configuration<'_>],
+) -> Vec<String> {
+    let lower_case = |name: &String| name.to_ascii_lowercase();
+    let declared: BTreeSet<_> = package.dependencies.keys().map(lower_case).collect();
+    // By folder, because a package can have very many of both. `Err` for one that computes something.
+    let mut aliases: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for Configuration { path, file, text } in configurations {
+        let names = file.names(text);
+        let names = names.map(|names| names.iter().map(lower_case).collect::<BTreeSet<_>>());
+        let folder = Path::new(path).parent().unwrap_or(Path::new(""));
+        aliases.entry(folder).or_default().push(names);
+    }
+    let mut unknown = BTreeSet::new();
+    let mut warnings = Vec::new();
+    for (path, text) in files.scripts() {
+        let aliases = folders_with_aliases_for(path).filter_map(|folder| aliases.get(folder));
+        let aliases: Result<Vec<_>, _> = aliases.flatten().map(Result::as_ref).collect();
+        let Ok(aliases) = aliases else {
+            // Whatever a file computes, Luau finds.
+            continue;
+        };
+        for name in luau_data::required_names(text) {
+            let key = lower_case(&name);
+            let is_known = names::is_taken(&name)
+                || declared.contains(&key)
+                || aliases.iter().any(|names| names.contains(&key));
+            if !is_known && unknown.insert(key) && unknown.len() <= MOST_WARNINGS {
+                warnings.push(format!(
+                    "warning: {path} of `{}` loads `@{name}`, but the package does not say what that is, so it will not be found",
+                    package.release
+                ));
+            }
+        }
+    }
+    if unknown.len() > MOST_WARNINGS {
+        warnings.push(format!(
+            "warning: `{}` loads {} more names that it does not explain",
+            package.release,
+            unknown.len() - MOST_WARNINGS
+        ));
+    }
+    warnings
+}
+
+/// The folders in a package where Luau looks for the aliases of this file.
+fn folders_with_aliases_for(script: &str) -> impl Iterator<Item = &Path> {
+    let script = Path::new(script);
+    let is_init = script.file_stem().is_some_and(|stem| stem == "init");
+    // An `init.luau` is the module of its folder, so Luau starts around that.
+    script.ancestors().skip(if is_init { 2 } else { 1 })
+}

@@ -38,8 +38,8 @@ load its files one by one. For a new version,
 push a tag such as `v1.2.0` and make a release of it. In `init.luau`, `@self/file` is a file next to it.
 
 If the package uses others, commit the `loom.config.luau` and the `neoc.lock` that `neoc install` has written. Projects that use your package read
-only the first. The second is for whoever works on the package itself. The `name` in it is the one that `require` gets in new
-projects, unless neoc has that alias itself or Luau cannot find something by it. Then, and without that file, it is the name of the repository.
+only the first. The second is for whoever works on the package itself. The `name` in `loom.config.luau` is the one that `require` gets in new
+projects, unless neoc has that alias itself or Luau cannot find something by it. Then, and without a `loom.config.luau`, it is the name of the repository.
 
 To try a version before others get it, release `v1.2.0-rc.1` as a pre-release and install it by that version. To keep new users from a bad
 version, mark another one as the latest. Projects that have it already keep it until they name another. Never change a release: a project that has locked it gets an error the next time it downloads it. If you

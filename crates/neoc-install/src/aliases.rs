@@ -39,7 +39,7 @@ impl ConfigurationFile {
             Self::Luau => replace_in_luau(text, folder, aliases),
         }?;
         // Or else the next run would refuse it.
-        luau_data::check_size(&changed)?;
+        luau_data::check_parsable(&changed)?;
         Ok(changed)
     }
 
@@ -206,7 +206,7 @@ impl<'a> Wanted<'a> {
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
-    luau_data::check_size(text)?;
+    luau_data::check_parsable(text)?;
     CstRootNode::parse(text, &ParseOptions::default()).map_err(|error| error.to_string())
 }
 

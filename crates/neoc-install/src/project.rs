@@ -70,7 +70,7 @@ impl Project {
             let file = File::open(&path)?;
             // One byte more tells a file that is too large.
             file.take(LARGEST_FILE as u64 + 1).read_to_end(&mut text)?;
-            check_size(text.len())?;
+            check_readable(text.len())?;
             let text = String::from_utf8(text);
             text.map(Some).map_err(io::Error::other)
         };
@@ -140,7 +140,7 @@ impl Project {
 }
 
 /// For a file of the user or `neoc.lock`, when it is read or written.
-pub fn check_size(length: usize) -> io::Result<()> {
+pub fn check_readable(length: usize) -> io::Result<()> {
     if length > LARGEST_FILE {
         return Err(io::Error::other(format!(
             "it has more than {} MB",
