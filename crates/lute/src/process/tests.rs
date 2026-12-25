@@ -17,7 +17,7 @@ fn an_unknown_output_starts_nothing() {
 /// It would never end by itself.
 #[cfg(unix)]
 #[test]
-fn a_program_that_writes_too_much_is_ended() {
+fn a_program_that_writes_too_much_is_an_error_at_once() {
     let mut endless = Command::new("yes");
     let mut program = endless
         .stdout(Stdio::piped())
@@ -28,7 +28,11 @@ fn a_program_that_writes_too_much_is_ended() {
     assert_eq!(refused.kind(), ErrorKind::FileTooLarge);
     program.kill().unwrap();
     program.wait().unwrap();
+}
 
+#[cfg(unix)]
+#[test]
+fn both_outputs_can_be_as_long_as_allowed() {
     let mut both = Command::new("sh");
     both.args(["-c", "echo out; echo err >&2"]);
     let mut program = both
@@ -96,14 +100,10 @@ fn a_program_whose_output_is_taken_finds_nothing_to_read() {
 #[cfg(windows)]
 #[test]
 fn a_shell_gets_every_quote_of_a_command() {
-    let (status, _, stdout, _) = run_in_shell(
-        br#""C:\Windows\System32\where.exe" "cmd.exe" "where.exe""#,
-        None,
-        None,
-        vec![],
-        "default",
-    )
-    .unwrap();
+    let system = env::var("SystemRoot").unwrap();
+    let command = format!(r#""{system}\System32\where.exe" "cmd.exe" "where.exe""#);
+    let (status, _, stdout, _) =
+        run_in_shell(command.as_bytes(), None, None, vec![], "default").unwrap();
     assert_eq!(status, Some(0));
     assert!(String::from_utf8_lossy(&stdout).contains("where.exe"));
 }

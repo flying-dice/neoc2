@@ -1,6 +1,6 @@
 //! What Linux says about each processor in `/proc`. For other systems, no safe crate gives the times.
 
-use std::{collections::HashMap, fs, io, iter, str::FromStr};
+use std::{array, collections::HashMap, fs, io, iter, str::FromStr};
 
 use crate::error::Error;
 
@@ -27,8 +27,11 @@ fn describe_processors(statistics: &str, cpu_info: &str) -> Vec<String> {
     let sections: HashMap<_, _> = sections.collect();
     let processor_fields = |(processor, [user, nice, system, idle, _, irq]): (&str, [f64; 6])| {
         let section = sections.get(processor).copied().unwrap_or_default();
-        let model = field(section, "model name").unwrap_or("unknown").to_owned();
-        let speed = field(section, "cpu MHz").map_or(0.0, number);
+        // PowerPC has other names for them, and the unit behind the speed.
+        let model = field(section, "model name").or(field(section, "cpu"));
+        let speed = field(section, "cpu MHz").or(field(section, "clock"));
+        let speed = speed.map_or(0.0, |speed| number(speed.trim_end_matches("MHz")));
+        let model = model.unwrap_or("unknown").to_owned();
         let numbers = [speed, user, nice, system, idle, irq].map(|number| number.to_string());
         iter::once(model).chain(numbers)
     };
@@ -59,7 +62,7 @@ fn times(statistics: &str) -> impl Iterator<Item = (&str, [f64; 6])> {
             .map(|time| number(time) * MILLISECONDS_PER_TICK);
         (
             processor,
-            [(); 6].map(|()| times.next().unwrap_or_default()),
+            array::from_fn(|_| times.next().unwrap_or_default()),
         )
     })
 }
@@ -90,6 +93,13 @@ mod tests {
             ["Pear", "2.5", "0", "0", "0", "10", "0"],
         ];
         assert_eq!(describe_processors(statistics, about), expected.concat());
+    }
+
+    #[test]
+    fn a_powerpc_has_a_model_and_a_speed() {
+        let about = "processor\t: 0\ncpu\t\t: POWER9\nclock\t\t: 3800.5MHz\n";
+        let texts = describe_processors("cpu0 0 0 0 0 0 0\n", about);
+        assert_eq!(texts[..2], ["POWER9", "3800.5"]);
     }
 
     #[test]
