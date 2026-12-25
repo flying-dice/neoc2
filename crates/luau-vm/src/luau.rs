@@ -123,6 +123,8 @@ mod tests {
             "const pears = 3",
             "local function pears() end const function plums() end",
             "do const pears = 3 end",
+            "type Pears = [[pears]]",
+            "type Pears = { [ [[pears]] ]: number }",
         ] {
             run(&format!(
                 "local is_parsed, problem = pcall(luau.parse, {source:?})
@@ -139,6 +141,21 @@ mod tests {
                     local is_parsed, result = pcall(luau.parse_expression, source)
                     assert(is_parsed or string.find(result, 'recursion', 1, true), result)
                 end
+            end");
+    }
+
+    #[test]
+    fn a_long_chain_of_shadowed_locals_is_a_tree() {
+        run("local parameters = string.rep('a, ', 300000) .. 'a'
+            local tree = luau.parse(`return function({parameters}) return a end`)
+            local parameter = tree.root.statements[1].expressions[1].node.parameters[1].node
+            assert(table.isfrozen(parameter))");
+    }
+
+    #[test]
+    fn only_a_line_feed_ends_a_line() {
+        run("for _, source in { '-- a\\r\\nlocal x = 1', '\\rlocal x = 1\\n-- b', '\\r\\nlocal\\rx = 1\\r\\n', 'local x = 1\\r' } do
+                assert(#luau.parse(source).root.statements == 1)
             end");
     }
 

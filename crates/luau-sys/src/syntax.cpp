@@ -38,32 +38,36 @@ constexpr const char kSpanCreateName[] = "span.create";
 
 // Recursively freezes the table at the top of the stack and any descendant tables.
 // The table must be at the top of the stack when called.
+
+// Freezes the table on top of the stack and all that are in it. With a list of what is left to freeze and not by calling
+// itself, because the locals that have shadowed each other are a chain of any length.
 static void deepFreeze(lua_State* L)
 {
-    if (!lua_istable(L, -1))
-        luaL_error(L, "expected table to freeze");
+    lua_rawcheckstack(L, 4);
+    lua_newtable(L);
+    int left = lua_gettop(L);
+    lua_pushvalue(L, left - 1);
+    lua_rawseti(L, left, 1);
 
-    // A frozen one was here before: a local is in the tree once for each place that names it.
-    if (lua_getreadonly(L, -1))
-        return;
-
-    lua_setreadonly(L, -1, 1);
-
-    lua_rawcheckstack(L, 2);
-
-    lua_pushnil(L);
-    while (lua_next(L, -2) != 0)
+    for (int count = 1; count > 0;)
     {
-        // Freeze the value if it's a table
-        if (lua_istable(L, -1))
-            deepFreeze(L);
-
-        // Pop value, keep key for next iteration
+        lua_rawgeti(L, left, count--);
+        lua_setreadonly(L, -1, 1);
+        lua_pushnil(L);
+        while (lua_next(L, -2) != 0)
+        {
+            // A frozen one was here before: a local is in the tree once for each place that names it.
+            if (lua_istable(L, -1) && !lua_getreadonly(L, -1))
+                lua_rawseti(L, left, ++count);
+            else
+                lua_pop(L, 1);
+        }
         lua_pop(L, 1);
     }
+    lua_pop(L, 1);
 }
 
-struct StatResult
+struct SourceResult
 {
     std::shared_ptr<Luau::Allocator> allocator;
     std::shared_ptr<Luau::AstNameTable> names;
@@ -71,7 +75,7 @@ struct StatResult
     Luau::ParseResult parseResult;
 };
 
-static StatResult parse(std::string& source)
+static SourceResult parse(std::string& source)
 {
     auto allocator = std::make_shared<Luau::Allocator>();
     auto names = std::make_shared<Luau::AstNameTable>(*allocator);
@@ -83,7 +87,7 @@ static StatResult parse(std::string& source)
 
     auto parseResult = Luau::Parser::parse(source.data(), source.size(), *names, *allocator, options);
 
-    return StatResult{allocator, names, std::move(parseResult)};
+    return SourceResult{allocator, names, std::move(parseResult)};
 }
 
 struct ExprResult
@@ -1681,7 +1685,7 @@ struct AstSerialize final : TokenSerialize
                             lua_pushstring(L, "double");
                             break;
                         default:
-                            LUAU_ASSERT(false);
+                            refuse(item.stringPosition);
                         }
                         lua_setfield(L, -2, "quoteStyle");
 
@@ -1946,7 +1950,7 @@ struct AstSerialize final : TokenSerialize
             lua_pushstring(L, "double");
             break;
         default:
-            LUAU_ASSERT(false);
+            refuse(node->location.begin);
         }
         lua_setfield(L, -2, "quoteStyle");
 
@@ -2472,7 +2476,7 @@ int luau_parse(lua_State* L)
 {
     std::string source = luaL_checkstring(L, 1);
 
-    StatResult result = parse(source);
+    SourceResult result = parse(source);
 
     raiseErrors(L, result.parseResult.errors);
 
@@ -2545,7 +2549,7 @@ static void pushCompileResultMetatable(lua_State* L)
         lua_pushstring(L, kCompileResultType);
         lua_setfield(L, -2, "__type");
 
-        lua_pushcfunction(L, indexCompileResult, "CompilerResult.__index");
+        lua_pushcfunction(L, indexCompileResult, "CompileResult.__index");
         lua_setfield(L, -2, "__index");
 
         lua_setreadonly(L, -1, 1);
@@ -2615,6 +2619,7 @@ int load_luau(lua_State* L)
 
 } // namespace
 
+// The functions behind these keep the names that they have in Lute, so that the two files can be compared.
 extern "C"
 {
 
