@@ -5,7 +5,7 @@ Feature: Use Rust's standard library
 
   The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
   refuses the few functions that would only do harm in a script.
-  Values of types with parameters, such as a `BTreeMap`, are still to come.
+  Loops over what is in a value, such as a `BTreeMap`, are still to come.
 
   @next
   Scenario: Keep items in order
@@ -19,7 +19,7 @@ Feature: Use Rust's standard library
         print(`{name} {count}`)
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then stdout is:
       """
       apples 5
@@ -64,7 +64,7 @@ Feature: Use Rust's standard library
         stock:insert(name .. " (old)", 1)
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:4:"
     And stderr contains "insert"
@@ -80,17 +80,16 @@ Feature: Use Rust's standard library
       stock:insert("apples", 5)
       print(stock:len())
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then stdout is "2"
 
-  @next
   Scenario Outline: What cannot be in a map says so
     Given a file `main.luau` containing:
       """
       local std = require("@rust/std")
       std.collections.BTreeMap.new():insert(<key>, <value>)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr contains "<error>"
 
@@ -99,7 +98,6 @@ Feature: Use Rust's standard library
       | 0 / 0   | 3     | NaN   |
       | "pears" | {}    | table |
 
-  @next
   Scenario: A value that was given away is gone
     Given a file `main.luau` containing:
       """
@@ -108,7 +106,7 @@ Feature: Use Rust's standard library
       std.mem.drop(stock)
       stock:len()
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow=all main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:4:"
     And stderr contains "drop"
@@ -177,9 +175,9 @@ Feature: Use Rust's standard library
       1	500
       """
 
-  @next
+  @module-bindgen
   Scenario: A mistake is found before the script runs
-    Given the Luau types of `@rust/std` are installed in my project
+    Given the Luau types of `std` are in my project
     And a file `main.luau` containing:
       """
       --!strict
@@ -187,4 +185,4 @@ Feature: Use Rust's standard library
       std.collections.BTreeMap.new():push("pears", 3)
       """
     When I check `main.luau` with Luau's type checker
-    Then it reports line 3, because a `BTreeMap` has no `push`
+    Then it reports line 3, and no other
