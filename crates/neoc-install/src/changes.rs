@@ -73,25 +73,12 @@ impl Changes {
 
     fn try_put(&mut self, new: &Path, place: &Path) -> io::Result<()> {
         self.make_parents(place)?;
-        // The files of the user are here at every moment, also if this program is killed.
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         let content = is_file(new).then(|| fs::read(new)).transpose()?;
         if let Some(content) = &content
             && is_file(place)
         {
-            if has_content(place, content)? {
-                return Ok(());
-            }
-            let kept = self.next_backup();
-            back_up(place, &kept)?;
-            fs::set_permissions(new, fs::metadata(place)?.permissions())?;
-            fs::rename(new, place)?;
-            self.undo.push(Undo::MoveFileBack {
-                from: kept,
-                to: place.to_owned(),
-                content: content.clone(),
-            });
-            return Ok(());
+            return self.replace_file(new, content, place);
         }
         if place.symlink_metadata().is_ok() {
             self.take_away(place)?;
@@ -101,6 +88,23 @@ impl Changes {
         self.undo.push(match content {
             Some(content) => Undo::RemoveFile { path, content },
             None => Undo::RemoveFolder(path),
+        });
+        Ok(())
+    }
+
+    /// In one step, so that the files of the user are there at every moment, also if this program is killed.
+    fn replace_file(&mut self, new: &Path, content: &[u8], place: &Path) -> io::Result<()> {
+        if has_content(place, content)? {
+            return Ok(());
+        }
+        let kept = self.next_backup();
+        back_up(place, &kept)?;
+        fs::set_permissions(new, fs::metadata(place)?.permissions())?;
+        fs::rename(new, place)?;
+        self.undo.push(Undo::MoveFileBack {
+            from: kept,
+            to: place.to_owned(),
+            content: content.to_owned(),
         });
         Ok(())
     }
@@ -149,7 +153,7 @@ impl Changes {
 /// good only if the file has no other name.
 fn back_up(file: &Path, kept: &Path) -> io::Result<()> {
     fs::hard_link(file, kept).or_else(|error| {
-        if has_other_names(file)? {
+        if error.kind() == ErrorKind::TooManyLinks || has_other_names(file)? {
             return Err(error);
         }
         fs::copy(file, kept).map(drop)
@@ -163,7 +167,7 @@ fn has_other_names(file: &Path) -> io::Result<bool> {
     Ok(fs::metadata(file)?.nlink() > 1)
 }
 
-/// Rust cannot ask there yet. A disk without hard links has no such files.
+/// Rust cannot ask there yet. If a file there has other names, the disk can give it one more, unless it has too many.
 #[cfg(not(unix))]
 fn has_other_names(_file: &Path) -> io::Result<bool> {
     Ok(false)
@@ -175,6 +179,15 @@ fn check_unchanged(file: &Path, content: &[u8]) -> io::Result<()> {
         return Ok(());
     }
     Err(io::Error::other("somebody else has changed it since"))
+}
+
+/// `Err` if something is in that place, which neoc has not put there or could not remove.
+fn move_back(from: &Path, to: &Path) -> io::Result<()> {
+    match to.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => fs::rename(from, to),
+        Err(error) => Err(error),
+        Ok(_) => Err(io::Error::other("something else is there now")),
+    }
 }
 
 impl Drop for Changes {
@@ -190,7 +203,7 @@ impl Drop for Changes {
                     Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => (path, Ok(())),
                     result => (path, result),
                 },
-                Undo::MoveBack { from, to } => (to, fs::rename(from, to)),
+                Undo::MoveBack { from, to } => (to, move_back(from, to)),
                 Undo::MoveFileBack { from, to, content } => {
                     let unchanged = check_unchanged(to, content);
                     (to, unchanged.and_then(|()| fs::rename(from, to)))
@@ -338,5 +351,28 @@ mod tests {
         for file in ["project/one", "project/two"] {
             assert_eq!(fs::read(path(file)).unwrap(), b"theirs");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_somebody_else_has_written_instead_of_a_link_stays() {
+        use std::os::unix::fs::symlink;
+
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir_all(path("project/neoc_packages")).unwrap();
+        fs::write(path("new"), "new").unwrap();
+        let place = path("project/neoc_packages/file");
+        symlink(path("new"), &place).unwrap();
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary).unwrap();
+        changes
+            .put(&path("new"), Path::new("neoc_packages/file"))
+            .unwrap();
+        fs::write(&place, "theirs").unwrap();
+        drop(changes);
+        assert!(!place.is_symlink());
+        assert_eq!(fs::read(place).unwrap(), b"theirs");
     }
 }

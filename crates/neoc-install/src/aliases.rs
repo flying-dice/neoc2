@@ -1,24 +1,48 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jsonc_parser::{
     ParseOptions,
     cst::{CstInputValue, CstObjectProp, CstRootNode},
 };
 
-use crate::{Error, luau_data, manifest};
+use crate::{
+    Error,
+    luau_data::{self, Table},
+    manifest,
+};
 
-/// Where Luau looks for aliases.
-pub const FILE: &str = ".luaurc";
-/// The other file for them. Luau takes no folder that has both.
-pub const LUAU_FILE: &str = ".config.luau";
+/// Where Luau looks for aliases. It takes no folder that has both.
+#[derive(Clone, Copy, PartialEq)]
+pub enum File {
+    /// The one that neoc writes where there is none.
+    Json,
+    Luau,
+}
+
+impl File {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Json => ".luaurc",
+            Self::Luau => ".config.luau",
+        }
+    }
+
+    /// Changes the text of such a file so that these are its aliases that lead into `folder`, and leaves the rest as it is,
+    /// comments too.
+    ///
+    /// `Err` if one of the names is an alias for something else there, or if a `.config.luau` is more than plain data.
+    pub fn replace(self, text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+        match self {
+            Self::Json => replace_in_json(text, folder, aliases),
+            Self::Luau => replace_in_luau(text, folder, aliases),
+        }
+    }
+}
 
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;
 
-/// Changes a `.luaurc` so that these are its aliases that lead into `folder`, and leaves the rest as it is, comments too.
-///
-/// `Err` if one of the names is an alias for something else there.
-pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+fn replace_in_json(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
     let root = parse(text)?;
     let object = root.object_value_or_create().ok_or("it is not an object")?;
     if object.get("aliases").is_none() && aliases.is_empty() {
@@ -27,28 +51,16 @@ pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Er
     let table = object
         .object_value_or_create("aliases")
         .ok_or("its `aliases` are not an object")?;
-    let wanted_names: BTreeMap<_, _> = aliases
-        .iter()
-        .map(|(name, path)| (name.to_ascii_lowercase(), (name, path)))
-        .collect();
+    let mut wanted = Wanted::new(folder, aliases);
     for property in table.properties() {
-        let name = name_of(&property);
-        let is_ours = path_of(&property).is_some_and(|path| leads_into(&path, folder));
-        match wanted_names.get(&name.to_ascii_lowercase()) {
-            Some((wanted, _)) if !is_ours => {
-                return Err(is_taken(&name, wanted));
-            }
-            Some((wanted, path)) if name == **wanted => {
-                property.set_value(CstInputValue::String((*path).clone()));
-            }
-            _ if is_ours => property.remove(),
-            _ => {}
+        match wanted.change_of(&name_of(&property), path_of(&property).as_deref())? {
+            Change::Nothing => {}
+            Change::Remove => property.remove(),
+            Change::LeadTo(path) => property.set_value(CstInputValue::String(path.to_owned())),
         }
     }
-    for (name, path) in aliases {
-        if table.get(name).is_none() {
-            table.append(name, CstInputValue::String(path.clone()));
-        }
+    for (name, path) in wanted.missing() {
+        table.append(name, CstInputValue::String(path.clone()));
     }
     let mut changed = root.to_string();
     if changed != text && !changed.ends_with('\n') {
@@ -57,62 +69,115 @@ pub fn replace(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Er
     Ok(changed)
 }
 
-/// As [`replace`], for a `.config.luau`. `Err` also if that is more than plain data.
-pub fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
-    let mut text = text.to_owned();
-    // One at a time, because each moves what is behind it.
-    while let Some(changed) = next_change(&text, folder, aliases)? {
-        text = changed;
-    }
-    Ok(text)
-}
-
-/// `None` if nothing is left to do.
-fn next_change(text: &str, folder: &str, aliases: &Aliases) -> Result<Option<String>, Error> {
-    let mut table = &luau_data::parse(text)?;
-    for name in ["luau", "aliases"] {
-        table = match table.get(name) {
-            Some(value) => value
-                .table()
-                .ok_or_else(|| format!("its `{name}` is not a table"))?,
-            None if aliases.is_empty() => return Ok(None),
-            None => {
-                return Ok(Some(luau_data::insert(
-                    text,
-                    table,
-                    &format!("{name} = {{}}"),
-                )));
-            }
-        };
-    }
-    for field in &table.fields {
-        let path = field.value.text();
-        let is_ours = path.is_some_and(|path| leads_into(path, folder));
-        let mut names = aliases.iter();
-        match names.find(|(name, _)| name.eq_ignore_ascii_case(&field.name)) {
-            Some((wanted, _)) if !is_ours => return Err(is_taken(&field.name, wanted)),
-            Some((name, wanted)) if *name == field.name => {
-                if path != Some(wanted) {
-                    let wanted = format!("\"{wanted}\"");
-                    return Ok(Some(luau_data::replace(text, &field.value.place, &wanted)));
+fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+    let mut wanted = Wanted::new(folder, aliases);
+    let mut edits = Vec::new();
+    let file = luau_data::parse(text)?;
+    if let Some(luau) = table_in(&file, "luau")?
+        && let Some(table) = table_in(luau, "aliases")?
+    {
+        for field in &table.fields {
+            match wanted.change_of(&field.name, field.value.text())? {
+                Change::Nothing => {}
+                Change::Remove => edits.push(luau_data::remove(text, field)),
+                Change::LeadTo(path) => {
+                    edits.push(luau_data::replace(&field.value, format!("\"{path}\"")));
                 }
             }
-            _ if is_ours => return Ok(Some(luau_data::remove(text, field))),
-            _ => {}
         }
     }
-    let missing = aliases.iter().find(|(name, _)| table.get(name).is_none());
-    Ok(missing.map(|(name, path)| {
-        let entry = format!("{} = \"{path}\"", luau_data::key(name));
-        luau_data::insert(text, table, &entry)
-    }))
+    let mut text = luau_data::apply(text, edits);
+    let missing: Vec<_> = wanted
+        .missing()
+        .map(|(name, path)| format!("{} = \"{path}\"", luau_data::key(name)))
+        .collect();
+    if missing.is_empty() {
+        return Ok(text);
+    }
+    // At most three rounds: for each of the two tables that is not there, and for what goes into them.
+    loop {
+        let file = luau_data::parse(&text)?;
+        let luau = table_in(&file, "luau")?;
+        let (table, name) = match luau {
+            None => (&file, "luau"),
+            Some(luau) => match table_in(luau, "aliases")? {
+                None => (luau, "aliases"),
+                Some(aliases) => return Ok(luau_data::insert(&text, aliases, &missing)),
+            },
+        };
+        text = luau_data::insert(&text, table, &[format!("{name} = {{}}")]);
+    }
 }
 
-fn is_taken(name: &str, wanted: &str) -> Error {
-    format!(
-        "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
-        manifest::FILE
-    )
+fn table_in<'a>(table: &'a Table, name: &str) -> Result<Option<&'a Table>, Error> {
+    let value = table.get(name).map(|value| {
+        let table = value.table();
+        table.ok_or_else(|| format!("its `{name}` is not a table"))
+    });
+    value.transpose()
+}
+
+/// What the aliases of one file should be.
+struct Wanted<'a> {
+    folder: &'a str,
+    aliases: &'a Aliases,
+    /// The names as they are in `aliases`, by what Luau takes for the same.
+    names: BTreeMap<String, &'a str>,
+    /// Those that the file has.
+    found: BTreeSet<&'a str>,
+}
+
+/// What an alias in a file needs.
+enum Change<'a> {
+    Nothing,
+    Remove,
+    LeadTo(&'a str),
+}
+
+impl<'a> Wanted<'a> {
+    fn new(folder: &'a str, aliases: &'a Aliases) -> Self {
+        let names = aliases.keys();
+        Self {
+            folder,
+            aliases,
+            names: names
+                .map(|name| (name.to_ascii_lowercase(), name.as_str()))
+                .collect(),
+            found: BTreeSet::new(),
+        }
+    }
+
+    /// Called for each alias that the file has. `path` is `None` if it is not a text. `Err` if a wanted one has this name, and
+    /// this one is not of neoc.
+    fn change_of(&mut self, name: &str, path: Option<&str>) -> Result<Change<'a>, Error> {
+        let is_ours = path.is_some_and(|path| leads_into(path, self.folder));
+        let wanted = self.names.get(&name.to_ascii_lowercase()).copied();
+        Ok(match wanted {
+            Some(wanted) if !is_ours => {
+                return Err(format!(
+                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
+                    manifest::FILE
+                ));
+            }
+            Some(wanted) if wanted == name => {
+                self.found.insert(wanted);
+                let wanted_path = &self.aliases[wanted];
+                if path == Some(wanted_path) {
+                    Change::Nothing
+                } else {
+                    Change::LeadTo(wanted_path)
+                }
+            }
+            _ if is_ours => Change::Remove,
+            _ => Change::Nothing,
+        })
+    }
+
+    /// Those that the file does not have.
+    fn missing(&self) -> impl Iterator<Item = (&'a String, &'a String)> {
+        let aliases = self.aliases.iter();
+        aliases.filter(|(name, _)| !self.found.contains(name.as_str()))
+    }
 }
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
@@ -164,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_new_file_has_only_the_aliases() {
-        let text = replace("", "./p/", &aliases(&[("pears", "./p/pears")])).unwrap();
+        let text = replace_in_json("", "./p/", &aliases(&[("pears", "./p/pears")])).unwrap();
         assert_eq!(
             text,
             "{\n  \"aliases\": {\n    \"pears\": \"./p/pears\"\n  }\n}\n"
@@ -185,7 +250,7 @@ mod tests {
     }
 }
 "#;
-        let after = replace(
+        let after = replace_in_json(
             before,
             "./p/",
             &aliases(&[("pears", "./p/pears2"), ("figs", "./p/figs")]),
@@ -238,13 +303,16 @@ return {
     #[test]
     fn nothing_changes_without_a_reason() {
         for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }"] {
-            assert_eq!(replace(text, "./p/", &Aliases::new()).unwrap(), text);
+            assert_eq!(
+                replace_in_json(text, "./p/", &Aliases::new()).unwrap(),
+                text
+            );
         }
     }
 
     #[test]
     fn an_alias_of_the_project_is_not_replaced() {
-        let error = replace(
+        let error = replace_in_json(
             r#"{"aliases": {"Pears": "./mine"}}"#,
             "./p/",
             &aliases(&[("pears", "./p/pears")]),
@@ -256,7 +324,7 @@ return {
     fn a_broken_file_is_an_error() {
         for text in ["{", "[]", r#"{"aliases": 1}"#] {
             assert!(
-                replace(text, "./p/", &aliases(&[("a", "./p/a")])).is_err(),
+                replace_in_json(text, "./p/", &aliases(&[("a", "./p/a")])).is_err(),
                 "{text}"
             );
         }

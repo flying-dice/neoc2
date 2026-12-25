@@ -40,11 +40,11 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     let github = GitHub::new()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
+    let old_lock = before.lock(&project)?;
     let mut downloads = Downloads::new(github);
     if let Request::Package(wanted) = request {
-        add(&mut manifest, wanted, &mut downloads)?;
+        add(&mut manifest, wanted, &old_lock, &mut downloads)?;
     }
-    let old_lock = before.lock(&project)?;
     let lock_fits = old_lock.dependencies == manifest.dependencies;
     // An error here is a warning later, where old packages are removed.
     let has_none = || {
@@ -53,19 +53,14 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
             .is_ok_and(|installed| installed.is_empty())
     };
     let is_empty = lock_fits && manifest.dependencies.is_empty() && has_none();
-    if is_empty && project_aliases(&project, &before.settings, &old_lock)? == before.settings.text {
+    if is_empty && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
+    {
         return Ok(vec!["nothing to install".to_owned()]);
     }
     let lock = if lock_fits {
         old_lock
-    } else if matches!(request, Request::Locked) {
-        return Err(format!(
-            "{} does not fit {}. Run `neoc install` and commit both",
-            lock::FILE,
-            manifest::FILE
-        ));
     } else {
-        update(&old_lock, &manifest, &mut downloads)?
+        choose_again(request, &old_lock, &manifest, &mut downloads)?
     };
     let missing = missing_packages(&project, &lock.packages);
 
@@ -114,29 +109,29 @@ struct UserFiles {
 /// The file with the aliases of the project, or the one to get them.
 #[derive(PartialEq)]
 struct Settings {
-    file: &'static str,
+    file: aliases::File,
     text: Option<String>,
 }
 
 impl Settings {
     fn read(project: &Project) -> Result<Self, Error> {
-        let text = project.read(aliases::FILE)?;
-        let luau_text = project.read(aliases::LUAU_FILE)?;
+        let text = project.read(aliases::File::Json.name())?;
+        let luau_text = project.read(aliases::File::Luau.name())?;
         if text.is_some() && luau_text.is_some() {
             return Err(format!(
                 "{}: there is a {} too, and Luau does not take both",
-                project.path(aliases::LUAU_FILE).display(),
-                aliases::FILE
+                project.path(aliases::File::Luau.name()).display(),
+                aliases::File::Json.name()
             ));
         }
         Ok(if luau_text.is_some() {
             Self {
-                file: aliases::LUAU_FILE,
+                file: aliases::File::Luau,
                 text: luau_text,
             }
         } else {
             Self {
-                file: aliases::FILE,
+                file: aliases::File::Json,
                 text,
             }
         })
@@ -170,7 +165,12 @@ impl UserFiles {
 }
 
 /// Names a package in the manifest.
-fn add(manifest: &mut Manifest, wanted: &str, downloads: &mut Downloads) -> Result<(), Error> {
+fn add(
+    manifest: &mut Manifest,
+    wanted: &str,
+    lock: &Lock,
+    downloads: &mut Downloads,
+) -> Result<(), Error> {
     let (repository, version) = match wanted.split_once('@') {
         Some((repository, version)) => (repository, Some(parse_version(version)?)),
         None => (wanted, None),
@@ -187,7 +187,7 @@ fn add(manifest: &mut Manifest, wanted: &str, downloads: &mut Downloads) -> Resu
     };
     let name = match known {
         Some(name) => name,
-        None => new_name(&release, &manifest.dependencies, downloads)?,
+        None => new_name(&release, &manifest.dependencies, lock, downloads)?,
     };
     manifest.set_dependency(&name, &release)
 }
@@ -220,9 +220,10 @@ fn known_name(
 fn new_name(
     release: &Release,
     dependencies: &Dependencies,
+    lock: &Lock,
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
-    let own_name = downloads.name(release)?;
+    let own_name = downloads.name(release, lock.locked(release))?;
     let own_name = own_name.filter(|name| names::check_free(name).is_ok());
     let name = own_name.unwrap_or_else(|| release.repository.name().to_owned());
     names::check_free(&name)?;
@@ -238,13 +239,26 @@ fn new_name(
     Ok(name)
 }
 
-/// Chooses the packages again. Versions that were locked keep their checksums, so nobody can change one unnoticed.
-fn update(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<Lock, Error> {
+/// Chooses the packages again, unless that is not allowed. Versions that were locked keep their checksums, so nobody can
+/// change one unnoticed.
+fn choose_again(
+    request: &Request,
+    old: &Lock,
+    manifest: &Manifest,
+    downloads: &mut Downloads,
+) -> Result<Lock, Error> {
+    if matches!(request, Request::Locked) {
+        return Err(format!(
+            "{} does not fit {}. Run `neoc install` and commit both",
+            lock::FILE,
+            manifest::FILE
+        ));
+    }
     let packages = select(&manifest.dependencies, |release| {
-        match old.packages.get(&release.release_line()) {
-            Some(package) if package.release == *release => Ok(package.clone()),
-            _ => downloads.describe(release),
-        }
+        old.locked(release).map_or_else(
+            || downloads.describe(release),
+            |package| Ok(package.clone()),
+        )
     })?;
     Ok(Lock {
         dependencies: manifest.dependencies.clone(),
@@ -265,11 +279,11 @@ fn prepare_packages(
         let aliases = package_aliases(package, packages)?;
         if !missing.contains(&package.release) {
             // Its dependencies can have other versions now.
-            prepared.add_file(&place.join(aliases::FILE), &aliases)?;
+            prepared.add_file(&place.join(aliases::File::Json.name()), &aliases)?;
             continue;
         }
         let folder = prepared.add_folder(&place)?;
-        write_file(&folder.join(aliases::FILE), &aliases)?;
+        write_file(&folder.join(aliases::File::Json.name()), &aliases)?;
         downloads.write(package, &folder)?;
         report.push(installed_line(package));
     }
@@ -284,8 +298,8 @@ fn prepare_files(
     prepared: &mut Prepared,
 ) -> Result<(), Error> {
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(settings) = project_aliases(project, &before.settings, lock)? {
-        prepared.add_file(Path::new(before.settings.file), &settings)?;
+    if let Some(settings) = updated_settings(project, &before.settings, lock)? {
+        prepared.add_file(Path::new(before.settings.file.name()), &settings)?;
     }
     Ok(())
 }
@@ -347,7 +361,7 @@ fn installed_line(package: &Package) -> String {
 
 /// The settings with the aliases for all packages. `None` if the project has none and needs none: Luau does not take an
 /// empty file.
-fn project_aliases(
+fn updated_settings(
     project: &Project,
     settings: &Settings,
     lock: &Lock,
@@ -357,18 +371,15 @@ fn project_aliases(
         return Ok(None);
     }
     let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
-    let replace = if settings.file == aliases::LUAU_FILE {
-        aliases::replace_in_luau
-    } else {
-        aliases::replace
-    };
-    replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
+    settings
+        .file
+        .replace(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
-        .map_err(|error| in_file(&project.path(settings.file), &error))
+        .map_err(|error| in_file(&project.path(settings.file.name()), &error))
 }
 
 fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {
-    aliases::replace(
+    aliases::File::Json.replace(
         "{}",
         FROM_PACKAGE,
         &aliases_for(&package.dependencies, packages, FROM_PACKAGE),

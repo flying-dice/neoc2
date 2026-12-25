@@ -34,7 +34,7 @@ pub struct Package {
     pub release: Release,
     /// Of its files, by [`Files::checksum`](crate::archive::Files::checksum).
     pub checksum: String,
-    /// Whether its `init.luau` is in its folder `src`.
+    /// Whether its aliases lead to its folder `src`, because it has an `init.luau` or `init.lua` there and none at the top.
     pub starts_in_src: bool,
     /// As its own manifest names them. The installed ones can be newer.
     pub dependencies: Dependencies,
@@ -81,6 +81,12 @@ impl Lock {
         Ok(lock)
     }
 
+    /// Nothing if it has another version of the package.
+    pub fn locked(&self, release: &Release) -> Option<&Package> {
+        let package = self.packages.get(&release.release_line());
+        package.filter(|package| package.release == *release)
+    }
+
     /// A merge of two branches can leave a file that lacks something, or that has what nobody needs any more.
     fn check_complete(&self) -> Result<(), Error> {
         let mut needed = BTreeSet::new();
@@ -117,20 +123,17 @@ impl Lock {
 
 /// Reads a table such as `pears = "example/pears@v1.2.0"`.
 fn parse_dependencies(item: Option<&Item>) -> Result<Dependencies, Error> {
-    let mut dependencies = Dependencies::new();
     let Some(item) = item else {
-        return Ok(dependencies);
+        return Ok(Dependencies::new());
     };
     let table = item
         .as_table_like()
         .ok_or("`dependencies` is not a table")?;
-    for (name, release) in table.iter() {
-        let release = release
-            .as_str()
-            .ok_or_else(|| format!("`{name}` is not a text"))?;
-        names::add(&mut dependencies, name, release.parse()?)?;
-    }
-    Ok(dependencies)
+    names::collect(table.iter().map(|(name, release)| {
+        let release = release.as_str();
+        let release = release.ok_or_else(|| format!("`{name}` is not a text"))?;
+        Ok((name, release.parse()?))
+    }))
 }
 
 fn dependency_entry((name, release): (&String, &Release)) -> (String, toml_edit::Value) {
@@ -149,6 +152,10 @@ impl Package {
             false => Err(format!("a checksum of `{release}` is not one")),
         };
         let checksum = check(text("checksum")?)?;
+        let starts_in_src = table.get("starts_in_src").map(|value| {
+            let value = value.as_bool();
+            value.ok_or("a `starts_in_src` is neither true nor false")
+        });
         let mut native = BTreeMap::new();
         if let Some(systems) = table.get("native") {
             for (system, checksum) in systems
@@ -164,10 +171,7 @@ impl Package {
         }
         Ok(Self {
             dependencies: parse_dependencies(table.get("dependencies"))?,
-            starts_in_src: table
-                .get("starts_in_src")
-                .and_then(Item::as_bool)
-                .unwrap_or_default(),
+            starts_in_src: starts_in_src.transpose()?.unwrap_or_default(),
             release,
             checksum,
             native,
@@ -269,5 +273,7 @@ mod tests {
             .filter(|line| !line.starts_with("checksum"))
             .collect();
         assert!(error(&lines.join("\n")).contains("no `checksum`"));
+        let odd = text.replace("starts_in_src = true", "starts_in_src = 1");
+        assert!(error(&odd).contains("neither true nor false"));
     }
 }
