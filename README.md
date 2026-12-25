@@ -21,7 +21,7 @@ you start another name than `init.luau`: Luau looks for the names in an `init.lu
 
 A script needs a permission to reach files, the network, other programs or environment variables, as in `neoc --allow=read,network main.luau`.
 [What each one allows](requirements/features/017-decide-what-a-script-may-reach.feature), and what this cannot promise. Loading Luau files
-with `require` needs none. No function of neoc needs a permission yet, so for now `--allow` changes nothing.
+with `require` needs none.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
 `cargo test --workspace` also tests the bindgen, and `crates/lute` with its bindings.
