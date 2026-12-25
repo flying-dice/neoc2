@@ -22,6 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    permissions::{Permissions, push_refused},
     state::{abort_on_panic, bytes_at, raise, set_function},
     vm::{Offer, load_source},
 };
@@ -75,17 +76,21 @@ pub trait Files {
 /// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
 /// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
 /// # }
-/// use luau_vm::{Module, Offer};
+/// use luau_vm::{Module, Offer, Permissions};
 ///
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
-///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
+///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0).needs(&[])],
 ///     modules: &[],
 /// };
 ///
 /// let mut vm = luau_vm::Vm::new()?;
 /// # let files = NoFiles;
-/// vm.add_require(files, &[NUMBERS])?;
+/// let permissions = Permissions {
+///     allowed: vec![],
+///     how_to_allow: |missing| format!("Ask us for: {missing}"),
+/// };
+/// vm.add_require(files, &[NUMBERS], permissions)?;
 /// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
@@ -374,7 +379,7 @@ unsafe extern "C-unwind" fn load(
     unsafe {
         // The library found this module just before, and has gone nowhere since.
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(module)) => push_module(l, module),
+            Ok(ModuleSource::Rust(module, permissions)) => push_module(l, module, &permissions),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
@@ -427,7 +432,7 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
 
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_module(l: *mut lua_State, module: &Module) {
+unsafe fn push_module(l: *mut lua_State, module: &Module, permissions: &Permissions) {
     let functions = abort_on_panic(module.functions);
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
@@ -437,10 +442,16 @@ unsafe fn push_module(l: *mut lua_State, module: &Module) {
         }
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for offer in functions {
-            set_function(l, -2, offer.name, offer.function);
+            match abort_on_panic(|| permissions.refusal(&offer)) {
+                None => set_function(l, -2, offer.name, offer.function),
+                Some(refusal) => {
+                    push_refused(l, &refusal);
+                    lua_setfield(l, -2, offer.name.as_ptr());
+                }
+            }
         }
         for inner in module.modules {
-            push_module(l, inner);
+            push_module(l, inner, permissions);
             lua_setfield(l, -2, inner.name.as_ptr());
         }
         lua_setreadonly(l, -1, 1);

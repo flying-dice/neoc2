@@ -1,4 +1,3 @@
-@next
 Feature: Decide what a script may reach
   As someone who runs a script that I did not write
   I want to say what it may reach on my machine
@@ -30,6 +29,7 @@ Feature: Decide what a script may reach
       print(std.fs.read_to_string("prices.txt"))
       """
 
+  @next
   Rule: A script reaches only what I allow
 
     Scenario: A refusal says what was refused, where, and how to allow it
@@ -95,6 +95,7 @@ Feature: Decide what a script may reach
 
     neoc never asks, so a script without a terminal does not wait for an answer.
 
+    @next
     Scenario: What stands behind the script is for the script
       When I run `neoc main.luau --allow=all`
       Then it exits with status 1
