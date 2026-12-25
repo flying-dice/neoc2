@@ -5,7 +5,7 @@ Feature: Use Rust's standard library
 
   The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
   refuses the few functions that would only do harm in a script.
-  Objects, such as a `BTreeMap`, are still to come.
+  Values of types with parameters, such as a `BTreeMap`, are still to come.
 
   @next
   Scenario: Keep items in order
