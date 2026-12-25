@@ -68,13 +68,19 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
     fs::create_dir_all(&copies).unwrap();
     // These include `lua.h` from beside them, or are included from there.
     for unchanged in ["luaconf.h", "lualib.h"] {
-        fs::copy(headers.join(unchanged), copies.join(unchanged)).unwrap();
+        write_contents(&headers.join(unchanged), &copies);
     }
     let field = "void (*interrupt)(lua_State* L, int gc);";
     let lua = fs::read_to_string(headers.join("lua.h")).unwrap();
     assert_eq!(lua.matches(field).count(), 1, "`interrupt` has changed");
     let lua = lua.replace(field, "AtomicInterrupt interrupt;");
     fs::write(copies.join("lua.h"), format!("#include \"{own}\"\n{lua}")).unwrap();
-    fs::copy(Path::new("src").join(own), copies.join(own)).unwrap();
+    write_contents(&Path::new("src").join(own), &copies);
     copies
+}
+
+/// `fs::copy` would also copy that a file is read-only, and then the next build could not replace it.
+fn write_contents(file: &Path, folder: &Path) {
+    let copy = folder.join(file.file_name().unwrap());
+    fs::write(copy, fs::read(file).unwrap()).unwrap();
 }

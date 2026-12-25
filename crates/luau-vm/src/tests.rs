@@ -1,22 +1,20 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
-    ffi::{CString, c_int, c_void},
+    ffi::{CString, c_int},
     fmt, io,
     marker::PhantomData,
     panic::panic_any,
     ptr,
-    rc::Rc,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     thread,
     time::Duration,
 };
 
 use luau_sys::{
-    LUA_GCSTEP, lua_close, lua_createtable, lua_gc, lua_newstate, lua_pushboolean, lua_pushstring,
-    lua_rawseti, lua_setfield, lua_setmetatable,
+    LUA_GCSTEP, lua_close, lua_createtable, lua_gc, lua_pushboolean, lua_pushstring, lua_rawseti,
+    lua_setfield, lua_setmetatable,
 };
 
 use crate::{
@@ -668,37 +666,15 @@ fn no_script_can_break_the_integers_of_another() {
 }
 
 thread_local! {
-    /// How many more times Luau gets memory. After that it is refused once.
+    /// How many more times a VM on this thread gets memory. After that it is refused once.
     pub(crate) static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-pub(crate) unsafe extern "C-unwind" fn allocate(
-    _: *mut c_void,
-    memory: *mut c_void,
-    old_size: usize,
-    new_size: usize,
-) -> *mut c_void {
-    let layout = |size| Layout::from_size_align(size, 16).unwrap();
-    // Luau counts on it that memory can always be made smaller.
-    if new_size > old_size {
-        let left = ALLOCATIONS_LEFT.get();
-        ALLOCATIONS_LEFT.set(left.and_then(|left| left.checked_sub(1)));
-        if left == Some(0) {
-            return ptr::null_mut();
-        }
-    }
-    // SAFETY: Luau passes null, or what it got from here with the size it asked for.
-    unsafe {
-        match (memory.is_null(), new_size) {
-            (true, 0) => ptr::null_mut(),
-            (true, _) => alloc(layout(new_size)).cast(),
-            (false, 0) => {
-                dealloc(memory.cast(), layout(old_size));
-                ptr::null_mut()
-            }
-            (false, _) => realloc(memory.cast(), layout(old_size), new_size).cast(),
-        }
-    }
+/// For the allocator of a VM that asks for more.
+pub(crate) fn is_allocation_refused() -> bool {
+    let left = ALLOCATIONS_LEFT.get();
+    ALLOCATIONS_LEFT.set(left.and_then(|left| left.checked_sub(1)));
+    left == Some(0)
 }
 
 struct Missing(u32);
@@ -715,24 +691,12 @@ impl ErrorCode for Missing {
     }
 }
 
-/// A VM that takes its memory through [`allocate`].
-pub(crate) fn vm_with_refusing_allocator() -> Result<Vm, crate::Error> {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state. No test
-    // gives the VM a limit.
-    unsafe {
-        Vm::open(
-            lua_newstate(Some(allocate), ptr::null_mut()),
-            Rc::new(Limiter::new()),
-        )
-    }
-}
-
 #[test]
 fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
     let mut refused = 0;
     // Luau asks for memory for many small values at once, so other ones must have to ask each time.
     for others in 0..256 {
-        let mut vm = vm_with_refusing_allocator().unwrap();
+        let mut vm = Vm::without_native_code().unwrap();
         for other in 0..others {
             let name = CString::new(format!("other{other}")).unwrap();
             vm.offer(&name, || ()).unwrap();
@@ -753,9 +717,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 /// Valgrind sees what leaks.
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
-    let mut vm = vm_with_refusing_allocator()
-        .and_then(Vm::with_native_code)
-        .unwrap();
+    let mut vm = Vm::new().unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })
@@ -964,7 +926,7 @@ fn a_script_that_ends_too_late_has_not_succeeded() {
         let main = limiter.new_state();
         assert!(!main.is_null());
         limiter.attach(main);
-        limiter.set(time_limit(Duration::from_millis(1)));
+        limiter.set_limits(time_limit(Duration::from_millis(1)));
         let error = limiter.within(|| {
             thread::sleep(Duration::from_millis(5));
             limiter.end_script();
@@ -981,13 +943,22 @@ fn a_script_that_ends_too_late_has_not_succeeded() {
 
 #[test]
 fn a_script_stops_when_the_rust_function_it_waits_for_returns() {
+    thread_local! {
+        static HAS_WAITED: Cell<bool> = const { Cell::new(false) };
+    }
+
     let mut vm = Vm::new().unwrap();
-    // Long enough for the watchdog to get its turn under Valgrind, which runs one thread at a time.
-    vm.offer(c"wait", || thread::sleep(Duration::from_millis(500)))
-        .unwrap();
-    vm.limit(time_limit(Duration::from_millis(5)));
+    vm.register(c"wait", |state| {
+        // SAFETY: a script with a time limit calls this.
+        unsafe { state.end_time() };
+        HAS_WAITED.set(true);
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.limit(time_limit(Duration::from_secs(60)));
     let error = vm.run(c"=test", b"\npcall(wait)\nlocal done").unwrap_err();
-    let place = error.strip_suffix(": the script takes longer than its limit of 5ms");
+    assert!(HAS_WAITED.get());
+    let place = error.strip_suffix(": the script takes longer than its limit of 60s");
     assert!(
         place.is_some_and(|place| place.starts_with("test:")),
         "{error}"
@@ -1078,10 +1049,10 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
         let before = limiter.used();
         assert!(before > TABLE_BYTES);
         // Far from the limit, so nothing is collected yet.
-        limiter.set(memory_limit(1 << 30));
+        limiter.set_limits(memory_limit(1 << 30));
         limiter.start_script(main);
         for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
-            limiter.set(memory_limit(before + room));
+            limiter.set_limits(memory_limit(before + room));
             // Steps as Luau takes them by itself, to the end of the collection that it is in, and
             // then for a whole one.
             for _ in 0..2 {
@@ -1450,7 +1421,7 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
         }
     }
 
-    let mut vm = vm_with_refusing_allocator().unwrap();
+    let mut vm = Vm::without_native_code().unwrap();
     vm.offer(c"make", || {
         ALLOCATIONS_LEFT.set(Some(0));
         Object::new(Bomb)
