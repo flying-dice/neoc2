@@ -134,18 +134,16 @@ impl LuauType {
         }
     }
 
-    /// Makes `any` of all that depends on a choice of the script.
-    pub(crate) fn forget_choices(&mut self) {
+    /// Makes `any` of the types in it, and of itself, for which `is_unknown` holds.
+    pub(crate) fn forget(&mut self, is_unknown: &impl Fn(&Self) -> bool) {
+        if is_unknown(self) {
+            *self = Self::Any;
+        }
         match self {
-            Self::Chosen(_) => *self = Self::Any,
-            Self::Held(_, choices) if !choices.is_empty() => *self = Self::Any,
-            Self::Optional(inside) => {
-                inside.forget_choices();
-                if **inside == Self::Any {
-                    *self = Self::Any;
-                }
+            Self::Optional(inside) => inside.forget(is_unknown),
+            Self::Held(_, all) | Self::Several(all) => {
+                all.iter_mut().for_each(|one| one.forget(is_unknown));
             }
-            Self::Several(all) => all.iter_mut().for_each(Self::forget_choices),
             _ => {}
         }
     }

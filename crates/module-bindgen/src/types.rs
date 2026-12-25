@@ -169,7 +169,7 @@ fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
     let mut binding = binding.clone();
     if choices_of_method(of, &binding).is_some() {
         for of in binding.types_mut() {
-            of.luau.forget_choices();
+            of.luau.forget(&|of| !of.chosen().is_empty());
         }
     }
     binding
