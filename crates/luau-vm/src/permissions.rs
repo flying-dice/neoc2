@@ -71,10 +71,10 @@ impl FromStr for Permission {
 /// What the scripts of one VM may reach. A panic in one of the functions ends the process.
 pub struct Permissions {
     pub allowed: Vec<Permission>,
-    /// What a script needs to call a function of a module, all of them together. The function comes as the
-    /// names by which a script finds it, such as `["@rust/std", "fs", "read_to_string"]`. With `None`, it needs [`Permission::All`], so give that for
-    /// every function that you do not know. `&[]` is for one that reaches nothing outside of the script, or that tells
-    /// what you let every script know, such as the current folder.
+    /// What a script needs to call a function of a module, all of them together. The function comes as the names by
+    /// which a script finds it, such as `["@rust/std", "fs", "read_to_string"]`. Return `None` for one that you do not
+    /// know: then it needs [`Permission::All`]. Return `&[]` for one that reaches nothing outside of the script, or that
+    /// tells what you let every script know, such as the current folder.
     ///
     /// Nothing checks what you say here. Think of everything that the function calls: one that only looks whether
     /// a file is there reads the disk.
@@ -85,6 +85,15 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    /// For scripts that you trust as your own program: they get every function.
+    pub fn everything() -> Self {
+        Self {
+            allowed: vec![Permission::All],
+            needed_for: |_| None,
+            how_to_allow: |missing| format!("It is not allowed: {missing}"),
+        }
+    }
+
     /// The names of what is needed but not allowed, with commas between them. `None` if nothing is missing.
     fn missing(&self, needed: &[Permission]) -> Option<String> {
         if self.allowed.contains(&Permission::All) {
@@ -122,7 +131,7 @@ pub(crate) unsafe fn push_denied(l: *mut lua_State, denial: &str) {
 /// # Safety
 /// Only for Luau, as the function that `push_denied` makes.
 unsafe extern "C-unwind" fn deny(l: *mut lua_State) -> c_int {
-    /// A script can call itself often before it calls this.
+    /// Enough to find the script behind a library. Without a limit, a function that calls itself fills the error.
     const MOST_CALLERS: c_int = 10;
 
     abort_on_panic(|| {
