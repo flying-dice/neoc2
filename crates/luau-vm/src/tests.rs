@@ -887,6 +887,22 @@ fn a_script_gets_the_function_for_what_it_passes() {
     .unwrap();
 }
 
+/// What tells the functions apart must know the same types as what reads an item.
+#[test]
+fn every_item_is_one_among_several_functions_too() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"same", Either(|_: f64, _: f64| 0.0, |item: Item| item))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"for _, item in { true, 1.5, 'a', u64(1) } :: { any } do assert(same(item) == item) end
+        local _, message = pcall(same, {})
+        assert(string.find(message, 'got table'), message)",
+    )
+    .unwrap();
+}
+
 /// Counts how often one of them is dropped.
 struct Counted;
 

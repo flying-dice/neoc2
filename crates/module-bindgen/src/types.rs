@@ -130,7 +130,7 @@ impl<'a> SignaturePrinter<'a> {
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
     /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-    fn signatures_for_all_systems(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
         let kind = |parameter: &Parameter| match &parameter.of.luau {
             LuauType::U64 | LuauType::I64 => LuauType::Number,
             other => other.clone(),
@@ -266,7 +266,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = printer.signatures_for_all_systems(&signatures);
+        let mut signatures = printer.signatures_by_kinds(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {

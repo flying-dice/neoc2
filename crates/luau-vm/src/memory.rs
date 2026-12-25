@@ -23,10 +23,11 @@ use crate::tags;
 /// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
 /// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen before a call that
 /// makes an object, that uses one whose type has something to drop, or that takes any object as
-/// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB.
+/// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
+/// back memory by itself, less than before is enough for the next one.
 ///
-/// The count is that of the whole program, and each VM compares it with a threshold of its own, but collects only its own
-/// garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
+/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a threshold of its
+/// own, and collects only its own garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
 /// collection takes. So a VM whose own values take more than the 64 MB, and more than the program held after the last
 /// collection, waits until the program holds that much more.
 pub struct CountingAllocator;

@@ -156,7 +156,8 @@ and `&mut String` are not available. Nor are types without a fixed size, such as
     only one version. A file has no id for the only version, since the id changes with how the crate was built.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
-- The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`. Its name comes from the path:
+- The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`.
+  Its name comes from the path:
   - the public one in the crate, as in `time_Duration` for `std::time::Duration`, also if another crate defines it: with
     `pub use std::time::Duration as Age`, it is `shop.Age`
   - without one, that of the crate that defines it: `std_time_Duration`
