@@ -57,7 +57,9 @@ struct Draft {
 impl Draft {
     /// Waits up to a second for another `neoc`.
     fn new(of: &Path) -> Result<Self, String> {
-        let path = of.with_extension("json.new");
+        let mut path = of.as_os_str().to_owned();
+        path.push(".new");
+        let path = PathBuf::from(path);
         let mut tries = 0;
         loop {
             match File::create_new(&path) {

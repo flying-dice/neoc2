@@ -3,12 +3,9 @@
 //! no answer.
 
 use std::{
-    cell::RefCell,
-    collections::HashMap,
-    fs::{self, File},
+    fs::File,
     io::{self, BufRead, BufReader, Write},
-    path::{Path, PathBuf},
-    rc::Rc,
+    path::Path,
 };
 
 use luau_vm::flush_output;
@@ -51,7 +48,8 @@ pub enum Question<'a> {
     ProjectFile {
         path: &'a Path,
         names: &'a [String],
-        file: &'a Path,
+        /// Where the answer "always" is kept.
+        store: &'a Path,
     },
 }
 
@@ -89,12 +87,12 @@ impl Question<'_> {
                 }
                 (text, name, file)
             }
-            Self::ProjectFile { path, names, file } => {
+            Self::ProjectFile { path, names, store } => {
                 let mut text = format!("\u{26a0} {} asks for:\n", visible_path(path));
                 for name in names {
                     text += &format!("  {}\n", visible(name));
                 }
-                (text, "them for all that runs".to_owned(), file)
+                (text, "them for all that runs".to_owned(), store)
             }
         };
         let file = visible_path(file);
@@ -128,30 +126,6 @@ fn terminal_without_typed_input() -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     Ok(terminal.into())
-}
-
-/// What was loaded from the disk, by the real path. The files can have changed since.
-#[derive(Clone, Default)]
-pub struct Sources(Rc<RefCell<HashMap<PathBuf, Vec<u8>>>>);
-
-impl Sources {
-    pub fn add(&self, real_path: PathBuf, source: &[u8]) {
-        self.0.borrow_mut().insert(real_path, source.to_owned());
-    }
-
-    /// The line at a place such as `main.luau:3`. `None` for a file of the library.
-    pub fn line_at(&self, place: &str) -> Option<String> {
-        let (name, line) = place.rsplit_once(':')?;
-        // A project can have a folder with such a name, but `FilesAndLibrary` names it `./@std`.
-        if name.starts_with('@') {
-            return None;
-        }
-        let index = line.parse::<usize>().ok()?.checked_sub(1)?;
-        let sources = self.0.borrow();
-        let source = sources.get(&fs::canonicalize(name).ok()?)?;
-        let line = source.split(|&byte| byte == b'\n').nth(index)?;
-        Some(String::from_utf8_lossy(line).into_owned())
-    }
 }
 
 /// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
@@ -217,7 +191,7 @@ mod tests {
             Question::ProjectFile {
                 path: Path::new(odd),
                 names: &[odd.to_owned()],
-                file: Path::new(odd),
+                store: Path::new(odd),
             },
         ];
         for question in questions {
@@ -226,20 +200,5 @@ mod tests {
             assert!(!text.contains(['\u{1b}', '\r', '\u{61c}']), "{text}");
             assert!(text.contains("a\\u{1b}[2J\\u{d}b\\u{61c}é"), "{text}");
         }
-    }
-
-    #[test]
-    fn the_line_comes_from_what_was_loaded() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let file = dir.path().canonicalize().unwrap().join("main.luau");
-        fs::write(&file, "changed\nchanged").unwrap();
-        let sources = Sources::default();
-        sources.add(file.clone(), b"print(1)\nprint(2)");
-        let line_at = |line| sources.line_at(&format!("{}:{line}", file.display()));
-        assert_eq!(line_at("2").as_deref(), Some("print(2)"));
-        for nothing in ["", "0", "3", "x"] {
-            assert_eq!(line_at(nothing), None, "{nothing:?}");
-        }
-        assert_eq!(sources.line_at(""), None);
     }
 }

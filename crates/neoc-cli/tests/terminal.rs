@@ -143,3 +143,16 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_long_list_is_asked_about_in_parts_that_fit_on_a_screen() {
+    let names: String = (0..11)
+        .map(|number| format!(r#", "pears{number}""#))
+        .collect();
+    let list = format!(r#"{{ "allow": ["@lute/process"{names}] }}"#);
+    let dir = shop("require('@lute/process')", Some(&list));
+    let shown = run(dir.path(), &["n\n", "a\n", "n\n"]);
+    assert!(shown.contains("pears8\r\nAllow them"), "{shown}");
+    assert!(shown.contains("asks for:\r\n  pears9\r\n"), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+}

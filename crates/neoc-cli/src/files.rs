@@ -5,7 +5,7 @@ use std::{
 
 use luau_vm::Files;
 
-use crate::question::Sources;
+use crate::sources::Sources;
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));

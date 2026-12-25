@@ -15,7 +15,8 @@ use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
     project_file::{self, ProjectFile},
-    question::{Answer, Question, Sources},
+    question::{Answer, Question},
+    sources::Sources,
     trust,
 };
 
@@ -23,7 +24,8 @@ use crate::{
 const VARIABLE: &str = "NEOC_ALLOW";
 
 /// The modules of `@rust/std` that only calculate, and so need no permission. To add one, look at what each of its
-/// functions calls. A test shows those that a new Rust adds.
+/// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
+/// shows the functions that a new Rust adds.
 const ONLY_CALCULATE: [&str; 8] = [
     "any",
     "cmp",
@@ -34,6 +36,9 @@ const ONLY_CALCULATE: [&str; 8] = [
     "str",
     "string",
 ];
+
+/// So that all of them are on the screen together with the question.
+const MOST_IN_ONE_QUESTION: usize = 10;
 
 pub struct Grants {
     everything: bool,
@@ -48,8 +53,7 @@ pub struct Grants {
 }
 
 impl Grants {
-    /// Fails for a name with an `@` that no module has. Any other is taken for the name of a native module, and not
-    /// checked.
+    /// Fails for a name with an `@` that no module has, and for one that no native module can have.
     pub fn new(arguments: &Arguments, modules: &[Module]) -> Result<Self, String> {
         let file = ProjectFile::find()?;
         let variable = env::var_os(VARIABLE).unwrap_or_default();
@@ -60,12 +64,13 @@ impl Grants {
             (VARIABLE, &variable),
             (project_file::NAME, file.allowed()),
         ] {
-            // The others are for native modules, which can have any name without an `@`.
-            for name in names.iter().filter(|name| name.starts_with('@')) {
-                check_name(name, &known).map_err(|problem| format!("{place}: {problem}"))?;
-            }
-            if names.iter().any(String::is_empty) {
-                return Err(format!("{place}: the name of a module is missing"));
+            for name in names {
+                let is_right = if name.starts_with('@') {
+                    check_name(name, &known)
+                } else {
+                    check_native_name(name)
+                };
+                is_right.map_err(|problem| format!("{place}: {problem}"))?;
             }
         }
         let can_ask = arguments.can_ask && io::stdin().is_terminal() && io::stderr().is_terminal();
@@ -99,24 +104,30 @@ impl Grants {
                 |name: &String| accepted.iter().any(|accepted| covers(accepted, name));
             let allowed = self.allowed.get_mut();
             allowed.extend(others.extract_if(.., |name| is_accepted(name)));
-            if self.ask_about_project_file(&others, &store) {
-                self.allowed.get_mut().append(&mut others);
+            for names in others.chunks(MOST_IN_ONE_QUESTION) {
+                let list = if self.ask_about_project_file(names, &store) {
+                    self.allowed.get_mut()
+                } else {
+                    &mut self.not_accepted
+                };
+                list.extend_from_slice(names);
             }
+        } else {
+            self.not_accepted = others;
         }
-        self.not_accepted = others;
         Ok(())
     }
 
     /// Whether these names from the project's file count.
     fn ask_about_project_file(&self, names: &[String], store: &Path) -> bool {
-        if names.is_empty() || self.sources_to_show.is_none() {
+        if self.sources_to_show.is_none() {
             return false;
         }
         let path = fs::canonicalize(self.file.path());
         let question = Question::ProjectFile {
             path: path.as_deref().unwrap_or(self.file.path()),
             names,
-            file: store,
+            store,
         };
         let answer = question.ask();
         if answer == Answer::Always {
@@ -131,6 +142,20 @@ impl Grants {
         let store = trust::store()?;
         self.file.add(module)?;
         trust::accept(&store, self.file.path(), &[module])
+    }
+
+    fn refusal_for(&self, module: &str) -> String {
+        let mut refusal = format!(
+            "permission denied for module `{module}`. To allow it, run neoc with --allow {module}, or allow everything \
+             with -A"
+        );
+        if self.not_accepted.iter().any(|name| covers(name, module)) {
+            let path = self.file.path().display();
+            refusal += &format!(
+                ". {path} asks for it, but that only counts once you accept it at a terminal"
+            );
+        }
+        refusal
     }
 
     /// Where to add what is loaded, if a question can show it.
@@ -152,10 +177,21 @@ fn warn_if_not_kept(result: Result<(), String>) {
 fn names_with_prefix(modules: &[Module]) -> Vec<String> {
     let mut names = modules_of_lute();
     let of_rust = modules.iter().flat_map(Module::names_to_allow);
-    names.extend(of_rust.filter(|name| behind_lute(name).is_none()));
+    names.extend(of_rust.filter(|name| lute_module_for(name).is_none()));
     names.sort();
     names.dedup();
     names
+}
+
+/// Native modules are not looked for, but have names like those of repositories. A longer one, or one with spaces, could
+/// push the names around it out of a question.
+fn check_native_name(name: &str) -> Result<(), String> {
+    const LONGEST: usize = 100;
+    let is_allowed = |letter: char| letter.is_ascii_alphanumeric() || "-_.".contains(letter);
+    if name.is_empty() || name.len() > LONGEST || !name.chars().all(is_allowed) {
+        return Err(format!("`{}` is no name of a module", name.escape_debug()));
+    }
+    Ok(())
 }
 
 fn check_name(name: &str, known: &[String]) -> Result<(), String> {
@@ -170,7 +206,7 @@ fn check_name(name: &str, known: &[String]) -> Result<(), String> {
 
 /// The module of Lute's library that is made of this one of Rust. Its permission is for both, so that this one is no way
 /// around it. `None` for a module that has a permission of its own.
-fn behind_lute(module: &str) -> Option<String> {
+fn lute_module_for(module: &str) -> Option<String> {
     match module.strip_prefix("@rust/lute") {
         Some(inside) => Some(format!("@lute{inside}")),
         None => (module == "@neoc/program").then(|| "@lute/process".to_owned()),
@@ -179,7 +215,7 @@ fn behind_lute(module: &str) -> Option<String> {
 
 /// The name by which people allow this module.
 fn name_to_allow(module: &str) -> Cow<'_, str> {
-    behind_lute(module).map_or(module.into(), Cow::Owned)
+    lute_module_for(module).map_or(module.into(), Cow::Owned)
 }
 
 fn only_calculates(module: &str) -> bool {
@@ -224,17 +260,7 @@ impl Permissions for Grants {
             }
             self.refused.borrow_mut().push(module.to_owned());
         }
-        let mut refusal = format!(
-            "permission denied for module `{module}`. To allow it, run neoc with --allow {module}, or allow everything \
-             with -A"
-        );
-        if self.not_accepted.iter().any(|name| covers(name, module)) {
-            let path = self.file.path().display();
-            refusal += &format!(
-                ". {path} asks for it, but that only counts once you accept it at a terminal"
-            );
-        }
-        Err(refusal)
+        Err(self.refusal_for(module))
     }
 }
 
@@ -248,5 +274,15 @@ mod tests {
         assert!(covers("@rust/std/fs", "@rust/std/fs"));
         assert!(!covers("@rust/std/fs", "@rust/std"));
         assert!(!covers("@rust/std", "@rust/stdio"));
+    }
+
+    #[test]
+    fn a_native_module_is_named_like_a_repository() {
+        for name in ["pears", "Pears-2_x.luau", &"p".repeat(100)] {
+            assert!(check_native_name(name).is_ok(), "{name}");
+        }
+        for name in ["", "a b", "a/b", "p\u{e9}ars", "a\n", &"p".repeat(101)] {
+            assert!(check_native_name(name).is_err(), "{name}");
+        }
     }
 }

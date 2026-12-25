@@ -424,7 +424,7 @@ unsafe extern "C-unwind" fn load(
             allow_or_raise(l, &*permissions, &module);
         }
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(layers)) => push_module(l, context, &layers),
+            Ok(ModuleSource::Rust { name, layers }) => push_module(l, context, name, &layers),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
@@ -572,14 +572,16 @@ fn name_to_allow(module: &CStr, inside: &CStr) -> String {
     format!("{}/{}", module.to_string_lossy(), inside.to_string_lossy())
 }
 
-/// Pushes modules with the same name as one. What is inside it and not allowed yet, a script asks for by reading it.
+/// Pushes the modules with this name as one. What is inside it and not allowed yet, a script asks for by reading it.
 ///
 /// # Safety
 /// `l` must be running a protected call, and `context` must come from `push_require`.
-unsafe fn push_module(l: *mut lua_State, context: *mut c_void, layers: &[&'static Module]) {
-    let Some(name) = layers.first().map(|module| module.name) else {
-        return;
-    };
+unsafe fn push_module(
+    l: *mut lua_State,
+    context: *mut c_void,
+    name: &'static CStr,
+    layers: &[&'static Module],
+) {
     // SAFETY: as above. The navigator is free while the host is asked.
     unsafe {
         let permissions = with_navigator(context, |navigator| navigator.permissions());
@@ -680,13 +682,18 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: ToAsk, refused: &[
         set_modules(l, to_ask.inside);
         lua_createtable(l, 0, 0);
         let count = push_refused(l, refused, MOST_UPVALUES - BEFORE_REFUSED);
-        lua_pushcclosurek(
-            l,
-            Some(find_or_ask),
-            c"__index".as_ptr(),
-            BEFORE_REFUSED + count,
-            None,
-        );
+        set_index(l, find_or_ask, BEFORE_REFUSED + count);
+    }
+}
+
+/// Makes the function with these upvalues, which are on top of the stack, the `__index` of the metatable below them.
+///
+/// # Safety
+/// `l` must be running a protected call, and the function must expect these upvalues.
+unsafe fn set_index(l: *mut lua_State, function: lua_CFunction, upvalues: c_int) {
+    // SAFETY: as above. No script can change the metatable afterwards.
+    unsafe {
+        lua_pushcclosurek(l, Some(function), c"__index".as_ptr(), upvalues, None);
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
     }
@@ -698,31 +705,33 @@ unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: ToAsk, refused: &[
 /// # Safety
 /// Only for Luau, as the function from [`push_metatable_that_asks`]. A script can call it with any arguments.
 unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
-    // SAFETY: the call is running, with room for a few values. The upvalues are those of
-    // `push_metatable_that_asks`.
-    unsafe {
-        if lua_type(l, 2) != LUA_TSTRING {
-            return 0;
+    abort_on_panic(|| {
+        // SAFETY: the call is running, with room for a few values. The upvalues are those of
+        // `push_metatable_that_asks`.
+        unsafe {
+            if lua_type(l, 2) != LUA_TSTRING {
+                return 0;
+            }
+            lua_pushvalue(l, 2);
+            if lua_rawget(l, ALLOWED_SINCE) != LUA_TNIL {
+                return 1;
+            }
+            lua_pushvalue(l, 2);
+            if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
+                let refused = refused_in_upvalues(l, FIRST_UPVALUE - BEFORE_REFUSED);
+                raise_refusal(l, refused, bytes_at(l, 2));
+                return 0;
+            }
+            let context = lua_touserdata(l, CONTEXT);
+            let permissions = with_navigator(context, |navigator| navigator.permissions());
+            let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
+            allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
+            lua_pushvalue(l, 2);
+            lua_pushvalue(l, -2);
+            lua_rawset(l, ALLOWED_SINCE);
+            1
         }
-        lua_pushvalue(l, 2);
-        if lua_rawget(l, ALLOWED_SINCE) != LUA_TNIL {
-            return 1;
-        }
-        lua_pushvalue(l, 2);
-        if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
-            let refused = refused_in_upvalues(l, FIRST_UPVALUE - BEFORE_REFUSED);
-            raise_refusal(l, refused, bytes_at(l, 2));
-            return 0;
-        }
-        let context = lua_touserdata(l, CONTEXT);
-        let permissions = with_navigator(context, |navigator| navigator.permissions());
-        let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
-        allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
-        lua_pushvalue(l, 2);
-        lua_pushvalue(l, -2);
-        lua_rawset(l, ALLOWED_SINCE);
-        1
-    }
+    })
 }
 
 /// Raises the reason if one of the layers refuses this name.
@@ -750,9 +759,7 @@ unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) 
     unsafe {
         lua_createtable(l, 0, 1);
         let count = push_refused(l, layers, MOST_UPVALUES);
-        lua_pushcclosurek(l, Some(raise_if_refused), c"__index".as_ptr(), count, None);
-        lua_setfield(l, -2, c"__index".as_ptr());
-        lua_setreadonly(l, -1, 1);
+        set_index(l, raise_if_refused, count);
     }
 }
 

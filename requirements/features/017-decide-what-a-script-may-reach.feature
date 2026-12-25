@@ -4,7 +4,8 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
-  module of `@lute` and `@rust`, and each native one of a package, needs your permission. That is for all that the module can do:
+  module of `@lute` and `@rust`, and each native one of a package, needs your permission, but for those that only calculate. That is for all that
+  the module can do:
 
   | module          | what a script can do with it                                                                    |
   | `@lute/fs`      | read, change and delete every file that you can                                                 |
@@ -14,7 +15,7 @@ Feature: Decide what a script may reach
   | `@rust/std/env` | see and change where the program runs, and the environment variables                            |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                   |
 
-  Modules of `@rust/std` that only calculate need none: `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and `string`.
+  These modules of `@rust/std` only calculate, and so need none: `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and `string`.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
 

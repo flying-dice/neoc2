@@ -68,7 +68,10 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     /// All modules with this name. Each changes those before it.
-    Rust(Vec<&'static Module>),
+    Rust {
+        name: &'static CStr,
+        layers: Vec<&'static Module>,
+    },
     File(Vec<u8>),
 }
 
@@ -331,7 +334,10 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(found) => Ok(ModuleSource::Rust(self.modules_named(found.name))),
+            Found::Rust(found) => Ok(ModuleSource::Rust {
+                name: found.name,
+                layers: self.modules_named(found.name),
+            }),
             Found::File(File { path, real_path }) => {
                 let source = self.files.read(real_path).map(ModuleSource::File);
                 source.map_err(|error| format!("could not read '{}': {error}", path.display()))
