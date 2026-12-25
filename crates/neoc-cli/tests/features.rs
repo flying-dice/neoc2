@@ -301,10 +301,10 @@ fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
 }
 
-#[then(regex = "^each line of stdout is \"(.+)\"$")]
-fn each_line_is(world: &mut World, expected: String) {
+#[then(regex = "^stdout is ([0-9]+) lines of \"(.+)\"$")]
+fn all_lines_are(world: &mut World, count: usize, expected: String) {
     let stdout = world.stdout();
-    assert!(!stdout.is_empty(), "{world:?}");
+    assert_eq!(stdout.lines().count(), count, "{world:?}");
     for line in stdout.lines() {
         assert_eq!(line, expected, "{world:?}");
     }

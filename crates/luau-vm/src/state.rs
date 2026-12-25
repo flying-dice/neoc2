@@ -340,11 +340,19 @@ impl<'call> State<'call> {
         Returned(count, PhantomData)
     }
 
-    /// Raises an error that came from another VM: the value if it is exactly one, and the text that it shows as.
-    pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &[u8]) -> ! {
-        let value = value.filter(|value| value.count() == 1);
+    /// Raises an error that came from another VM: the value, if there is one, and the text that it shows as.
+    pub(crate) fn raise_copy(&self, value: Option<&Copied>, text: &Copied) -> ! {
         // SAFETY: the call is running, and has room for these values.
         unsafe { raise_copy(self.0, value, text) }
+    }
+
+    /// Raises an error that has its place already, or none.
+    pub(crate) fn raise_text(&self, text: &str) -> ! {
+        // SAFETY: the call is running, and has room for this value.
+        unsafe {
+            push_text(self.0, text.as_bytes());
+            lua_error(self.0)
+        }
     }
 
     /// The name that this function was registered with.
@@ -354,11 +362,11 @@ impl<'call> State<'call> {
     }
 }
 
-/// As [`State::raise_copy`].
+/// As [`State::raise_copy`]: a table raises with the text that it shows as, any other value as it is, and the text where there is no value.
 ///
 /// # Safety
-/// `l` must be running a call, with room for a few values. The copy must be of one value.
-pub(crate) unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text: &[u8]) -> ! {
+/// `l` must be running a call, with room for a few values. Each copy must be of one value, and the second of a text.
+unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text: &Copied) -> ! {
     // SAFETY: as above.
     unsafe {
         if let Some(value) = value {
@@ -366,10 +374,10 @@ pub(crate) unsafe fn raise_copy(l: *mut lua_State, value: Option<&Copied>, text:
             if lua_type(l, -1) != LUA_TTABLE {
                 lua_error(l);
             }
-            push_text(l, text);
+            text.push(l);
             raise_table(l);
         }
-        push_text(l, text);
+        text.push(l);
         lua_error(l)
     }
 }
@@ -600,7 +608,8 @@ unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut l
 /// Runs what is left to do when the call of an async function has finished.
 ///
 /// # Safety
-/// `l` must be running a call, with the stack that this `finish` is for: an empty one, or for a call of a worker one with its arguments.
+/// `l` must be running a call, with the stack that this `finish` is for. For a call of a worker, that is just the arguments of the call.
+/// For any other, it is empty.
 pub(crate) unsafe fn finish_call(l: *mut lua_State, finish: Finish) -> c_int {
     abort_on_panic(|| finish(State(l, PhantomData)).0)
 }

@@ -59,13 +59,7 @@ async fn panics() {
     panic!("a bug")
 }
 
-const MODULES: &[Module] = &[Module {
-    name: c"@neoc/task",
-    functions: task_functions,
-    modules: Vec::new,
-    refused: Vec::new,
-    methods_of: None,
-}];
+const MODULES: &[Module] = &[Module::of_functions(c"@neoc/task", task_functions)];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -1009,12 +1003,10 @@ fn a_task_can_close_the_script_and_its_cleanup() {
         task.wait(60)";
     assert_eq!(notes(source), "cancelled dead");
     let source = "
-        local cleanup
         coroutine.finally(coroutine.running(), function()
-            cleanup = coroutine.running()
+            task.defer(function(cleanup) assert(coroutine.close(cleanup)) note('closed') end, coroutine.running())
             task.wait(60)
-        end)
-        task.delay(0.01, function() assert(coroutine.close(cleanup)) note('closed') end)";
+        end)";
     assert_eq!(notes(source), "closed");
 }
 

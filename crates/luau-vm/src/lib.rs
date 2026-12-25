@@ -12,6 +12,7 @@ compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
 );
 
+mod budget;
 mod coded;
 mod copied;
 mod integer;
@@ -44,4 +45,4 @@ pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};
-pub use worker::worker_functions;
+pub use worker::{WorkerLimits, worker_functions};

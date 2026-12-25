@@ -202,7 +202,8 @@ impl Schedule {
         Ok(())
     }
 
-    /// Ends the script if this gives an error, but does not keep it from ending before.
+    /// Keeps the first error that this gives for [`Self::take_watch_failure`]. The loop has to end the script with it. A script can end before
+    /// this gives something.
     pub fn watch(
         &mut self,
         watch: impl Future<Output = Result<(), Error>> + 'static,

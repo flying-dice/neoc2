@@ -135,6 +135,19 @@ pub struct Module {
     pub refused: RefusedNames,
 }
 
+impl Module {
+    /// One with nothing but functions.
+    pub const fn of_functions(name: &'static CStr, functions: fn() -> Vec<Offer>) -> Self {
+        Self {
+            name,
+            functions,
+            methods_of: None,
+            modules: Vec::new,
+            refused: Vec::new,
+        }
+    }
+}
+
 /// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
 type RefusedNames = fn() -> Vec<Refused>;
 

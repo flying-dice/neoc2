@@ -1,4 +1,4 @@
-//! How a script ends its workers, whatever these are doing.
+//! How a script ends its workers, whatever these are doing. This needs no room in any budget, and waits for nothing.
 
 use std::{
     ffi::c_int,
@@ -9,6 +9,7 @@ use std::{
 };
 
 use luau_sys::*;
+use tokio::sync::Notify;
 
 use crate::{limits::interrupt_of, state::raise};
 
@@ -18,6 +19,8 @@ pub(crate) struct Stop {
     is_stopped: AtomicBool,
     /// Luau's `interrupt`. Nothing before the VM is there and after it has gone.
     interrupt: Mutex<Option<&'static AtomicPtr<()>>>,
+    /// Wakes the worker if it waits.
+    wake: Notify,
 }
 
 pub(super) const STOPPED: &str = "the script that started this worker has ended";
@@ -28,6 +31,15 @@ impl Stop {
         self.is_stopped.store(true, Ordering::Relaxed);
         if let Some(interrupt) = *interrupt {
             interrupt.store(RAISE_STOPPED, Ordering::Relaxed);
+        }
+        self.wake.notify_one();
+    }
+
+    /// Waits for that. Only one can.
+    pub async fn stopped(&self) {
+        while !self.is_stopped() {
+            // It also returns for a call of `stop` since the look above.
+            self.wake.notified().await;
         }
     }
 

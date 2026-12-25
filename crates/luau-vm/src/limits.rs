@@ -490,9 +490,10 @@ fn least_between_collections(limit: usize) -> usize {
     limit / 16
 }
 
-fn size_text(size: usize) -> String {
+pub(crate) fn size_text(size: usize) -> String {
     match size {
         0 => "0 bytes".into(),
+        _ if size.is_multiple_of(1 << 30) => format!("{} GiB", size >> 30),
         _ if size.is_multiple_of(1 << 20) => format!("{} MiB", size >> 20),
         _ if size.is_multiple_of(1 << 10) => format!("{} KiB", size >> 10),
         _ => format!("{size} bytes"),

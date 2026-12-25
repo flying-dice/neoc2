@@ -10,6 +10,13 @@ Feature: Use all cores
 
   Each worker has its own values, and none of them are those of the script. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
 
+  A script and all of its workers, those that its workers start included, have limits together: how many workers there can be at once, and how much
+  memory the copies can have that are on their way. `neoc` allows 256 workers and 1 GiB. A program that hosts the VM sets its own, apart from the limits
+  that each VM has for time and memory.
+
+  A worker ends with the script. Only one that is in a function of Rust cannot be stopped before that returns. The script waits 5 seconds for it, and then ends
+  without it, but the worker counts until its thread has ended. The host can ask how many are left, and wait for them.
+
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:
       """
@@ -93,7 +100,7 @@ Feature: Use all cores
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:2: Failed to copy arguments between VMs"
+    And stderr contains "main.luau:2: Failed to copy arguments between VMs: a function"
 
   Scenario: A call returns its arguments and then the results
     Given a file `main.luau` containing:
@@ -147,4 +154,22 @@ Feature: Use all cores
       """
     When I run `neoc main.luau`
     Then it exits with status 0
-    And each line of stdout is "pears	apples	plums"
+    And stdout is 4000 lines of "pears	apples	plums"
+
+  Scenario: A script has so many workers at once
+    Given a file `main.luau` containing:
+      """
+      local vm = require("@lute/vm")
+      local shops = {}
+      for i = 1, 256 do shops[i] = vm.create("./shop") end
+      print(#shops)
+      vm.create("./shop")
+      """
+    And a file `shop.luau` containing:
+      """
+      return { open = function() end }
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is "256"
+    And stderr contains "main.luau:5: a script and its workers can have 256 workers at once"

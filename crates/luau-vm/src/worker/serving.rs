@@ -12,10 +12,10 @@ use luau_sys::*;
 use tokio::{sync::oneshot, time::timeout};
 
 use super::{
-    EndReason, Failure, MOST_BYTES, Names, NewVm, Origin, Reply, Request,
-    budget::{Budget, Full},
+    Failure, Names, NewVm, Origin, Reply, Request, WorkerFailure, copies,
     queue::Queue,
     read,
+    scope::{Slot, WorkerId},
     stop::{STOPPED, Stop},
 };
 use crate::{
@@ -34,11 +34,16 @@ pub(crate) struct Serving {
     /// For the names of the functions, once.
     ready: Cell<Option<mpsc::Sender<Result<Names, String>>>>,
     has_failed_to_start: Cell<bool>,
-    end_reason: EndReason,
+    failure: WorkerFailure,
+    /// Its place among all workers of the script. The thread that runs this has it too, and gives it back.
+    worker: Member,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
-    /// For the replies that the caller has not taken yet.
-    replies: Arc<Budget>,
+}
+
+struct Member {
+    id: WorkerId,
+    stop: Arc<Stop>,
 }
 
 /// What a worker does next.
@@ -63,15 +68,19 @@ impl Serving {
     pub(super) fn new(
         queue: Arc<Queue<Request>>,
         ready: mpsc::Sender<Result<Names, String>>,
-        end_reason: EndReason,
+        failure: WorkerFailure,
+        slot: &Slot,
     ) -> Self {
         Self {
             queue,
             ready: Cell::new(Some(ready)),
             has_failed_to_start: Cell::new(false),
-            end_reason,
+            failure,
+            worker: Member {
+                id: slot.id,
+                stop: slot.stop.clone(),
+            },
             open_calls: Rc::default(),
-            replies: Budget::new(MOST_BYTES),
         }
     }
 
@@ -89,8 +98,17 @@ impl Serving {
             self.has_failed_to_start.set(true);
         }
         if !self.has_failed_to_start.get() {
-            let _ = self.end_reason.set(error.clone());
+            let _ = self.failure.set(error.clone());
         }
+    }
+
+    pub fn worker_id(&self) -> WorkerId {
+        self.worker.id
+    }
+
+    /// Whether the script that started this has ended.
+    pub fn is_stopped(&self) -> bool {
+        self.worker.stop.is_stopped()
     }
 
     /// Waits for a call, or for the end when nobody can call any more.
@@ -146,28 +164,13 @@ unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_i
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
-unsafe fn reply(l: *mut lua_State, result: Result<Copied, Failure>) {
+unsafe fn reply(l: *mut lua_State, result: Reply) {
     // SAFETY: as above. Only `push_request` makes something with this tag.
     unsafe {
         let call = lua_touserdatatagged(l, 1, tags::userdata::PENDING_CALL).cast::<PendingCall>();
         if let Some(call) = call.as_ref().and_then(Cell::take) {
-            let bytes = result.as_ref().map_or_else(Failure::bytes, Copied::bytes);
-            let reply = match serving(l).replies.reserve(bytes) {
-                Ok(room) => Reply {
-                    result,
-                    room: Some(room),
-                },
-                Err(Full) => Reply {
-                    result: Err(format!(
-                        "the results of this worker that wait for the script already have {} GB",
-                        MOST_BYTES >> 30
-                    )
-                    .into()),
-                    room: None,
-                },
-            };
-            // It fails if the caller was cancelled.
-            let _ = call.reply.send(reply);
+            // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
+            let _ = call.reply.send(result);
         }
     }
 }
@@ -177,8 +180,7 @@ pub(super) fn serve(
     new_vm: &NewVm,
     origin: &Origin,
     serving: Serving,
-    starter: oneshot::Receiver<()>,
-    stop: &Arc<Stop>,
+    slot: &Slot,
 ) -> Result<(), Error> {
     let mut vm = match new_vm() {
         Ok(vm) => vm,
@@ -190,13 +192,18 @@ pub(super) fn serve(
     let serving = Rc::new(serving);
     let tasks = vm.tasks();
     tasks.serving = Some(serving.clone());
-    tasks.role.depth = origin.depth;
-    tasks.role.stop = Some(stop.clone());
     tasks.has_failed_task = origin.has_failed_task.clone();
-    let stopped = async {
-        // Nothing is ever sent, so this is the end of the script that started this.
-        let _ = starter.await;
-        Err(STOPPED.into())
+    if let Some(workers) = &mut tasks.workers {
+        // Whatever limits its VM got for workers, it shares those of the script.
+        workers.scope = slot.scope().clone();
+    }
+    let stop = slot.stop.clone();
+    let stopped = {
+        let stop = stop.clone();
+        async move {
+            stop.stopped().await;
+            Err(STOPPED.into())
+        }
     };
     let watched = tasks
         .schedule
@@ -263,8 +270,6 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
             names.push(bytes_at(l, -1).into());
             lua_settop(l, 1);
         }
-        // Nobody waits for it to load any more. So a module that starts itself in a deferred task goes on without a limit.
-        with_tasks(l, |tasks| tasks.role.depth = 0);
         serving(l).report_start(Ok(names));
     }
     0
@@ -309,7 +314,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with the call and the results.
     unsafe {
-        let results = read(l, 2, "results").map_err(Failure::from);
+        let results = read(l, 2, "results").map_err(Failure::Said);
         reply(l, results);
     }
     0
@@ -320,9 +325,14 @@ unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
     unsafe {
         lua_settop(l, 2);
         // First, because a function of the script can make the text, and could change the error.
-        let value = Copied::read(l, 2).ok();
-        let text = tell_error(l);
-        reply(l, Err(Failure { value, text }));
+        let budget = copies(l);
+        let value = Copied::read(l, 2, &budget).ok();
+        tell_error(l);
+        let failure = match Copied::read(l, 3, &budget) {
+            Ok(text) => Failure::Raised { value, text },
+            Err(problem) => Failure::Said(problem),
+        };
+        reply(l, Err(failure));
     }
     0
 }

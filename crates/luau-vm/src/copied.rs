@@ -2,23 +2,25 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
-    ffi::{c_int, c_void},
-    mem,
+    ffi::{CStr, c_int, c_void},
     ops::RangeInclusive,
+    sync::Arc,
 };
 
 use luau_sys::*;
 
 use crate::{
+    budget::{Budget, Full, Room},
     integer::{Integer, add_types},
     state::{any_integer_at, bytes_at, push_integer},
 };
 
 /// A copy of some values. A table or text that is in there twice is one again, also if a table is inside itself.
-#[derive(Default)]
 pub(crate) struct Copied {
     values: Vec<Value>,
     shared: Vec<Shared>,
+    /// What the copy has of the budget, for as long as it is there.
+    room: Room,
 }
 
 enum Value {
@@ -36,15 +38,8 @@ enum Shared {
     Table(Vec<(Value, Value)>),
 }
 
-impl Shared {
-    fn bytes(&self) -> usize {
-        let content = match self {
-            Self::Text(text) => text.len(),
-            Self::Table(fields) => mem::size_of_val(fields.as_slice()),
-        };
-        size_of::<Self>() + content
-    }
-}
+/// What the search for something that is there twice needs for each text and table, and a bit more.
+const BYTES_TO_FIND: usize = 4 * size_of::<usize>();
 
 /// How many fields at the start have the keys 1, 2, 3 and so on. Luau gives the items of a list first, in their order.
 fn count_list_prefix(fields: &[(Value, Value)]) -> usize {
@@ -56,12 +51,17 @@ fn count_list_prefix(fields: &[(Value, Value)]) -> usize {
 
 impl Copied {
     /// Copies the values on the stack from the index `first` on, which counts from 1. That is nothing if `first` is behind the last. Some types cannot leave their VM, such as a function.
+    /// It fails too when the budget has no room for all of it, before it allocates that.
     ///
     /// Like Lute, it leaves out metatables, and does not copy whether a table is frozen.
     ///
     /// # Safety
     /// `l` must be running a call, and `first` must be positive.
-    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, String> {
+    pub unsafe fn read(
+        l: *mut lua_State,
+        first: c_int,
+        budget: &Arc<Budget>,
+    ) -> Result<Self, String> {
         // SAFETY: as above.
         unsafe {
             // The list, and in it a table, its key, its value, and the table that `add_shared` pushes again.
@@ -72,18 +72,12 @@ impl Copied {
             let reader = Reader {
                 l,
                 list: last + 1,
-                found: HashMap::new(),
+                place_by_address: HashMap::new(),
             };
-            let copied = reader.read(first..=last);
+            let copied = reader.read(first..=last, budget.room());
             lua_settop(l, last);
             copied
         }
-    }
-
-    /// About how much memory this has.
-    pub fn bytes(&self) -> usize {
-        let shared: usize = self.shared.iter().map(Shared::bytes).sum();
-        shared + mem::size_of_val(self.values.as_slice())
     }
 
     pub fn count(&self) -> c_int {
@@ -149,7 +143,8 @@ fn list_index(place: usize) -> c_int {
 struct Reader {
     l: *mut lua_State,
     list: c_int,
-    found: HashMap<*const c_void, usize>,
+    /// Where each text and table is in the list, and will be in [`Copied::shared`], which is filled after it.
+    place_by_address: HashMap<*const c_void, usize>,
 }
 
 impl Reader {
@@ -157,23 +152,31 @@ impl Reader {
     ///
     /// # Safety
     /// The call must be running, with values at these indices, the list on top, and room for a few more.
-    unsafe fn read(mut self, indices: RangeInclusive<c_int>) -> Result<Copied, String> {
+    unsafe fn read(mut self, indices: RangeInclusive<c_int>, room: Room) -> Result<Copied, String> {
         let l = self.l;
-        let mut copied = Copied::default();
+        let mut copied = Copied {
+            values: Vec::new(),
+            shared: Vec::new(),
+            room,
+        };
         // SAFETY: as above. Each index is of something pushed here, or of one of the values.
         unsafe {
             for index in indices {
-                copied.values.push(self.value(index)?);
+                let value = self.value(index, &mut copied.room)?;
+                copied.room.push(&mut copied.values, value)?;
             }
             // Each table can add others to the list.
-            while copied.shared.len() < self.found.len() {
+            while copied.shared.len() < self.place_by_address.len() {
                 let is_text =
                     lua_rawgeti(l, self.list, list_index(copied.shared.len())) == LUA_TSTRING;
-                copied.shared.push(if is_text {
-                    Shared::Text(bytes_at(l, -1).into())
+                let shared = if is_text {
+                    let text = bytes_at(l, -1);
+                    copied.room.grow(text.len())?;
+                    Shared::Text(text.into())
                 } else {
-                    Shared::Table(self.fields()?)
-                });
+                    Shared::Table(self.fields(&mut copied.room)?)
+                };
+                copied.room.push(&mut copied.shared, shared)?;
                 lua_settop(l, self.list);
             }
         }
@@ -182,7 +185,7 @@ impl Reader {
 
     /// # Safety
     /// As for [`read`](Self::read), but with a table on top.
-    unsafe fn fields(&mut self) -> Result<Vec<(Value, Value)>, String> {
+    unsafe fn fields(&mut self, room: &mut Room) -> Result<Vec<(Value, Value)>, String> {
         let l = self.l;
         let mut fields = Vec::new();
         let mut place = 0;
@@ -194,7 +197,8 @@ impl Reader {
                     return Ok(fields);
                 }
                 let top = lua_gettop(l);
-                fields.push((self.value(top - 1)?, self.value(top)?));
+                let field = (self.value(top - 1, room)?, self.value(top, room)?);
+                room.push(&mut fields, field)?;
                 lua_settop(l, top - 2);
             }
         }
@@ -202,7 +206,7 @@ impl Reader {
 
     /// # Safety
     /// The call must be running, with a value at this index, the list where this says, and room for one more value.
-    unsafe fn value(&mut self, index: c_int) -> Result<Value, String> {
+    unsafe fn value(&mut self, index: c_int, room: &mut Room) -> Result<Value, String> {
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -210,12 +214,13 @@ impl Reader {
                 LUA_TNIL => Value::Nil,
                 LUA_TBOOLEAN => Value::Boolean(lua_toboolean(l, index) != 0),
                 LUA_TNUMBER => Value::Number(luaL_checknumber(l, index)),
-                LUA_TSTRING => self.add_shared(bytes_at(l, index).as_ptr().cast(), index),
-                LUA_TTABLE => self.add_shared(lua_topointer(l, index), index),
+                LUA_TSTRING => self.add_shared(bytes_at(l, index).as_ptr().cast(), index, room)?,
+                LUA_TTABLE => self.add_shared(lua_topointer(l, index), index, room)?,
                 _ => {
                     let Some(integer) = any_integer_at(l, index) else {
-                        // Lute's words.
-                        return Err("Failed to copy arguments between VMs".into());
+                        // Lute's words, and what it is.
+                        let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
+                        return Err(format!("Failed to copy arguments between VMs: a {name}"));
                     };
                     Value::Integer(integer)
                 }
@@ -228,19 +233,27 @@ impl Reader {
     ///
     /// # Safety
     /// As for [`value`](Self::value), with the address of the value.
-    unsafe fn add_shared(&mut self, address: *const c_void, index: c_int) -> Value {
-        let next = self.found.len();
-        Value::SharedAt(match self.found.entry(address) {
-            Entry::Occupied(known) => *known.get(),
-            Entry::Vacant(new) => {
-                // SAFETY: as above.
-                unsafe {
-                    lua_pushvalue(self.l, index);
-                    lua_rawseti(self.l, self.list, list_index(next));
+    unsafe fn add_shared(
+        &mut self,
+        address: *const c_void,
+        index: c_int,
+        room: &mut Room,
+    ) -> Result<Value, Full> {
+        let next = self.place_by_address.len();
+        Ok(Value::SharedAt(
+            match self.place_by_address.entry(address) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    room.grow(BYTES_TO_FIND)?;
+                    // SAFETY: as above.
+                    unsafe {
+                        lua_pushvalue(self.l, index);
+                        lua_rawseti(self.l, self.list, list_index(next));
+                    }
+                    *new.insert(next)
                 }
-                *new.insert(next)
-            }
-        })
+            },
+        ))
     }
 }
 

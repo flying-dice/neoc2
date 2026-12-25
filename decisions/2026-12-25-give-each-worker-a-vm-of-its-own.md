@@ -4,7 +4,8 @@ Date: 2026-12-25
 
 ## Status
 
-Proposed. [A panel of experts](../.debates/2026-12-25-workers.md) decided what was still open, as the owner had asked. The owner has not looked at the outcome yet.
+Proposed. [A panel of experts](../.debates/2026-12-25-workers.md) decided what was still open, as the owner had asked. The owner then reviewed the architecture and asked for
+what is now below about limits that all workers share, and about the end of a worker. The rest still waits for the owner.
 
 Answers what [one thread first](2026-12-23-run-on-one-thread-first.md) left open about many threads. Builds on [coroutines that wait](2026-12-25-let-coroutines-wait-as-in-lute.md).
 
@@ -18,8 +19,17 @@ another thread, and gives the script its functions.
 - **Scripts get Lute's `vm.create`.** A worker is one thread with one VM, which never moves to another thread. A script picks how many it wants.
 - **The two share nothing.** Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these without their metatables, and
   not frozen. A table that is there twice, or inside itself, arrives that way. Anything else is an error.
+- **A script and all of its workers have one scope**, those that its workers start included. It belongs to the VM of the script and has:
+  - how many workers there can be. A worker counts until its thread has ended, even if the script has long been over.
+  - one budget for all copies on their way, arguments and results. Room is taken before the memory is allocated, and given back when the copy is gone. Nobody
+    waits for room, because who would give it back can be the one who asks: without room, the call is an error.
+  - who is still there. The end of a script stops all of its workers. That needs no room and waits for nothing, and what is stopped can start no other.
+- **The host sets both limits**, with `Vm::add_workers`. They are apart from the limits for time and memory, which each VM has for itself. None of
+  them says how much memory the process needs: a native library allocates what it likes.
+- **The end of a script is not the end of its workers.** `Vm::run` returns when the script is over. `Vm::count_workers` tells how many are still there, and
+  `Vm::wait_for_workers` waits for them. Nothing takes the results of such a worker any more.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or why no other answer can come: the worker cancelled it, forgot it or has ended.
-- **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
+- **A worker ends with the script that started it**, whatever it is doing. The script waits for that, but at most 5 seconds for one that blocks in Rust. Once Luau has collected everything that could
   call it, it ends when it has nothing left to do. So work that must be finished needs a call that the script waits for.
 - **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
@@ -34,14 +44,14 @@ another thread, and gives the script its functions.
   a worker is for work that takes longer than that. These numbers come from one run in a virtual machine, not from our benchmarks.
 - `vm.create` holds up the script until the module is loaded, as `require` does, so that modules can use it too.
 - To stop a worker that never waits, another thread sets Luau's `interrupt`, which Luau allows. It raises an error wherever the worker is, and
-  again if the script catches that. A Rust function that blocks cannot be stopped, so the script only ends after it.
+  again if the script catches that.
 - `print` writes each line in one piece, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call has room for 7,000 values, arguments and results together, because that is what fits on Luau's stack. A table is one value, however much is in it.
-- Copies are not memory of a VM, so nothing else would stop a script that fills a busy worker's queue with large ones. The calls that wait there can have
-  arguments of 1 GB together, and another one is an error. The same goes for the results of a worker that a busy script has not taken yet. Node.js, Deno
-  and Bun have no limit.
-- Nothing can stop a function of Rust that blocks, such as one that sleeps. A script that ends waits 5 seconds for such a worker, and then leaves its
-  thread behind, which ends when the function returns, or with the program.
+- Copies are not memory of a VM, so without the budget nothing would stop a script that fills the queue of a busy worker with large ones. Node.js, Deno and Bun
+  have no limit. `neoc` allows 1 GiB and 256 workers. What a copy takes is counted to a few bytes for each value, not exactly.
+- At the most workers, `vm.create` first lets Luau look for those that nothing can call any more, and waits a tenth of a second for them to end.
+- Nothing can stop a function of Rust that blocks, such as one that sleeps. The thread of such a worker ends when the function returns, or with the program. A
+  module that must be stopped at any time needs a process of its own, for that job.
 - A cancelled call goes on in the worker if that has begun it, and its answer is dropped. If not, it never runs, and its arguments are dropped at once.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.

@@ -17,7 +17,8 @@ use std::{
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Permissions, Vm, task_functions, worker_functions,
+    CountingAllocator, Files, Module, Permissions, Vm, WorkerLimits, task_functions,
+    worker_functions,
 };
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
@@ -35,21 +36,8 @@ const MODULES: &[Module] = &[
     program::CHANGES_IN_STD,
 ];
 
-const TASK: Module = Module {
-    name: c"@neoc/task",
-    functions: task_functions,
-    modules: Vec::new,
-    refused: Vec::new,
-    methods_of: None,
-};
-
-const WORKERS: Module = Module {
-    name: c"@neoc/vm",
-    functions: worker_functions,
-    modules: Vec::new,
-    refused: Vec::new,
-    methods_of: None,
-};
+const TASK: Module = Module::of_functions(c"@neoc/task", task_functions);
+const WORKERS: Module = Module::of_functions(c"@neoc/vm", worker_functions);
 
 const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]";
 
@@ -131,6 +119,8 @@ fn new_vm(files: FilesAndLibrary, arguments: &'static Arguments) -> Result<Vm, l
         how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
     };
     vm.add_require(files, MODULES, permissions)?;
-    vm.add_workers(move || new_vm(FilesAndLibrary::new(), arguments));
+    vm.add_workers(WorkerLimits::default(), move || {
+        new_vm(FilesAndLibrary::new(), arguments)
+    });
     Ok(vm)
 }

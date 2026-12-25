@@ -5,6 +5,7 @@ use std::{
     rc::Rc,
     sync::Arc,
     thread,
+    time::Duration,
 };
 
 use luau_sys::*;
@@ -21,6 +22,7 @@ use crate::{
     },
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
+    worker::{WorkerLimits, Workers},
 };
 
 /// One Luau VM, for one thread.
@@ -335,24 +337,42 @@ impl Vm {
     /// The function that makes the first VM can serve as `new_vm` too, so that workers have the same as the script that starts them:
     ///
     /// ```
-    /// use luau_vm::{Error, Vm};
+    /// use luau_vm::{Error, Vm, WorkerLimits};
     ///
     /// fn new_vm() -> Result<Vm, Error> {
     ///     let mut vm = Vm::new()?;
     ///     // Here also give it `require`, with a module of `worker_functions()`: see `add_require`.
-    ///     vm.add_workers(new_vm);
+    ///     vm.add_workers(WorkerLimits::default(), new_vm);
     ///     Ok(vm)
     /// }
     /// # new_vm()?;
     /// # Ok::<(), Error>(())
     /// ```
     ///
+    /// The script shares `limits` with all of its workers, and with those that they start. What the VM of a worker has got for that is not used.
+    ///
     /// A panic in `new_vm` is an error for the script.
     pub fn add_workers(
         &mut self,
+        limits: WorkerLimits,
         new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
     ) {
-        self.tasks().new_vm = Some(Arc::new(new_vm));
+        self.tasks().workers = Some(Workers::new(Arc::new(new_vm), limits));
+    }
+
+    /// How many workers of scripts that this VM has run are still there. [`run`](Self::run) returns when the script is over, but a worker can be
+    /// in a function of Rust that has not returned, which nothing can stop. It has been told to end, nothing takes its results any more, and it
+    /// counts for the [limits](WorkerLimits) until its thread has ended.
+    pub fn count_workers(&mut self) -> usize {
+        let workers = self.tasks().workers.as_ref();
+        workers.map_or(0, |workers| workers.scope.count())
+    }
+
+    /// Waits until [none is left](Self::count_workers), but not longer than this. Returns whether that is so. What such a worker uses, such as a
+    /// library, must stay until then.
+    pub fn wait_for_workers(&mut self, time: Duration) -> bool {
+        let workers = self.tasks().workers.as_ref();
+        workers.is_none_or(|workers| workers.scope.wait_for_all(time))
     }
 
     pub(crate) fn tasks(&mut self) -> &mut Tasks {

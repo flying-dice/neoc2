@@ -8,8 +8,8 @@ use std::{
     ffi::{CStr, CString, c_int, c_void},
     io, mem, ptr,
     sync::{Arc, OnceLock, atomic::AtomicBool, mpsc},
-    thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    thread,
+    time::Duration,
 };
 
 use luau_sys::*;
@@ -19,22 +19,23 @@ use tokio::sync::{
 };
 
 use crate::{
+    budget::Budget,
     copied::Copied,
+    limits::collect,
     schedule::Finish,
     state::{NativeFunction, abort_on_panic, bytes_at, raise},
     tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
-    typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
-use budget::{Full, Room};
 use queue::Queue;
+use scope::{Refused, Scope, Slot, WorkerId};
 use serving::serve;
-use stop::Stop;
 
+pub use scope::WorkerLimits;
 pub(crate) use serving::Serving;
 
-mod budget;
 mod queue;
+mod scope;
 mod serving;
 mod stop;
 
@@ -45,15 +46,16 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. It holds up all tasks of the
 /// script until then. It returns a table with a function for each one that the module returns, under its name. A call of it waits for the one in
 /// the other VM, and others go on. As in Lute, it returns its arguments, which are the same values as before, and then the results. All of them
-/// together can be up to 7,000 values. A table can hold more. If a worker is busy, the calls that wait for it can have arguments of 1 GB
-/// together, and another one is an error, but one call alone can have more. The same goes for results that the script has not taken yet, because
-/// it is busy itself.
+/// together can be up to 7,000 values. A table can hold more.
 ///
 /// Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these, without their
 /// metatables, and not frozen. Everything else, such as a function, is an error.
 ///
+/// [`WorkerLimits`] say how many workers there can be, and how much memory the copies can have. What goes beyond is an error for the script too.
+///
 /// A worker ends with the script that started it, whatever it is doing. Only a function of Rust that blocks cannot be stopped: the script waits
-/// 5 seconds for it, and then ends without it. If Luau finds earlier, when it collects garbage, that
+/// 5 seconds for it, and then ends without it. The worker still counts until the function has returned: see
+/// [`Vm::count_workers`](Vm::count_workers). If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
 /// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends.
 pub fn worker_functions() -> Vec<Offer> {
@@ -76,48 +78,31 @@ struct Request {
     reply: oneshot::Sender<Reply>,
 }
 
-struct Reply {
-    result: Result<Copied, Failure>,
-    /// What this has of the budget for replies. Nothing if it only says that there was none.
-    room: Option<Room>,
-}
+type Reply = Result<Copied, Failure>;
 
 /// An error on its way to another VM.
-struct Failure {
-    /// What a script raised, if it can be copied. Nothing for a message that comes from Rust.
-    value: Option<Copied>,
-    text: Vec<u8>,
+enum Failure {
+    /// By a script.
+    Raised {
+        /// Nothing if it cannot be copied.
+        value: Option<Copied>,
+        /// How it shows.
+        text: Copied,
+    },
+    /// By Rust.
+    Said(String),
 }
 
-impl Failure {
-    fn bytes(&self) -> usize {
-        self.text.len() + self.value.as_ref().map_or(0, Copied::bytes)
-    }
-}
-
-impl<Text: Into<Vec<u8>>> From<Text> for Failure {
-    fn from(text: Text) -> Self {
-        Self {
-            value: None,
-            text: text.into(),
-        }
-    }
-}
-
-/// Why a worker has ended, once it has with an error. It stays empty in one that just ends.
-type EndReason = Arc<OnceLock<Error>>;
+/// The error that ended a worker. Empty while it runs, and if it ended without one.
+type WorkerFailure = Arc<OnceLock<Error>>;
 
 /// More would not fit on the stack of Luau's C functions, together with what the worker puts there.
 const MAX_VALUES: c_int = 7000;
 
-/// What the arguments of all calls that a worker has not begun can have, unless there is only one. The same goes for the results of a worker that
-/// the script has not taken yet. They are copies, which Luau does not count as memory of the script.
-const MOST_BYTES: usize = 1 << 30;
-
 /// What the functions of a worker have in the VM of its caller, and each call. The worker can end when all of them are gone.
 struct WorkerHandle {
     queue: Arc<Queue<Request>>,
-    end_reason: EndReason,
+    failure: WorkerFailure,
 }
 
 impl Drop for WorkerHandle {
@@ -126,46 +111,30 @@ impl Drop for WorkerHandle {
     }
 }
 
-/// The workers of a script.
-#[derive(Default)]
+/// What a script needs for its workers.
 pub(crate) struct Workers {
-    running: Vec<Worker>,
-    /// Ends the script with the first error that comes in here. Nothing before it starts its first worker.
-    failures: Option<UnboundedSender<Error>>,
+    /// Makes the VM of each.
+    new_vm: NewVm,
+    /// Shared with all of them, and with those that they start.
+    pub scope: Arc<Scope>,
+    /// Nothing before the script starts its first worker.
+    failures: Option<Failures>,
 }
 
-/// What a script is to the one that started it, if it is a worker itself.
-#[derive(Default)]
-pub(crate) struct Role {
-    /// How many workers wait for each other to load, this one included.
-    depth: usize,
-    /// Nothing if it is not a worker.
-    stop: Option<Arc<Stop>>,
+/// Where the workers of a script tell of the errors that end them. One for all, so a script that starts them in a loop, and never waits, fills no
+/// memory with what watches them.
+#[derive(Clone)]
+struct Failures {
+    first: WorkerFailure,
+    /// Ends the script with what comes in here, as soon as that waits.
+    sender: UnboundedSender<Error>,
 }
 
-impl Role {
-    /// Whether the script is a worker that has been stopped.
-    pub fn is_stopped(&self) -> bool {
-        self.stop.as_ref().is_some_and(|stop| stop.is_stopped())
-    }
-}
-
-struct WorkerThread {
-    thread: JoinHandle<()>,
-    /// Nothing comes in, but the thread has the other end until it ends.
-    ended: mpsc::Receiver<()>,
-}
-
-impl WorkerThread {
-    /// Waits for its end, but leaves it alone if it is not there in time. Returns whether it was.
-    fn join(self, last: Instant) -> bool {
-        let time_left = last.saturating_duration_since(Instant::now());
-        if self.ended.recv_timeout(time_left) == Err(mpsc::RecvTimeoutError::Timeout) {
-            return false;
-        }
-        // Rust has shown the panic already, if there was one.
-        drop_quietly(self.thread.join());
-        true
+impl Failures {
+    fn tell(&self, error: Error) {
+        let _ = self.first.set(error.clone());
+        // It fails if the script has ended already.
+        let _ = self.sender.send(error);
     }
 }
 
@@ -173,48 +142,51 @@ impl WorkerThread {
 /// blocks, such as one that sleeps or reads. The thread of that ends when it returns, or with the program.
 const LONGEST_END: Duration = Duration::from_secs(5);
 
-struct Worker {
-    thread: WorkerThread,
-    stop: Arc<Stop>,
-    /// Wakes it if it waits. It ends when this is dropped.
-    _alive: oneshot::Sender<()>,
-    end_reason: EndReason,
-}
-
-impl Worker {
-    /// Stops it, whatever it is doing. Its thread is there until it notices.
-    fn stop(self) -> WorkerThread {
-        self.stop.stop();
-        self.thread
-    }
-}
-
 impl Workers {
-    /// Also forgets those that have ended, unless they failed.
-    fn add(&mut self, worker: Worker) {
-        self.running.retain(|worker| {
-            !worker.thread.thread.is_finished() || worker.end_reason.get().is_some()
-        });
-        self.running.push(worker);
+    pub fn new(new_vm: NewVm, limits: WorkerLimits) -> Self {
+        Self {
+            new_vm,
+            scope: Scope::new(limits),
+            failures: None,
+        }
     }
 
-    /// Ends them, and waits for that, but not longer than [`LONGEST_END`]. Returns the first error of those that had ended by themselves.
-    pub fn end(self) -> Result<(), Error> {
-        let failure = self
-            .running
-            .iter()
-            .find_map(|worker| worker.end_reason.get().cloned());
-        let threads: Vec<_> = self.running.into_iter().map(Worker::stop).collect();
-        let last = Instant::now() + LONGEST_END;
-        for thread in threads {
-            thread.join(last);
-        }
-        failure.map_or(Ok(()), Err)
+    /// Stops them, for a script that has ended. That is this worker, or the one that all belong to.
+    pub fn end(&mut self, script: Option<WorkerId>) -> End {
+        let failures = self.failures.take();
+        let failure = failures.and_then(|failures| failures.first.get().cloned());
+        let scope = match script {
+            // Its script waits for all.
+            Some(worker) => {
+                self.scope.stop_below(worker);
+                None
+            }
+            None => {
+                self.scope.stop_all();
+                Some(self.scope.clone())
+            }
+        };
+        End { failure, scope }
     }
 }
 
-/// How many workers can be loading inside each other. One that starts itself would go on until the memory is full.
-const MAX_DEPTH: usize = 20;
+#[must_use = "the script has to wait for its workers"]
+pub(crate) struct End {
+    /// The first error of those that had ended by themselves.
+    failure: Option<Error>,
+    /// If there is one to wait for.
+    scope: Option<Arc<Scope>>,
+}
+
+impl End {
+    /// Not longer than [`LONGEST_END`].
+    pub fn wait(self) -> Result<(), Error> {
+        if let Some(scope) = self.scope {
+            scope.wait_at_end(LONGEST_END);
+        }
+        self.failure.map_or(Ok(()), Err)
+    }
+}
 
 unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values. Each index is of something pushed here.
@@ -256,104 +228,120 @@ unsafe fn start_worker(
 ) -> Result<(Arc<WorkerHandle>, Names), String> {
     // SAFETY: as above.
     unsafe {
-        let new_vm =
-            with_tasks(l, |tasks| tasks.new_vm.clone()).ok_or("this program has no workers")?;
+        let (new_vm, scope) = with_tasks(l, |tasks| {
+            let workers = tasks.workers.as_ref();
+            workers.map(|workers| (workers.new_vm.clone(), workers.scope.clone()))
+        })
+        .ok_or("this program has no workers")?;
         // Lute's words, for a call that no script makes itself, as in `pcall(vm.create, path)`.
         let script = script_of_caller(l).ok_or(
             "Failed to spawn, target module error: require is not supported in this context\nstacktrace:\n",
         )?;
-        let depth = with_tasks(l, |tasks| tasks.role.depth) + 1;
-        if depth > MAX_DEPTH {
-            return Err("too many workers that start another one while they load".into());
-        }
+        let slot = admit(l, &scope)?;
+        let id = slot.id;
         let failures = with_tasks(l, failures_of).map_err(|error| cannot_wait(&error))?;
         let origin = Origin {
             script,
             path,
-            depth,
             has_failed_task: with_tasks(l, |tasks| tasks.has_failed_task.clone()),
         };
-        let Started {
-            worker,
-            handle,
-            names,
-        } = spawn_worker(new_vm, origin, failures)?;
-        let (outer_stop, limiter) =
-            with_tasks(l, |tasks| (tasks.role.stop.clone(), tasks.limiter.clone()));
-        let must_end =
-            || limiter.is_too_late() || outer_stop.as_ref().is_some_and(|stop| stop.is_stopped());
-        match wait_until_ready(&names, must_end) {
-            Ok(names) => {
-                with_tasks(l, |tasks| tasks.workers.add(worker));
-                Ok((handle, names))
-            }
-            Err(problem) => {
-                // Its module can have started tasks before it was refused.
-                worker.stop().join(Instant::now() + LONGEST_END);
-                Err(problem)
-            }
-        }
+        let Started { handle, names } = spawn_worker(new_vm, origin, failures, slot)?;
+        let (serving, limiter) =
+            with_tasks(l, |tasks| (tasks.serving.clone(), tasks.limiter.clone()));
+        let must_end = || {
+            limiter.is_too_late() || serving.as_ref().is_some_and(|serving| serving.is_stopped())
+        };
+        let names = wait_until_ready(&names, must_end).inspect_err(|_| {
+            // Its module can have started tasks before it was refused.
+            scope.stop(id);
+            scope.wait_for(id, LONGEST_END);
+        })?;
+        Ok((handle, names))
     }
 }
 
-/// One channel for all workers of a script. So a script that starts them in a loop, and never waits, fills no memory with what
-/// watches them.
-fn failures_of(tasks: &mut Tasks) -> io::Result<UnboundedSender<Error>> {
-    if let Some(failures) = &tasks.workers.failures {
+/// # Safety
+/// `l` must be running a call.
+unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, String> {
+    /// A worker that nobody can call any more is idle, so it ends sooner than this.
+    const LONGEST_WAIT: Duration = Duration::from_millis(100);
+
+    // SAFETY: as above.
+    unsafe {
+        let parent = with_tasks(l, |tasks| {
+            tasks.serving.as_ref().map(|serving| serving.worker_id())
+        });
+        let admitted = scope.admit(parent).or_else(|refused| {
+            if refused == Refused::TooMany {
+                // Luau may not have found yet that nothing can call some of them.
+                collect(l);
+                scope.wait_for_room(LONGEST_WAIT);
+                return scope.admit(parent);
+            }
+            Err(refused)
+        });
+        admitted.map_err(|refused| match refused {
+            Refused::Stopped => stop::STOPPED.into(),
+            Refused::TooMany => format!(
+                "a script and its workers can have {} workers at once",
+                scope.most_workers()
+            ),
+        })
+    }
+}
+
+fn failures_of(tasks: &mut Tasks) -> io::Result<Failures> {
+    let workers = tasks.workers.as_mut();
+    let workers = workers.ok_or(io::ErrorKind::Unsupported)?;
+    if let Some(failures) = &workers.failures {
         return Ok(failures.clone());
     }
-    let (failures, mut received) = unbounded_channel();
+    let (sender, mut received) = unbounded_channel();
     tasks
         .schedule
         .watch(async move { received.recv().await.map_or(Ok(()), Err) })?;
-    Ok(tasks.workers.failures.insert(failures).clone())
+    let first = WorkerFailure::default();
+    Ok(workers.failures.insert(Failures { first, sender }).clone())
 }
 
 struct Started {
-    worker: Worker,
     handle: Arc<WorkerHandle>,
+    /// What comes in when the worker is ready, or cannot start.
     names: mpsc::Receiver<Result<Names, String>>,
 }
 
 fn spawn_worker(
     new_vm: NewVm,
     origin: Origin,
-    failures: UnboundedSender<Error>,
+    failures: Failures,
+    slot: Slot,
 ) -> Result<Started, String> {
-    let end_reason = EndReason::default();
-    let stop = Arc::new(Stop::default());
-    let queue = Arc::new(Queue::new(MOST_BYTES));
-    let (alive, starter) = oneshot::channel();
+    let failure = WorkerFailure::default();
+    let queue = Arc::new(Queue::new());
     let (ready, names) = mpsc::channel();
-    let (running, ended) = mpsc::channel();
-    let serve_and_report = {
-        let stop = stop.clone();
-        let end_reason = end_reason.clone();
-        let queue = queue.clone();
-        move || {
-            // Dropped last.
-            let _running = running;
-            let serving = Serving::new(queue, ready, end_reason);
-            if let Err(error) = serve(&new_vm, &origin, serving, starter, &stop)
-                && !stop.is_stopped()
-            {
-                // Who started this may have ended already.
-                let _ = failures.send(error);
-            }
+    let id = slot.id;
+    let scope = slot.scope().clone();
+    let serving = {
+        let (queue, failure) = (queue.clone(), failure.clone());
+        move |slot: &Slot| Serving::new(queue, ready, failure, slot)
+    };
+    let serve_and_report = move || {
+        // Dropped last, after the VM and all that it holds.
+        let slot = slot;
+        let result = serve(&new_vm, &origin, serving(&slot), &slot);
+        if let Err(error) = result
+            && !slot.stop.is_stopped()
+        {
+            failures.tell(error);
         }
     };
     let thread = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
         .spawn(serve_and_report)
         .map_err(|error| format!("cannot start a thread: {error}"))?;
+    scope.keep_thread(id, thread);
     Ok(Started {
-        worker: Worker {
-            thread: WorkerThread { thread, ended },
-            stop,
-            _alive: alive,
-            end_reason: end_reason.clone(),
-        },
-        handle: Arc::new(WorkerHandle { queue, end_reason }),
+        handle: Arc::new(WorkerHandle { queue, failure }),
         names,
     })
 }
@@ -383,13 +371,25 @@ struct Origin {
     /// The name of the script that started it, from which its module is looked for.
     script: CString,
     path: Vec<u8>,
-    depth: usize,
     /// That of the script.
     has_failed_task: Arc<AtomicBool>,
 }
 
 /// Of the functions of a worker, in the order of their places.
 type Names = Vec<Box<[u8]>>;
+
+/// # Safety
+/// `l` must be running a call in a VM with workers, or in that of one.
+unsafe fn copies(l: *mut lua_State) -> Arc<Budget> {
+    // SAFETY: as above.
+    let copies = unsafe {
+        with_tasks(l, |tasks| {
+            let workers = tasks.workers.as_ref();
+            workers.map(|workers| workers.scope.copies.clone())
+        })
+    };
+    copies.unwrap_or_else(|| Budget::new(0))
+}
 
 /// Copies the arguments or results from `first` on.
 ///
@@ -401,7 +401,7 @@ unsafe fn read(l: *mut lua_State, first: c_int, what: &str) -> Result<Copied, St
         if lua_gettop(l) - first + 1 > MAX_VALUES {
             return Err(format!("a worker has room for {MAX_VALUES} {what}"));
         }
-        Copied::read(l, first)
+        Copied::read(l, first, &copies(l))
     }
 }
 
@@ -414,52 +414,39 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         let arguments = read(l, 1, "arguments").unwrap_or_else(|problem| raise(l, &problem));
         let handle = (*lua_touserdata(l, FIRST_UPVALUE - 1).cast::<Arc<WorkerHandle>>()).clone();
         let (reply, answer) = oneshot::channel();
-        // If the worker has ended, this drops the request, and so there is no answer.
-        let bytes = arguments.bytes();
         let request = Request {
             function: luaL_checknumber(l, FIRST_UPVALUE - 2) as usize,
             arguments,
             reply,
         };
-        let place = handle.queue.add(request, bytes).unwrap_or_else(|Full| {
-            raise(
-                l,
-                &format!("the calls that this worker has not begun already have arguments of {} GB: wait for some of them first", MOST_BYTES >> 30),
-            )
-        });
+        // If the worker has ended, this drops the request, and so there is no answer.
+        let place = handle.queue.add(request);
         wait_for_call(
             l,
             Box::pin(async move {
                 // Dropped with this call, so a cancelled one never runs unless it has begun.
                 let _place = place;
-                let reply = answer.await.unwrap_or_else(|_| {
-                    let reason = handle
-                        .end_reason
-                        .get()
-                        .map_or("nothing in the worker goes on with this call", |error| {
-                            error
-                        });
-                    Reply {
-                        result: Err(reason.into()),
-                        room: None,
-                    }
-                });
-                let finish: Finish = Box::new(move |state| {
-                    let _room = reply.room;
-                    match reply.result {
-                    Ok(results) if state.argument_count() + results.count() > MAX_VALUES => {
-                        state.raise(&format!(
-                            "a call of a worker has room for {MAX_VALUES} arguments and results together"
-                        ))
-                    }
-                    Ok(results) => state.return_after_arguments(&results),
-                    Err(Failure { value, text }) => state.raise_copy(value.as_ref(), &text),
-                }
-                });
-                finish
+                let Ok(reply) = answer.await else {
+                    let failure = handle.failure.get().map(String::as_str);
+                    let reason = failure.unwrap_or("nothing in the worker goes on with this call");
+                    return finish_with_reply(Err(Failure::Said(reason.into())));
+                };
+                finish_with_reply(reply)
             }),
         )
     }
+}
+
+/// Gives the caller its answer. The copies are there until then.
+fn finish_with_reply(reply: Reply) -> Finish {
+    Box::new(move |state| match reply {
+        Ok(results) if state.argument_count() + results.count() > MAX_VALUES => state.raise(
+            &format!("a call of a worker has room for {MAX_VALUES} arguments and results together"),
+        ),
+        Ok(results) => state.return_after_arguments(&results),
+        Err(Failure::Raised { value, text }) => state.raise_copy(value.as_ref(), &text),
+        Err(Failure::Said(problem)) => state.raise_text(&problem),
+    })
 }
 
 /// # Safety

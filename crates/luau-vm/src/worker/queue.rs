@@ -7,27 +7,23 @@ use std::{
 
 use tokio::sync::Notify;
 
-use super::budget::{Budget, Full, Room};
-
 /// One worker takes from it, and any number of callers add to it.
 pub(super) struct Queue<Request> {
     waiting: Mutex<Waiting<Request>>,
     /// Told of each change that the worker may wait for.
     changed: Notify,
-    /// For all that is in it.
-    budget: Arc<Budget>,
 }
 
 struct Waiting<Request> {
     /// The first is the next.
-    requests: BTreeMap<u64, (Request, Room)>,
+    requests: BTreeMap<u64, Request>,
     last_id: u64,
     /// Whether the callers or the worker have gone, so that nothing is added any more.
     is_closed: bool,
 }
 
 impl<Request> Queue<Request> {
-    pub fn new(most_bytes: usize) -> Self {
+    pub fn new() -> Self {
         Self {
             waiting: Mutex::new(Waiting {
                 requests: BTreeMap::new(),
@@ -35,7 +31,6 @@ impl<Request> Queue<Request> {
                 is_closed: false,
             }),
             changed: Notify::new(),
-            budget: Budget::new(most_bytes),
         }
     }
 
@@ -45,20 +40,19 @@ impl<Request> Queue<Request> {
     }
 
     /// Drops the request if the queue is closed.
-    pub fn add(self: &Arc<Self>, request: Request, bytes: usize) -> Result<Place<Request>, Full> {
-        let room = self.budget.reserve(bytes)?;
+    pub fn add(self: &Arc<Self>, request: Request) -> Place<Request> {
         let mut waiting = self.lock();
         waiting.last_id += 1;
         let id = waiting.last_id;
         if !waiting.is_closed {
-            waiting.requests.insert(id, (request, room));
+            waiting.requests.insert(id, request);
         }
         drop(waiting);
         self.changed.notify_one();
-        Ok(Place {
+        Place {
             queue: self.clone(),
             id,
-        })
+        }
     }
 
     /// The next request, or nothing when none is left and nobody can add one.
@@ -66,7 +60,7 @@ impl<Request> Queue<Request> {
         loop {
             {
                 let mut waiting = self.lock();
-                if let Some((_, (request, _))) = waiting.requests.pop_first() {
+                if let Some((_, request)) = waiting.requests.pop_first() {
                     return Some(request);
                 }
                 if waiting.is_closed {
@@ -122,28 +116,23 @@ mod tests {
     /// Otherwise a script could fill the memory with calls that it cancels while the worker is busy.
     #[test]
     fn what_is_cancelled_leaves_at_once() {
-        let queue = Arc::new(Queue::new(10));
-        let first = queue.add("first", 5).unwrap();
+        let queue = Arc::new(Queue::new());
+        let first = queue.add("first");
         for _ in 0..1000 {
-            drop(queue.add("cancelled", 5).unwrap());
+            drop(queue.add("cancelled"));
         }
-        let _last = queue.add("last", 5).unwrap();
+        let _last = queue.add("last");
         assert_eq!(count(&queue), 2);
         drop(first);
         assert_eq!(count(&queue), 1);
     }
 
     #[test]
-    fn what_waits_has_so_much_room() {
-        let queue = Arc::new(Queue::new(10));
-        let first = queue.add("larger than all of it", 11).unwrap();
-        assert_eq!(queue.add("no room", 1).err(), Some(Full));
-        drop(first);
-        let _some = queue.add("some", 8).unwrap();
-        assert_eq!(queue.add("too much", 3).err(), Some(Full));
-        let _rest = queue.add("the rest", 2).unwrap();
+    fn what_comes_after_the_end_is_dropped() {
+        let queue = Arc::new(Queue::new());
+        let _some = queue.add("some");
         queue.close_and_clear();
-        let _late = queue.add("for nobody", 1).unwrap();
+        let _late = queue.add("for nobody");
         assert_eq!(count(&queue), 0);
     }
 }
