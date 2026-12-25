@@ -101,7 +101,8 @@ A line of the report says one of these:
     them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
     described below.
   - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
-    whose `try_reserve` fails with Rust's `TryReserveError`, unless they give a `Result` themselves. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are still offered.
+    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
+    still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
@@ -145,8 +146,8 @@ give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Baske
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
-  types and for those that it passes on with `pub use`. Until a script has `require("@rust/std")`, a `Duration` from a function of `shop` has
-  no methods.
+  types and for those that it passes on with `pub use`. If `shop` has functions
+  with `Duration` but does not pass it on, a `Duration` from it has no methods until a script has `require("@rust/std")`.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
