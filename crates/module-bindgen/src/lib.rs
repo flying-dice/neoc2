@@ -155,13 +155,18 @@ fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
     let krate = find_crate(tcx, crate_name)?;
     let public_items = names::public_items(tcx, krate, crate_name);
-    let types = names::paths_of_types(tcx, &public_items);
+    let paths_of_types = names::paths_of_types(tcx, &public_items);
     let target = &tcx.sess.target;
     let system = System {
         os: target.os.desc_symbol().to_string(),
         arch: target.arch.desc_symbol().to_string(),
     };
-    let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?, types, system.clone())?;
+    let calls = Calls::new(
+        tcx,
+        find_crate(tcx, LUAU_VM)?,
+        paths_of_types,
+        system.clone(),
+    )?;
     let mut unbuilt = Unbuilt {
         crate_id: tcx.stable_crate_id(krate).as_u64(),
         system,
