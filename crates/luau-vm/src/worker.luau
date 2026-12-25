@@ -11,23 +11,21 @@ local function text_of(problem)
 	return if is_shown then text else "an error that cannot be shown"
 end
 
+-- The words of Lute, whose stack is always empty here.
 local is_loaded, module = pcall(require, path)
 if not is_loaded then
-	refuse(text_of(module), module)
+	local problem = if type(module) == "string" then module else "unknown error while running module"
+	refuse(`Failed to spawn, target module error: {problem}\nstacktrace:\n`)
 	return
 end
 if type(module) ~= "table" then
-	refuse(`{path}: a worker must return a table with functions`)
+	refuse(`Module {path} did not return a table`)
 	return
 end
 
 local names, functions = {}, {}
 for name, value in next, module do
-	if type(value) == "function" then
-		if type(name) ~= "string" then
-			refuse(`{path}: a function of a worker needs a name, and the key of this one is a {type(name)}`)
-			return
-		end
+	if type(name) == "string" and type(value) == "function" then
 		names[#names + 1] = name
 		functions[#functions + 1] = value
 	end
