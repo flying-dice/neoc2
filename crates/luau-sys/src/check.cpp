@@ -17,6 +17,7 @@
 static_assert(std::is_same_v<lua_Alloc, void* (*)(void*, void*, size_t, size_t)>);
 static_assert(std::is_same_v<lua_CFunction, int (*)(lua_State*)>);
 static_assert(std::is_same_v<lua_Continuation, int (*)(lua_State*, int)>);
+static_assert(std::is_same_v<lua_Destructor, void (*)(lua_State*, void*)>);
 static_assert(sizeof(size_t) == sizeof(void*)); // Rust's usize
 
 #define CHECK_FIELD(type, place, field, ...) \
@@ -37,9 +38,10 @@ static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZ
 static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
 
 static_assert(LUA_GCRESTART == 1);
-static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_GCSTEP == 6);
 static_assert(LUA_REGISTRYINDEX == -10000);
+static_assert(LUA_GCCOLLECT == 2);
+static_assert(LUA_GCCOUNT == 3);
 static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);
@@ -47,6 +49,7 @@ static_assert(LUA_OK == 0);
 static_assert(LUA_TNIL == 0);
 static_assert(LUA_TBOOLEAN == 1);
 static_assert(LUA_TNUMBER == 3);
+static_assert(LUA_TVECTOR == 4);
 static_assert(LUA_TSTRING == 5);
 static_assert(LUA_TFUNCTION == 7);
 static_assert(LUA_TTHREAD == 9);
@@ -82,6 +85,8 @@ CHECK(lua_mainthread, lua_State* (*)(lua_State*));
 CHECK(lua_lightuserdatatag, int (*)(lua_State*, int));
 CHECK(lua_newstate, lua_State* (*)(lua_Alloc, void*));
 CHECK(lua_newthread, lua_State* (*)(lua_State*));
+CHECK(lua_newuserdatatagged, void* (*)(lua_State*, size_t, int));
+CHECK(lua_objlen, int (*)(lua_State*, int));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
 CHECK(lua_pcallyieldable, int (*)(lua_State*, int, int, int));
 CHECK(lua_rawequal, int (*)(lua_State*, int, int));
@@ -99,6 +104,9 @@ CHECK(lua_rawcheckstack, void (*)(lua_State*, int));
 CHECK(lua_rawgeti, int (*)(lua_State*, int, int));
 CHECK(lua_rawseti, void (*)(lua_State*, int, int));
 CHECK(lua_ref, int (*)(lua_State*, int));
+CHECK(lua_rawgetfield, int (*)(lua_State*, int, const char*));
+CHECK(lua_rawgetptagged, int (*)(lua_State*, int, void*, int));
+CHECK(lua_rawsetptagged, void (*)(lua_State*, int, void*, int));
 CHECK(lua_remove, void (*)(lua_State*, int));
 CHECK(lua_replace, void (*)(lua_State*, int));
 CHECK(lua_resume, int (*)(lua_State*, lua_State*, int));
@@ -109,10 +117,14 @@ CHECK(lua_setreadonly, void (*)(lua_State*, int, int));
 CHECK(lua_setthreaddata, void (*)(lua_State*, void*));
 CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_tocfunction, lua_CFunction (*)(lua_State*, int));
+CHECK(lua_setuserdatadtor, void (*)(lua_State*, int, lua_Destructor));
 CHECK(lua_tolightuserdata, void* (*)(lua_State*, int));
 CHECK(lua_tolstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(lua_tothread, lua_State* (*)(lua_State*, int));
 CHECK(lua_touserdata, void* (*)(lua_State*, int));
+CHECK(lua_tovector, const float* (*)(lua_State*, int));
+static_assert(LUA_VECTOR_SIZE == 3);
+CHECK(lua_touserdatatagged, void* (*)(lua_State*, int, int));
 CHECK(lua_type, int (*)(lua_State*, int));
 CHECK(lua_unref, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
