@@ -1,4 +1,4 @@
-// What Luau's parser and type checker take outside of the VM, for `syntax.cpp` and `types.cpp`.
+// What Luau takes outside of the VM for what it makes of a source.
 #pragma once
 
 #include <algorithm>

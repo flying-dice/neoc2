@@ -53,6 +53,7 @@ fn main() {
     build
         .files([
             "src/check.cpp",
+            "src/compile.cpp",
             "src/memory.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",

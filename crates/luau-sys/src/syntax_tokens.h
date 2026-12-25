@@ -12,6 +12,8 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "script_values.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -98,23 +100,6 @@ static int ltSpan(lua_State* L)
         std::tie(lhs.beginLine, lhs.beginColumn, lhs.endLine, lhs.endColumn) < std::tie(rhs.beginLine, rhs.beginColumn, rhs.endLine, rhs.endColumn)
     );
     return 1;
-}
-
-// Leaves the metatable of a type, which `fill` completes the first time. Only then does the registry get it: a script can
-// catch it if memory runs out before, and must not find half of one later.
-template<typename F>
-static void pushMetatable(lua_State* L, const char* type, F fill)
-{
-    lua_rawcheckstack(L, 3);
-
-    if (lua_getfield(L, LUA_REGISTRYINDEX, type) != LUA_TNIL)
-        return;
-    lua_pop(L, 1);
-    lua_createtable(L, 0, 2);
-    fill(L);
-    lua_setreadonly(L, -1, 1);
-    lua_pushvalue(L, -1);
-    lua_setfield(L, LUA_REGISTRYINDEX, type);
 }
 
 static void pushSpanMetatable(lua_State* L)
