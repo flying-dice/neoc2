@@ -115,11 +115,12 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             }
             Ok(())
         });
-        close_all(main, script);
-        with_tasks(main, |tasks| {
+        for anchor in with_tasks(main, |tasks| {
             tasks.finish = None;
-            tasks.schedule.end();
-        });
+            tasks.schedule.end()
+        }) {
+            release(main, anchor);
+        }
         result
     }
 }
@@ -215,7 +216,7 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
         move_arguments(l, coroutine, count);
         lua_settop(l, 1);
         with_tasks(l, |tasks| tasks.finish = finish);
-        go_on(l, coroutine, count);
+        resume_with_finalizers(l, coroutine, count);
     }
 }
 
@@ -224,7 +225,11 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
 /// # Safety
 /// `l` must be running a protected call, with the coroutine on top of its stack. That must be suspended and have as many
 /// arguments on its own.
-unsafe fn go_on(l: *mut lua_State, mut coroutine: Coroutine, mut arguments: c_int) {
+unsafe fn resume_with_finalizers(
+    l: *mut lua_State,
+    mut coroutine: Coroutine,
+    mut arguments: c_int,
+) {
     // SAFETY: as above, and as there is no more than one value on `l` for each round, it has room.
     unsafe {
         loop {
@@ -240,7 +245,7 @@ unsafe fn go_on(l: *mut lua_State, mut coroutine: Coroutine, mut arguments: c_in
             let has_failed = lua_costatus(l, coroutine) == LUA_COERR;
             if lua_hasfinalizers(coroutine) != 0 && (status == LUA_OK || has_failed) {
                 if has_failed {
-                    // So these have until the end of this turn, because the script ends then.
+                    // The script ends after this turn, so what the coroutine left for its end cannot wait for a later one.
                     lua_xmove(coroutine, l, 1);
                     keep_failure(l);
                     lua_xmove(l, coroutine, 1);
@@ -291,53 +296,6 @@ unsafe fn move_arguments(l: *mut lua_State, coroutine: Coroutine, count: c_int) 
             raise(l, "too many arguments to resume");
         }
         lua_xmove(l, coroutine, count);
-    }
-}
-
-/// Cancels everything that is scheduled, in that order, and then the script, as `coroutine.close` does.
-///
-/// # Safety
-/// As for [`run`].
-unsafe fn close_all(main: *mut lua_State, script: Coroutine) {
-    // SAFETY: as for `run`. The anchor keeps a coroutine alive until it is released.
-    unsafe {
-        for coroutine in with_tasks(main, |tasks| tasks.schedule.coroutines()) {
-            if let Some(anchor) = with_tasks(main, |tasks| tasks.schedule.remove(coroutine)) {
-                close_suspended(main, coroutine);
-                release(main, anchor);
-            }
-        }
-        close_suspended(main, script);
-        // What they left for their end may have scheduled more, which never gets its turn, and may have failed.
-        for coroutine in with_tasks(main, |tasks| tasks.schedule.coroutines()) {
-            unschedule(main, coroutine);
-        }
-        if let Some(failure) = with_tasks(main, |tasks| tasks.failure.take()) {
-            lua_unref(main, failure);
-        }
-    }
-}
-
-/// Closes a coroutine if it is still suspended, so that nothing can resume it, and runs what it left for its end.
-///
-/// # Safety
-/// `main` must be the idle main state, and the coroutine must be alive.
-unsafe fn close_suspended(main: *mut lua_State, coroutine: Coroutine) {
-    // SAFETY: as above.
-    unsafe {
-        if lua_costatus(main, coroutine) != LUA_COSUS {
-            return;
-        }
-        // The script has failed already, and that is the error to show.
-        let _ = protect_on_new_state(main, |l| {
-            if lua_hasfinalizers(coroutine) == 0 {
-                lua_resetthread(coroutine);
-                return;
-            }
-            // This closes it before it runs them.
-            lua_pushfinalizerfunction(l, coroutine, 1);
-            lua_call(l, 0, 0);
-        });
     }
 }
 
@@ -406,7 +364,7 @@ unsafe fn resume_with_arguments(l: *mut lua_State, coroutine: Coroutine) -> c_in
         move_arguments(l, coroutine, arguments);
         unschedule(l, coroutine);
         lua_pushvalue(l, 1);
-        go_on(l, coroutine, arguments);
+        resume_with_finalizers(l, coroutine, arguments);
         lua_settop(l, 1);
     }
     1

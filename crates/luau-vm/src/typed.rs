@@ -30,10 +30,12 @@ pub trait ErrorCode: Display {
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
-    note = "it can return `()`, `f64`, `String`, a `&str` from its arguments, whole numbers of up \
-            to 64 bits, or a `Result` of one of these and an error with a `luau_vm::ErrorCode`",
-    note = "a closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can"
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
+            bits",
+    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
+            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, or a \
+            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -45,10 +47,7 @@ pub trait Function<'call, Arguments, R> {
 /// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as an async function",
-    note = "it can take up to 8 arguments: `f64`, `&str`, and whole numbers of up to 64 bits",
-    note = "it can return `()`, `f64`, `String`, whole numbers of up to 64 bits, or a `Result` of one of these and an error \
-            with a `luau_vm::ErrorCode`",
-    note = "what it returns cannot borrow from its arguments"
+    note = "it can take and return what other functions can, except that what it returns cannot borrow from its arguments"
 )]
 pub trait AsyncFunction<Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -95,6 +94,17 @@ pub trait Outcome {
     fn into_result(outcome: Self::During<'_>) -> Result<During<'_, Self::Value>, Failure>;
 }
 
+/// An [`Outcome`] that borrows nothing, so that it can wait until the script takes it.
+pub trait OwnedOutcome:
+    for<'call> Outcome<During<'call> = Self, Value: Value<During<'call> = Self::Value>> + 'static
+{
+}
+
+impl<R> OwnedOutcome for R where
+    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static
+{
+}
+
 type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
@@ -114,7 +124,7 @@ where
 
     #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
-        return_or_raise::<R>(state, self)
+        call_and_deliver::<R>(state, self)
     }
 }
 
@@ -133,7 +143,7 @@ macro_rules! function {
             #[allow(non_snake_case)]
             fn call(&self, state: State<'call>) -> Returned<'call> {
                 $(let $Argument = $Argument::read(&state, $index);)*
-                return_or_raise::<R>(state, move || self($($Argument),*))
+                call_and_deliver::<R>(state, move || self($($Argument),*))
             }
         }
     };
@@ -142,7 +152,7 @@ macro_rules! function {
 impl<F, R> AsyncFunction<(), R> for F
 where
     F: AsyncFn() -> R + Copy + 'static,
-    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
+    R: OwnedOutcome,
 {
     const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
@@ -159,7 +169,7 @@ macro_rules! async_function {
             // As for the other functions.
             F: AsyncFn($($Argument),*) -> R + for<'call> AsyncFn($($Argument::During<'call>),*) -> R + Copy + 'static,
             $($Argument: Argument,)*
-            R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
+            R: OwnedOutcome,
         {
             const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
 
@@ -175,7 +185,7 @@ macro_rules! async_function {
 
 fn finish_later<R>(call: impl Future<Output = R> + 'static) -> Call
 where
-    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static,
+    R: OwnedOutcome,
 {
     Box::pin(async move {
         // The script may drop this without looking at it, so nothing in it may panic then.
@@ -183,7 +193,7 @@ where
             .await
             .map_err(message_of);
         let finish: Finish = Box::new(move |state| match result {
-            Ok(result) => give_or_raise::<R::Value>(result, state),
+            Ok(result) => deliver::<R::Value>(result, state),
             Err(message) => raise_panic(&state, &message),
         });
         finish
@@ -207,19 +217,19 @@ functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
 functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
 
 #[inline]
-fn return_or_raise<'call, R: Outcome>(
+fn call_and_deliver<'call, R: Outcome>(
     state: State<'call>,
     function: impl FnOnce() -> R::During<'call>,
 ) -> Returned<'call> {
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
     match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
-        Ok(result) => give_or_raise::<R::Value>(result, state),
+        Ok(result) => deliver::<R::Value>(result, state),
         Err(panic) => raise_panic(&state, &message_of(panic)),
     }
 }
 
 #[inline]
-fn give_or_raise<'call, V: Value>(
+fn deliver<'call, V: Value>(
     result: Result<V::During<'call>, Failure>,
     state: State<'call>,
 ) -> Returned<'call> {
@@ -275,6 +285,15 @@ impl Argument for f64 {
     }
 }
 
+impl Argument for bool {
+    copied!(bool);
+
+    #[inline]
+    fn read(state: &State<'_>, argument: c_int) -> bool {
+        state.boolean(argument)
+    }
+}
+
 impl Argument for &str {
     type During<'call> = &'call str;
     type Kept = String;
@@ -294,6 +313,24 @@ impl Argument for &str {
     }
 }
 
+impl Argument for &[u8] {
+    type During<'call> = &'call [u8];
+    type Kept = Vec<u8>;
+
+    fn keep(argument: &[u8]) -> Vec<u8> {
+        argument.to_owned()
+    }
+
+    fn lend(kept: &Vec<u8>) -> &[u8] {
+        kept
+    }
+
+    #[inline]
+    fn read<'call>(state: &State<'call>, argument: c_int) -> &'call [u8] {
+        state.text(argument)
+    }
+}
+
 impl Value for f64 {
     type During<'call> = f64;
 
@@ -303,23 +340,54 @@ impl Value for f64 {
     }
 }
 
-impl Value for String {
-    type During<'call> = String;
+impl Value for bool {
+    type During<'call> = bool;
 
     #[inline]
-    fn give<'call>(value: String, state: State<'call>) -> Returned<'call> {
-        state.return_text(&value)
+    fn give<'call>(value: bool, state: State<'call>) -> Returned<'call> {
+        state.return_boolean(value)
     }
 }
 
-impl Value for &str {
-    type During<'call> = &'call str;
+/// Texts, which are bytes in scripts and need not be UTF-8: one alone, and several as a table.
+macro_rules! owned_text {
+    ($($Text:ty),*) => {$(
+        impl Value for $Text {
+            type During<'call> = $Text;
 
-    #[inline]
-    fn give<'call>(value: &'call str, state: State<'call>) -> Returned<'call> {
-        state.return_text(value)
-    }
+            #[inline]
+            fn give<'call>(value: $Text, state: State<'call>) -> Returned<'call> {
+                state.return_text(value.as_ref())
+            }
+        }
+
+        impl Value for Vec<$Text> {
+            type During<'call> = Vec<$Text>;
+
+            fn give<'call>(values: Vec<$Text>, state: State<'call>) -> Returned<'call> {
+                state.return_texts(&values)
+            }
+        }
+    )*};
 }
+
+owned_text!(String, Vec<u8>);
+
+/// Texts that a function borrows from its arguments.
+macro_rules! borrowed_text {
+    ($($Text:ty),*) => {$(
+        impl Value for &$Text {
+            type During<'call> = &'call $Text;
+
+            #[inline]
+            fn give<'call>(value: &'call $Text, state: State<'call>) -> Returned<'call> {
+                state.return_text(value.as_ref())
+            }
+        }
+    )*};
+}
+
+borrowed_text!(str, [u8]);
 
 impl Value for () {
     type During<'call> = ();

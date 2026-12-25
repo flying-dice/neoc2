@@ -214,20 +214,15 @@ fn closing_a_coroutine_drops_what_it_waits_for() {
 fn a_script_that_fails_leaves_nothing() {
     let waiting = "
         task.spawn(function()
-            coroutine.finally(coroutine.running(), function(how)
-                note(how)
-                note(select(2, pcall(task.wait)))
-                task.defer(note, 'never')
-            end)
+            coroutine.finally(coroutine.running(), function() note('never') end)
             never()
         end)
         task.delay(60, note, 'never')
         ";
-    let expected = "cancelled cannot wait here: a metamethod, or a function that Luau's library calls, must return at once";
     let mut vm = vm();
     for (end, error) in [
-        ("error('over')", "main.luau:11: over"),
-        ("task.wait() error('over')", "main.luau:11: over"),
+        ("error('over')", "main.luau:7: over"),
+        ("task.wait() error('over')", "main.luau:7: over"),
         ("task.spawn(error, 'in a task') never()", "in a task"),
         ("task.defer(error, 'in a task') never()", "in a task"),
         ("task.defer(fail, 'rain') never()", "rain"),
@@ -237,14 +232,11 @@ fn a_script_that_fails_leaves_nothing() {
         ),
         (
             "task.wait() error(setmetatable({}, { __tostring = function() error('bad') end }))",
-            "main.luau:11: bad",
+            "main.luau:7: bad",
         ),
     ] {
         let (notes, result) = run_in(&mut vm, &format!("{waiting}{end}"));
-        assert_eq!(
-            (notes.as_str(), result.unwrap_err().as_str()),
-            (expected, error)
-        );
+        assert_eq!((notes.as_str(), result.unwrap_err().as_str()), ("", error));
         // The next script finds nothing of it.
         assert_eq!(run_in(&mut vm, "note(running())"), ("0".into(), Ok(())));
     }
@@ -384,30 +376,6 @@ fn a_script_ends_at_an_error_whatever_is_left_for_the_end() {
     }
 }
 
-#[test]
-fn a_closed_task_cannot_be_resumed_by_what_is_left_for_the_end() {
-    let source = "
-        local first = task.delay(60, note, 'never')
-        local second = task.delay(60, note, 'never')
-        coroutine.finally(second, function() note(tostring(coroutine.resume(first))) end)
-        error('no')";
-    assert_eq!(failure(source).0, "false");
-}
-
-/// Without a wait, so nothing but the closing can take them away.
-#[test]
-fn what_is_closed_at_once_leaves_nothing() {
-    let mut vm = vm();
-    let source = "
-        for _ = 1, 1000 do
-            coroutine.close(task.defer(note))
-            coroutine.close(task.delay(60, note))
-            coroutine.close(task.spawn(never))
-        end
-        note(running())";
-    assert_eq!(run_in(&mut vm, source).0, "0");
-}
-
 /// Whether the script takes its result, or has closed the coroutine that waits for it.
 #[test]
 fn an_error_that_panics_when_dropped_ends_nothing_else() {
@@ -491,16 +459,6 @@ fn the_errors_of_close_say_where() {
         notes(source),
         "main.luau:2: cannot close running coroutine main.luau:3: invalid argument #1 to 'close' (thread expected, got number)"
     );
-}
-
-/// The main coroutine only yields, so it is not in the schedule.
-#[test]
-fn a_script_that_another_task_ends_does_what_it_left_for_its_end() {
-    let source = "
-        coroutine.finally(coroutine.running(), note)
-        task.delay(0.01, error, 'no')
-        coroutine.yield()";
-    assert_eq!(failure(source), ("cancelled".into(), "no".into()));
 }
 
 #[test]

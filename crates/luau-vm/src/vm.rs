@@ -264,9 +264,10 @@ impl Vm {
     /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
     ///
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
-    /// still waits then is closed, as by `coroutine.close`.
+    /// still waits then never goes on, and what it left for its end does not run.
     ///
-    /// A script cannot wait if this runs inside `async` code. Such a program calls this on a thread of its own, or with
+    /// Inside `async` code, a script gets an error when nothing can go on until some time has passed or an `async` function has
+    /// finished, because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
     /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
@@ -279,8 +280,8 @@ impl Vm {
             return Err("cannot run a script while the thread is panicking".into());
         }
         let mut script = ptr::null_mut();
-        let mut pin = 0;
-        // SAFETY: the VM is open, and `&mut self` means it is idle. `pin` keeps the script alive, which is new. `protect` gets an
+        let mut reference = 0;
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `reference` keeps the script alive, which is new. `protect` gets an
         // idle state each time.
         unsafe {
             protect(self.main, |main| {
@@ -290,11 +291,11 @@ impl Vm {
                 }
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
                 script = lua_newthread(main);
-                pin = lua_ref(main, -1);
+                reference = lua_ref(main, -1);
             })?;
             let result = load_script(self.main, script, name, source)
                 .and_then(|()| tasks::run(self.main, script));
-            lua_unref(self.main, pin);
+            lua_unref(self.main, reference);
             result
         }
     }

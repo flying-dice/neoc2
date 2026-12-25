@@ -47,7 +47,6 @@ static_assert(LUA_COERR == 4);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
 CHECK(lua_callyieldable, int (*)(lua_State*, int, int));
-CHECK(lua_call, void (*)(lua_State*, int, int));
 CHECK(lua_checkstack, int (*)(lua_State*, int));
 CHECK(lua_close, void (*)(lua_State*));
 CHECK(lua_concat, void (*)(lua_State*, int));
@@ -80,7 +79,6 @@ CHECK(lua_rawseti, void (*)(lua_State*, int, int));
 CHECK(lua_ref, int (*)(lua_State*, int));
 CHECK(lua_remove, void (*)(lua_State*, int));
 CHECK(lua_replace, void (*)(lua_State*, int));
-CHECK(lua_resetthread, void (*)(lua_State*));
 CHECK(lua_resume, int (*)(lua_State*, lua_State*, int));
 CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
 CHECK(lua_setlightuserdataname, void (*)(lua_State*, int, const char*));
@@ -97,6 +95,7 @@ CHECK(lua_unref, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_yield, int (*)(lua_State*, int));
 
+CHECK(luaL_checkboolean, int (*)(lua_State*, int));
 CHECK(luaL_checklstring, const char* (*)(lua_State*, int, size_t*));
 CHECK(luaL_checkstack, void (*)(lua_State*, int, const char*));
 CHECK(luaL_checknumber, double (*)(lua_State*, int));
