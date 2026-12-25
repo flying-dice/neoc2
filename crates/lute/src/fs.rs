@@ -196,7 +196,7 @@ fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
 
 /// Copies what is in the file. A new file gets the permissions of the source, without the set-user-ID, set-group-ID and
 /// sticky bits and without what the umask takes away. A file that is there keeps its owner, its permissions and its other
-/// names, unless it would show others more than the source does: then a new file takes the place of this name. Lute
+/// names, unless someone can read it who cannot read the source: then a new file takes the place of this name. Lute
 /// differs: it always writes into the file that is there, and gives it all permissions of the source. A file copied onto
 /// itself stays as it is, whatever names it has.
 pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
@@ -214,14 +214,7 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
     let source_identity = Handle::from_file(source.try_clone()?)?;
-    let mut options = OpenOptions::new();
-    options.write(true);
-    // From the start, or others could open a new file before it has the permissions of the source.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(about_source.permissions().mode() & 0o777);
-    }
+    let options = copy_target_options(&about_source);
     let (mut target_file, is_new) = match open_or_create(target, &options) {
         Ok(opened) => opened,
         // Nobody needs to write to a file that is copied onto itself.
@@ -232,40 +225,95 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         return Ok(());
     }
     let about_target = target_file.metadata()?;
-    #[cfg(unix)]
-    if !is_new && shows_more(&about_target, &about_source) {
-        // Not with other permissions, because whoever has the old file open can read it for as long as they like.
-        let path = target.canonicalize()?;
-        fs::remove_file(&path)?;
-        target_file = options.create_new(true).open(path)?;
-    }
-    // A pipe or a device cannot be emptied.
-    if about_target.is_file() {
-        target_file.set_len(0)?;
+    // A pipe or a device is neither replaced nor emptied.
+    if !is_new && about_target.is_file() {
+        if shows_more(&about_target, &about_source) {
+            target_file = replace_with_new_file(target, &options)?;
+        } else {
+            target_file.set_len(0)?;
+        }
     }
     io::copy(&mut source, &mut target_file)?;
-    // Without a mode, whether a file is read only is all that there is to take over.
-    #[cfg(not(unix))]
     if is_new {
-        target_file.set_permissions(about_source.permissions())?;
+        keep_read_only(&target_file, &about_source)?;
     }
     Ok(())
 }
 
-/// Whether anyone but the owner may do more with the regular file `target` than with `source`.
+/// On Unix, a new file has the permissions of the source from the start, or others could open it before it has them.
+fn copy_target_options(_about_source: &fs::Metadata) -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        options.mode(_about_source.mode() & 0o777);
+    }
+    options
+}
+
+/// Where a new file cannot be made with permissions, all that there is to take over is whether it is read only.
+#[cfg(not(unix))]
+fn keep_read_only(file: &File, about_source: &fs::Metadata) -> io::Result<()> {
+    file.set_permissions(about_source.permissions())
+}
+
+#[cfg(unix)]
+fn keep_read_only(_: &File, _: &fs::Metadata) -> io::Result<()> {
+    Ok(())
+}
+
+/// Other permissions for the old file would not do, because whoever has it open can read it for as long as they like.
+fn replace_with_new_file(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    let path = path.canonicalize()?;
+    fs::remove_file(&path)?;
+    options.clone().create_new(true).open(path)
+}
+
+/// Whether anyone can read the file `target` who cannot read `source`.
 #[cfg(unix)]
 fn shows_more(target: &fs::Metadata, source: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
 
-    let of_others = source.mode() & 0o007;
-    // Who is in one group need not be in the other.
-    let same_group = target.gid() == source.gid();
-    let of_group = if same_group {
-        source.mode() & 0o070
-    } else {
-        of_others << 3
+    let readers = |about: &fs::Metadata| Readers {
+        owner: about.uid(),
+        group: about.gid(),
+        mode: about.mode(),
     };
-    target.is_file() && target.mode() & 0o077 & !(of_group | of_others) != 0
+    readers(target).are_more_than(&readers(source))
+}
+
+/// Nothing in Rust's std says who can read a file here.
+#[cfg(not(unix))]
+fn shows_more(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(unix)]
+struct Readers {
+    owner: u32,
+    group: u32,
+    mode: u32,
+}
+
+#[cfg(unix)]
+impl Readers {
+    fn are_more_than(&self, others: &Readers) -> bool {
+        let anyone = others.mode & 0o004;
+        // An owner can always allow themselves to read a file.
+        let owner = if self.owner == others.owner {
+            0o400
+        } else {
+            anyone << 6
+        };
+        // Who is in one group need not be in another.
+        let group = if self.group == others.group {
+            others.mode & 0o040
+        } else {
+            anyone << 3
+        };
+        self.mode & 0o444 & !(owner | group | anyone) != 0
+    }
 }
 
 /// Also says whether the file is new.
