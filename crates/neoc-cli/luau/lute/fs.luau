@@ -26,15 +26,10 @@ local function open(path: string, mode: string): number
 	return fs.open_to_write(path, mode)
 end
 
--- Durations since 1970. An `i64` counts exactly, and becomes a number where that is exact too.
-local function duration(nanoseconds: any): time.Duration
+-- An `i64` counts exactly, and becomes a number where that is exact too.
+local function duration_since_1970(nanoseconds: any): time.Duration
 	local per_second = 1_000_000_000
-	local seconds = (nanoseconds // per_second):tonumber()
-	if seconds < 0 then
-		-- Before 1970. No duration is less than 0.
-		return time.duration.seconds(0)
-	end
-	return time.duration.create(seconds, (nanoseconds % per_second):tonumber())
+	return time.duration.create((nanoseconds // per_second):tonumber(), (nanoseconds % per_second):tonumber())
 end
 
 return table.freeze({
@@ -53,13 +48,13 @@ return table.freeze({
 	stat = function(path: string): FileMetadata
 		local kind, size, is_readonly, created, accessed, modified = fs.metadata(path)
 		return {
-			type = kind,
+			type = kind :: FileType,
 			permissions = { readonly = is_readonly },
 			size = size,
 			-- As in Lute, 0 on a system that does not say it.
-			created = if created == nil then time.duration.seconds(0) else duration(created),
-			accessed = duration(accessed),
-			modified = duration(modified),
+			created = if created == nil then time.duration.seconds(0) else duration_since_1970(created),
+			accessed = duration_since_1970(accessed),
+			modified = duration_since_1970(modified),
 		}
 	end,
 	remove = fs.remove,

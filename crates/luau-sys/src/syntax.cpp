@@ -8,7 +8,9 @@
 // - `typeofModule` is in `types.cpp`, and `resolveModule` in Rust.
 // - The functions need no setup: each metatable is made when it is first used.
 // - Compiled bytecode is in the memory of the VM.
-// - A source with a zero byte is an error, see `checkSource`, and so is a place in a span that is no whole number.
+// - A source or a name with a zero byte is an error, and so is a place in a span that is no whole number.
+// - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
+// - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
 // goes for odd locations too: the one of a text in quotes ends as if the quotes were not there.
@@ -135,26 +137,7 @@ static int createSpan(lua_State* L)
     lua_checkstack(L, 2);
 
     // check that the argument is compliant with the span interface!
-    Span span = checkSpan(L, 1);
-
-    lua_createtable(L, 0, 4);
-
-    lua_pushunsigned(L, span.beginLine);
-    lua_setfield(L, -2, "beginLine");
-
-    lua_pushunsigned(L, span.beginColumn);
-    lua_setfield(L, -2, "beginColumn");
-
-    lua_pushunsigned(L, span.endLine);
-    lua_setfield(L, -2, "endLine");
-
-    lua_pushunsigned(L, span.endColumn);
-    lua_setfield(L, -2, "endColumn");
-
-    pushSpanMetatable(L);
-    lua_setmetatable(L, -2);
-
-    lua_setreadonly(L, -1, 1);
+    pushSpan(L, checkSpan(L, 1));
 
     return 1;
 }
@@ -2525,12 +2508,14 @@ static void pushCompileResultMetatable(lua_State* L)
 
 inline int check_int_field(lua_State* L, int obj_idx, const char* field_name, int default_value)
 {
-    if (lua_getfield(L, obj_idx, field_name) == LUA_TNIL)
-        return default_value;
+    bool is_nil = lua_getfield(L, obj_idx, field_name) == LUA_TNIL;
 
     int is_num;
     int value = lua_tointegerx(L, -1, &is_num);
+    lua_pop(L, 1);
 
+    if (is_nil)
+        return default_value;
     if (!is_num)
         luaL_errorL(L, "Expected number for field \"%s\"", field_name);
 
@@ -2566,8 +2551,6 @@ static std::string compile(lua_State* L, const std::string& source, const Luau::
 
 int compile_luau(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
-
     Luau::CompileOptions opts{};
 
     if (lua_type(L, 2) == LUA_TTABLE)
@@ -2577,6 +2560,8 @@ int compile_luau(lua_State* L)
         opts.coverageLevel = check_int_field(L, 2, "coveragelevel", 1);
     }
 
+    // Only copied now, because a metamethod of the options can call this again.
+    std::string source = checkSource(L, 1);
     std::string bytecode = compile(L, source, opts);
 
     memcpy(lua_newuserdata(L, bytecode.size()), bytecode.data(), bytecode.size());
@@ -2590,10 +2575,17 @@ int compile_luau(lua_State* L)
 int load_luau(lua_State* L)
 {
     std::string_view bytecode = checkCompileResult(L, 1);
-    const char* chunkname = luaL_checkstring(L, 2);
+    size_t size = 0;
+    const char* chunkname = luaL_checklstring(L, 2, &size);
+    if (memchr(chunkname, 0, size))
+        luaL_argerror(L, 2, "a name cannot have a zero byte");
     int envIndex = lua_isnoneornil(L, 3) ? 0 : 3;
     if (envIndex)
         luaL_checktype(L, envIndex, LUA_TTABLE);
+    else
+        // Luau may keep what is in a global, or call its own function of that name, as long as only one compiled source
+        // uses the globals. It cannot see in one that the other replaces them.
+        lua_setsafeenv(L, LUA_GLOBALSINDEX, false);
 
     if (luau_load(L, chunkname, bytecode.data(), bytecode.size(), envIndex) != 0)
         lua_error(L);

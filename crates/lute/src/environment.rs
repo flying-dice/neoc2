@@ -14,8 +14,13 @@ use std::{
 
 use crate::{error::Error, os_text};
 
-/// Each variable that a script has changed, by the [`key`] of its name.
-type Changes = BTreeMap<OsString, Change>;
+/// What a script has changed.
+struct Changes {
+    /// By the [`key`] of the name.
+    variables: BTreeMap<OsString, Change>,
+    /// Of all of them together.
+    size: usize,
+}
 
 struct Change {
     /// As the script wrote it.
@@ -24,8 +29,22 @@ struct Change {
     value: Option<OsString>,
 }
 
+/// For the names and values of all changes together. No system gives a program as much.
+const MAX_SIZE_OF_CHANGES: usize = 64 << 20;
+
+impl Change {
+    fn size(&self) -> usize {
+        self.name.len() + self.value.as_ref().map_or(0, |value| value.len())
+    }
+}
+
 thread_local! {
-    static CHANGES: RefCell<Changes> = const { RefCell::new(Changes::new()) };
+    static CHANGES: RefCell<Changes> = const {
+        RefCell::new(Changes {
+            variables: BTreeMap::new(),
+            size: 0,
+        })
+    };
 }
 
 /// Nothing if there is no such variable.
@@ -41,15 +60,23 @@ pub fn get(name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
 pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     let name = checked_name(name)?.to_owned();
     let value = value.map(|value| checked_value(&name, value)).transpose()?;
-    let value = value.map(OsStr::to_owned);
     CHANGES.with_borrow_mut(|changes| {
-        if value == env::var_os(&name) {
-            changes.remove(&key(&name));
-        } else {
-            changes.insert(key(&name), Change { name, value });
+        let key = key(&name);
+        let before = changes.variables.get(&key).map_or(0, Change::size);
+        if value == env::var_os(&name).as_deref() {
+            changes.variables.remove(&key);
+            changes.size -= before;
+            return Ok(());
         }
-    });
-    Ok(())
+        let size = changes.size - before + name.len() + value.map_or(0, OsStr::len);
+        if size > MAX_SIZE_OF_CHANGES {
+            return Err(Error::TooManyVariables);
+        }
+        let value = value.map(OsStr::to_owned);
+        changes.variables.insert(key, Change { name, value });
+        changes.size = size;
+        Ok(())
+    })
 }
 
 /// Every variable: each name, and behind it the value. Without those that Windows hides, such as `=C:`, because
@@ -58,9 +85,10 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
     CHANGES.with_borrow(|changes| {
         let unchanged = env::vars_os().filter(|(name, _)| {
             let is_hidden = name.as_encoded_bytes().starts_with(b"=");
-            !is_hidden && !changes.contains_key(&key(name))
+            !is_hidden && !changes.variables.contains_key(&key(name))
         });
         let changed = changes
+            .variables
             .values()
             .filter_map(|change| Some((change.name.clone(), change.value.clone()?)));
         unchanged
@@ -71,7 +99,7 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
 }
 
 pub(crate) fn value(name: &OsStr) -> Option<OsString> {
-    CHANGES.with_borrow(|changes| match changes.get(&key(name)) {
+    CHANGES.with_borrow(|changes| match changes.variables.get(&key(name)) {
         Some(change) => change.value.clone(),
         None => env::var_os(name),
     })
@@ -80,7 +108,7 @@ pub(crate) fn value(name: &OsStr) -> Option<OsString> {
 /// Gives the program what scripts see, and on top of it these variables: each name, and behind it the value.
 pub(crate) fn give_to(command: &mut Command, extra_variables: &[&[u8]]) -> Result<(), Error> {
     CHANGES.with_borrow(|changes| {
-        for Change { name, value } in changes.values() {
+        for Change { name, value } in changes.variables.values() {
             match value {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
@@ -153,12 +181,24 @@ mod tests {
         );
         set(b"LUTE_PEARS", None).unwrap();
         assert_eq!(get(b"LUTE_PEARS").unwrap(), None);
-        assert!(CHANGES.with_borrow(Changes::is_empty));
+        // Whoever runs the tests may have it.
+        let is_kept = CHANGES.with_borrow(|changes| !changes.variables.is_empty());
+        assert_eq!(is_kept, env::var_os("LUTE_PEARS").is_some());
         assert_eq!(get(b"LUTE=PEARS").unwrap(), None);
         for (name, value) in [("", "3"), ("A=B", "3"), ("A\0B", "3"), ("A", "3\0")] {
             let refused = set(name.as_bytes(), Some(value.as_bytes())).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{name:?}");
         }
+    }
+
+    #[test]
+    fn a_script_cannot_fill_the_memory_with_variables() {
+        let value = vec![b'x'; MAX_SIZE_OF_CHANGES / 2];
+        set(b"LUTE_A", Some(&value)).unwrap();
+        // It takes the place of the first one.
+        set(b"LUTE_A", Some(&value)).unwrap();
+        let refused = set(b"LUTE_B", Some(&value)).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::QuotaExceeded);
     }
 
     /// On Windows, also in a console that has hidden ones.

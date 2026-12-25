@@ -1,7 +1,10 @@
 use std::{
     env,
     ffi::OsStr,
-    process::{Command, ExitStatus, Stdio},
+    io::{self, Read},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::mpsc::{self, SyncSender},
+    thread,
 };
 
 use crate::{
@@ -31,7 +34,8 @@ pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
 /// Runs a program and waits until it has ended.
 ///
 /// It runs in `directory`, or else where this program does. `extra_variables` has names of variables, each with its
-/// value behind it. They come on top of those that this program has.
+/// value behind it. Later ones win: those of this program, then what a script has changed with
+/// [`environment::set`], and then these.
 ///
 /// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` it has none.
@@ -69,11 +73,16 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
     /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
     const MAX_SIZE: usize = 8 << 20;
 
-    let size: usize = texts.iter().copied().flatten().map(|text| text.len()).sum();
-    if size > MAX_SIZE {
-        return Err(Error::TooLongCommand);
-    }
-    Ok(())
+    let mut sizes = texts
+        .iter()
+        .copied()
+        .flatten()
+        // As the system keeps them: with a zero at the end, and with a pointer to each.
+        .map(|text| text.len() + 1 + size_of::<usize>());
+    let size = sizes.try_fold(0_usize, |size, more| {
+        size.checked_add(more).filter(|&size| size <= MAX_SIZE)
+    });
+    size.map(|_| ()).ok_or(Error::TooLongCommand)
 }
 
 #[cfg(not(windows))]
@@ -131,17 +140,75 @@ fn finish(
 
 /// The program finds nothing in its stdin.
 fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
-    let output = command.output().map_err(Error::Spawning)?;
-    let [stdout, stderr] = [output.stdout, output.stderr].map(with_unix_lines);
-    let status = output.status;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut program = command.spawn().map_err(Error::Spawning)?;
+    let output = output_within(&mut program, MAX_OUTPUT_SIZE);
+    if output.is_err() {
+        // If it has ended already, that is just as good.
+        let _ = program.kill();
+    }
+    let status = program.wait().map_err(Error::Spawning)?;
+    let [stdout, stderr] = output?.map(with_unix_lines);
     Ok((status.code(), signal(status), stdout, stderr))
 }
 
+/// What a text in a script can have at most, for stdout and for stderr.
+const MAX_OUTPUT_SIZE: usize = 1 << 30;
+
+/// What the program writes to stdout and to stderr until it closes them. An error as soon as one is longer than `size`.
+fn output_within(program: &mut Child, size: usize) -> Result<[Vec<u8>; 2], Error> {
+    // The threads wait if this one cannot keep up.
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let read = |place, source: Box<dyn Read + Send>| {
+        let sender = sender.clone();
+        thread::Builder::new().spawn(move || send_parts(source, &sender, place))
+    };
+    let is_piped = "both are piped";
+    read(0, Box::new(program.stdout.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
+    read(1, Box::new(program.stderr.take().expect(is_piped))).map_err(Error::ProgramOutput)?;
+    drop(sender);
+    let mut both = [Vec::new(), Vec::new()];
+    for (place, part) in receiver {
+        let output = &mut both[place];
+        output.extend(part.map_err(Error::ProgramOutput)?);
+        if output.len() > size {
+            return Err(Error::ProgramOutput(io::ErrorKind::FileTooLarge.into()));
+        }
+    }
+    Ok(both)
+}
+
+/// Sends what comes from there until its end, or until nobody receives it any more. After an error nobody does. What the
+/// program has started can then still keep the pipe open, and the thread with it, but no more than a part of the output.
+fn send_parts(
+    mut source: impl Read,
+    receiver: &SyncSender<(usize, io::Result<Vec<u8>>)>,
+    place: usize,
+) {
+    const SIZE_OF_PART: usize = 64 << 10;
+
+    let mut part = vec![0; SIZE_OF_PART];
+    loop {
+        let read = match source.read(&mut part) {
+            Ok(0) => return,
+            Ok(size) => Ok(part[..size].to_vec()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => Err(error),
+        };
+        let has_failed = read.is_err();
+        if receiver.send((place, read)).is_err() || has_failed {
+            return;
+        }
+    }
+}
+
 fn with_unix_lines(text: Vec<u8>) -> Vec<u8> {
-    let next = text.iter().skip(1).map(Some).chain([None]);
-    let bytes = text.iter().zip(next);
-    let kept = bytes.filter(|&(&byte, next)| (byte, next) != (b'\r', Some(&b'\n')));
-    kept.map(|(&byte, _)| byte).collect()
+    let bytes = text.iter().copied().enumerate();
+    let kept = bytes.filter(|&(place, byte)| byte != b'\r' || text.get(place + 1) != Some(&b'\n'));
+    kept.map(|(_, byte)| byte).collect()
 }
 
 #[cfg(unix)]

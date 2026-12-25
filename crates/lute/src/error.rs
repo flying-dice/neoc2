@@ -41,6 +41,10 @@ pub enum Error {
         what: &'static str,
         error: sysinfo::Error,
     },
+    /// What a program wrote cannot be read, or is longer than a text can be.
+    ProgramOutput(io::Error),
+    /// The variables that a script has changed would take too much memory.
+    TooManyVariables,
     /// A program would get more in its arguments and variables than any system allows.
     TooLongCommand,
     UnknownHash(String),
@@ -65,6 +69,7 @@ impl Error {
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
+            | Self::ProgramOutput(error)
             | Self::Spawning(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpen => io::ErrorKind::InvalidData,
@@ -73,7 +78,7 @@ impl Error {
             | Self::PasswordHash(_)
             | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
-            Self::NoHandleLeft => io::ErrorKind::QuotaExceeded,
+            Self::NoHandleLeft | Self::TooManyVariables => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
@@ -102,7 +107,7 @@ impl fmt::Display for Error {
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
             Self::ExpensivePasswordHash => f.write_str(
-                "the password hash needs more memory or time than the allowed 1 GiB and 4 rounds",
+                "the password hash needs more than 1 GiB of memory, or more work than 4 rounds with that much",
             ),
             Self::Input(error) => write!(f, "Error reading input: {error}"),
             Self::NoHandleLeft => f.write_str("This thread has opened too many files"),
@@ -132,6 +137,10 @@ impl fmt::Display for Error {
             Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
             Self::SystemInformation { what, error } => {
                 write!(f, "the system does not say {what}: {error}")
+            }
+            Self::ProgramOutput(error) => write!(f, "Failed to read what the process wrote: {error}"),
+            Self::TooManyVariables => {
+                f.write_str("the changed environment variables are too long together")
             }
             Self::TooLongCommand => {
                 f.write_str("the arguments and variables of the program are too long")

@@ -325,11 +325,11 @@ impl Navigator {
             Found::Rust(module) => module.name.to_bytes(),
             Found::Nothing | Found::Folder | Found::Several => return None,
         };
-        let in_words_of_scripts = |byte: &u8| match byte {
+        let with_forward_slash = |byte: &u8| match byte {
             b'\\' if cfg!(windows) => b'/',
             byte => *byte,
         };
-        Some(path.iter().map(in_words_of_scripts).collect())
+        Some(path.iter().map(with_forward_slash).collect())
     }
 
     /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. `None` for a path with a
@@ -362,24 +362,46 @@ impl Navigator {
         }
     }
 
-    /// What is in the file that [`Self::resolved_path`] says, or that a script would find by this name. `None` if it
-    /// cannot be read.
+    /// What is in the file with this name, for which [`Self::resolved_path`] or any other that a script would find is
+    /// right. `None` if it cannot be read. This has nothing to do with the module that was found last.
     pub(super) fn read(&self, name: &Path) -> Option<Vec<u8>> {
-        let file = self.file_at(self.locate(name)?)?;
-        self.files.read(&file.real_path).ok()
+        self.files.read(&self.file_named(name)?.real_path).ok()
+    }
+
+    fn file_named(&self, name: &Path) -> Option<File> {
+        self.file_at(self.locate(name)?)
+    }
+
+    pub(super) fn is_at_rust_module(&self) -> bool {
+        matches!(self.found, Found::Rust(_))
+    }
+
+    /// What is in the configurations of all folders around this module, from the outermost to the closest, and whether
+    /// each is written in Luau. As in Lute, the working folder is the outermost for a relative name, and one that cannot
+    /// be read is left out, as is a folder with two.
+    pub(super) fn configurations_around(&self, name: &Path) -> Vec<(Vec<u8>, bool)> {
+        let module = without_detours(name);
+        let mut found: Vec<_> = module
+            .ancestors()
+            .skip(1)
+            .filter_map(|folder| {
+                let file = |name: &str| self.file_named(&folder.join(name));
+                let (status, file) = configuration_of(file);
+                let contents = self.files.read(&file?.real_path).ok()?;
+                Some((contents, status == CONFIG_PRESENT_LUAU))
+            })
+            .collect();
+        found.reverse();
+        found
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
-        let file = |name: &str| self.file_at(self.path.join(name));
-        let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
-            (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
-            (Some(json), None) => (CONFIG_PRESENT_JSON, json),
-            (None, Some(luau)) => (CONFIG_PRESENT_LUAU, luau),
-            (None, None) => return CONFIG_ABSENT,
-        };
-        self.configuration = self.files.read(&file.real_path).ok();
+        let (status, file) = configuration_of(|name| self.file_at(self.path.join(name)));
+        if let Some(file) = file {
+            self.configuration = self.files.read(&file.real_path).ok();
+        }
         status
     }
 
@@ -391,6 +413,31 @@ impl Navigator {
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
     }
+}
+
+/// The one configuration that a folder has, if any, from what looks for a file in that folder.
+fn configuration_of(file: impl Fn(&str) -> Option<File>) -> (ConfigStatus, Option<File>) {
+    match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
+        (Some(_), Some(_)) => (CONFIG_AMBIGUOUS, None),
+        (Some(json), None) => (CONFIG_PRESENT_JSON, Some(json)),
+        (None, Some(luau)) => (CONFIG_PRESENT_LUAU, Some(luau)),
+        (None, None) => (CONFIG_ABSENT, None),
+    }
+}
+
+/// `shop/pears` for `./shop/plums/../pears`. As for Luau and Lute, it does not matter where a link leads before a `..`.
+fn without_detours(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if result.file_name().is_some() => {
+                result.pop();
+            }
+            part => result.push(part),
+        }
+    }
+    result
 }
 
 /// A path from [`Files::locate`] or [`Files::alias`] in the only form that names can be added to and taken away

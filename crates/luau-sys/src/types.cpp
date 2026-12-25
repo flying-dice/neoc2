@@ -19,21 +19,26 @@
 
 #include "lute/type.h"
 
+// As in `lib.rs`, which says what each of them does.
+struct lute_ModuleFiles
+{
+    lua_CFunction read;
+    lua_CFunction resolve;
+    lua_CFunction configurations;
+};
+
 namespace
 {
 
-// The files as `require` finds them, through two functions for scripts to call.
+// The files as `require` finds them.
 struct Files
 {
     lua_State* L;
-    // Returns the text of a file, or nil.
-    lua_CFunction read;
-    // As `resolveModule` of `@lute/luau`.
-    lua_CFunction resolve;
+    lute_ModuleFiles functions;
 
     std::optional<std::string> readFile(const std::string& name) const
     {
-        lua_pushcfunction(L, read, "read");
+        lua_pushcfunction(L, functions.read, "read");
         lua_pushlstring(L, name.data(), name.size());
         lua_call(L, 1, 1);
         return popText();
@@ -41,7 +46,7 @@ struct Files
 
     std::optional<std::string> resolveModule(const std::string& required, const std::string& script) const
     {
-        lua_pushcfunction(L, resolve, "resolve");
+        lua_pushcfunction(L, functions.resolve, "resolve");
         lua_pushlstring(L, required.data(), required.size());
         std::string name = "@" + script;
         lua_pushlstring(L, name.data(), name.size());
@@ -50,6 +55,30 @@ struct Files
         // As in Lute, what comes from a module that is not there has no type, which is an error if it is returned.
         lua_pop(L, 1);
         return std::nullopt;
+    }
+
+    // Changes `result` by each configuration around a module, from the outermost to the closest.
+    void readConfigurations(const std::string& name, Luau::Config& result) const
+    {
+        lua_pushcfunction(L, functions.configurations, "configurations");
+        lua_pushlstring(L, name.data(), name.size());
+        lua_call(L, 1, 1);
+        // Nothing here needs the aliases, but without this option the first one counts as an error.
+        Luau::ConfigOptions::AliasOptions aliases{"", true};
+        for (int i = 1; lua_rawgeti(L, -1, i) != LUA_TNIL; i += 2)
+        {
+            size_t size = 0;
+            const char* text = lua_tolstring(L, -1, &size);
+            std::string configuration(text, size);
+            bool isLuau = lua_rawgeti(L, -2, i + 1) == LUA_TBOOLEAN && lua_toboolean(L, -1);
+            lua_pop(L, 2);
+            // As in Lute, what comes before an error counts.
+            if (isLuau)
+                Luau::extractLuauConfig(configuration, result, aliases, Luau::InterruptCallbacks{});
+            else
+                Luau::parseConfig(configuration, result, Luau::ConfigOptions{false, aliases});
+        }
+        lua_pop(L, 2);
     }
 
 private:
@@ -97,71 +126,40 @@ struct ModuleFiles : Luau::FileResolver
     const Files& files;
 };
 
-// The configurations of the folders around a module, of which the closest wins. They can ask for strict types.
+// The configurations of the folders around a module. Each starts with what the one around it says, and changes that. They
+// can ask for strict types.
 struct ConfigurationFiles : Luau::ConfigResolver
 {
     explicit ConfigurationFiles(const Files& files)
         : files(files)
     {
-        outermost.mode = Luau::Mode::NoCheck;
     }
 
-    const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits& limits) const override
+    const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits&) const override
     {
-        std::optional<std::string> around = folderAround(name);
-        if (!around)
-            return outermost;
-
-        const std::string& folder = *around;
-        if (auto known = configurations.find(folder); known != configurations.end())
-            return known->second;
-
-        Luau::Config result = getConfig(folder, limits);
-        std::string start = folder.empty() || folder.back() == '/' ? folder : folder + "/";
-        std::optional<std::string> json = files.readFile(start + Luau::kConfigName);
-        std::optional<std::string> luau = files.readFile(start + Luau::kLuauConfigName);
-        // Nothing here needs the aliases, but without this option the first one counts as an error.
-        Luau::ConfigOptions::AliasOptions aliases{folder, true};
-        // As in Lute, what comes before an error counts, and two in one folder do not.
-        if (json && !luau)
-            Luau::parseConfig(*json, result, Luau::ConfigOptions{false, aliases});
-        else if (luau && !json)
-            Luau::extractLuauConfig(*luau, result, aliases, Luau::InterruptCallbacks{});
-        return configurations[folder] = std::move(result);
+        // Modules in one folder have the same.
+        std::string folder = name.substr(0, name.find_last_of('/') + 1);
+        auto [entry, isNew] = configurations.try_emplace(folder);
+        if (isNew)
+        {
+            // As in Lute: without a configuration, what a module returns has a type only as far as Luau can tell that without
+            // checking it.
+            entry->second.mode = Luau::Mode::NoCheck;
+            files.readConfigurations(name, entry->second);
+        }
+        return entry->second;
     }
 
 private:
-    // As in Lute, a relative path ends at the working folder, which is empty here. Nothing is around the
-    // root.
-    static std::optional<std::string> folderAround(const std::string& path)
-    {
-#ifdef _WIN32
-        const char* separators = "\\/";
-#else
-        const char* separators = "/";
-#endif
-        if (path.empty() || path == "/")
-            return std::nullopt;
-#ifdef _WIN32
-        // Such as `C:`.
-        if (path.size() == 2 && path.back() == ':')
-            return std::nullopt;
-#endif
-        size_t end = path.find_last_of(separators);
-        if (end == std::string::npos)
-            return "";
-        return end == 0 ? "/" : path.substr(0, end);
-    }
-
     const Files& files;
-    Luau::Config outermost;
+    // It does not move what is in it.
     mutable std::unordered_map<std::string, Luau::Config> configurations;
 };
 
 } // namespace
 
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
-extern "C" int lute_type_of_module(lua_State* L, lua_CFunction read, lua_CFunction resolve)
+extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
 {
     size_t size = 0;
     const char* text = luaL_checklstring(L, 1, &size);
@@ -170,7 +168,7 @@ extern "C" int lute_type_of_module(lua_State* L, lua_CFunction read, lua_CFuncti
     if (path.find('\0') != std::string::npos)
         luaL_argerror(L, 1, "a path cannot have a zero byte");
 
-    Files files{L, read, resolve};
+    Files files{L, functions};
     ModuleFiles moduleFiles(files);
     ConfigurationFiles configurationFiles(files);
     Luau::FrontendOptions options;
@@ -189,6 +187,7 @@ extern "C" int lute_type_of_module(lua_State* L, lua_CFunction read, lua_CFuncti
     {
         problem = error.what();
     }
+    // Not in the `catch`, because an error of Luau is an exception as well.
     if (!problem.empty())
         luaL_error(L, "the type checker failed: %s", problem.c_str());
 

@@ -141,7 +141,10 @@ fn types_of(binding: &Binding) -> impl Iterator<Item = &LuauType> {
 /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
 /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
 fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
-    let kind = |parameter: &Parameter| without_integers(&parameter.of.luau);
+    let kind = |parameter: &Parameter| match required(&parameter.of.luau) {
+        LuauType::U64 | LuauType::I64 => LuauType::Number,
+        other => other.clone(),
+    };
     let kinds = |binding: &Binding| binding.parameters.iter().map(kind).collect::<Vec<_>>();
     let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
     for (binding, _) in signatures {
@@ -154,13 +157,16 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
     let calls = calls.into_iter().map(|(kinds, bindings)| {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
-            let of = parameter.of.luau.clone();
-            if bindings
-                .iter()
-                .any(|one| one.parameters[place].of.luau != of)
-            {
-                parameter.of.luau = kinds[place].clone();
-            }
+            let mut all = bindings.iter().map(|one| &one.parameters[place].of.luau);
+            let first = required(&bindings[0].parameters[place].of.luau);
+            let is_same = all.clone().all(|other| required(other) == first);
+            let of = if is_same { first } else { &kinds[place] }.clone();
+            let is_optional = all.all(|other| matches!(other, LuauType::Optional(_)));
+            parameter.of.luau = if is_optional {
+                LuauType::Optional(Box::new(of))
+            } else {
+                of
+            };
         }
         let mut results = Vec::new();
         let has_several = |binding: &&Binding| matches!(binding.result.luau, LuauType::Several(_));
@@ -185,11 +191,11 @@ fn signatures_on_any_system(signatures: &[(&Binding, Systems)]) -> Vec<String> {
     calls.collect()
 }
 
-fn without_integers(luau: &LuauType) -> LuauType {
+/// The type without the choice to leave it out.
+fn required(luau: &LuauType) -> &LuauType {
     match luau {
-        LuauType::U64 | LuauType::I64 => LuauType::Number,
-        LuauType::Optional(of) => LuauType::Optional(Box::new(without_integers(of))),
-        other => other.clone(),
+        LuauType::Optional(of) => required(of),
+        other => other,
     }
 }
 
@@ -240,9 +246,9 @@ fn name_of_argument(luau: &LuauType) -> String {
     match luau {
         // `luau-vm` takes whole numbers here too.
         LuauType::U64 | LuauType::I64 => format!("number | {}", name_of(luau)),
-        LuauType::Optional(of) => match name_of_argument(of) {
-            choice if choice.contains('|') => format!("({choice})?"),
-            of => format!("{of}?"),
+        LuauType::Optional(of) => match **of {
+            LuauType::U64 | LuauType::I64 => format!("({})?", name_of_argument(of)),
+            _ => format!("{}?", name_of_argument(of)),
         },
         // `luau-vm` only gives the last two, and takes no argument of such a type.
         LuauType::Number

@@ -33,7 +33,7 @@ return table.freeze({
 	secretbox = table.freeze({
 		keygen = keygen,
 		seal = function(message: string | buffer, key: buffer?): SecretBox
-			local key = key or keygen()
+			local key = if key == nil then keygen() else key
 			local ciphertext, nonce = crypto.seal(text_of(message), buffer.tostring(key))
 			return table.freeze({
 				ciphertext = buffer.fromstring(ciphertext),

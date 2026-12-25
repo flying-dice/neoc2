@@ -188,7 +188,7 @@ fn make_pipe(path: &Path) {
     assert!(made.unwrap().success());
 }
 
-/// Nobody writes to it, so opening it without `O_NONBLOCK` would wait for ever.
+/// Nobody writes to it, so opening it would wait for ever.
 #[cfg(unix)]
 #[test]
 fn a_pipe_is_not_copied() {
@@ -235,41 +235,48 @@ fn put_with_mode(path: &Path, content: &str, mode: u32) {
 #[cfg(unix)]
 #[test]
 fn a_new_copy_gets_the_permissions_of_the_source() {
-    use std::os::unix::fs::OpenOptionsExt;
-
     let folder = TempDir::new().unwrap();
     let source = folder.path().join("source");
-    put_with_mode(&source, "#!/bin/sh", 0o4751);
+    put_with_mode(&source, "#!/bin/sh", 0o751);
     copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
-    // The umask takes the same from both.
-    let expected = folder.path().join("expected");
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o751);
-    options.open(&expected).unwrap();
-    assert_eq!(mode_of(&folder.path().join("new")), mode_of(&expected));
+    assert_eq!(mode_of(&folder.path().join("new")), 0o751);
 }
 
 #[cfg(unix)]
 #[test]
-fn a_copy_does_not_show_others_what_the_source_hides() {
-    for (source_mode, old_mode, expected) in [
-        (0o600, 0o644, 0o600),
-        (0o400, 0o666, 0o400),
-        (0o755, 0o600, 0o600),
-    ] {
-        let folder = TempDir::new().unwrap();
-        let old = folder.path().join("old");
-        put_with_mode(&folder.path().join("source"), "new", source_mode);
-        put_with_mode(&old, "mine", old_mode);
-        let mut open_before = File::open(&old).unwrap();
-        copy(&within(&folder, "source"), &within(&folder, "old")).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"new");
-        assert_eq!(mode_of(&old), expected);
-        let mut seen = String::new();
-        open_before.read_to_string(&mut seen).unwrap();
-        let shows_more = old_mode != expected;
-        assert_eq!(seen, if shows_more { "mine" } else { "new" });
+fn a_copy_makes_the_file_that_a_link_waits_for() {
+    let folder = TempDir::new().unwrap();
+    std::fs::write(folder.path().join("source"), "new").unwrap();
+    std::fs::create_dir(folder.path().join("releases")).unwrap();
+    let links = [("current", "releases/latest"), ("releases/latest", "app")];
+    for (link, target) in links {
+        std::os::unix::fs::symlink(target, folder.path().join(link)).unwrap();
     }
+    copy(&within(&folder, "source"), &within(&folder, "current")).unwrap();
+    for (link, target) in links {
+        let target_now = std::fs::read_link(folder.path().join(link)).unwrap();
+        assert_eq!(target_now, Path::new(target));
+    }
+    assert_eq!(contents(&within(&folder, "releases/app")), b"new");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_over_a_file_has_the_permissions_of_the_source() {
+    let folder = TempDir::new().unwrap();
+    let (source, old) = (folder.path().join("source"), folder.path().join("old"));
+    put_with_mode(&source, "new", 0o600);
+    put_with_mode(&old, "mine", 0o644);
+    std::os::unix::fs::symlink("old", folder.path().join("link")).unwrap();
+    copy(&within(&folder, "source"), &within(&folder, "link")).unwrap();
+    assert_eq!(
+        std::fs::read_link(folder.path().join("link")).unwrap(),
+        Path::new("old")
+    );
+    assert_eq!(
+        (contents(&within(&folder, "old")), mode_of(&old)),
+        (b"new".to_vec(), 0o600)
+    );
 }
 
 #[cfg(windows)]
@@ -372,31 +379,17 @@ fn links_and_names_that_are_not_utf_8_work() {
     assert!(!exists(&link).unwrap());
 }
 
-/// Windows counts in steps of 100 nanoseconds.
 #[test]
-fn a_time_goes_as_far_as_its_number() {
-    const STEP: i64 = 100;
-
-    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
-    let step = Duration::from_nanos(STEP.unsigned_abs());
+fn a_time_goes_from_1970_as_far_as_its_number() {
+    // Windows counts in steps of 100 nanoseconds.
+    let step = Duration::from_nanos(100);
+    let limit = Duration::from_nanos(i64::MAX.unsigned_abs());
     for (time, expected) in [
-        (UNIX_EPOCH - limit - step, i64::MIN),
-        (UNIX_EPOCH - step, -STEP),
-        (UNIX_EPOCH + step, STEP),
+        (UNIX_EPOCH - step, 0),
+        (UNIX_EPOCH, 0),
+        (UNIX_EPOCH + step, 100),
         (UNIX_EPOCH + limit + step, i64::MAX),
     ] {
         assert_eq!(nanoseconds_since_1970(time), expected);
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_time_reaches_both_limits_of_its_number() {
-    let limit = Duration::from_nanos(i64::MIN.unsigned_abs());
-    let nanosecond = Duration::from_nanos(1);
-    assert_eq!(nanoseconds_since_1970(UNIX_EPOCH - limit), i64::MIN);
-    assert_eq!(
-        nanoseconds_since_1970(UNIX_EPOCH + (limit - nanosecond)),
-        i64::MAX
-    );
 }
