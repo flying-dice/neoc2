@@ -11,7 +11,8 @@ use tempfile::{TempDir, TempPath};
 
 use crate::{
     Error,
-    project::{PACKAGES, Project, has_content, has_file, in_file, make_folder},
+    layout::PACKAGES,
+    project::{Project, has_content, has_file, in_file, make_folder},
 };
 
 /// Changes to a project that are taken back unless all of them succeed.
@@ -89,20 +90,19 @@ impl Changes {
         self.make_parents(place)?;
         let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|found| found.is_file());
         let content = is_file(new).then(|| fs::read(new)).transpose()?;
-        let expected = self.expected.get(place);
-        if let Some(None) = expected {
-            move_to_free_place(new, place)?;
-        } else if let Some(content) = &content
-            && is_file(place)
-        {
-            return self.replace_file(new, content, place);
-        } else if expected.is_some() {
-            return Err(changed_in_the_meantime());
-        } else {
-            if place.symlink_metadata().is_ok() {
-                self.take_away(place)?;
+        match (self.expected.get(place), &content) {
+            // A file of the user that was not there.
+            (Some(None), _) => move_to_free_place(new, place)?,
+            (_, Some(content)) if is_file(place) => return self.replace_file(new, content, place),
+            // One that was there, and is gone.
+            (Some(Some(_)), _) => return Err(changed_in_the_meantime()),
+            // All of neoc's own.
+            (None, _) => {
+                if place.symlink_metadata().is_ok() {
+                    self.take_away(place)?;
+                }
+                fs::rename(new, place)?;
             }
-            fs::rename(new, place)?;
         }
         let path = place.to_owned();
         self.undo.push(match content {

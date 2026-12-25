@@ -5,17 +5,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use tempfile::TempDir;
+
 use crate::{
-    Error, aliases,
+    Error,
+    aliases::ConfigurationFile,
     changes::Changes,
     downloads::Downloads,
     github::GitHub,
+    layout::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for, folder_from_project},
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::{self, Dependencies},
-    project::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, Project, aliases_for, folder_from_project, in_file,
-    },
+    project::{Project, in_file},
     release::{Release, ReleaseLine, Repository, parse_version},
     select::select,
 };
@@ -58,22 +60,22 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     {
         return Ok(vec!["nothing to install".to_owned()]);
     }
-    let lock = if lock_fits {
-        old_lock
-    } else if matches!(request, Request::Locked) {
+    if !lock_fits && matches!(request, Request::Locked) {
         return Err(format!(
             "{} does not fit {}. Run `neoc install` and commit both",
             lock::FILE,
             manifest::FILE
         ));
+    }
+    let lock = if lock_fits {
+        old_lock
     } else {
         choose_again(&old_lock, &manifest, &mut downloads)?
     };
     let missing = missing_packages(&project, &lock.packages);
 
     // Nothing in the project changes before all of it is ready.
-    let temporary = project.temporary_folder()?;
-    let mut prepared = Prepared::new(&temporary.path().join("new"))?;
+    let mut prepared = Prepared::new(&project)?;
     let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
     if !lock_fits {
         report.extend(warnings_for_native_code(&lock));
@@ -85,22 +87,42 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if !lock_fits {
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
-    // Others change the project only before this, which the next line notices, or after all of the changes here.
-    let _exclusive_access = project.wait_for_exclusive_access()?;
-    if UserFiles::read(&project)? != before || missing_packages(&project, &lock.packages) != missing
-    {
-        return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
-    }
-
-    let mut changes = Changes::new(&project, temporary, before.contents())?;
-    prepared.move_into(&mut changes)?;
-    report.extend(remove_unneeded(&project, &lock.packages, &mut changes));
-    // Fails if somebody has made the other file with aliases since: Luau does not take both.
-    Settings::read(&project)?;
-    changes.keep();
+    report.extend(change_project(
+        &project,
+        &before,
+        &lock.packages,
+        &missing,
+        prepared,
+    )?);
     if report.is_empty() {
         report.push("everything is installed".to_owned());
     }
+    Ok(report)
+}
+
+/// Puts everything into its place, unless the project is not as it was `before`. Returns a line for each package that was
+/// removed.
+fn change_project(
+    project: &Project,
+    before: &UserFiles,
+    packages: &Packages,
+    missing: &BTreeSet<&Release>,
+    prepared: Prepared,
+) -> Result<Vec<String>, Error> {
+    // Others change the project only before this, which the next line notices, or after all of the changes here.
+    let _exclusive_access = project.wait_for_exclusive_access()?;
+    if UserFiles::read(project)? != *before || missing_packages(project, packages) != *missing {
+        return Err("the project was changed in the meantime. Run `neoc install` again".to_owned());
+    }
+    let Prepared { temporary, moves } = prepared;
+    let mut changes = Changes::new(project, temporary, before.contents())?;
+    for (new, place) in &moves {
+        changes.put(new, place)?;
+    }
+    let report = remove_unneeded(project, packages, &mut changes);
+    // Fails if somebody has made the other file with aliases since: Luau does not take both.
+    Settings::read(project)?;
+    changes.keep();
     Ok(report)
 }
 
@@ -123,24 +145,24 @@ struct UserFiles {
 /// The file with the aliases of the project, or the one to get them.
 #[derive(PartialEq)]
 struct Settings {
-    file: aliases::File,
+    file: ConfigurationFile,
     text: Option<String>,
 }
 
 impl Settings {
     fn read(project: &Project) -> Result<Self, Error> {
-        let text = project.read(aliases::File::Json.name())?;
-        let luau_text = project.read(aliases::File::Luau.name())?;
+        let text = project.read(ConfigurationFile::Json.name())?;
+        let luau_text = project.read(ConfigurationFile::Luau.name())?;
         let (file, text) = match (text, luau_text) {
             (Some(_), Some(_)) => {
                 return Err(format!(
                     "{}: there is a {} too, and Luau does not take both",
-                    project.path(aliases::File::Luau.name()).display(),
-                    aliases::File::Json.name()
+                    project.path(ConfigurationFile::Luau.name()).display(),
+                    ConfigurationFile::Json.name()
                 ));
             }
-            (None, Some(text)) => (aliases::File::Luau, Some(text)),
-            (text, None) => (aliases::File::Json, text),
+            (None, Some(text)) => (ConfigurationFile::Luau, Some(text)),
+            (text, None) => (ConfigurationFile::Json, text),
         };
         Ok(Self { file, text })
     }
@@ -329,11 +351,11 @@ fn prepare_packages(
         let aliases = package_aliases(package, packages)?;
         if !missing.contains(&package.release) {
             // Its dependencies can have other versions now.
-            prepared.add_file(&place.join(aliases::File::Json.name()), &aliases)?;
+            prepared.add_file(&place.join(ConfigurationFile::Json.name()), &aliases)?;
             continue;
         }
         let folder = prepared.add_folder(&place)?;
-        write_file(&folder.join(aliases::File::Json.name()), &aliases)?;
+        write_file(&folder.join(ConfigurationFile::Json.name()), &aliases)?;
         let warnings = downloads.write(package, &folder)?;
         report.push(installed_line(package));
         report.extend(warnings);
@@ -357,15 +379,18 @@ fn prepare_files(
 
 /// Files and folders that are ready to be moved into the project.
 struct Prepared {
-    folder: PathBuf,
+    /// They are in `new` in it.
+    temporary: TempDir,
     /// Where each of them is now, and its place in the project.
     moves: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Prepared {
-    fn new(folder: &Path) -> Result<Self, Error> {
+    fn new(project: &Project) -> Result<Self, Error> {
+        let temporary = project.temporary_folder()?;
+        create_folder(&temporary.path().join("new"))?;
         Ok(Self {
-            folder: create_folder(folder)?,
+            temporary,
             moves: Vec::new(),
         })
     }
@@ -379,16 +404,10 @@ impl Prepared {
     }
 
     fn add(&mut self, place: &Path) -> PathBuf {
-        let path = self.folder.join(self.moves.len().to_string());
+        let folder = self.temporary.path().join("new");
+        let path = folder.join(self.moves.len().to_string());
         self.moves.push((path.clone(), place.to_owned()));
         path
-    }
-
-    fn move_into(self, changes: &mut Changes) -> Result<(), Error> {
-        for (new, place) in &self.moves {
-            changes.put(new, place)?;
-        }
-        Ok(())
     }
 }
 
@@ -430,7 +449,7 @@ fn updated_settings(
 }
 
 fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {
-    aliases::File::Json.replace(
+    ConfigurationFile::Json.replace(
         "{}",
         FROM_PACKAGE,
         &aliases_for(&package.dependencies, packages, FROM_PACKAGE),

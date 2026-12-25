@@ -10,15 +10,16 @@ use tempfile::{NamedTempFile, TempPath};
 
 use crate::{
     Error,
-    aliases::{self, Aliases},
+    aliases::{Aliases, ConfigurationFile},
     archive::Files,
     checksum,
     github::GitHub,
+    layout::{FROM_PROJECT, files_in, library_in, write_record},
     lock::{self, Package},
     luau_data,
     manifest::{self, Manifest},
     names,
-    project::{FROM_PROJECT, files_in, in_file, library_in, write_record},
+    project::in_file,
     release::{Release, Repository},
     system,
 };
@@ -243,7 +244,7 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
 /// would hide the ones that neoc writes for the package. A broken file stays, and
 /// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
 fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
-    for file in [aliases::File::Json, aliases::File::Luau] {
+    for file in ConfigurationFile::ALL {
         for (path, text) in files.named(file.name()) {
             // The author's packages are at the top of the repository, or next to this file.
             let to_top = "../".repeat(path.matches('/').count());
@@ -261,7 +262,7 @@ fn hide_aliases_of_author(files: &Files, folder: &Path) -> io::Result<()> {
 /// cannot repair it, and may never need that file, such as a test.
 fn warnings_for_names(package: &Package, files: &Files) -> Vec<String> {
     let mut known: BTreeSet<_> = package.dependencies.keys().cloned().collect();
-    for file in [aliases::File::Json, aliases::File::Luau] {
+    for file in ConfigurationFile::ALL {
         for (_, text) in files.named(file.name()) {
             match file.names(text) {
                 Ok(names) => known.extend(names),

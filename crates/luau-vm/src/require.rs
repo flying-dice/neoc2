@@ -69,7 +69,7 @@ pub trait Files {
 
     /// The folder around this script or module that its aliases must be configured in, such as the one of an installed
     /// package. Configurations further out are not for it. `None` if all of them are.
-    fn outermost_configured(&self, _file: &Path) -> Option<PathBuf> {
+    fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
         None
     }
 }

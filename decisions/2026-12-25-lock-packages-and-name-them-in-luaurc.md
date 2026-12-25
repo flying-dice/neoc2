@@ -35,19 +35,29 @@ outcome yet.
 
 ## Consequences
 
+### Versions
+
 - Lute has renamed the file to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - A dependency on a branch or a commit is refused, because a version is a tag such as `v1.2.0`. Loom and the old neoc take both.
-- A package gets the name in its manifest, or that of its repository. If neoc has an alias with that name itself, as for `@lute`, a package that names it so
-  gets no alias.
 - A fix in a package reaches a project only when somebody names the new version.
-- Two versions of a native module can be in one process. Its author must not count on being there once, and `neoc install` warns when it installs a second one.
 - Whoever names a version gets its tag, also if the author has made no release of it. GitHub tells the two apart only in its API, which allows few questions
   without a token.
 - A tag can be moved and a repository deleted. The lock file notices the first if that changes the files, and nothing helps against the second but a copy. GitHub's
   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) rule out the first. Authors should turn them on.
+- When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
+
+### Names
+
+- A package gets the name in its manifest, or that of its repository. If neoc has an alias with that name itself, as for `@lute`, a package that names it so
+  gets no alias.
 - neoc does not look outside of a package for a name that this does not explain, and `neoc install` warns about one that it sees in a `require`. Luau's checker and
   editors do look there, so they can accept what neoc refuses. Tests and examples in a package can cause warnings that matter to nobody.
-- When packages change, neoc asks again about an older version that somebody names but nobody gets. If that one is gone from GitHub, it fails.
+- Every alias of a project that leads into `neoc_packages` by a relative path belongs to neoc, which removes it if no package has that name.
+- If the project's settings are in a `.config.luau`, the aliases go there, as in the old neoc. One that computes something is refused, because neoc does
+  not run it.
+
+### What happens to the project
+
 - If `neoc install` itself is killed, a folder `.neoc-install-…` stays behind, and a project can be changed in part. Running it again repairs that. The files of the
   user are there at every moment, and a package is there completely or not at all.
 - neoc notices if somebody changes `loom.config.luau`, `neoc.lock` or the file with the aliases while it prepares. Only a save in the moment between keeping the old file and
@@ -59,9 +69,13 @@ outcome yet.
 - neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Everything in `neoc_packages` belongs to neoc, which can replace or delete it at any time.
-- Every alias of a project that leads into `neoc_packages` by a relative path belongs to neoc, which removes it if no package has that name.
-- If the project's settings are in a `.config.luau`, the aliases go there, as in the old neoc. One that computes something is refused, because neoc does
-  not run it.
-- `neoc` and `neoc-install` must be shipped together.
+
+### Native modules
+
+- Two versions of a native module can be in one process. Its author must not count on being there once, and `neoc install` warns when it installs a second one.
 - A native module that needs a newer C library than the system has fails when a script loads it, not when it is installed.
+
+### Everything else
+
+- `neoc` and `neoc-install` must be shipped together.
 - Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which a script cannot load one yet.

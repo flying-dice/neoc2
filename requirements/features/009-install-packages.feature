@@ -212,17 +212,22 @@ Feature: Install packages
       Given `example/plums` has released `v1.0.0` with the files:
         | init.luau | return 5 |
       And `example/pears` has released `v1.2.0` with the files:
-        | init.luau     | return pcall(require, "@plums") and "found" or "not found" |
-        | src/test.luau | return require("@plums/seeds")                             |
+        | init.luau | return pcall(require, "@plums") and "found" or "not found" |
       And a file `main.luau` containing:
         """
         print(require("@plums"), require("@pears"))
         """
       And I ran `neoc install example/plums`
-      When I run `neoc install example/pears`
-      Then it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
+      And I ran `neoc install example/pears`
       When I run `neoc main.luau`
       Then it prints a line containing "not found"
+
+    Scenario: A name that a package does not explain is a warning
+      Given `example/pears` has released `v1.2.0` with the files:
+        | src/test.luau | return require("@plums/seeds") |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "installed example/pears@v1.2.0"
+      And it prints a line containing "warning: src/test.luau of `example/pears@v1.2.0` loads `@plums`"
 
     Scenario: Compatible versions become one, the newest that anyone names
       Given `example/plums` has released `v1.0.0`, `v1.1.0` and `v1.2.0`
@@ -400,23 +405,34 @@ Feature: Install packages
         | init.luau | return 5 |
       And I ran `neoc install example/plums`
 
-    Scenario Outline: What cannot be installed says why
+    Scenario Outline: What is not there says so
       Given `example/pears` has released `v1.0.0` with the files:
-        | <file> | <content> |
+        | init.luau | return 1 |
       When I run `neoc install <package>`
       Then it exits with status 1
       And stderr contains "<error>"
       And my project is as it was
 
       Examples:
-        | package              | file             | content                                         | error                                                                     |
-        | example/apples       | init.luau        | return 1                                        | no public repository `example/apples`                                     |
-        | example/pears@v3.0.0 | init.luau        | return 1                                        | no public `example/pears@v3.0.0`                                          |
-        | example/pears        | loom.config.luau | return { package = 1 }                          | example/pears@v1.0.0/loom.config.luau: `package` is not a table           |
-        | example/pears        | loom.config.luau | return require("evil")                          | example/pears@v1.0.0/loom.config.luau: line 1: neoc does not run this file |
-        | example/pears        | ../x.luau        | return 1                                        | not every system can have                                                 |
-        | example/pears        | aux.luau         | return 1                                        | not every system can have                                                 |
-        | pears                | init.luau        | return 1                                        | `pears` is not a repository on GitHub                                     |
+        | package              | error                                 |
+        | example/apples       | no public repository `example/apples` |
+        | example/pears@v3.0.0 | no public `example/pears@v3.0.0`      |
+        | pears                | `pears` is not a repository on GitHub |
+
+    Scenario Outline: A package with a mistake says what it is
+      Given `example/pears` has released `v1.0.0` with the files:
+        | <file> | <content> |
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "<error>"
+      And my project is as it was
+
+      Examples:
+        | file             | content                                         | error                                                                      |
+        | loom.config.luau | return { package = 1 }                          | example/pears@v1.0.0/loom.config.luau: `package` is not a table            |
+        | loom.config.luau | return require("evil")                          | example/pears@v1.0.0/loom.config.luau: line 1: neoc does not run this file |
+        | ../x.luau        | return 1                                        | not every system can have                                                  |
+        | aux.luau         | return 1                                        | not every system can have                                                  |
 
     Scenario: A package that needs one that is not there
       Given `example/pears` has released `v1.0.0`, which uses `example/figs@v1.0.0`

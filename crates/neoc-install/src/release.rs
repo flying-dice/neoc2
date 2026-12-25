@@ -123,7 +123,7 @@ pub fn parse_version(text: &str) -> Result<Version, Error> {
         .map_err(|error| format!("`{text}` is not a version such as `v1.2.0`: {error}"))?;
     if !version.build.is_empty() {
         return Err(format!(
-            "`{text}` has a `+`, which says nothing about which version is newer"
+            "`{text}` cannot be used: neoc takes no version with a `+`, because that does not say which one is newer"
         ));
     }
     Ok(version)

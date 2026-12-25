@@ -73,7 +73,12 @@ impl Files {
 
     /// The paths and texts of the files with code, without those that are not in UTF-8.
     pub fn scripts(&self) -> impl Iterator<Item = (&str, &str)> {
-        let files = self.0.iter().filter(|(path, _)| is_script(path));
+        self.texts(is_script)
+    }
+
+    fn texts(&self, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = (&str, &str)> {
+        let files = self.0.iter();
+        let files = files.filter(move |(path, _)| is_wanted(path));
         files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
@@ -86,12 +91,10 @@ impl Files {
 
     /// The paths and texts of the files with this name, in any folder and in upper or lower case, without those that are not in UTF-8.
     pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        let files = self.0.iter();
-        let files = files.filter(move |(path, _)| {
+        self.texts(move |path| {
             let last = path.rsplit('/').next();
             last.is_some_and(|last| last.eq_ignore_ascii_case(name))
-        });
-        files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
+        })
     }
 
     pub fn write(&self, folder: &Path) -> io::Result<()> {
