@@ -37,7 +37,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 17] = [
+const FILES: [(&str, &str); 18] = [
     (
         "gate",
         "local calls = 0
@@ -114,6 +114,10 @@ const FILES: [(&str, &str); 17] = [
         "starts_filling",
         "local worker = vm.create('./echo')
         return { spin = function() task.spawn(worker.fill) task.wait() while true do end end }",
+    ),
+    (
+        "fills_and_never_starts",
+        "task.spawn(vm.create('./echo').fill) while true do end",
     ),
     (
         "refused_and_filling",
@@ -667,18 +671,20 @@ struct Gate {
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
-static GATES: [Gate; 2] = [const {
+static BLOCKING_GATES: [Gate; 2] = [const {
     Gate {
         is_reached: AtomicBool::new(false),
         is_open: AtomicBool::new(false),
     }
 }; 2];
 
-fn blocking_vm<const GATE: usize>() -> Result<Vm, Error> {
+fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;
     vm.offer(c"is_gate_open", || {
-        GATES[GATE].is_reached.store(true, Ordering::Relaxed);
-        while !GATES[GATE].is_open.load(Ordering::Relaxed) {
+        BLOCKING_GATES[INDEX]
+            .is_reached
+            .store(true, Ordering::Relaxed);
+        while !BLOCKING_GATES[INDEX].is_open.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(1));
         }
         true
@@ -687,11 +693,11 @@ fn blocking_vm<const GATE: usize>() -> Result<Vm, Error> {
 }
 
 /// Its script has ended without its only worker, which is there until the gate opens.
-fn vm_with_blocked_worker<const GATE: usize>() -> Vm {
+fn vm_with_blocked_worker<const INDEX: usize>() -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
-    vm.add_workers(ONE_WORKER, blocking_vm::<GATE>);
+    vm.add_workers(ONE_WORKER, blocking_vm::<INDEX>);
     vm.offer(c"has_begun", || {
-        GATES[GATE].is_reached.load(Ordering::Relaxed)
+        BLOCKING_GATES[INDEX].is_reached.load(Ordering::Relaxed)
     })
     .unwrap();
     let source = "
@@ -708,10 +714,12 @@ fn vm_with_blocked_worker<const GATE: usize>() -> Vm {
 
 #[test]
 fn a_worker_that_blocks_is_left_behind_but_counts() {
-    let mut vm = vm_with_blocked_worker::<0>();
+    const INDEX: usize = 0;
+
+    let mut vm = vm_with_blocked_worker::<INDEX>();
     assert!(!vm.wait_for_workers(Duration::ZERO));
     // It counts for new limits too.
-    vm.add_workers(ONE_WORKER, blocking_vm::<0>);
+    vm.add_workers(ONE_WORKER, blocking_vm::<INDEX>);
     // The next script does not get its place, and does not wait for it at its end.
     let start = Instant::now();
     let source = "note(select(2, pcall(function() vm.create('./echo') end)))";
@@ -723,7 +731,7 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
         )
     );
     assert!(start.elapsed() < Duration::from_secs(4));
-    GATES[0].is_open.store(true, Ordering::Relaxed);
+    BLOCKING_GATES[INDEX].is_open.store(true, Ordering::Relaxed);
     assert!(vm.wait_for_workers(Duration::MAX));
     assert_eq!(vm.count_workers(), 0);
     let source = "note(tostring(vm.create('./echo').count()))";
@@ -733,17 +741,19 @@ fn a_worker_that_blocks_is_left_behind_but_counts() {
 /// Also while one from before is still there: when that ends, it makes no room.
 #[test]
 fn a_script_that_can_have_no_workers_hears_of_it_at_once() {
-    let mut vm = vm_with_blocked_worker::<1>();
+    const INDEX: usize = 1;
+
+    let mut vm = vm_with_blocked_worker::<INDEX>();
     let no_workers = WorkerLimits {
         workers: 0,
         ..ONE_WORKER
     };
-    vm.add_workers(no_workers, blocking_vm::<1>);
+    vm.add_workers(no_workers, blocking_vm::<INDEX>);
     let start = Instant::now();
     let source = "for _ = 1, 100 do assert(not pcall(function() vm.create('./echo') end)) end";
     assert_eq!(run_in(&mut vm, source).1, Ok(()));
     assert!(start.elapsed() < Duration::from_secs(5));
-    GATES[1].is_open.store(true, Ordering::Relaxed);
+    BLOCKING_GATES[INDEX].is_open.store(true, Ordering::Relaxed);
 }
 
 #[test]
@@ -775,6 +785,23 @@ fn a_script_has_failed_if_a_worker_of_a_worker_has() {
     assert_eq!(notes, "");
     let error = result.unwrap_err();
     assert!(error.contains("needs more memory"), "{error}");
+}
+
+/// The script waits for the one between, which never gets ready. It hears of the other all the same.
+#[test]
+fn a_script_that_waits_for_a_start_ends_if_another_worker_fails() {
+    let mut vm = with_notes(vm_with_memory_limit().unwrap());
+    vm.limit(Limits {
+        time: Some(Duration::from_secs(60)),
+        ..Limits::default()
+    });
+    for source in [
+        "vm.create('./fills_and_never_starts')",
+        "pcall(function() vm.create('./fills_and_never_starts') end)",
+    ] {
+        let error = run_in(&mut vm, source).1.unwrap_err();
+        assert!(error.contains("needs more memory"), "{error}");
+    }
 }
 
 /// Its module has started a task that would fail after that, or use up its memory.

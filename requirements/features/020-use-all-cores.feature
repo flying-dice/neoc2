@@ -74,7 +74,7 @@ Feature: Use all cores
     When I run `neoc main.luau`
     Then stdout is "80200"
 
-  Scenario: An error in a worker is an ordinary error
+  Scenario: The caller can catch an error of a function in a worker
     Given a file `main.luau` containing:
       """
       local vm = require("@lute/vm")

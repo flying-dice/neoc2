@@ -437,7 +437,8 @@ unsafe fn push_failure_value(l: *mut lua_State, failure: &Failure) {
     unsafe {
         match failure {
             Failure::Value(value) | Failure::Shown { text: value, .. } => value.push_one(l),
-            Failure::Full(_) | Failure::Fixed(_) | Failure::TooMany(_) => {
+            Failure::Fixed(text) => push_text(l, text.as_bytes()),
+            Failure::Full(_) | Failure::TooMany(_) => {
                 push_text(l, failure.to_string().as_bytes());
             }
         }

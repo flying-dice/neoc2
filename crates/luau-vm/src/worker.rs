@@ -56,7 +56,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// [`WorkerLimits`] say how many workers there can be, and how much memory the copies can have. What goes beyond is an error for the script too.
 ///
 /// A worker ends with the script that started it, whatever it is doing. Only a function of Rust that blocks cannot be stopped: the script waits
-/// 5 seconds for it, and then ends without it. The worker still counts until its thread has ended: see
+/// 5 seconds for all of these together, and then ends without them. Each still counts until its thread has ended: see
 /// [`Vm::count_workers`](Vm::count_workers). If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
 /// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends.
@@ -156,7 +156,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
 
 /// # Safety
 /// `l` must be running a call with the path of the module, and nothing else.
-unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Failure> {
+unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied), Arc<Failure>> {
     // SAFETY: as above.
     unsafe {
         let (new_vm, scope) = with_tasks(l, |tasks| {
@@ -179,12 +179,22 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(Arc<WorkerHandle>, Copied),
         let Started { handle, names } = spawn_worker(new_vm, start, slot).map_err(|error| {
             Failure::of_text(&format!("cannot start a thread: {error}"), budget)
         })?;
-        let (serving, limiter) =
-            with_tasks(l, |tasks| (tasks.serving.clone(), tasks.limiter.clone()));
-        let must_end = || {
-            limiter.is_too_late() || serving.as_ref().is_some_and(|serving| serving.is_stopped())
+        let (serving, limiter, outcome) = with_tasks(l, |tasks| {
+            (
+                tasks.serving.clone(),
+                tasks.limiter.clone(),
+                tasks.outcome.clone(),
+            )
+        });
+        let why_to_end = || {
+            let is_stopped = serving.as_ref().is_some_and(|serving| serving.is_stopped());
+            if limiter.is_too_late() || is_stopped {
+                return Some(Failure::Fixed("the script must end").into());
+            }
+            // It ends the script only once that waits, and may be why this never gets ready.
+            outcome.worker_failure().cloned()
         };
-        let names = wait_until_ready(&names, must_end).inspect_err(|_| {
+        let names = wait_until_ready(&names, why_to_end).inspect_err(|_| {
             // Its module can have started tasks before it was refused.
             let stopped = scope.stop(id);
             scope.wait_for(&stopped, LONGEST_END);
@@ -283,19 +293,23 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     })
 }
 
-/// Holds up the script, unless that must end.
-fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) -> Reply {
+/// Holds up the script, until there is a reason to end that.
+fn wait_until_ready(
+    names: &mpsc::Receiver<Reply>,
+    why_to_end: impl Fn() -> Option<Arc<Failure>>,
+) -> Result<Copied, Arc<Failure>> {
     loop {
-        // Luau cannot interrupt this, so it looks for itself now and then.
+        // Neither Luau nor the event loop can interrupt this, so it looks for itself now and then.
         match names.recv_timeout(Duration::from_millis(20)) {
-            Ok(result) => return result,
+            Ok(result) => return result.map_err(Arc::new),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(Failure::Fixed("the worker ended before it was ready"));
+                return Err(Failure::Fixed("the worker ended before it was ready").into());
             }
-            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => {
-                return Err(Failure::Fixed("the script must end"));
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(failure) = why_to_end() {
+                    return Err(failure);
+                }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
 }

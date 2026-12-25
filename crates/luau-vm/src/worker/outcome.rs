@@ -31,10 +31,14 @@ impl Outcome {
         }
     }
 
-    /// Waits for the error of a worker. Only the script does.
+    pub fn worker_failure(&self) -> Option<&Arc<Failure>> {
+        self.worker_failure.get()
+    }
+
+    /// Waits for that. Only the script does.
     pub async fn worker_error(&self) -> Error {
         loop {
-            if let Some(failure) = self.worker_failure.get() {
+            if let Some(failure) = self.worker_failure() {
                 return failure.to_string();
             }
             self.wake.notified().await;
@@ -43,7 +47,7 @@ impl Outcome {
 
     /// For the end of the script.
     pub fn result(&self) -> Result<(), Error> {
-        if let Some(failure) = self.worker_failure.get() {
+        if let Some(failure) = self.worker_failure() {
             return Err(failure.to_string());
         }
         if self.has_failed_task.load(Ordering::Relaxed) {
