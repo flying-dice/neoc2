@@ -219,7 +219,17 @@ impl<'a> Wanted<'a> {
 
 fn parse(text: &str) -> Result<CstRootNode, Error> {
     luau_data::check_parsable(text)?;
-    CstRootNode::parse(text, &ParseOptions::default()).map_err(|error| error.to_string())
+    let root = CstRootNode::parse(text, &ParseOptions::default());
+    let root = root.map_err(|error| error.to_string())?;
+    let object = root.object_value();
+    let properties = object.map(|object| object.properties()).unwrap_or_default();
+    let tables = properties
+        .iter()
+        .filter(|property| name_of(property) == "aliases");
+    if tables.count() > 1 {
+        return Err("it has `aliases` twice".to_owned());
+    }
+    Ok(root)
 }
 
 fn name_of(property: &CstObjectProp) -> String {
@@ -283,6 +293,17 @@ mod tests {
             .iter()
             .map(|(name, path)| ((*name).to_owned(), (*path).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn a_file_that_has_its_aliases_twice_is_refused() {
+        let text = r#"{ "aliases": { "a": "./a" }, "aliases": { "b": "./neoc_packages/b" } }"#;
+        for file in ConfigurationFile::ALL {
+            let changed = file.replace_aliases(text, "./neoc_packages/", &Aliases::new());
+            assert!(changed.is_err());
+        }
+        let error = ConfigurationFile::Json.alias_names(text).unwrap_err();
+        assert!(error.contains("twice"), "{error}");
     }
 
     #[test]

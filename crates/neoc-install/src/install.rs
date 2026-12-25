@@ -125,7 +125,7 @@ fn change_project(
     let report = remove_unneeded(project, packages, &mut changes);
     // Fails if somebody has made the other file with aliases since: Luau does not take both.
     Settings::read(project)?;
-    changes.keep();
+    changes.keep()?;
     Ok(report)
 }
 

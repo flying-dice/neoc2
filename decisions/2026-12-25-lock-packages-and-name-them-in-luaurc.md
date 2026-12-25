@@ -71,9 +71,10 @@ outcome yet.
 - `.luaurc`, `.config.luau`, `loom.config.luau`, `neoc.lock`, `neoc_packages` and the folders in that cannot be links, so that no project that somebody downloads changes files elsewhere.
 - Whoever can write to the project while `neoc install` runs is trusted. neoc looks for links and then acts, and does not notice one that somebody
   puts there in between, which can lead it to read, move or delete files elsewhere with the rights of whoever runs it. So do not run it in a folder where people
-  write whom you do not trust. They could also change the scripts that you run there. On Windows, a file that neoc changes gets the
-  permissions of the project's folder, instead of its own if it had any. Only handles of folders and lists of access rights would change this, and Rust's library has them for some systems only.
-- neoc checks a package when it gets it, and not again on later runs, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
+  write whom you do not trust. They could also change the scripts that you run there. Only handles of folders would change this, and Rust's library has them for some systems only.
+- A file that neoc changes is a new file in the place of the old one, with the same group and permissions, but without access lists. So on Windows it
+  gets those of the project's folder. Whoever keeps a file with aliases from others by an access list must set that again.
+- neoc checks a package when it gets it. Later runs only look whether its folder and its native module are there, and not into its files, as Cargo does with a crate that it has unpacked. Whoever has changed or deleted files in
   `neoc_packages` deletes the folder and runs `neoc install`.
 - Everything in `neoc_packages` belongs to neoc, which can replace or delete it at any time.
 

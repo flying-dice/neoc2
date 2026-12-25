@@ -16,7 +16,7 @@ use crate::{
         LARGEST_FILE, check_size, has_content, has_file, in_file, make_folder, read_up_to,
         subfolders,
     },
-    layout::{DEPTH, PACKAGES, RECORD, folder_from_project, record_of},
+    layout::{DEPTH, PACKAGES, RECORD, files_in, folder_from_project, library_in, record_of},
     lock::Package,
     manifest,
 };
@@ -81,19 +81,23 @@ impl Project {
         read().map_err(|error| in_file(&path, &error))
     }
 
-    /// Whether the record of what was installed there is about exactly this package, for this system. The files are not
-    /// looked at. A folder only gets its name once everything is in it.
+    /// Whether the record of what was installed there is about exactly this package, for this system, and its folder and its native module
+    /// are there. The other files are not looked at. A folder only gets its name once everything is in it.
     pub fn has_matching_record(&self, package: &Package) -> bool {
-        let record = folder_from_project(&package.release).join(RECORD);
-        let folders: Vec<_> = record.ancestors().skip(1).collect();
+        let release = &package.release;
+        let around = folder_from_project(release);
+        let files = files_in(&around, release);
+        let folders: Vec<_> = files.ancestors().collect();
         let is_folder = |folder: &Path| {
             let found = self.folder.join(folder).symlink_metadata();
             found.is_ok_and(|found| found.is_dir())
         };
-        let record = self.folder.join(&record);
+        let record = self.folder.join(around.join(RECORD));
+        let library = self.folder.join(library_in(&around, release));
         // From the project on, so that nothing is asked about what a link leads to.
         folders.into_iter().rev().all(is_folder)
             && has_content(&record, record_of(package).as_bytes()).unwrap_or(false)
+            && (package.native.is_empty() || has_file(&library).unwrap_or(false))
     }
 
     /// The packages that are there, whether the project needs them or not. Links in the folders are left
@@ -166,7 +170,11 @@ mod tests {
         let project = Project::in_folder(folder.path().to_owned());
         let access = project.wait_for_exclusive_access().unwrap();
         let other = File::create(project.path(PACKAGES).join(ACCESS_LOCK)).unwrap();
-        assert!(matches!(other.try_lock(), Err(TryLockError::WouldBlock)));
+        match other.try_lock() {
+            // On a drive without locks, nobody is kept away.
+            Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => return,
+            result => assert!(matches!(result, Err(TryLockError::WouldBlock))),
+        }
         drop(access);
         other.try_lock().unwrap();
     }

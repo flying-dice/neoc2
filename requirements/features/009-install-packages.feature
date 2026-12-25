@@ -156,6 +156,11 @@ Feature: Install packages
         | init.luau | return { count = 3 } |
       And I ran `neoc install example/pears`
 
+    Scenario: A package whose files are gone comes back
+      Given I deleted `neoc_packages/github.com/example/pears@v1.2.0/pears`
+      When I run `neoc install`
+      Then `@pears` has the entry "return { count = 3 }"
+
     Scenario: A project keeps the versions that it was made with
       Given `example/pears` has released `v1.3.0` with the files:
         | init.luau | return { count = 4 } |

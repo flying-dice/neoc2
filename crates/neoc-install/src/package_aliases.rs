@@ -94,7 +94,7 @@ pub fn warnings_for_names(
                 return warnings;
             }
             warnings.push(format!(
-                "warning: {path} of `{}` loads `@{}`, but the package does not say what that is, so it will not be found",
+                "warning: {path} of `{}` loads `@{}`, but the package does not say what that is, so neoc's `require` will not find it",
                 package.release,
                 start_of(&name)
             ));

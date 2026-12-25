@@ -20,8 +20,11 @@ pub fn path_from_packages(release: &str) -> String {
     format!("{HOST}/{release}")
 }
 
-/// Whether [`folder_of`] is the end of this path for some release. In upper and lower case, because some systems find it by
-/// both.
+/// Whether this path is one of [`folder_of`], as `neoc_packages/github.com/example/pears@v1.2.0`. In upper and lower case, because some
+/// systems find it by both.
+///
+/// Limit: nothing on the disk is looked at. A folder that somebody has made by hand counts too if it looks like one, also with a name
+/// that no package can have. Everything in [`PACKAGES`] belongs to neoc, and whoever puts something there must expect that.
 pub fn is_package(folder: &Path) -> bool {
     let mut names = folder.iter().rev();
     let (Some(package), Some(_owner), Some(host), Some(packages)) =
@@ -34,7 +37,12 @@ pub fn is_package(folder: &Path) -> bool {
         && package
             .to_str()
             .and_then(|package| package.split_once('@'))
-            .is_some_and(|(name, tag)| !name.is_empty() && is_tag(tag))
+            .is_some_and(|(name, tag)| can_be_package(name) && is_tag(tag))
+}
+
+/// Whether a repository with this name can be a package. neoc has files of its own next to the folder, which begin with a dot.
+pub fn can_be_package(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.')
 }
 
 /// Whether this is a version such as `v1.2.0` or `v1.2.0-rc.1`. What is behind the `-` can be anything.
@@ -79,6 +87,7 @@ mod tests {
             "example/pears@v1.2.00",
             "example/pears@1.2.0",
             "example/@v1.2.0",
+            "example/.github@v1.2.0",
             "example/pears@v1.2.0/pears",
             "example",
         ] {
