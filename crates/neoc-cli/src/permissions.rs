@@ -23,10 +23,14 @@ pub fn needed_for(function: &[&str]) -> Option<&'static [Permission]> {
             "fs",
             "create_directory" | "link" | "open_to_write" | "remove" | "remove_directory" | "write",
         ] => Some(&[Permission::Write]),
-        // On Windows, a link tells whether its target is a folder.
-        ["@rust/lute", "fs", "open_to_read_and_write" | "symlink"] => {
+        ["@rust/lute", "fs", "open_to_read_and_write"] => {
             Some(&[Permission::Read, Permission::Write])
         }
+        // On Windows, the kind of link that it makes tells whether the target is a folder.
+        ["@rust/lute", "fs", "symlink"] if cfg!(windows) => {
+            Some(&[Permission::Read, Permission::Write])
+        }
+        ["@rust/lute", "fs", "symlink"] => Some(&[Permission::Write]),
         // They only calculate, make random keys, or tell the time.
         [
             "@rust/lute",
