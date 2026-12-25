@@ -92,6 +92,8 @@ CHECK(lua_newuserdatatagged, void* (*)(lua_State*, size_t, int));
 CHECK(lua_newuserdatadtor, void* (*)(lua_State*, size_t, lua_Destructor));
 CHECK(lua_newthread, lua_State* (*)(lua_State*));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
+CHECK(lua_pcallyieldable, int (*)(lua_State*, int, int, int));
+CHECK(lua_rawequal, int (*)(lua_State*, int, int));
 CHECK(lua_pushboolean, void (*)(lua_State*, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
 CHECK(lua_pushfinalizerfunction, void (*)(lua_State*, lua_State*, int));

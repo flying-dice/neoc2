@@ -412,17 +412,24 @@ impl Argument for bool {
     }
 }
 
+/// For what is borrowed from Luau.
+macro_rules! borrowed {
+    ($Type:ty) => {
+        type During<'call> = &'call $Type;
+        type Kept = KeptText<$Type>;
+
+        fn keep(state: &State<'_>, argument: c_int) -> KeptText<$Type> {
+            state.keep_text(Self::read(state, argument), argument)
+        }
+
+        fn lend(kept: &KeptText<$Type>) -> &$Type {
+            kept.get()
+        }
+    };
+}
+
 impl Argument for &str {
-    type During<'call> = &'call str;
-    type Kept = KeptText<str>;
-
-    fn keep(state: &State<'_>, argument: c_int) -> KeptText<str> {
-        state.keep_text(Self::read(state, argument), argument)
-    }
-
-    fn lend(kept: &KeptText<str>) -> &str {
-        kept.get()
-    }
+    borrowed!(str);
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -437,16 +444,7 @@ impl Argument for &str {
 }
 
 impl Argument for &[u8] {
-    type During<'call> = &'call [u8];
-    type Kept = KeptText<[u8]>;
-
-    fn keep(state: &State<'_>, argument: c_int) -> KeptText<[u8]> {
-        state.keep_text(Self::read(state, argument), argument)
-    }
-
-    fn lend(kept: &KeptText<[u8]>) -> &[u8] {
-        kept.get()
-    }
+    borrowed!([u8]);
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {

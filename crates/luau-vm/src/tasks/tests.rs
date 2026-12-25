@@ -255,9 +255,9 @@ fn an_error_ends_its_task_and_the_others_go_on() {
     let source = "
         task.spawn(error, 'first', 0)
         task.defer(error, 'third', 0)
-        task.delay(0.01, fail, 'rain')
+        local rains = task.delay(0.01, fail, 'rain')
         note('second')
-        task.wait(0.5)
+        while coroutine.status(rains) ~= 'dead' do task.wait() end
         task.resume(coroutine.create(error), setmetatable({}, { __tostring = function() return 'own' end }))
         task.spawn(error, setmetatable({}, { __tostring = function() error({}) end }))
         note('last')";
@@ -280,19 +280,21 @@ fn an_error_ends_its_task_and_the_others_go_on() {
 #[test]
 fn what_a_coroutine_leaves_for_its_end_runs() {
     let source = "
-        local function finally(name)
+        local finished
+        local function finally(name, delay)
             coroutine.finally(coroutine.running(), function(how)
-                task.wait(0.01)
+                task.wait(delay)
                 note(name .. '-' .. how .. '-' .. echo(1, 'waited'))
+                finished = coroutine.running()
             end)
         end
-        task.spawn(function() finally('task') task.wait() end)
-        finally('main')
+        task.spawn(function() finally('task', 0) task.wait() end)
+        coroutine.finally(coroutine.running(), function(how)
+            while not finished do task.wait() end
+            note('main-' .. how)
+        end)
         note('open')";
-    assert_eq!(
-        notes(source),
-        "open main-finished-waited task-finished-waited"
-    );
+    assert_eq!(notes(source), "open task-finished-waited main-finished");
     let source = "
         coroutine.finally(coroutine.running(), function(how, why) note(how .. ':' .. why) end)
         task.wait()
@@ -311,13 +313,33 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             coroutine.finally(coroutine.running(), function() error('worse', 0) end)
             error(5)
         end)
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error(2) end)
+            error(1, 0)
+        end)
         note('open')";
     assert_eq!(
         failure(source),
         (
-            "!no !main.luau:8: 5 !worse open cleaned up".into(),
+            "!no !main.luau:8: 5 !worse !1 !main.luau:11: 2 open cleaned up".into(),
             A_TASK_FAILED.into()
         )
+    );
+    let source = "
+        task.spawn(function()
+            coroutine.finally(coroutine.running(), function() error(setmetatable({}, { __tostring = function() return 'new' end })) end)
+            error(nil)
+        end)";
+    assert_eq!(failure(source).0, "!nil !new");
+    // What the script leaves is a part of the script.
+    let source = "
+        task.delay(60, note, 'never')
+        coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
+    assert_eq!(failure(source), (String::new(), "late".into()));
+    let source = "coroutine.finally(coroutine.running(), function() coroutine.yield() end)";
+    assert_eq!(
+        failure(source).1,
+        "the script waits for something that never happens"
     );
 }
 
@@ -421,6 +443,13 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
         task.spawn(error, setmetatable({}, { __tostring = function() task.wait() end }))
         note('goes on')";
     assert!(failure(source).0.ends_with(" goes on"));
+    // What shows an error ends then.
+    let source = "
+        local show = function() task.delay(60, coroutine.running()) return 'shown' end
+        task.spawn(error, setmetatable({}, { __tostring = show }))";
+    let start = Instant::now();
+    assert_eq!(failure(source).0, "!shown");
+    assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 /// While another waits for ever, too.
