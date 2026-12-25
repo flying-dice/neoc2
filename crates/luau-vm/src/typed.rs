@@ -5,7 +5,6 @@
 //! ready there. Reading arguments, returning and raising, which can all raise, happen outside.
 
 use std::{
-    any::Any,
     ffi::c_int,
     fmt::Display,
     mem,
@@ -15,6 +14,7 @@ use std::{
 
 use crate::{
     integer::{Kind, whole},
+    schedule::{Call, Finish, Panic, catch_panic},
     state::{Returned, State},
 };
 
@@ -58,6 +58,19 @@ pub enum Fit {
     Exact,
 }
 
+/// An `async` function that takes these `Arguments`, a tuple, and returns an `R`.
+#[diagnostic::on_unimplemented(
+    message = "scripts cannot call `{Self}` as an async function",
+    note = "it can take and return what other functions can, except that what it returns cannot borrow from its arguments"
+)]
+pub trait AsyncFunction<Arguments, R> {
+    /// As in the [`Value`] it returns.
+    const NEEDS_INTEGER_TYPES: bool;
+
+    /// Reads the arguments. The function itself runs when the call is polled for the first time.
+    fn start(&self, state: &State<'_>) -> Call;
+}
+
 /// A type that a function can take.
 pub trait Argument {
     /// The same type, borrowed for one call.
@@ -66,6 +79,13 @@ pub trait Argument {
     /// Whether this is the kind of value that the type is for. Unlike `read`, it does not take a text for a
     /// number, or a number for a text.
     fn fits(state: &State<'_>, argument: c_int) -> bool;
+
+    /// The same type, for as long as an async function runs.
+    type Kept: 'static;
+
+    fn keep(argument: Self::During<'_>) -> Self::Kept;
+
+    fn lend(kept: &Self::Kept) -> Self::During<'_>;
 
     /// Raises an error in the script if it passed something else.
     fn read<'call>(state: &State<'call>, argument: c_int) -> Self::During<'call>;
@@ -96,6 +116,17 @@ pub trait Outcome {
     fn into_result(outcome: Self::During<'_>) -> Result<During<'_, Self::Value>, Failure>;
 }
 
+/// An [`Outcome`] that borrows nothing, so that it can wait until the script takes it.
+pub trait OwnedOutcome:
+    for<'call> Outcome<During<'call> = Self, Value: Value<During<'call> = Self::Value>> + 'static
+{
+}
+
+impl<R> OwnedOutcome for R where
+    R: for<'call> Outcome<During<'call> = R, Value: Value<During<'call> = R::Value>> + 'static
+{
+}
+
 type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
@@ -120,7 +151,7 @@ where
 
     #[inline]
     fn call(&self, state: State<'call>) -> Returned<'call> {
-        return_or_raise::<R>(state, self)
+        call_and_deliver::<R>(state, self)
     }
 }
 
@@ -201,51 +232,141 @@ macro_rules! function {
             #[allow(non_snake_case)]
             fn call(&self, state: State<'call>) -> Returned<'call> {
                 $(let $Argument = $Argument::read(&state, $index);)*
-                return_or_raise::<R>(state, move || self($($Argument),*))
+                call_and_deliver::<R>(state, move || self($($Argument),*))
             }
         }
     };
 }
 
-function!(A 1);
-function!(A 1, B 2);
-function!(A 1, B 2, C 3);
-function!(A 1, B 2, C 3, D 4);
-function!(A 1, B 2, C 3, D 4, E 5);
-function!(A 1, B 2, C 3, D 4, E 5, G 6);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
-function!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
+impl<F, R> AsyncFunction<(), R> for F
+where
+    F: AsyncFn() -> R + Copy + 'static,
+    R: OwnedOutcome,
+{
+    const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+    fn start(&self, _: &State<'_>) -> Call {
+        let function = *self;
+        finish_later(async move { function().await })
+    }
+}
+
+macro_rules! async_function {
+    ($($Argument:ident $index:literal),*) => {
+        impl<F, R, $($Argument),*> AsyncFunction<($($Argument,)*), R> for F
+        where
+            // As for the other functions.
+            F: AsyncFn($($Argument),*) -> R + for<'call> AsyncFn($($Argument::During<'call>),*) -> R + Copy + 'static,
+            $($Argument: Argument,)*
+            R: OwnedOutcome,
+        {
+            const NEEDS_INTEGER_TYPES: bool = R::Value::NEEDS_INTEGER_TYPES;
+
+            #[allow(non_snake_case)]
+            fn start(&self, state: &State<'_>) -> Call {
+                let function = *self;
+                $(let $Argument = $Argument::keep($Argument::read(state, $index));)*
+                finish_later(async move { function($($Argument::lend(&$Argument)),*).await })
+            }
+        }
+    };
+}
+
+fn finish_later<R>(call: impl Future<Output = R> + 'static) -> Call
+where
+    R: OwnedOutcome,
+{
+    Box::pin(async move {
+        // The script may drop this without looking at it, so nothing in it may panic then.
+        let result = catch_panic(async { R::into_result(call.await) })
+            .await
+            .map_err(message_of);
+        let finish: Finish = Box::new(move |state| match result {
+            Ok(result) => deliver::<R::Value>(result, state),
+            Err(message) => raise_panic(&state, &message),
+        });
+        finish
+    })
+}
+
+macro_rules! functions {
+    ($($Argument:ident $index:literal),*) => {
+        function!($($Argument $index),*);
+        async_function!($($Argument $index),*);
+    };
+}
+
+functions!(A 1);
+functions!(A 1, B 2);
+functions!(A 1, B 2, C 3);
+functions!(A 1, B 2, C 3, D 4);
+functions!(A 1, B 2, C 3, D 4, E 5);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7);
+functions!(A 1, B 2, C 3, D 4, E 5, G 6, H 7, I 8);
 
 #[inline]
-fn return_or_raise<'call, R: Outcome>(
+fn call_and_deliver<'call, R: Outcome>(
     state: State<'call>,
     function: impl FnOnce() -> R::During<'call>,
 ) -> Returned<'call> {
     // Unwind safe: `function` owns or borrows nothing that is used again after a panic.
     match catch_unwind(AssertUnwindSafe(|| R::into_result(function()))) {
-        Ok(Ok(value)) => R::Value::give(value, state),
-        Ok(Err(failure)) => state.raise_with_code(&failure.code, &failure.message),
-        Err(panic) => raise_panic(&state, panic),
+        Ok(result) => deliver::<R::Value>(result, state),
+        Err(panic) => raise_panic(&state, &message_of(panic)),
+    }
+}
+
+#[inline]
+fn deliver<'call, V: Value>(
+    result: Result<V::During<'call>, Failure>,
+    state: State<'call>,
+) -> Returned<'call> {
+    match result {
+        Ok(value) => V::give(value, state),
+        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
     }
 }
 
 #[cold]
-fn raise_panic(state: &State<'_>, panic: Box<dyn Any + Send>) -> ! {
+fn raise_panic(state: &State<'_>, message: &str) -> ! {
+    state.raise(&format!("{}: {message}", state.function_name()))
+}
+
+/// What a function said when it panicked.
+#[cold]
+fn message_of(panic: Panic) -> String {
     let said = panic
         .downcast_ref::<&str>()
         .copied()
         .or(panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("panicked");
-    let message = format!("{}: {said}", state.function_name());
+        .unwrap_or("panicked")
+        .to_owned();
     // What a function panics with can panic again when dropped. Then that is not dropped.
     if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
         mem::forget(again);
     }
-    state.raise(&message)
+    said
+}
+
+/// For what is copied, so it does not matter how long something is borrowed.
+macro_rules! copied {
+    ($Type:ident) => {
+        type During<'call> = $Type;
+        type Kept = $Type;
+
+        fn keep(argument: $Type) -> $Type {
+            argument
+        }
+
+        fn lend(kept: &$Type) -> $Type {
+            *kept
+        }
+    };
 }
 
 impl Argument for f64 {
-    type During<'call> = f64;
+    copied!(f64);
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -259,7 +380,7 @@ impl Argument for f64 {
 }
 
 impl Argument for bool {
-    type During<'call> = bool;
+    copied!(bool);
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -274,6 +395,15 @@ impl Argument for bool {
 
 impl Argument for &str {
     type During<'call> = &'call str;
+    type Kept = String;
+
+    fn keep(argument: &str) -> String {
+        argument.to_owned()
+    }
+
+    fn lend(kept: &String) -> &str {
+        kept
+    }
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -289,6 +419,15 @@ impl Argument for &str {
 
 impl Argument for &[u8] {
     type During<'call> = &'call [u8];
+    type Kept = Vec<u8>;
+
+    fn keep(argument: &[u8]) -> Vec<u8> {
+        argument.to_owned()
+    }
+
+    fn lend(kept: &Vec<u8>) -> &[u8] {
+        kept
+    }
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -303,6 +442,15 @@ impl Argument for &[u8] {
 
 impl Argument for Vec<&[u8]> {
     type During<'call> = Vec<&'call [u8]>;
+    type Kept = Vec<Vec<u8>>;
+
+    fn keep(argument: Vec<&[u8]>) -> Vec<Vec<u8>> {
+        argument.into_iter().map(<[u8]>::to_owned).collect()
+    }
+
+    fn lend(kept: &Vec<Vec<u8>>) -> Vec<&[u8]> {
+        kept.iter().map(Vec::<u8>::as_slice).collect()
+    }
 
     fn fits(state: &State<'_>, argument: c_int) -> bool {
         state.is_table(argument)
@@ -315,6 +463,15 @@ impl Argument for Vec<&[u8]> {
 
 impl Argument for Vec<&str> {
     type During<'call> = Vec<&'call str>;
+    type Kept = Vec<String>;
+
+    fn keep(argument: Vec<&str>) -> Vec<String> {
+        argument.into_iter().map(<str>::to_owned).collect()
+    }
+
+    fn lend(kept: &Vec<String>) -> Vec<&str> {
+        kept.iter().map(String::as_str).collect()
+    }
 
     fn fits(state: &State<'_>, argument: c_int) -> bool {
         state.is_table(argument)
@@ -334,6 +491,15 @@ impl Argument for Vec<&str> {
 /// What a script can leave out.
 impl<T: Argument> Argument for Option<T> {
     type During<'call> = Option<T::During<'call>>;
+    type Kept = Option<T::Kept>;
+
+    fn keep(argument: Option<T::During<'_>>) -> Option<T::Kept> {
+        argument.map(T::keep)
+    }
+
+    fn lend(kept: &Option<T::Kept>) -> Option<T::During<'_>> {
+        kept.as_ref().map(T::lend)
+    }
 
     #[inline]
     fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -479,7 +645,7 @@ fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! 
 macro_rules! whole_number {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -516,7 +682,7 @@ whole_number!(i8 i16 i32 u8 u16 u32);
 macro_rules! integer {
     ($($Number:ident $kind:expr),*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {
@@ -572,7 +738,7 @@ const LARGEST_EXACT: i128 = 1 << 53;
 macro_rules! position {
     ($($Number:ident)*) => {$(
         impl Argument for $Number {
-            type During<'call> = $Number;
+            copied!($Number);
 
             #[inline]
             fn fits(state: &State<'_>, argument: c_int) -> bool {

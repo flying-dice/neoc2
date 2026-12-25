@@ -14,13 +14,14 @@ Feature: Run my Lute project
     Then it exits with status 0
     And it prints a line containing "Failed: 0"
 
-    Examples: Lute's libraries, with what they need of `@lute/process` and `@lute/system`
+    Examples: Lute's libraries, with what they need of `@lute/process`, `@lute/system` and `@lute/task`
       | file                                  |
       | batteries/base64.test.luau            |
       | batteries/cli.test.luau               |
       | batteries/collections/deque.test.luau |
       | batteries/difftext.test.luau          |
       | batteries/toml.test.luau              |
+      | lute/task.test.luau                   |
       | std/path/path.posix.test.luau         |
       | std/path/path.win32.test.luau         |
       | std/stringext.test.luau               |
@@ -54,10 +55,9 @@ Feature: Run my Lute project
       | std/luau.test.luau           |
 
     @next
-    Examples: `@lute/task`, `@lute/net`, `@lute/vm` and watching files, which wait for async and threads
+    Examples: `@lute/net`, `@lute/vm` and watching files
       | file                |
       | lute/net.test.luau  |
-      | lute/task.test.luau |
       | lute/vm.test.luau   |
       | std/fs.test.luau    |
       | std/net.test.luau   |

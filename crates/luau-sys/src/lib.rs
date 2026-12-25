@@ -41,7 +41,13 @@ pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
+pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
+pub const LUA_BREAK: c_int = 6;
+pub const LUA_MULTRET: c_int = -1;
+pub const LUA_COSUS: c_int = 1;
+pub const LUA_COFIN: c_int = 3;
+pub const LUA_COERR: c_int = 4;
 
 mod require;
 pub use require::*;
@@ -49,8 +55,11 @@ pub use require::*;
 unsafe extern "C-unwind" {
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
+    pub fn lua_callyieldable(l: *mut lua_State, arguments: c_int, results: c_int) -> c_int;
+    pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
+    pub fn lua_costatus(l: *mut lua_State, coroutine: *mut lua_State) -> c_int;
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
@@ -58,6 +67,9 @@ unsafe extern "C-unwind" {
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
+    pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
+    pub fn lua_insert(l: *mut lua_State, index: c_int);
+    pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
@@ -72,15 +84,19 @@ unsafe extern "C-unwind" {
         upvalues: c_int,
         continuation: Option<lua_Continuation>,
     );
+    pub fn lua_pushfinalizerfunction(l: *mut lua_State, coroutine: *mut lua_State, close: c_int);
     pub fn lua_pushlightuserdatatagged(l: *mut lua_State, value: *mut c_void, tag: c_int);
     pub fn lua_pushlstring(l: *mut lua_State, text: *const c_char, size: usize);
     pub fn lua_pushnil(l: *mut lua_State);
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
+    pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
-    pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
-    pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
+    pub fn lua_rawgeti(l: *mut lua_State, index: c_int, place: c_int) -> c_int;
+    pub fn lua_rawseti(l: *mut lua_State, index: c_int, place: c_int);
+    pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
+    pub fn lua_replace(l: *mut lua_State, index: c_int);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
@@ -90,9 +106,12 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
+    pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
 
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;

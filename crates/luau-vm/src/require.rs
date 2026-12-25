@@ -25,6 +25,7 @@ pub(crate) use resolve::{add_resolve, read_file, resolve_module};
 use crate::{
     integer::add_types,
     state::{abort_on_panic, bytes_at, raise, set_function},
+    tasks::unschedule,
     vm::{Offer, load_source},
 };
 
@@ -446,6 +447,9 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
+                // It may have scheduled itself. With results on its stack, it would still count as suspended.
+                unschedule(l, state);
+                lua_settop(state, 0);
                 raise(l, &format!("{name}: {problem}"))
             };
             match lua_resume(state, l, 0) {

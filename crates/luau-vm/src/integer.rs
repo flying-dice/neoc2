@@ -15,7 +15,7 @@ use std::{
 
 use luau_sys::*;
 
-use crate::state::{Returned, State, c_function, set_function};
+use crate::state::{NativeFunction, Returned, State, c_function, set_function};
 
 /// The type of an [`Integer`]. Its number is the tag.
 #[derive(Clone, Copy, PartialEq)]
@@ -156,7 +156,7 @@ pub(crate) unsafe fn add_types(l: *mut lua_State) {
 }
 
 /// What scripts can do with an integer. Luau itself does `==`, and makes `<=` from `<`.
-fn methods() -> [(&'static CStr, lua_CFunction); 11] {
+fn methods() -> [(&'static CStr, NativeFunction); 11] {
     [
         (c"__add", c_function(|state| calculate(state, "+", add))),
         (
