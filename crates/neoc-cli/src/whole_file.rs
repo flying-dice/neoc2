@@ -1,4 +1,4 @@
-//! Reads and changes a small file as a whole. A change is made in the file itself, so that it keeps who may use it, and
+//! Reads and changes a small JSON file as a whole. A change is made in the file itself, so that it keeps who may use it, and
 //! the system locks it for that long, so that no other `neoc` sees half of a change or makes one at the same time.
 
 use std::{
@@ -14,7 +14,8 @@ use std::{
 /// In bytes, for reading and writing, so that neoc never writes what it does not read again.
 const LARGEST: usize = 1_000_000;
 
-/// The text of a file, or of the one that a link leads to.
+/// The text of a file, or of the one that a link leads to. An empty one counts as `{}`: another `neoc` has just made it,
+/// and not locked it yet, or could not write to it.
 pub fn read(path: &Path) -> io::Result<String> {
     let mut options = File::options();
     options.read(true);
@@ -23,7 +24,8 @@ pub fn read(path: &Path) -> io::Result<String> {
     check_is_file(&file)?;
     // If another program holds it all the time, the text is most likely whole all the same.
     let _ = wait_for_lock(|| file.try_lock_shared());
-    text_of(&file)
+    let text = text_of(&file)?;
+    Ok(if text.is_empty() { "{}".into() } else { text })
 }
 
 /// The new text comes from the one that the file has now, or from `None` if there is no file or no text. On Unix, a new
@@ -34,12 +36,8 @@ pub fn change(
     new_text: impl FnOnce(Option<&str>) -> Result<String, String>,
 ) -> Result<(), String> {
     let change = || {
-        let (file, is_new) = open_to_change(path, mode_of_new)?;
-        let result = change_text(&file, new_text);
-        if is_new && result.is_err() {
-            let _ = fs::remove_file(path);
-        }
-        result
+        // If this fails for a new file, that stays, because another `neoc` can have opened it already.
+        change_text(&open_to_change(path, mode_of_new)?, new_text)
     };
     change().map_err(|problem| error_at(path, problem))
 }
@@ -71,26 +69,20 @@ fn overwrite(mut file: &File, text: &str) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Whether it was not there says the second result.
-fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<(File, bool)> {
+fn open_to_change(path: &Path, mode_of_new: u32) -> io::Result<File> {
     if fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
         return Err(io::Error::other(
             "neoc does not write to where a link leads",
         ));
     }
     let mut options = File::options();
-    options.read(true).write(true);
+    options.read(true).write(true).create(true).truncate(false);
     open_at_once(&mut options, true);
-    match options.open(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode_of_new);
-            #[cfg(not(unix))]
-            let _ = mode_of_new;
-            Ok((options.create_new(true).open(path)?, true))
-        }
-        other => Ok((other?, false)),
-    }
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode_of_new);
+    #[cfg(not(unix))]
+    let _ = mode_of_new;
+    options.open(path)
 }
 
 /// Waits up to a second for another `neoc`.
@@ -161,7 +153,10 @@ mod tests {
         let path = dir.path().join("letters.json");
         thread::scope(|scope| {
             for _ in 0..30 {
-                scope.spawn(|| change(&path, 0o600, |old| Ok(old.unwrap_or("").to_owned() + "x")));
+                scope.spawn(|| {
+                    change(&path, 0o600, |old| Ok(old.unwrap_or("").to_owned() + "x")).unwrap();
+                    assert!(read(&path).unwrap().starts_with('x'));
+                });
             }
         });
         assert_eq!(fs::read_to_string(&path).unwrap(), "x".repeat(30));
@@ -175,8 +170,9 @@ mod tests {
         fs::write(&path, "abc").unwrap();
         assert!(change(&path, 0o600, |_| Err("no".into())).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "abc");
-        assert!(change(&dir.path().join("new"), 0o600, |_| Err("no".into())).is_err());
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let new = dir.path().join("new.json");
+        assert!(change(&new, 0o600, |_| Err("no".into())).is_err());
+        assert_eq!(read(&new).unwrap(), "{}");
     }
 
     #[test]

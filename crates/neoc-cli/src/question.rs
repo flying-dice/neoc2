@@ -9,7 +9,10 @@ use std::{
 
 use luau_vm::flush_output;
 
-use crate::terminal::{Terminal, size, wait_until_shown};
+use crate::{
+    terminal::{Terminal, size, wait_until_shown},
+    warn,
+};
 
 /// Ends what the script may have begun, undoes how text looks and where it goes, and starts on a clear line. All below
 /// is cleared too, because the script can have written something there and gone back up.
@@ -90,7 +93,7 @@ impl Question<'_> {
     pub fn ask(&self) -> Answer {
         flush_output();
         self.show_and_read().unwrap_or_else(|error| {
-            let _ = writeln!(io::stderr(), "warning: neoc could not ask: {error}");
+            warn(format_args!("neoc could not ask: {error}"));
             Answer::No
         })
     }

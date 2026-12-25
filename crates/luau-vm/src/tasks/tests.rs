@@ -986,6 +986,38 @@ fn errors_that_leave_errors_when_they_are_shown_do_not_fill_the_stack() {
 }
 
 #[test]
+fn the_first_error_of_the_script_stays_when_its_cleanup_fails() {
+    let source = "
+        coroutine.finally(coroutine.running(), function()
+            coroutine.finally(coroutine.running(), function() note('last') error('third') end)
+            error('second')
+        end)
+        error('first', 0)";
+    let (notes, error) = failure(source);
+    assert_eq!((notes.as_str(), error.as_str()), ("last", "first"));
+}
+
+#[test]
+fn a_task_can_close_the_script_and_its_cleanup() {
+    let source = "
+        coroutine.finally(coroutine.running(), note)
+        task.defer(function(script)
+            assert(coroutine.close(script))
+            note(coroutine.status(script))
+        end, coroutine.running())
+        task.wait(60)";
+    assert_eq!(notes(source), "cancelled dead");
+    let source = "
+        local cleanup
+        coroutine.finally(coroutine.running(), function()
+            cleanup = coroutine.running()
+            task.wait(60)
+        end)
+        task.delay(0.01, function() assert(coroutine.close(cleanup)) note('closed') end)";
+    assert_eq!(notes(source), "closed");
+}
+
+#[test]
 fn what_shows_the_error_of_the_script_can_leave_something_for_its_end() {
     let source = "
         task.defer(note, 'never')

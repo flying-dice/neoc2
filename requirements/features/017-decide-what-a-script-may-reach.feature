@@ -10,7 +10,7 @@ Feature: Decide what a script may reach
   | module          | what a script can do with it                                                                    |
   | `@lute/fs`      | read, change and delete every file that you can                                                 |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program |
-  | `@lute/system`  | see which system and processor it runs on                                                       |
+  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                   |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                 |
   | `@rust/std/env` | see and change where the program runs, and the environment variables                            |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                   |
@@ -140,7 +140,7 @@ Feature: Decide what a script may reach
       When I run `neoc --allow @rust/std main.luau`
       Then stdout is "true"
 
-  Rule: Permissions can stay with the project, or be for all that runs inside
+  Rule: Permissions can be kept for a project, or come from the environment
 
     A project lists in `neoc.json` what its scripts load. That is a request, because somebody else can have written it. At a terminal, neoc shows
     the list, as many modules at a time as fit on the screen, and asks: `no`, `once` for this run, or `always`. It keeps that last answer in your own configuration, and
@@ -148,7 +148,8 @@ Feature: Decide what a script may reach
 
     Your answers are in `neoc/trust.json`, in the folder `$XDG_CONFIG_HOME` if that is a full path, else on Windows in `%APPDATA%` if that is one, else in
     `~/.config`. To take one back, delete it there. None of them counts if others than you and
-    the administrator can change the file or a folder on the way to it, or if the file or its folder `neoc` is a link.
+    the administrator can change the file or a folder on the way to it, or if the file or its folder `neoc` is a link. On Windows neoc does not check
+    this: `%APPDATA%` is for you alone, and if you set `XDG_CONFIG_HOME`, choose a folder that is too.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
@@ -206,8 +207,8 @@ Feature: Decide what a script may reach
 
   Rule: A script cannot give itself permissions
 
-    At a terminal, neoc asks the same for each other module that a script loads, but only once per run, also if you said no to a list with it. Here
-    `always` also writes the module into `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
+    At a terminal, neoc asks the same about each other module when a script loads it, once per run. This includes modules of a list that you said no
+    to. Here `always` also writes the module into `neoc.json`. Elsewhere nobody could answer, so a script does not wait.
 
     neoc also does not ask, and refuses, where the question could be hidden: if the terminal is too small for it, or if what a script prints goes
     through a pipe, as in `neoc main.luau | tee log`.

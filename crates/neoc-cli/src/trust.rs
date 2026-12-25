@@ -3,13 +3,13 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
-    io::{self, Write},
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
 use crate::{
     files::home_folder,
+    warn,
     whole_file::{change, error_at, read},
 };
 
@@ -44,10 +44,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
             // An account for a service can have a home folder that is not there, or `/dev/null`.
             if !matches!(error.kind(), NotFound | NotADirectory) {
                 let problem = error_at(store, error);
-                let _ = writeln!(
-                    io::stderr(),
-                    "warning: {problem}. No earlier answer counts."
-                );
+                warn(format_args!("{problem}. No earlier answer counts."));
             }
             return Ok(BTreeSet::new());
         }
@@ -57,7 +54,7 @@ pub fn accepted_from(store: &Path, project_file: &Path) -> Result<BTreeSet<Strin
 }
 
 pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), String> {
-    let key = check_can_keep(store, project_file)?;
+    let key = prepare_store(store, project_file)?;
     change(store, 0o600, |text| {
         let mut accepted = parse(text.unwrap_or("{}"))?;
         let names = names.iter().map(|&name| name.to_owned());
@@ -67,8 +64,9 @@ pub fn accept(store: &Path, project_file: &Path, names: &[&str]) -> Result<(), S
     })
 }
 
-/// Fails if an answer about this file could not be kept, or would not count later. Gives the key for it.
-pub fn check_can_keep(store: &Path, project_file: &Path) -> Result<String, String> {
+/// Makes the folder for the answers if it is not there. Fails if one about this file could not be kept, or would not count
+/// later. Gives the key for it.
+pub fn prepare_store(store: &Path, project_file: &Path) -> Result<String, String> {
     let key = key(project_file)?;
     if let Some(folder) = store.parent() {
         create_private_folder(folder).map_err(|error| error_at(folder, error))?;

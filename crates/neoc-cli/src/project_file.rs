@@ -7,15 +7,17 @@
 
 use std::{
     collections::HashSet,
-    env, fs,
-    io::{self, Write},
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::whole_file::{change, error_at, read};
+use crate::{
+    warn,
+    whole_file::{change, error_at, read},
+};
 
 pub const NAME: &str = "neoc.json";
 
@@ -41,11 +43,8 @@ impl ProjectFile {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => false,
                 Err(error) => {
                     // One that nobody can see could allow less than those further up.
-                    let _ = writeln!(
-                        io::stderr(),
-                        "warning: {}. No {NAME} is used.",
-                        error_at(&path, error)
-                    );
+                    let problem = error_at(&path, error);
+                    warn(format_args!("{problem}. No {NAME} is used."));
                     break;
                 }
             };

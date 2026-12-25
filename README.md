@@ -33,9 +33,8 @@ local pears = require("@pears")
 - In an `init.luau`, `@pears` is not found if the `.luaurc` is next to it: Luau looks for the names of that file in the folder above. Start the project with a `main.luau`.
 - [Publish a package](docs/publish-a-package.md) of your own.
 
-A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of it, as in `neoc --allow @lute/process main.luau`. At a terminal, neoc
-asks for it.
-What a project lists in its `neoc.json` counts once you accept it.
+A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of it, as in
+`neoc --allow @lute/process main.luau`. At a terminal, neoc asks for it. What a project lists in its `neoc.json` counts once you accept it.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.

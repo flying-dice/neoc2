@@ -25,7 +25,7 @@ use crate::{
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::stop_waiting,
+    tasks::retire,
     vm::{Offer, load_source},
 };
 
@@ -432,11 +432,11 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
-        let needed_permission = |navigator: &mut Navigator| {
+        let module_and_permissions = |navigator: &mut Navigator| {
             let module = navigator.module_to_allow();
             module.map(|module| (module, navigator.permissions()))
         };
-        if let Some((module, permissions)) = with_navigator(context, needed_permission) {
+        if let Some((module, permissions)) = with_navigator(context, module_and_permissions) {
             allow_or_raise(l, &*permissions, &module);
         }
         match with_navigator(context, |navigator| navigator.source()) {
@@ -478,8 +478,8 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                 raise(l, &format!("{name}: {problem}"))
             };
             let status = lua_resume(state, l, 0);
-            // It may have scheduled itself or wait, and nothing goes on with it, however it ended.
-            stop_waiting(l, state);
+            // Also if it has yielded: nothing goes on with it.
+            retire(l, state);
             match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
@@ -620,32 +620,32 @@ unsafe fn push_module(
             modules.partition::<Vec<_>, _>(|(inside_name, _)| is_allowed(inside_name))
         });
         table.inside = allowed;
-        let to_ask = (!others.is_empty()).then_some(ToAsk {
+        let not_allowed_yet = (!others.is_empty()).then_some(NotAllowedYet {
             context,
             module: name,
             inside: others,
         });
-        push_table(l, &table, to_ask.as_ref());
+        push_table(l, &table, not_allowed_yet.as_ref());
         push_methods(l, &table);
         publish_methods(l);
     }
 }
 
 /// What is inside a module and not allowed yet.
-struct ToAsk {
+struct NotAllowedYet {
     /// The one from `push_require`.
     context: *mut c_void,
     module: &'static CStr,
     inside: Vec<(&'static CStr, Table)>,
 }
 
-/// Pushes the table for a script. If there is something `to_ask` for, reading that asks the host. The types get no
+/// Pushes the table for a script. What is in `not_allowed_yet` is there too, but reading that asks the host. The types get no
 /// methods from it: [`publish_methods`] does that once the script has the module.
 ///
 /// # Safety
-/// `l` must be running a protected call. The context in `to_ask` must come from `push_require`, and so stay valid as
+/// `l` must be running a protected call. The context in `not_allowed_yet` must come from `push_require`, and so stay valid as
 /// long as the VM.
-unsafe fn push_table(l: *mut lua_State, table: &Table, to_ask: Option<&ToAsk>) {
+unsafe fn push_table(l: *mut lua_State, table: &Table, not_allowed_yet: Option<&NotAllowedYet>) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -661,8 +661,8 @@ unsafe fn push_table(l: *mut lua_State, table: &Table, to_ask: Option<&ToAsk>) {
             set_function(l, -2, offer.name, offer.function);
         }
         set_modules(l, &table.inside);
-        if let Some(to_ask) = to_ask {
-            push_metatable_that_asks(l, to_ask, &table.refused);
+        if let Some(not_allowed_yet) = not_allowed_yet {
+            push_metatable_that_asks(l, not_allowed_yet, &table.refused);
             lua_setmetatable(l, -2);
         } else if !table.refused.is_empty() {
             push_metatable_of_refused(l, &table.refused);
@@ -761,23 +761,27 @@ const UPVALUES: c_int = CONTEXT - REFUSED + 1;
 ///
 /// # Safety
 /// `l` must be running a protected call, and the context must come from `push_require`.
-unsafe fn push_metatable_that_asks(l: *mut lua_State, to_ask: &ToAsk, refused: &[RefusedNames]) {
+unsafe fn push_metatable_that_asks(
+    l: *mut lua_State,
+    not_allowed_yet: &NotAllowedYet,
+    refused: &[RefusedNames],
+) {
     // SAFETY: as above. `find_or_ask` gets the upvalues that it needs, and the metatable is read-only for scripts.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules to ask for".as_ptr());
         lua_createtable(l, 0, 1);
-        lua_pushlightuserdatatagged(l, to_ask.context, 0);
-        lua_pushstring(l, to_ask.module.as_ptr());
+        lua_pushlightuserdatatagged(l, not_allowed_yet.context, 0);
+        lua_pushstring(l, not_allowed_yet.module.as_ptr());
         lua_createtable(l, 0, 0);
-        let to_ask_for = lua_gettop(l);
+        let to_ask_for_index = lua_gettop(l);
         lua_createtable(l, 0, 0); // For `ALLOWED_SINCE`.
         lua_createtable(l, 0, 0);
-        let methods = lua_gettop(l);
-        for (name, table) in &to_ask.inside {
+        let methods_index = lua_gettop(l);
+        for (name, table) in &not_allowed_yet.inside {
             push_table(l, table, None);
             push_methods(l, table);
-            lua_setfield(l, methods, name.as_ptr());
-            lua_setfield(l, to_ask_for, name.as_ptr());
+            lua_setfield(l, methods_index, name.as_ptr());
+            lua_setfield(l, to_ask_for_index, name.as_ptr());
         }
         push_refused(l, refused);
         set_index(l, find_or_ask, UPVALUES);

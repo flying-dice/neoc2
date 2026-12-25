@@ -22,7 +22,7 @@ anything finer.
 - **Refused unless allowed, by the name of the module**: `neoc --allow @lute/fs main.luau`. It trusts the script with all that the module can do.
 - **`-A` allows everything.** `NEOC_ALLOW` takes the same names as `--allow`, also for each `neoc` that a script starts.
 - **Lute's `@std` and your own Luau files need no permission**, but what they load of `@lute` does.
-- **`@lute/task` needs none**, unlike in the original neoc: it only waits, and runs functions that the script has.
+- **`@lute/task` needs none**, unlike in the first neoc: it only waits, and runs functions that the script has.
 - **Each module of Rust's standard library is one to allow**, as `@rust/std/fs`, because `@rust/std` as a whole would be close to `-A`.
   `--allow @rust/std` does that for whoever wants it. Those that only calculate, such as `@rust/std/str`, need none. They are on a short list, and
   what is not on it is refused.

@@ -15,6 +15,7 @@ use std::{
     env,
     error::Error,
     ffi::CString,
+    fmt::Display,
     fs,
     io::{self, Write},
     path::Path,
@@ -69,6 +70,11 @@ fn run_command_line() -> Outcome<ExitCode> {
     let file = arguments.of_script.first().ok_or(USAGE)?;
     run_with_enough_stack(Path::new(file), arguments)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Goes on if nobody can read it.
+fn warn(problem: impl Display) {
+    let _ = writeln!(io::stderr(), "warning: {problem}");
 }
 
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;

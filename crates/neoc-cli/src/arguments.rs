@@ -13,6 +13,7 @@ pub struct Arguments {
     pub wants_native_code: bool,
     /// The modules that scripts may load.
     pub allowed: Vec<String>,
+    /// Whether they may load every module, whatever `allowed` lists. This is `-A`.
     pub allows_everything: bool,
     /// Whether to ask at the terminal about a module that is not allowed.
     pub can_ask: bool,

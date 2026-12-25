@@ -6,7 +6,6 @@ use std::{
     cell::{LazyCell, RefCell},
     collections::BTreeSet,
     env,
-    io::{self, Write},
     path::Path,
 };
 
@@ -18,7 +17,7 @@ use crate::{
     project_file::{self, ProjectFile},
     question::{Answer, Question},
     sources::Sources,
-    terminal, trust,
+    terminal, trust, warn,
 };
 
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
@@ -143,7 +142,7 @@ impl Grants {
     fn always_allow(&self, module: &str) -> Result<(), String> {
         let store = trust::store()?;
         let path = self.file.full_path()?;
-        trust::check_can_keep(&store, path)?;
+        trust::prepare_store(&store, path)?;
         self.file.add(module)?;
         // Last, so that nothing counts later if something above fails.
         trust::accept(&store, path, &[module])
@@ -154,7 +153,7 @@ impl Grants {
             "permission denied for module `{module}`. To allow it, run neoc with --allow {module}, or allow everything \
              with -A"
         );
-        if self.asks_for(module) {
+        if self.is_listed_but_not_accepted(module) {
             let path = self.file.shown_path().display();
             refusal += &format!(
                 ". {path} asks for it, but that only counts once you accept it at a terminal"
@@ -164,7 +163,7 @@ impl Grants {
     }
 
     /// Whether the project's file does, and nobody accepted it.
-    fn asks_for(&self, module: &str) -> bool {
+    fn is_listed_but_not_accepted(&self, module: &str) -> bool {
         let is_listed = |name| self.not_accepted.iter().any(|listed| listed == name);
         names_that_cover(module).any(is_listed)
     }
@@ -181,10 +180,7 @@ impl Grants {
 
 fn warn_if_not_kept(result: Result<(), String>) {
     if let Err(problem) = result {
-        let _ = writeln!(
-            io::stderr(),
-            "warning: {problem}. This counts for this run only."
-        );
+        warn(format_args!("{problem}. This counts for this run only."));
     }
 }
 
