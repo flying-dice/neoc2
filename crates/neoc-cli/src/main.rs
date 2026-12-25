@@ -1,10 +1,12 @@
 mod arguments;
 mod files;
+mod install;
 mod lute;
 mod permissions;
 mod program;
 
 use std::{
+    env,
     error::Error,
     ffi::CString,
     fs,
@@ -29,25 +31,30 @@ const MODULES: &[Module] = &[
     program::CHANGES_IN_STD,
 ];
 
-const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
+const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]\n       neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    let Err(error) = run_command_line() else {
-        return ExitCode::SUCCESS;
-    };
-    // If nobody can read the error, the status still says it. `eprintln!` would panic.
-    let _ = writeln!(io::stderr(), "{error}");
-    ExitCode::FAILURE
+    run_command_line().unwrap_or_else(|error| {
+        // If nobody can read the error, the status still says it. `eprintln!` would panic.
+        let _ = writeln!(io::stderr(), "{error}");
+        ExitCode::FAILURE
+    })
 }
 
-fn run_command_line() -> Outcome {
+fn run_command_line() -> Outcome<ExitCode> {
+    // A script with this name runs as `./install`.
+    let mut arguments = env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == "install") {
+        return install::run(arguments);
+    }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
-    run_with_enough_stack(Path::new(file), arguments)
+    run_with_enough_stack(Path::new(file), arguments)?;
+    Ok(ExitCode::SUCCESS)
 }
 
-type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
 fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {

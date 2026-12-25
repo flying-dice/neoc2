@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
+neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
 
 [target.'cfg(unix)'.dependencies]
