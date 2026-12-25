@@ -198,12 +198,14 @@ impl<'tcx> Calls<'tcx> {
         known.is_some_and(|known| known.krate == id.krate)
     }
 
-    /// Whether it gets memory for as many as a script says, of a type that also has a `try_reserve` with the error that Rust
-    /// has for that. Then a script loses nothing without it.
+    /// Whether it gets memory for as many as a script says and cannot fail, of a type that also has a `try_reserve` with the
+    /// error that Rust has for that. Then a script loses nothing without it.
     fn has_fallible_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str()) {
+        if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str())
+            || self.error_of(id).is_some()
+        {
             return false;
         }
         let Some(impl_id) = tcx.inherent_impl_of_assoc(id) else {
@@ -216,20 +218,26 @@ impl<'tcx> Calls<'tcx> {
             .flat_map(|impl_id| tcx.associated_item_def_ids(*impl_id));
         functions.any(|&other| {
             tcx.item_name(other) == Symbol::intern("try_reserve")
+                && tcx.def_kind(other) == DefKind::AssocFn
                 && self.fails_without_memory(other)
         })
     }
 
     fn fails_without_memory(&self, id: DefId) -> bool {
-        let ty::Adt(result, of) = *self.written(id).output().kind() else {
-            return false;
-        };
-        let is_result = self.tcx.is_diagnostic_item(sym::Result, result.did());
-        let error = is_result.then(|| of.type_at(1).ty_adt_def()).flatten();
+        let error = self.error_of(id).and_then(Ty::ty_adt_def);
         error.is_some_and(|error| {
             self.is_in_crate_with("Vec", error.did())
                 && self.tcx.item_name(error.did()) == Symbol::intern("TryReserveError")
         })
+    }
+
+    /// That of the `Result` that a function gives.
+    fn error_of(&self, id: DefId) -> Option<Ty<'tcx>> {
+        let ty::Adt(result, of) = *self.written(id).output().kind() else {
+            return None;
+        };
+        let is_result = self.tcx.is_diagnostic_item(sym::Result, result.did());
+        is_result.then(|| of.type_at(1))
     }
 
     /// The signature as the crate has it, with type parameters and aliases.
@@ -529,16 +537,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .collect()
     }
 
-    /// A held type in a parameter of a closure. Without a public path, as for one of a crate that this crate only uses
+    /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
     /// itself, rustc still finds it out from the function.
-    fn in_closure(&self, held: Ty<'tcx>) -> Option<String> {
+    fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
         let path = self.calls.paths_of_types.get(&self.held_definition(held)?);
         Some(path.map_or("_".to_owned(), |path| format!("::{path}")))
     }
 
     /// `None` if `luau-vm` does not have this type for a function.
     fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
-        if let Some(path) = self.in_closure(input) {
+        if let Some(path) = self.held_in_source(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
             return Some(if is_copied {
                 Passed::Copied(path)
@@ -550,7 +558,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return None;
         }
         Some(Passed::AsItIs(match *input.kind() {
-            ty::Ref(_, to, mutability) if let Some(path) = self.in_closure(to) => {
+            ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
             _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
@@ -569,6 +577,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let id = self.held_definition(of)?;
         let path = self.calls.paths_of_types.get(&id).cloned();
         Some(HeldType {
+            is_hidden: path.is_none(),
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),
             definitions: BTreeMap::from([(
                 self.definition(id),
@@ -615,7 +624,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 luau: LuauType::Nothing,
             });
         }
-        if (self.held_type(value).is_some() || self.implements(self.calls.value, value))
+        if (self.held_definition(value).is_some() || self.implements(self.calls.value, value))
             && let Some(of) = self.type_in_both_languages(value, written)
         {
             return Ok(of);

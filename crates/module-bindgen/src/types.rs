@@ -41,7 +41,9 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let functions = root.find(&self.crate_name, &of.path);
+        let functions = (!of.is_hidden)
+            .then(|| root.find(&self.crate_name, &of.path))
+            .flatten();
         // Elsewhere, a module can have the path, whose functions are no methods.
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
@@ -66,7 +68,7 @@ impl Plan {
         has_functions: bool,
         printer: &SignaturePrinter<'_>,
     ) -> String {
-        if !self.brings_methods_of(of) {
+        if !self.knows_all_methods_of(of) {
             // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
             // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
             // another type.
@@ -78,8 +80,8 @@ impl Plan {
         }
     }
 
-    /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
-    fn brings_methods_of(&self, of: &HeldType) -> bool {
+    /// Whether no other module can give the type more methods. That of `std` also has the methods of the types that it passes on from `core` and `alloc`.
+    fn knows_all_methods_of(&self, of: &HeldType) -> bool {
         let crates = match &*self.crate_name {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],
@@ -130,7 +132,7 @@ impl<'a> SignaturePrinter<'a> {
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
     /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-    fn signatures_for_all_systems(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
         let kind = |parameter: &Parameter| match &parameter.of.luau {
             LuauType::U64 | LuauType::I64 => LuauType::Number,
             other => other.clone(),
@@ -266,7 +268,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = printer.signatures_for_all_systems(&signatures);
+        let mut signatures = printer.signatures_by_kinds(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -279,7 +281,8 @@ impl Entry<'_> {
                 *text += " & ";
             }
             match &self.held_type {
-                Some((of, _)) if self.is_always_of_held_type() => {
+                // Elsewhere it can be a module, or the table of a type that no function there takes or gives.
+                Some((of, held_on)) if self.table_on.is_subset(held_on) => {
                     *text += &printer.table_name(of);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),

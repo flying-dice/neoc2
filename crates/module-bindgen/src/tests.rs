@@ -165,6 +165,7 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
             rust: "_".to_owned(),
             luau: LuauType::Held(HeldType {
                 path: (*path).to_owned(),
+                is_hidden: false,
                 definitions: BTreeMap::from([(
                     Definition {
                         crate_name: "dep".to_owned(),
@@ -243,6 +244,28 @@ fn two_types_with_one_path_stay_two() {
     let expected = BTreeSet::from(["dep#a1::Token", "dep#b2::Token"]);
     assert_eq!(brands(&types), expected, "{types}");
     assert_eq!(types.matches("export type dep_Token").count(), 2, "{types}");
+}
+
+/// As from an older version of `shop`, which something that it uses still has.
+#[test]
+fn a_hidden_type_does_not_get_the_methods_of_what_has_its_path() {
+    let functions = [
+        ("shop::Token::copy", "shop::Token", "::Token"),
+        ("shop::old", "shop::Token", "::Token"),
+    ];
+    let mut plan = plan_with_types("linux", &functions);
+    for (of, id) in plan.each_held_type_mut().zip([0xa1, 0xb2]) {
+        let mut definition = of.definitions.pop_first().unwrap();
+        definition.0.crate_id = Some(id);
+        of.definitions.extend([definition]);
+        of.is_hidden = id == 0xb2;
+    }
+    let types = plan.luau_types();
+    let functions = "type TokenFunctions = {\n    copy: () -> Token,\n}";
+    assert!(types.contains(functions), "{types}");
+    assert!(types.contains("old: () -> Token_,"), "{types}");
+    assert_eq!(types.matches("type Token_").count(), 1, "{types}");
+    assert!(!types.contains("Token_Functions"), "{types}");
 }
 
 #[test]

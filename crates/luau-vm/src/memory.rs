@@ -22,10 +22,10 @@ use crate::tags;
 ///
 /// When the program holds twice as much as after the last collection of a VM, and at least 64 MB more, the next call
 /// there that makes an object, or uses one whose type has something to drop, has Luau collect all garbage first. In a new VM, it
-/// is when the program holds 64 MB.
+/// is when the program holds 64 MB. If the program gives back memory by itself, less than before is enough for the next one.
 ///
-/// The count is that of the whole program, and each VM compares it with a threshold of its own, but collects only its own
-/// garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
+/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a
+/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector knows that. But the more it holds, the longer a
 /// collection takes. So a VM whose own values take more than the 64 MB, and more than the program held after the last
 /// collection, waits until the program holds that much more.
 pub struct CountingAllocator;
@@ -55,7 +55,7 @@ const LEAST_GARBAGE: isize = 64 << 20;
 
 #[inline]
 fn count(change: isize) {
-    let in_thread = CHANGE.try_with(|Uncounted(uncounted)| {
+    let access = CHANGE.try_with(|Uncounted(uncounted)| {
         let change = uncounted.get() + change;
         if change.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
             uncounted.set(0);
@@ -65,7 +65,7 @@ fn count(change: isize) {
         }
     });
     // At its end, a thread can still ask for memory after it added its last changes.
-    if in_thread.is_err() {
+    if access.is_err() {
         HELD.fetch_add(change, Ordering::Relaxed);
     }
 }
@@ -133,7 +133,7 @@ pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
 #[cold]
 unsafe fn collect_if_over_threshold(l: *mut lua_State) {
     // SAFETY: as above. Luau keeps the threshold in place for as long as the VM is there, and no other thread uses it.
-    let threshold = unsafe { &*threshold(l) };
+    let threshold = unsafe { &*threshold_of(l) };
     // Much can be gone since the last time without a collection.
     // SAFETY: as above.
     threshold.set(threshold.get().min(unsafe { next_threshold(l) }));
@@ -162,7 +162,7 @@ unsafe fn next_threshold(l: *mut lua_State) -> isize {
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
-unsafe fn threshold(l: *mut lua_State) -> *const Cell<isize> {
+unsafe fn threshold_of(l: *mut lua_State) -> *const Cell<isize> {
     // SAFETY: as above. Only this function uses the key, and only for userdata with room for the threshold, which
     // needs no destructor.
     unsafe {
