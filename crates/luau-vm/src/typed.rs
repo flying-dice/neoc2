@@ -92,7 +92,7 @@ pub trait Argument {
     /// Raises an error in the script if it passed something else.
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state>;
 
-    /// Called once, when all arguments are held, so that nothing can raise after it.
+    /// Called once, when all arguments are held, so that none of them can be a wrong one any more.
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
