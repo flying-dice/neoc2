@@ -1350,6 +1350,7 @@ dependencies = [
  "notify",
  "pkcs8",
  "rcgen",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "sha1",

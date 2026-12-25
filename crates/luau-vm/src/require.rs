@@ -47,8 +47,10 @@ const MOST_UPVALUES: c_int = u8::MAX as c_int;
 /// A panic in any of these functions ends the process. `read` can return an error instead.
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
-    /// with `~` for the home folder. Without one, that script cannot load files. As in Lute, `resolve_module` of
-    /// [`luau_functions`](crate::luau_functions) gives scripts such whole paths, and they can pass one here as a name.
+    /// with `~` for the home folder. Without one, that script cannot load files.
+    ///
+    /// A script can choose any text as `name`, through `resolve_module` of [`luau_functions`](crate::luau_functions).
+    /// As in Lute, that function also gives scripts whole paths.
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
@@ -236,14 +238,14 @@ unsafe extern "C-unwind" fn reset(
     script: *const c_char,
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
-    unsafe { start(context, script, Navigator::start_at_script) }
+    unsafe { go_to_named_script(context, script, Navigator::start_at_script) }
 }
 
 /// Has the navigator go to the script with this name, in one of the ways that it has for that.
 ///
 /// # Safety
 /// As for [`with_navigator`] and [`script_name`].
-unsafe fn start(
+unsafe fn go_to_named_script(
     context: *mut c_void,
     script: *const c_char,
     go_to_script: fn(&mut Navigator, &Path) -> NavigateResult,

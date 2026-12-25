@@ -103,9 +103,13 @@ impl Navigator {
         self.start_at(name, |_, _| Found::Nothing)
     }
 
-    /// Like [`Self::start_at_script`], but it does look for the file of the script itself.
+    /// Like [`Self::start_at_script`], but it does look for the file of the script itself. Only a file with a
+    /// suffix of Luau is found, because a script can ask for any path, and must not learn which others are there.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.start_at(name, |navigator, file| {
+            if navigator.module_path(file).is_none() {
+                return Found::Nothing;
+            }
             let file = navigator.file_at(file.to_owned());
             file.map_or(Found::Nothing, Found::File)
         })

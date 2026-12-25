@@ -1,4 +1,5 @@
-// What `@lute/luau` needs of Luau's parser and compiler, in the shape that Lute 1.0.0 gives it.
+// What `@lute/luau` needs of Luau's parser, in the shape that Lute 1.0.0 gives it. `compile` and `load` are in `compile.cpp`,
+// and the differences below are those of both files.
 //
 // This is `lute/luau/src/luau.cpp` of https://github.com/luau-lang/lute at version 1.0.0, under the MIT license, see
 // `vendor/lute/LICENSE`. Lute has it for Luau 0.716, and it does not compile with ours. So this copy differs where
@@ -13,7 +14,8 @@
 // - A `|` behind several `?` is behind the last of them, where it is in the source.
 // - What is behind an expression belongs to its last token. Lute leaves it out, because only a whole source has an end.
 //   A comment there that has no end is an error.
-// - A script that replaces a global after `load` also replaces it for what was loaded. See `load_luau` in `compile.cpp`.
+// - A source is not compiled with an optimization level above 1. See `kMostOptimization` in `compile.cpp`.
+// - A script that replaces a global after `load` also replaces it for what was loaded. See `lute_load` in `compile.cpp`.
 //
 // Everything else is as in Lute, so that the two can be compared, and so that a script gets the same tree from both. That
 // goes for odd locations too: the one of a text in quotes ends as if the quotes were not there. And it goes for the kinds
@@ -34,13 +36,11 @@
 #include "syntax_depth.h"
 #include "syntax_tokens.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -2384,7 +2384,7 @@ static void raiseErrors(lua_State* L, const std::vector<Luau::ParseError>& error
 
 int luau_parse(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     SourceResult result = parse(source);
 
@@ -2423,7 +2423,7 @@ int luau_parse(lua_State* L)
 
 int luau_parseexpr(lua_State* L)
 {
-    std::string source = checkSource(L, 1);
+    std::string source = checkSourceAndSetMemoryAside(L, 1);
 
     ExprResult result = parseExpr(source);
 

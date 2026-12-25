@@ -1,9 +1,9 @@
 //! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and find out
 //! the type of what a module returns.
 //!
-//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. These
-//! are errors only here: a zero byte in a text, a place in a span that is no whole number, syntax that is nested too deeply, a comment
-//! without an end behind an expression, what Lute 1.0.0 has no shape for, and the path of a module with too many folders.
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
+//! sources are errors only here, and so is the path of a module with too many folders. The top of `syntax.cpp` in the
+//! crate `luau-sys` has all differences for sources.
 
 use std::ffi::c_int;
 
@@ -62,7 +62,7 @@ mod tests {
         refused: Vec::new,
     };
 
-    /// `/shop/main.luau` and `/shop/pears.luau`. The second is no source that Luau could load.
+    /// `/shop/main.luau`, `/shop/pears.luau` and `/shop/key`. The second is no source that Luau could load.
     struct Shop;
 
     impl Files for Shop {
@@ -73,7 +73,7 @@ mod tests {
             file.into()
         }
         fn real_path(&self, file: &Path) -> Option<PathBuf> {
-            let is_there = ["/shop/main.luau", "/shop/pears.luau"]
+            let is_there = ["/shop/main.luau", "/shop/pears.luau", "/shop/key"]
                 .map(Path::new)
                 .contains(&file);
             is_there.then(|| file.into())
@@ -282,6 +282,17 @@ mod tests {
         vm.run(c"@/shop/main.luau", source).unwrap();
     }
 
+    /// Scripts can ask for any path, so they must not learn which files are there.
+    #[test]
+    fn a_file_that_is_no_module_resolves_as_a_missing_one() {
+        run("local function answer(name)
+                local is_there, answer = pcall(luau.resolve_module, '@self', `@/shop/{name}`)
+                assert(not is_there)
+                return (string.gsub(answer, name, 'name'))
+            end
+            assert(answer('key') == answer('box'))");
+    }
+
     #[test]
     fn a_wrong_argument_is_an_error() {
         run("local compiled = luau.compile('return 1')
@@ -395,6 +406,79 @@ mod tests {
                 local _, message = pcall(run, if run == luau.parse_expression then source else 'return ' .. source)
                 assert(string.find(message, 'nested too deeply', 1, true), message)
             end");
+    }
+
+    /// Luau's compiler is not in the memory of the VM, so what it makes must stay in proportion to the source.
+    #[test]
+    fn a_short_source_does_not_compile_to_much_more() {
+        run("local parts = { 'local function f0(x) print(x) end' }
+            for level = 1, 5 do
+                table.insert(parts, `local function f{level}(x) {string.rep(`f{level - 1}(x) `, 6)} end`)
+            end
+            local source = table.concat(parts, '\\n') .. '\\n' .. string.rep('f5(1) ', 10)
+            local native = string.gsub(source, 'local function f5', '@native local function f5')
+            for _, source in { source, '--!optimize 2\\n' .. source, '--!native\\n' .. source, native } do
+                for _, options in { {}, { optimizationlevel = 2 } } do
+                    assert(#luau.compile(source, options).bytecode < 4 * #source)
+                end
+            end");
+    }
+
+    /// Luau joins constant texts when it compiles.
+    #[test]
+    fn joined_texts_count_for_the_memory_of_the_vm() {
+        run("local lines = { `local text = '{string.rep('a', 4000)}'` }
+            for line = 1, 1000 do
+                table.insert(lines, `print(text .. '{line}')`)
+            end
+            local source = table.concat(lines, '\\n')
+            local before = gcinfo()
+            local compiled = luau.compile(source)
+            assert(gcinfo() - before > 2 * #compiled.bytecode // 1024)");
+        // Each is in the text 1000 times.
+        for constant in [
+            "text",
+            "(text :: string)",
+            "all.text",
+            "if true then text else x",
+            "x and text",
+            "part .. part",
+        ] {
+            run(&format!(
+                "local long, part = string.rep('%', 4000), string.rep('a', 2000)
+                local lines = {{
+                    `local text, part = '{{long}}', '{{part}}'`,
+                    'local all = {{ text = text }}',
+                    'print(`' .. string.rep('{{{constant}}}', 1000) .. '`)',
+                }}
+                local before = gcinfo()
+                luau.compile(table.concat(lines, '\\n'))
+                assert(gcinfo() - before > 20000, gcinfo() - before)"
+            ));
+        }
+    }
+
+    /// Each part is looked at once, and not again for each join that it is in.
+    #[test]
+    fn a_long_chain_before_a_large_table_compiles() {
+        run(
+            "local source = `return {string.rep('a..', 900)}\\{{string.rep('x,', 200000)}\\}`
+            local start = os.clock()
+            luau.compile(source)
+            assert(os.clock() - start < 5)",
+        );
+    }
+
+    /// Otherwise a limit on the memory would stop ordinary scripts.
+    #[test]
+    fn joining_what_is_not_constant_counts_for_nothing() {
+        run(
+            "local source = `local long = '{string.rep('a', 4000)}'\\nlocal function join(x, y)\\n`
+                .. string.rep('print(x .. y.name .. `{x} {y.name}`)\\n', 1000) .. 'end'
+            local before = gcinfo()
+            luau.compile(source)
+            assert(gcinfo() - before < 10000, gcinfo() - before)",
+        );
     }
 
     #[test]
