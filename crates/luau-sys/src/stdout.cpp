@@ -2,10 +2,23 @@
 
 #include <stdio.h>
 
-// In one piece, also if several threads do this.
-extern "C" void write_stdout(const char* text, size_t size)
+#ifdef _WIN32
+#define flockfile _lock_file
+#define funlockfile _unlock_file
+#endif
+
+// Writes a line in one piece, also if several threads do this.
+extern "C" void write_line(const char* const* texts, const size_t* sizes, size_t count)
 {
-    fwrite(text, 1, size, stdout);
+    flockfile(stdout);
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (i > 0)
+            fputc('\t', stdout);
+        fwrite(texts[i], 1, sizes[i], stdout);
+    }
+    fputc('\n', stdout);
+    funlockfile(stdout);
 }
 
 extern "C" void flush_stdout()

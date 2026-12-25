@@ -145,7 +145,7 @@ impl Schedule {
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         while let Some((number, (coroutine, call))) = self.new_calls.pop_first() {
-            let calls = self.calls()?;
+            let calls = self.calls_or_start()?;
             let sender = calls.sender.clone();
             let task = calls.runtime.spawn_local(async move {
                 let finish = call.await;
@@ -168,7 +168,7 @@ impl Schedule {
         &mut self,
         watch: impl Future<Output = Result<(), Error>> + 'static,
     ) -> io::Result<()> {
-        let calls = self.calls()?;
+        let calls = self.calls_or_start()?;
         let sender = calls.sender.clone();
         calls.runtime.spawn_local(async move {
             if let Err(error) = watch.await {
@@ -224,9 +224,11 @@ impl Schedule {
         if self.entries.len() < self.next_sweep.max(FEWEST) {
             return Vec::new();
         }
+        // One that waits for a call cannot have ended. Going through `entries` would take as long as for the most that it ever held.
         let ended: Vec<_> = self
-            .entries
-            .keys()
+            .turns
+            .values()
+            .chain(self.timers.values())
             .copied()
             .filter(|coroutine| has_ended(*coroutine))
             .collect();
@@ -293,7 +295,7 @@ impl Schedule {
                 .map(|((time, _), _)| (*time).into());
             let Calls {
                 runtime, events, ..
-            } = self.calls()?;
+            } = self.calls_or_start()?;
             let event = runtime.block_on(async {
                 match deadline {
                     Some(deadline) => timeout_at(deadline, events.recv()).await.ok()?,
@@ -348,7 +350,8 @@ impl Schedule {
         }
     }
 
-    fn calls(&mut self) -> io::Result<&mut Calls> {
+    /// Makes the runtime when it is first needed. That fails on a thread that is running tokio already.
+    fn calls_or_start(&mut self) -> io::Result<&mut Calls> {
         if self.calls.is_none() {
             let runtime = Builder::new_current_thread()
                 .enable_all()
@@ -399,6 +402,27 @@ mod tests {
     use std::{ptr, time::Duration};
 
     use super::*;
+
+    #[test]
+    fn times_come_in_order() {
+        let mut schedule = Schedule::default();
+        let start = Instant::now();
+        for (place, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
+            let anchor = Anchor {
+                reference: 0,
+                arguments: 0,
+            };
+            let time = start + Duration::from_millis(milliseconds);
+            schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
+        }
+        while start.elapsed() < Duration::from_millis(3) {}
+        schedule.wait_for_turns().unwrap();
+        let end = schedule.end_of_round();
+        let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
+            .map(|turn| turn.coroutine.addr())
+            .collect();
+        assert_eq!(order, [4, 2, 3, 1]);
+    }
 
     /// Otherwise a script that never waits could fill the memory with them.
     #[test]

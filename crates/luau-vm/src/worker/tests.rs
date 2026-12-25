@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     ptr,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -18,22 +19,25 @@ use crate::{
 
 thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static WORKERS: Arc<()> = Arc::default();
 }
 
 const MODULES: &[Module] = &[
     Module {
         name: c"@neoc/task",
         functions: task_functions,
-        modules: &[],
+        modules: Vec::new,
+        refused: Vec::new,
     },
     Module {
         name: c"@neoc/vm",
         functions: worker_functions,
-        modules: &[],
+        modules: Vec::new,
+        refused: Vec::new,
     },
 ];
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 8] = [
     (
         "echo",
         "local calls = 0
@@ -51,6 +55,13 @@ const FILES: [(&str, &str); 9] = [
             nest = function(depth) return if depth == 0 then 0 else 1 + vm.create('./echo').nest(depth - 1) end,
             count_all = function(...) return select('#', ...) end,
             give = function(count) return table.unpack(table.create(count, 1)) end,
+            forget = function() coroutine.yield() end,
+            collect = function() for _ = 1, 200 do table.create(10000, 1) end end,
+            load = function(path) vm.create(path) end,
+            forge = function()
+                task.spawn(debug.info(3, 'f'), 1, function() return 'forged' end)
+                return 'mine'
+            end,
             break_later = function() task.delay(0, error, 'broken') end,
             not_a_function = 1,
         }",
@@ -58,14 +69,16 @@ const FILES: [(&str, &str); 9] = [
     ("busy", "return { spin = function() while true do pcall(function() error() end) end end }"),
     ("loads_forever", "while true do end"),
     ("starts_itself", "return vm.create('./starts_itself')"),
-    ("starts_one_that_loads_forever", "return vm.create('./loads_forever')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     ("nothing", "return 1"),
     ("fails", "error({ code = 'closed' })"),
     ("fails_badly", "error(setmetatable({}, { __tostring = function() error() end }))"),
 ];
 
-struct Shop;
+/// Counts how many VMs there are with these files.
+struct Shop {
+    _counted: Arc<()>,
+}
 
 impl Files for Shop {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
@@ -100,9 +113,13 @@ impl Files for Shop {
 const MODULES_OF_ALL: &str = "local task, vm = require('@neoc/task'), require('@neoc/vm') ";
 
 fn worker_vm() -> Result<Vm, Error> {
+    worker_vm_with(Arc::default())
+}
+
+fn worker_vm_with(counted: Arc<()>) -> Result<Vm, Error> {
     // Without native code, which takes long to make under valgrind.
     let mut vm = Vm::without_native_code()?;
-    vm.add_require(Shop, MODULES)?;
+    vm.add_require(Shop { _counted: counted }, MODULES)?;
     vm.add_workers(worker_vm)?;
     Ok(vm)
 }
@@ -155,6 +172,9 @@ fn values_arrive_as_they_were() {
         local deep = {}
         for _ = 1, 100000 do deep = { deep } end
         assert(echo(deep)[1][1])
+        -- A gigabyte, if the text were copied each time.
+        local same = echo(table.create(10000, string.rep('x', 100000)))
+        assert(#same == 10000 and same[10000] == string.rep('x', 100000))
         note('same')";
     assert_eq!(notes(source), "same");
 }
@@ -204,6 +224,7 @@ fn every_call_gets_one_answer() {
         why(worker.give, 7001)
         why(worker.give, 7990)
         note(select('#', worker.give(7000)) .. ';')
+        note(worker.forge() .. ';')
         note(worker.nest(25) .. ';')
         why(vm.create, './fails')
         why(vm.create, './fails_badly')
@@ -228,6 +249,7 @@ fn every_call_gets_one_answer() {
         "a worker has room for 7000 results;",
         "a worker has room for 7000 results;",
         "7000;",
+        "mine;",
         "25;",
         "closedtable: ",
         "an error that cannot be shown;",
@@ -252,9 +274,16 @@ fn every_call_gets_one_answer() {
 fn workers_end_with_the_script() {
     let start = Instant::now();
     for (source, end) in [
-        ("task.spawn(vm.create('./busy').spin) task.wait(0.05)", None),
+        (
+            "local spins = task.spawn(vm.create('./busy').spin) task.wait(0.05) coroutine.close(spins)",
+            None,
+        ),
         (
             "task.spawn(vm.create('./starts_busy').spin) task.wait(0.05) error('no')",
+            Some("main.luau:1: no"),
+        ),
+        (
+            "task.spawn(vm.create('./echo').load, './loads_forever') task.wait(0.05) error('no')",
             Some("main.luau:1: no"),
         ),
         (
@@ -263,13 +292,7 @@ fn workers_end_with_the_script() {
         ),
         ("vm.create('./echo')", None),
     ] {
-        // The script would wait for the call.
-        let source = if end.is_none() && source.contains("spawn") {
-            source.replace("task.spawn(", "local waits = task.spawn(") + " coroutine.close(waits)"
-        } else {
-            source.into()
-        };
-        assert_eq!(run(&source).1.err().as_deref(), end, "{source}");
+        assert_eq!(run(source).1.err().as_deref(), end, "{source}");
     }
     assert!(start.elapsed() < Duration::from_secs(20));
 }
@@ -292,21 +315,50 @@ fn an_error_that_a_worker_does_not_catch_ends_the_script() {
 
 #[test]
 fn a_worker_that_nobody_can_call_ends() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    let counted = WORKERS.with(Arc::clone);
+    vm.add_workers(move || worker_vm_with(counted.clone()))
+        .unwrap();
+    // The one here and the one in the function above are not of workers.
+    vm.offer(c"workers", || {
+        WORKERS.with(|counted| Arc::strong_count(counted) as u32 - 2)
+    })
+    .unwrap();
     let source = "
-        for _ = 1, 20 do
-            vm.create('./echo').count()
+        for _ = 1, 20 do vm.create('./echo').count() end
+        assert(workers() > 0)
+        local start = os.clock()
+        while workers() > 0 and os.clock() - start < 10 do
             -- Luau collects garbage as it makes more of it.
             for _ = 1, 200 do table.create(10000, 1) end
             task.wait(0.01)
         end
-        note('ended')";
-    assert_eq!(notes(source), "ended");
+        note(tostring(workers()))";
+    assert_eq!(run_in(&mut vm, source), ("0".into(), Ok(())));
+}
+
+#[test]
+fn a_call_that_the_worker_forgets_fails() {
+    let source = "
+        local worker = vm.create('./echo')
+        task.spawn(function() note(select(2, pcall(worker.forget))) forgotten = true end)
+        while not forgotten do worker.collect() end";
+    assert_eq!(
+        notes(source),
+        "nothing in the worker goes on with this call"
+    );
 }
 
 #[test]
 fn a_vm_without_workers_says_so() {
     let mut vm = Vm::without_native_code().unwrap();
-    vm.add_require(Shop, MODULES).unwrap();
+    vm.add_require(
+        Shop {
+            _counted: Arc::default(),
+        },
+        MODULES,
+    )
+    .unwrap();
     let error = vm.run(c"@main.luau", b"require('@neoc/vm').create('./echo')");
     assert_eq!(
         error.unwrap_err(),
@@ -320,7 +372,13 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
     // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
     let vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) };
     let mut vm = with_notes(vm.unwrap());
-    vm.add_require(Shop, MODULES).unwrap();
+    vm.add_require(
+        Shop {
+            _counted: Arc::default(),
+        },
+        MODULES,
+    )
+    .unwrap();
     vm.add_workers(worker_vm).unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));

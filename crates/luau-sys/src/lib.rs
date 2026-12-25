@@ -97,6 +97,7 @@ unsafe extern "C-unwind" {
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
+    pub fn lua_newuserdatatagged(l: *mut lua_State, size: usize, tag: c_int) -> *mut c_void;
     pub fn lua_newuserdatadtor(
         l: *mut lua_State,
         size: usize,
@@ -140,6 +141,9 @@ unsafe extern "C-unwind" {
     pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
+    /// Null if it is anything else than a value with this tag.
+    pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
+    pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
@@ -179,8 +183,8 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From there too: writes a text behind what Luau printed, in one piece.
-    pub fn write_stdout(text: *const c_char, size: usize);
+    /// From there too: writes texts as a line with tabs in between, in one piece, behind what Luau printed.
+    pub fn write_line(texts: *const *const c_char, sizes: *const usize, count: usize);
     /// From C, for what `luau_compile` returns.
     pub fn free(memory: *mut c_void);
 }

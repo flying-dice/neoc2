@@ -3,30 +3,36 @@
 use std::{
     collections::{HashMap, hash_map::Entry},
     ffi::{CStr, c_int, c_void},
+    ops::RangeInclusive,
 };
 
 use luau_sys::*;
 
 use crate::{
-    integer::{Integer, Kind, add_types},
-    state::{bytes_at, integer_at, push_integer},
+    integer::{Integer, add_types},
+    state::{any_integer_at, bytes_at, push_integer},
 };
 
-/// A copy of some values. A table that is in there twice is one table again, also if it is inside itself.
+/// A copy of some values. A table or text that is in there twice is one again, also if a table is inside itself.
 #[derive(Default)]
 pub(crate) struct Copied {
-    pub values: Vec<Value>,
-    tables: Vec<Vec<(Value, Value)>>,
+    values: Vec<Value>,
+    shared: Vec<Shared>,
 }
 
-pub(crate) enum Value {
+enum Value {
     Nil,
     Boolean(bool),
     Number(f64),
     Integer(Integer),
+    /// The place in what is shared.
+    Shared(usize),
+}
+
+/// What Luau has once, however often it is used.
+enum Shared {
     Text(Box<[u8]>),
-    /// The place in the tables.
-    Table(usize),
+    Table(Vec<(Value, Value)>),
 }
 
 impl Copied {
@@ -37,40 +43,20 @@ impl Copied {
     /// # Safety
     /// `l` must be running a call.
     pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, String> {
-        // SAFETY: as above. Each index is of something pushed here, or of one of the values.
+        // SAFETY: as above.
         unsafe {
             luaL_checkstack(l, 5, c"values".as_ptr());
             let last = lua_gettop(l);
-            // Luau's list of the tables, by the same numbers, but from 1.
+            // Luau's list of what is shared, by the same numbers, but from 1.
             lua_createtable(l, 0, 0);
-            let mut reader = Reader {
+            let reader = Reader {
                 l,
                 list: last + 1,
                 found: HashMap::new(),
             };
-            let mut copied = Self::default();
-            for index in first..=last {
-                copied.values.push(reader.value(index)?);
-            }
-            // Each table can add others to the list.
-            while copied.tables.len() < reader.found.len() {
-                let mut fields = Vec::new();
-                lua_rawgeti(l, reader.list, to_c_int(copied.tables.len() + 1));
-                let mut place = 0;
-                loop {
-                    place = lua_rawiter(l, -1, place);
-                    if place < 0 {
-                        break;
-                    }
-                    let top = lua_gettop(l);
-                    fields.push((reader.value(top - 1)?, reader.value(top)?));
-                    lua_settop(l, top - 2);
-                }
-                lua_settop(l, reader.list);
-                copied.tables.push(fields);
-            }
+            let copied = reader.read(first..=last);
             lua_settop(l, last);
-            Ok(copied)
+            copied
         }
     }
 
@@ -83,20 +69,28 @@ impl Copied {
         // SAFETY: as above. Each index is of something pushed here.
         unsafe {
             luaL_checkstack(l, values.saturating_add(LUA_MINSTACK), c"values".as_ptr());
-            lua_createtable(l, to_c_int(self.tables.len()), 0);
+            lua_createtable(l, to_c_int(self.shared.len()), 0);
             let list = lua_gettop(l);
-            for (place, fields) in self.tables.iter().enumerate() {
-                // Luau gives those in the order of a list first.
-                let items = (1..)
-                    .zip(fields)
-                    .take_while(
-                        |(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)),
-                    )
-                    .count();
-                lua_createtable(l, to_c_int(items), to_c_int(fields.len() - items));
+            for (place, shared) in self.shared.iter().enumerate() {
+                match shared {
+                    Shared::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
+                    Shared::Table(fields) => {
+                        // Luau gives those in the order of a list first.
+                        let items = (1..)
+                            .zip(fields)
+                            .take_while(
+                                |(i, (key, _))| matches!(key, Value::Number(n) if *n == f64::from(*i)),
+                            )
+                            .count();
+                        lua_createtable(l, to_c_int(items), to_c_int(fields.len() - items));
+                    }
+                }
                 lua_rawseti(l, list, to_c_int(place + 1));
             }
-            for (place, fields) in self.tables.iter().enumerate() {
+            for (place, shared) in self.shared.iter().enumerate() {
+                let Shared::Table(fields) = shared else {
+                    continue;
+                };
                 lua_rawgeti(l, list, to_c_int(place + 1));
                 for (key, value) in fields {
                     key.push(l, list);
@@ -126,6 +120,53 @@ struct Reader {
 }
 
 impl Reader {
+    /// Leaves values on the stack if it fails.
+    ///
+    /// # Safety
+    /// The call must be running, with values at these indices, the list on top, and room for a few more.
+    unsafe fn read(mut self, indices: RangeInclusive<c_int>) -> Result<Copied, String> {
+        let l = self.l;
+        let mut copied = Copied::default();
+        // SAFETY: as above. Each index is of something pushed here, or of one of the values.
+        unsafe {
+            for index in indices {
+                copied.values.push(self.value(index)?);
+            }
+            // Each table can add others to the list.
+            while copied.shared.len() < self.found.len() {
+                let is_text =
+                    lua_rawgeti(l, self.list, to_c_int(copied.shared.len() + 1)) == LUA_TSTRING;
+                copied.shared.push(if is_text {
+                    Shared::Text(bytes_at(l, -1).into())
+                } else {
+                    Shared::Table(self.fields()?)
+                });
+                lua_settop(l, self.list);
+            }
+        }
+        Ok(copied)
+    }
+
+    /// # Safety
+    /// As for [`read`](Self::read), but with a table on top.
+    unsafe fn fields(&mut self) -> Result<Vec<(Value, Value)>, String> {
+        let l = self.l;
+        let mut fields = Vec::new();
+        let mut place = 0;
+        // SAFETY: as above.
+        unsafe {
+            loop {
+                place = lua_rawiter(l, -1, place);
+                if place < 0 {
+                    return Ok(fields);
+                }
+                let top = lua_gettop(l);
+                fields.push((self.value(top - 1)?, self.value(top)?));
+                lua_settop(l, top - 2);
+            }
+        }
+    }
+
     /// # Safety
     /// The call must be running, with a value at this index, the list where this says, and room for one more value.
     unsafe fn value(&mut self, index: c_int) -> Result<Value, String> {
@@ -136,23 +177,10 @@ impl Reader {
                 LUA_TNIL => Value::Nil,
                 LUA_TBOOLEAN => Value::Boolean(lua_toboolean(l, index) != 0),
                 LUA_TNUMBER => Value::Number(luaL_checknumber(l, index)),
-                LUA_TSTRING => Value::Text(bytes_at(l, index).into()),
-                LUA_TTABLE => {
-                    let next = self.found.len();
-                    Value::Table(match self.found.entry(lua_topointer(l, index)) {
-                        Entry::Occupied(known) => *known.get(),
-                        Entry::Vacant(new) => {
-                            lua_pushvalue(l, index);
-                            lua_rawseti(l, self.list, to_c_int(next + 1));
-                            *new.insert(next)
-                        }
-                    })
-                }
+                LUA_TSTRING => self.shared(bytes_at(l, index).as_ptr().cast(), index),
+                LUA_TTABLE => self.shared(lua_topointer(l, index), index),
                 _ => {
-                    let integer = Kind::ALL
-                        .into_iter()
-                        .find_map(|kind| integer_at(l, kind, index));
-                    let Some(integer) = integer else {
+                    let Some(integer) = any_integer_at(l, index) else {
                         let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
                         return Err(format!(
                             "a worker shares no memory, so a {name} cannot go to or from it"
@@ -163,11 +191,30 @@ impl Reader {
             })
         }
     }
+
+    /// Adds it to the list, which keeps its address its own, unless it is there.
+    ///
+    /// # Safety
+    /// As for [`value`](Self::value), with the address of the value.
+    unsafe fn shared(&mut self, address: *const c_void, index: c_int) -> Value {
+        let next = self.found.len();
+        Value::Shared(match self.found.entry(address) {
+            Entry::Occupied(known) => *known.get(),
+            Entry::Vacant(new) => {
+                // SAFETY: as above.
+                unsafe {
+                    lua_pushvalue(self.l, index);
+                    lua_rawseti(self.l, self.list, to_c_int(next + 1));
+                }
+                *new.insert(next)
+            }
+        })
+    }
 }
 
 impl Value {
     /// # Safety
-    /// `l` must be running a call with room for a few values, and with the list of the tables at this index.
+    /// `l` must be running a call with room for a few values, and with the list of what is shared at this index.
     unsafe fn push(&self, l: *mut lua_State, list: c_int) {
         // SAFETY: as above.
         unsafe {
@@ -179,8 +226,7 @@ impl Value {
                     add_types(l);
                     push_integer(l, *integer);
                 }
-                Self::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
-                Self::Table(place) => {
+                Self::Shared(place) => {
                     lua_rawgeti(l, list, to_c_int(place + 1));
                 }
             }

@@ -44,7 +44,7 @@ use crate::{
 ///     state.return_number(2.0)
 /// });
 /// ```
-pub struct State<'call>(*mut lua_State, PhantomData<&'call ()>);
+pub struct State<'call>(pub(crate) *mut lua_State, PhantomData<&'call ()>);
 
 /// What a Rust function gives back to the script. Only [`State`] makes one, and is used up by it,
 /// so a function cannot claim results that are not there, or run out of room for them.
@@ -81,17 +81,42 @@ impl<'call> State<'call> {
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
+        self.is_number(argument).then(|| self.number(argument))
+    }
+
+    #[inline]
+    pub(crate) fn argument_count(&self) -> c_int {
+        // SAFETY: the call is running, and has nothing but its arguments on the stack yet.
+        unsafe { lua_gettop(self.0) }
+    }
+
+    #[inline]
+    pub(crate) fn is_number(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TNUMBER
+    }
+
+    #[inline]
+    pub(crate) fn is_boolean(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TBOOLEAN
+    }
+
+    #[inline]
+    pub(crate) fn is_text(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TSTRING
+    }
+
+    #[inline]
+    fn luau_type(&self, argument: c_int) -> c_int {
         check_index(argument);
         // SAFETY: as in `number`.
-        let is_number = unsafe { lua_type(self.0, argument) } == LUA_TNUMBER;
-        is_number.then(|| self.number(argument))
+        unsafe { lua_type(self.0, argument) }
     }
 
     /// Nothing if it is something else.
     pub(crate) fn integer(&self, argument: c_int) -> Option<Integer> {
-        Kind::ALL
-            .into_iter()
-            .find_map(|kind| self.integer_of(kind, argument))
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { any_integer_at(self.0, argument) }
     }
 
     /// Nothing if it is something else, an integer of the other kind too.
@@ -223,8 +248,17 @@ impl<'call> State<'call> {
 
     /// Returns what came from another VM.
     pub(crate) fn return_copy(self, values: &Copied) -> Returned<'call> {
-        // SAFETY: the call is running.
-        Returned(unsafe { values.push(self.0) }, PhantomData)
+        // SAFETY: the call is running, and these are the values that this pushes.
+        unsafe {
+            let count = values.push(self.0);
+            self.return_pushed(count)
+        }
+    }
+
+    /// # Safety
+    /// So many values must have been pushed.
+    pub(crate) unsafe fn return_pushed(self, count: c_int) -> Returned<'call> {
+        Returned(count, PhantomData)
     }
 
     /// Raises an error that came from another VM: one value if it could be copied, and the text that it shows as.
@@ -315,6 +349,17 @@ unsafe fn push_with_place(l: *mut lua_State, message: &str) {
         push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
+}
+
+/// Nothing if it is something else.
+///
+/// # Safety
+/// The index must be one that `l` allows.
+pub(crate) unsafe fn any_integer_at(l: *mut lua_State, index: c_int) -> Option<Integer> {
+    // SAFETY: as above.
+    Kind::ALL
+        .into_iter()
+        .find_map(|kind| unsafe { integer_at(l, kind, index) })
 }
 
 /// Nothing if it is something else, an integer of the other kind too.

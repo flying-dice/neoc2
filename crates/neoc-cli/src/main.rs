@@ -14,13 +14,15 @@ const MODULES: &[Module] = &[lute::MODULE, program::MODULE, TASK, WORKER];
 const TASK: Module = Module {
     name: c"@neoc/task",
     functions: task_functions,
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 };
 
 const WORKER: Module = Module {
     name: c"@neoc/vm",
     functions: worker_functions,
-    modules: &[],
+    modules: Vec::new,
+    refused: Vec::new,
 };
 
 fn main() -> ExitCode {

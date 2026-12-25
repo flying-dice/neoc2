@@ -21,7 +21,8 @@ another thread, and gives the script its functions.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or that the worker cancelled it.
 - **A worker ends with the script that started it**, whatever it is doing, and that waits until it is gone. Once Luau has collected everything that could
   call it, it ends when it has nothing left to do.
-- **An error that nothing in a worker catches ends the script**, as in any other task.
+- **An error that nothing in a worker catches ends the script**, as in any other task. The script hears of it when it next lets others go on, not in the
+  middle of a loop, so that nothing breaks off its code at a random place.
 - **The host makes the VM of a worker**, with the function that makes its own. So a worker may do what its script may do, and no more.
 
 ## Consequences
@@ -34,7 +35,7 @@ another thread, and gives the script its functions.
 - `print` writes each line in one piece where there can be workers, because Luau's own writes each value separately, and lines of two threads would mix.
 - A call takes and returns up to 7,000 values, because that is what fits on Luau's stack. A table takes more.
 - A cancelled call goes on in the worker, and its answer is dropped.
-- A call whose coroutine nobody resumes any more waits for ever, unless its caller is cancelled.
+- A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker.
 - In Lute, a worker with an error in a call ends the process, and one that waits answers with nothing. Neither was worth keeping.
 - `lute/vm.test.luau` needs files, so it is still to pass.
 - Open: memory that two VMs share, for large data, and a pool that picks a free worker.

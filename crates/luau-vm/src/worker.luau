@@ -2,7 +2,7 @@
 
 -- The functions that it calls could reach the globals of this script, and change or use them, but not its locals.
 local path, ready, refuse, next_call, answer, fail, spawn = path, ready, refuse, next_call, answer, fail, spawn
-local pcall, type, tostring, require = pcall, type, tostring, require
+local pcall, type, tostring, require, next = pcall, type, tostring, require, next
 local finally, running = coroutine.finally, coroutine.running
 table.clear(getfenv())
 

@@ -26,9 +26,9 @@ mod vm;
 mod worker;
 
 pub use coded::Coded;
-pub use require::{Files, Module};
+pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
-pub use typed::ErrorCode;
+pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};
 pub use worker::worker_functions;
