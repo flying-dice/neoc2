@@ -40,14 +40,22 @@ fn std_offers() {
     // Each system and each processor has its own functions there.
     let is_everywhere =
         |line: &&str| !line.contains("`std::os::") && !line.contains("`std::arch::");
+    // In a file of their own, because Barricade reviews no change to a file that is as long as both.
+    let has_optional_or_several_values =
+        |line: &&str| line.contains("Option<") || line.replace("-> ()", "").contains("-> (");
     let offers = report
         .lines()
         .filter(|line| line.contains("`: offered as `"))
         .filter(is_everywhere);
-    check(
-        "std",
-        &offers.map(|line| format!("{line}\n")).collect::<String>(),
-    );
+    let (optional_or_several, single): (Vec<_>, Vec<_>) =
+        offers.partition(has_optional_or_several_values);
+    for (name, offers) in [
+        ("std", single),
+        ("std-optional-or-several", optional_or_several),
+    ] {
+        let lines = offers.iter().map(|line| format!("{line}\n"));
+        check(name, &lines.collect::<String>());
+    }
 }
 
 /// Each path that is listed for one of these two has the same signatures in std. So a signature that is lost in
