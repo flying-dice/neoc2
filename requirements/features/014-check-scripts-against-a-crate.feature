@@ -258,12 +258,15 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                           |
-        | shop.wait(std.time.Instant.now()) |
-        | std.thread.sleep(shop.opened())   |
-        | std.thread.sleep(shop.Till.new()) |
+        | mistake                              |
+        | shop.wait(std.time.Instant.now())    |
+        | std.thread.sleep(shop.opened())      |
+        | std.thread.sleep(shop.Till.new())    |
+        | print(std, shop.Till.new()["@type"]) |
 
-    Scenario: The types of two versions of a crate are two types
+  Rule: If a crate uses two versions of another one, their types are different types
+
+    Scenario: A value of the old version is a mistake for a function that takes the new one
       Given a Rust crate `prices`, which `inventory` calls `old`, containing:
         """
         pub struct Price(());

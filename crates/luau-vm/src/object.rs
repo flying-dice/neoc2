@@ -38,8 +38,9 @@ use crate::{
 /// ```
 ///
 /// Luau's collector drops a value some time after no script can reach it. It does not see how much memory the values
-/// have. A program with the [`CountingAllocator`](crate::CountingAllocator) has it collect when Rust as a whole holds much more. In others, a script that makes many
-/// large ones can use up all there is, and then the process ends.
+/// have. A program with the [`CountingAllocator`](crate::CountingAllocator) has it collect
+/// when the whole program holds much more than after the last time. Without that allocator, a script that makes many large
+/// ones can use up all there is, and then the process ends.
 ///
 /// A function that takes a value for itself has it alone: when it drops it, what the value owns is freed, such as
 /// the buffer of a `Vec`. The place of the `T` itself stays until the collector comes, so box what is large there.
@@ -204,23 +205,38 @@ impl ObjectType {
 }
 
 /// As in `Duration`: without its path and type parameters. What has no path, such as `(String, u32)`, keeps all of its name.
-fn short_name<T>() -> &'static str {
-    let whole = type_name::<T>();
-    let path = whole.split_once('<').map_or(whole, |(path, _)| path);
-    let is_path = path
-        .chars()
-        .all(|character| character.is_alphanumeric() || "_:".contains(character));
-    if is_path {
-        path.rsplit_once("::").map_or(path, |(_, name)| name)
-    } else {
-        whole
-    }
+#[cold]
+fn short_name<T>() -> String {
+    without_path(type_name::<T>())
 }
 
 /// The same for Luau.
 fn name<T>() -> CString {
     // No name in Rust source has a zero.
     CString::new(short_name::<T>()).unwrap_or_default()
+}
+
+fn without_path(whole: &str) -> String {
+    // A path can have such a group in front of it too, as in `<App as Shop>::open::Basket`.
+    let mut groups = 0;
+    let mut before = ' ';
+    let mut path = String::new();
+    for character in whole.chars() {
+        match character {
+            '<' => groups += 1,
+            '>' if before != '-' => groups -= 1,
+            _ if groups == 0 => path.push(character),
+            _ => {}
+        }
+        before = character;
+    }
+    // As in `(..)`, `[..]`, `&..`, `*const ..`, `fn(..)` and `dyn ..`.
+    if path.contains(['(', '[', '&', '*', ' ']) {
+        return whole.to_owned();
+    }
+    path.rsplit_once("::")
+        .map_or(path.as_str(), |(_, name)| name)
+        .to_owned()
 }
 
 /// Makes objects possible in a new VM.
@@ -409,6 +425,7 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
 }
 
+/// Also has Luau collect first, if that is due.
 fn content_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,

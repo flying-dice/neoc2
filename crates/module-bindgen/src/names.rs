@@ -119,7 +119,8 @@ pub fn paths_of_types(tcx: TyCtxt<'_>, items: &[Named]) -> HashMap<DefId, String
             DefKind::Struct | DefKind::Enum | DefKind::Union => {
                 paths.insert(id, named.path.clone());
             }
-            DefKind::TyAlias => {
+            // One with parameters is no path without its arguments.
+            DefKind::TyAlias if tcx.generics_of(id).count() == 0 => {
                 let of = tcx.type_of(id).instantiate_identity().skip_norm_wip();
                 if let Some(definition) = of.ty_adt_def() {
                     let path = || named.path.clone();

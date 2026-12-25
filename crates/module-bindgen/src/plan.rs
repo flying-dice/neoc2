@@ -3,7 +3,7 @@
 //! Everything that is printed comes from here, so that it cannot disagree.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map},
     fmt::{self, Display, Formatter},
 };
 
@@ -122,7 +122,8 @@ impl LuauType {
 /// The type of a value that scripts hold.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HeldType {
-    /// Where Rust source finds it, such as `std::time::Duration`.
+    /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
+    /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
     /// Systems can have different ones. Here, each has the systems where a function has the type.
     pub definitions: BTreeMap<Definition, Systems>,
@@ -219,10 +220,12 @@ impl Plan {
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
                 match items.entry((key, *occurrence)) {
-                    Entry::Vacant(place) => {
+                    btree_map::Entry::Vacant(place) => {
                         place.insert(item);
                     }
-                    Entry::Occupied(mut before) => before.get_mut().systems.extend(item.systems),
+                    btree_map::Entry::Occupied(mut before) => {
+                        before.get_mut().systems.extend(item.systems)
+                    }
                 }
             }
         }
@@ -248,7 +251,8 @@ impl Plan {
         held_types
     }
 
-    pub(crate) fn held_types_mut(&mut self) -> impl Iterator<Item = &mut HeldType> {
+    /// In every place of every binding, so that one type can come several times.
+    pub(crate) fn each_held_type_mut(&mut self) -> impl Iterator<Item = &mut HeldType> {
         let bindings = self
             .items
             .iter_mut()
@@ -281,7 +285,7 @@ fn unify_held_types(plans: &mut [Plan]) {
             already.extend(systems.iter().cloned());
         }
     }
-    for of in plans.iter_mut().flat_map(Plan::held_types_mut) {
+    for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
         of.definitions.clone_from(&unified[&key(of)]);
     }
 }

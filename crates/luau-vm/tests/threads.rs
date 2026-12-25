@@ -37,5 +37,5 @@ fn what_threads_leave_when_they_end_is_counted() {
     .unwrap();
     vm.run(c"=test", b"for n = 1, 1000 do make() end").unwrap();
     let most = MOST.load(Ordering::Relaxed);
-    assert!(most < 200, "{most} at once");
+    assert!(most < 100, "{most} at once");
 }

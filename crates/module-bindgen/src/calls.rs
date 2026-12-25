@@ -31,7 +31,8 @@ use crate::{
     source::{Alternatives, Fitting, Passed, Returns},
 };
 
-/// The traits that decide about a call: Rust's own `Error`, and three of `luau-vm`.
+/// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, the public paths of types, and the system
+/// that rustc works for.
 pub struct Calls<'tcx> {
     tcx: TyCtxt<'tcx>,
     argument: DefId,
@@ -43,8 +44,9 @@ pub struct Calls<'tcx> {
     system: System,
 }
 
-/// Functions of Rust itself that end the program at once: a type by whose name rustc knows the crate, and the path in that crate.
-/// Another function that calls one of them is still offered, because its signature does not say so.
+/// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
+/// Another function that calls one of them is still offered, because its signature does not say so. `std::process::exit` is
+/// none: it ends the program as a script may want it.
 const ABORTING: &[(&str, &str)] = &[
     // `alloc`
     ("Vec", "::alloc::handle_alloc_error"),
@@ -160,6 +162,12 @@ impl<'tcx> Calls<'tcx> {
         if self.aborts(id) {
             return Some("it aborts the program".to_owned());
         }
+        if self.has_fallible_alternative(id) {
+            return Some(
+                "it aborts the program if there is too little memory, and `try_reserve` fails instead"
+                    .to_owned(),
+            );
+        }
         if signature.safety().is_unsafe() && !attributes.safe_target_features {
             return Some("it is unsafe".to_owned());
         }
@@ -179,9 +187,48 @@ impl<'tcx> Calls<'tcx> {
 
     fn aborts(&self, id: DefId) -> bool {
         let path = self.tcx.def_path(id).to_string_no_crate_verbose();
-        ABORTING.iter().any(|(of_crate, aborting)| {
-            let of_crate = self.tcx.get_diagnostic_item(Symbol::intern(of_crate));
-            path == *aborting && of_crate.is_some_and(|other| other.krate == id.krate)
+        ABORTING
+            .iter()
+            .any(|(of_crate, aborting)| path == *aborting && self.is_in_crate_with(of_crate, id))
+    }
+
+    /// The type is one that rustc knows by this name.
+    fn is_in_crate_with(&self, known_type: &str, id: DefId) -> bool {
+        let known = self.tcx.get_diagnostic_item(Symbol::intern(known_type));
+        known.is_some_and(|known| known.krate == id.krate)
+    }
+
+    /// Whether it gets memory for as many as a script says, of a type that also has a `try_reserve` with the error that Rust
+    /// has for that. Then a script loses nothing without it.
+    fn has_fallible_alternative(&self, id: DefId) -> bool {
+        let tcx = self.tcx;
+        let name = tcx.item_name(id);
+        if !["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str()) {
+            return false;
+        }
+        let Some(of) = tcx.inherent_impl_of_assoc(id) else {
+            return false;
+        };
+        let of = tcx.type_of(of).instantiate_identity().skip_norm_wip();
+        let functions = of.ty_adt_def().into_iter();
+        let mut functions = functions
+            .flat_map(|of| tcx.inherent_impls(of.did()))
+            .flat_map(|of| tcx.associated_item_def_ids(*of));
+        functions.any(|&other| {
+            tcx.item_name(other) == Symbol::intern("try_reserve")
+                && self.fails_without_memory(other)
+        })
+    }
+
+    fn fails_without_memory(&self, id: DefId) -> bool {
+        let ty::Adt(result, of) = *self.written(id).output().kind() else {
+            return false;
+        };
+        let is_result = self.tcx.is_diagnostic_item(sym::Result, result.did());
+        let error = is_result.then(|| of.type_at(1).ty_adt_def()).flatten();
+        error.is_some_and(|error| {
+            self.is_in_crate_with("Vec", error.did())
+                && self.tcx.item_name(error.did()) == Symbol::intern("TryReserveError")
         })
     }
 
@@ -482,10 +529,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .collect()
     }
 
+    /// A held type in a parameter of a closure. Without a public path, as for one of a crate that this crate only uses
+    /// itself, rustc still finds it out from the function.
+    fn in_closure(&self, held: Ty<'tcx>) -> Option<String> {
+        let path = self.calls.paths_of_types.get(&self.held_definition(held)?);
+        Some(path.map_or("_".to_owned(), |path| format!("::{path}")))
+    }
+
     /// `None` if `luau-vm` does not have this type for a function.
     fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
-        if let Some(HeldType { path, .. }) = self.held_type(input) {
-            let path = format!("::{path}");
+        if let Some(path) = self.in_closure(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
             return Some(if is_copied {
                 Passed::Copied(path)
@@ -497,23 +550,23 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return None;
         }
         Some(Passed::AsItIs(match *input.kind() {
-            ty::Ref(_, to, mutability) if let Some(HeldType { path, .. }) = self.held_type(to) => {
-                format!("{}::{path}", mutability.ref_prefix_str())
+            ty::Ref(_, to, mutability) if let Some(path) = self.in_closure(to) => {
+                format!("{}{path}", mutability.ref_prefix_str())
             }
             _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
         }))
     }
 
-    /// A type whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
+    /// That of a type whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
     /// parameters. An owned text is none, since scripts get it as a string.
+    fn held_definition(&self, of: Ty<'tcx>) -> Option<DefId> {
+        let id = of.ty_adt_def()?.did();
+        let is_held = !self.is_owned_text(of) && self.tcx.generics_of(id).count() == 0;
+        is_held.then_some(id)
+    }
+
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
-        let ty::Adt(definition, _) = *of.kind() else {
-            return None;
-        };
-        let id = definition.did();
-        if self.is_owned_text(of) || self.tcx.generics_of(id).count() > 0 {
-            return None;
-        }
+        let id = self.held_definition(of)?;
         let path = self.calls.paths_of_types.get(&id).cloned();
         Some(HeldType {
             path: path.unwrap_or_else(|| with_no_trimmed_paths!(self.tcx.def_path_str(id))),

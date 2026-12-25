@@ -690,6 +690,9 @@ dependencies = [
 [[package]]
 name = "lute"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "memchr"

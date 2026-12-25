@@ -14,7 +14,7 @@ use crate::{
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
 const START: &str = include_str!("types.luau");
 /// Behind the name of a type for the table with its functions.
-const FUNCTIONS: &str = "Functions";
+const FUNCTIONS_SUFFIX: &str = "Functions";
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -26,7 +26,7 @@ impl Plan {
         for (of, held_on) in &held_types {
             self.write_held_type(&mut text, of, held_on, &root, &printer);
         }
-        write_documentation(&mut text, "", root.documentation);
+        write_documentation(&mut text, "", root.documentation());
         text += "return (nil :: any) :: ";
         root.write_table(&mut text, "", &self.systems, &printer);
         text + "\n"
@@ -46,22 +46,25 @@ impl Plan {
         let functions = functions.map(|entry| entry.only_on(held_on));
         let functions = functions.filter(Entry::is_table);
         if let Some(functions) = &functions {
-            *text += &format!("type {name}{FUNCTIONS} = ");
+            *text += &format!("type {} = ", printer.table_name(of));
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
-        let index = match functions {
-            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau
-            // also takes the type for the one in the file of that crate.
-            _ if !self.brings_methods_of(of) => "__index: any".to_owned(),
-            Some(_) => format!("__index: {name}{FUNCTIONS}"),
-            None => String::new(),
+        let index = if !self.brings_methods_of(of) {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
+            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
+            // another type.
+            ", __index: any".to_owned()
+        } else if functions.is_some() {
+            format!(", __index: {}", printer.table_name(of))
+        } else {
+            String::new()
         };
-        // What makes this type another one than all that have the same functions.
+        // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
-            "export type {name} = typeof(setmetatable({{}} :: {{ {brand} }}, {{}} :: {{ {index} }}))\n\n"
+            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
         );
     }
 
@@ -96,6 +99,11 @@ impl<'a> SignaturePrinter<'a> {
         Self { names }
     }
 
+    /// That of the table with the functions of a type.
+    fn table_name(&self, of: &HeldType) -> String {
+        format!("{}{FUNCTIONS_SUFFIX}", self.names[of])
+    }
+
     fn name_of(&self, luau: &LuauType) -> String {
         let name = match luau {
             LuauType::Nothing => "()",
@@ -105,7 +113,7 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::Texts => "{string}",
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
-            // It has the types of all bindings.
+            // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of) => &*self.names[of],
             LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),
             LuauType::Several(all) => {
@@ -211,7 +219,7 @@ fn luau_type_name(path: &str, crate_name: &str) -> String {
     let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
     // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
     let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
-    if can_clash_with_luau || name.ends_with(FUNCTIONS) {
+    if can_clash_with_luau || name.ends_with(FUNCTIONS_SUFFIX) {
         name.push('_');
     }
     name
@@ -245,7 +253,7 @@ impl Entry<'_> {
     ) {
         let signatures = self.signatures();
         let paragraphs = [
-            self.documentation.trim_end().to_owned(),
+            self.documentation().trim_end().to_owned(),
             self.about_errors(&signatures, all, printer),
             self.about_systems(&signatures, all, printer),
         ];
@@ -273,7 +281,7 @@ impl Entry<'_> {
             }
             match &self.held_type {
                 Some((of, _)) if self.is_always_of_held_type() => {
-                    *text += &format!("{}{FUNCTIONS}", printer.names[of]);
+                    *text += &printer.table_name(of);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),
             }

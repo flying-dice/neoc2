@@ -18,7 +18,11 @@ pub fn build(
         rustc,
         preamble: format!("{crates}\n"),
     };
-    if let Some(error) = builder.errors(&[Attempted::OF_NOTHING])?.into_iter().next() {
+    if let Some(error) = builder
+        .errors(&[BuiltBinding::OF_NOTHING])?
+        .into_iter()
+        .next()
+    {
         // None of the calls can be the reason.
         return Err(error.message.into());
     }
@@ -33,13 +37,13 @@ type Attempt = Result<Alternatives, String>;
 
 /// A binding in a build.
 #[derive(Clone, Copy)]
-struct Attempted<'a> {
+struct BuiltBinding<'a> {
     source: &'a str,
     /// The function that it calls, if any.
     function: Option<DefPathHash>,
 }
 
-impl Attempted<'_> {
+impl BuiltBinding<'_> {
     const OF_NOTHING: Self = Self {
         source: "|| {}",
         function: None,
@@ -63,7 +67,7 @@ impl Builder<'_> {
     /// before. What it refuses can hide other errors.
     fn settle(
         &self,
-        accepted: &[Attempted<'_>],
+        accepted: &[BuiltBinding<'_>],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         loop {
@@ -72,7 +76,7 @@ impl Builder<'_> {
             if left.is_empty() {
                 return Ok(());
             }
-            let errors = self.errors(&[accepted, &attempted(calls)].concat())?;
+            let errors = self.errors(&[accepted, &best_of(calls)].concat())?;
             let Some(first) = errors.first().map(|error| error.message.clone()) else {
                 return Ok(());
             };
@@ -104,15 +108,15 @@ impl Builder<'_> {
     /// The later one is refused, because the second half is built with what is accepted of the first one.
     fn settle_by_halves(
         &self,
-        accepted: &[Attempted<'_>],
+        accepted: &[BuiltBinding<'_>],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
         self.settle(accepted, one)?;
-        self.settle(&[accepted, &attempted(one)].concat(), other)
+        self.settle(&[accepted, &best_of(one)].concat(), other)
     }
 
-    fn errors(&self, bindings: &[Attempted<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
+    fn errors(&self, bindings: &[BuiltBinding<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
         let offers = bindings.iter().enumerate().map(|(place, binding)| {
             format!(
                 "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {}); }}\n",
@@ -133,9 +137,9 @@ impl Builder<'_> {
 }
 
 /// The bindings to try next, without the calls that have none left.
-fn attempted(calls: &[Attempt]) -> Vec<Attempted<'_>> {
+fn best_of(calls: &[Attempt]) -> Vec<BuiltBinding<'_>> {
     let left = calls.iter().flatten();
-    left.map(|call| Attempted {
+    left.map(|call| BuiltBinding {
         source: &call.best.source,
         function: Some(call.function),
     })
@@ -144,13 +148,11 @@ fn attempted(calls: &[Attempt]) -> Vec<Attempted<'_>> {
 
 /// Goes on to the alternative, or keeps what rustc says if there is none.
 fn refuse(call: &mut Attempt, message: String) {
-    let next = call
-        .as_mut()
-        .ok()
-        .and_then(|call| Some((call.function, call.otherwise.take()?)));
-    *call = next.ok_or(message).map(|(function, best)| Alternatives {
-        function,
-        best,
-        otherwise: None,
-    });
+    if let Ok(call) = call
+        && let Some(otherwise) = call.otherwise.take()
+    {
+        call.best = otherwise;
+    } else {
+        *call = Err(message);
+    }
 }

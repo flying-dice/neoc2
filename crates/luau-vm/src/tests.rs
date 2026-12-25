@@ -1036,20 +1036,28 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
     for (what, source) in sources {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
-        assert!(MOST.get() < 200, "{} at once with {what}", MOST.get());
+        assert!(MOST.get() < 140, "{} at once with {what}", MOST.get());
     }
 
+    // A function that takes any object does not know whether it has something to drop, so it collects first if that is due.
+    // The 100 MB are above the 64 MB of a new VM.
     for function in ["take", "drop"] {
         let source = format!(
             "local function leave(size) grow(make(0), size) end
-            leave(64)
             local small = make(0)
-            leave(256)
+            leave(100)
             {function}(small)
             assert(alive() == 0, alive())"
         );
         new_vm().run(c"=test", source.as_bytes()).unwrap();
     }
+
+    // A new VM collects for the first time once the program holds 64 MB, and not 64 MB later.
+    MOST.set(0);
+    new_vm()
+        .run(c"=test", b"for n = 1, 100 do make(1) end")
+        .unwrap();
+    assert!(MOST.get() < 80, "{} at once in a new VM", MOST.get());
 
     // Another VM of the thread collects only its own, and does not keep this one from doing so.
     let (mut one, mut other) = (new_vm(), new_vm());
@@ -1129,18 +1137,51 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
 
 #[test]
 fn the_name_of_a_type_is_without_its_path() {
+    trait Shop {
+        fn open() -> Object<impl Sized>;
+    }
+    struct App;
+    impl Shop for App {
+        fn open() -> Object<impl Sized> {
+            struct Basket;
+            Object::new(Basket)
+        }
+    }
+
     let mut vm = Vm::new().unwrap();
     vm.offer(c"list", || Object::new(vec![String::new()]))
         .unwrap();
+    vm.offer(c"of_functions", || Object::new(Vec::<fn() -> u32>::new()))
+        .unwrap();
+    vm.offer(c"in_a_method", App::open).unwrap();
+    vm.offer(c"in_a_closure", || {
+        struct Basket;
+        Object::new(Basket)
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"assert(typeof(list()) == 'Vec')
+        assert(typeof(of_functions()) == 'Vec')
+        assert(typeof(in_a_method()) == 'Basket')
+        assert(typeof(in_a_closure()) == 'Basket')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_type_without_a_path_keeps_all_of_its_name() {
+    let mut vm = Vm::new().unwrap();
     vm.offer(c"pair", || Object::new((String::new(), 1_u32)))
         .unwrap();
     vm.offer(c"array", || Object::new([Cell::new(1.0)]))
         .unwrap();
+    vm.offer(c"text", || Object::new("text")).unwrap();
     vm.run(
         c"=test",
-        b"assert(typeof(list()) == 'Vec')
-        assert(typeof(pair()) == '(alloc::string::String, u32)')
-        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')",
+        b"assert(typeof(pair()) == '(alloc::string::String, u32)')
+        assert(typeof(array()) == '[core::cell::Cell<f64>; 1]')
+        assert(typeof(text()) == '&str')",
     )
     .unwrap();
 }
