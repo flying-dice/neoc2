@@ -7,7 +7,7 @@ Every addition is small, tested, and shows what it costs. The spec is in [featur
 
 ## Now
 
-One Luau VM on one thread, without mlua, and one more for each worker. Scripts start at once, and can call Rust in a loop without slowing down.
+One Luau VM on one thread, and for each worker another VM on another thread, all without mlua. Scripts start at once, and can call Rust in a loop without slowing down.
 They call [ordinary Rust functions](features/007-offer-ordinary-rust-functions.feature) at no extra cost, and `u64` and `i64` keep every digit.
 Where Luau can make it, scripts run as [native code](features/010-run-scripts-as-native-code.feature), unless you turn that off with `--no-native`.
 A program that hosts the VM can [limit a script's time and memory](features/018-keep-a-script-within-limits.feature). `neoc` itself sets no limits.

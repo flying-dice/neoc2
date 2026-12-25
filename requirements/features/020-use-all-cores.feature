@@ -4,7 +4,7 @@ Feature: Use all cores
   So that it finishes sooner
 
   A worker is a module that runs on a thread of its own, in a VM of its own. The script calls its functions like any others, and waits for them
-  like for anything else, so other tasks go on. The function that starts one is that of Lute's `vm`.
+  like for anything else, so other tasks go on. As in Lute, `vm.create(path)` starts one, and holds up the script until the module is loaded, as `require` does.
 
   As in Lute, a call returns its arguments and then the results.
 
@@ -117,16 +117,14 @@ Feature: Use all cores
   Scenario: An error that a worker does not catch is told, and the script goes on
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
       local vm = require("@lute/vm")
       vm.create("./shop").open()
-      task.wait(0.2)
       print("closed")
       """
     And a file `shop.luau` containing:
       """
       local task = require("@std/task")
-      return { open = function() task.delay(0.01, error, "no pears") end }
+      return { open = function() task.spawn(error, "no pears") end }
       """
     When I run `neoc main.luau`
     Then it exits with status 1

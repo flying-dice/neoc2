@@ -36,12 +36,15 @@ CHECK_FIELD(lua_Debug, 1, what, const char*);
 CHECK_FIELD(lua_Debug, 2, source, const char*);
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 CHECK_FIELD(lua_Debug, 4, linedefined, int);
-static_assert(offsetof(lua_Debug, currentline) == offsetof(lua_Debug, linedefined) + 4);
-static_assert(offsetof(lua_Debug, protoid) == offsetof(lua_Debug, linedefined) + 8);
-static_assert(offsetof(lua_Debug, bytecodeid) == offsetof(lua_Debug, linedefined) + 12);
-static_assert(offsetof(lua_Debug, nupvals) == offsetof(lua_Debug, linedefined) + 16);
-static_assert(offsetof(lua_Debug, nparams) == offsetof(lua_Debug, linedefined) + 17);
-static_assert(offsetof(lua_Debug, isvararg) == offsetof(lua_Debug, linedefined) + 18);
+// These are smaller than a pointer, so they are counted from the first of them.
+#define CHECK_SMALL_FIELD(field, offset) \
+    static_assert(offsetof(lua_Debug, field) == offsetof(lua_Debug, linedefined) + offset)
+CHECK_SMALL_FIELD(currentline, 4);
+CHECK_SMALL_FIELD(protoid, 8);
+CHECK_SMALL_FIELD(bytecodeid, 12);
+CHECK_SMALL_FIELD(nupvals, 16);
+CHECK_SMALL_FIELD(nparams, 17);
+CHECK_SMALL_FIELD(isvararg, 18);
 CHECK_FIELD(lua_Debug, 7, userdata, void*);
 static_assert(sizeof(lua_Debug) == 8 * sizeof(void*) + LUA_IDSIZE && LUA_IDSIZE == 256);
 
@@ -57,7 +60,6 @@ static_assert(LUA_OK == 0);
 static_assert(LUA_TNIL == 0);
 static_assert(LUA_TBOOLEAN == 1);
 static_assert(LUA_TNUMBER == 3);
-static_assert(LUA_TVECTOR == 4);
 static_assert(LUA_TSTRING == 5);
 static_assert(LUA_TTABLE == 6);
 static_assert(LUA_TFUNCTION == 7);
@@ -99,10 +101,8 @@ CHECK(lua_newthread, lua_State* (*)(lua_State*));
 CHECK(lua_objlen, int (*)(lua_State*, int));
 CHECK(lua_pcall, int (*)(lua_State*, int, int, int));
 CHECK(lua_pcallyieldable, int (*)(lua_State*, int, int, int));
-CHECK(lua_rawequal, int (*)(lua_State*, int, int));
 CHECK(lua_pushboolean, void (*)(lua_State*, int));
 CHECK(lua_pushcclosurek, void (*)(lua_State*, lua_CFunction, const char*, int, lua_Continuation));
-CHECK(lua_pushfinalizerfunction, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_pushlightuserdatatagged, void (*)(lua_State*, void*, int));
 CHECK(lua_pushlstring, void (*)(lua_State*, const char*, size_t));
 CHECK(lua_pushnil, void (*)(lua_State*));

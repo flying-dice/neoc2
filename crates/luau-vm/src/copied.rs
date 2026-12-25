@@ -47,7 +47,7 @@ impl Copied {
         unsafe {
             luaL_checkstack(l, 5, c"values".as_ptr());
             let last = lua_gettop(l);
-            // Luau's list of what is shared, by the same numbers, but from 1.
+            // Luau's list of what is shared, in the same order.
             lua_createtable(l, 0, 0);
             let reader = Reader {
                 l,
@@ -69,10 +69,10 @@ impl Copied {
     /// # Safety
     /// `l` must be running a call.
     pub unsafe fn push(&self, l: *mut lua_State) -> c_int {
-        let values = self.count();
+        let count = self.count();
         // SAFETY: as above. Each index is of something pushed here.
         unsafe {
-            luaL_checkstack(l, values.saturating_add(LUA_MINSTACK), c"values".as_ptr());
+            luaL_checkstack(l, count.saturating_add(LUA_MINSTACK), c"values".as_ptr());
             lua_createtable(l, saturating_c_int(self.shared.len()), 0);
             let list = lua_gettop(l);
             for (place, shared) in self.shared.iter().enumerate() {
@@ -93,13 +93,13 @@ impl Copied {
                         );
                     }
                 }
-                lua_rawseti(l, list, saturating_c_int(place + 1));
+                lua_rawseti(l, list, list_index(place));
             }
             for (place, shared) in self.shared.iter().enumerate() {
                 let Shared::Table(fields) = shared else {
                     continue;
                 };
-                lua_rawgeti(l, list, saturating_c_int(place + 1));
+                lua_rawgeti(l, list, list_index(place));
                 for (key, value) in fields {
                     key.push(l, list);
                     value.push(l, list);
@@ -112,13 +112,18 @@ impl Copied {
             }
             lua_remove(l, list);
         }
-        values
+        count
     }
 }
 
 /// Luau has no more of anything than this, so what is cut off here fails later, when Luau is asked for so much.
 fn saturating_c_int(number: usize) -> c_int {
     number.try_into().unwrap_or(c_int::MAX)
+}
+
+/// Where the list in Luau has what is at this place in [`Copied::shared`]. Luau counts from 1.
+fn list_index(place: usize) -> c_int {
+    saturating_c_int(place + 1)
 }
 
 struct Reader {
@@ -142,8 +147,8 @@ impl Reader {
             }
             // Each table can add others to the list.
             while copied.shared.len() < self.found.len() {
-                let is_text = lua_rawgeti(l, self.list, saturating_c_int(copied.shared.len() + 1))
-                    == LUA_TSTRING;
+                let is_text =
+                    lua_rawgeti(l, self.list, list_index(copied.shared.len())) == LUA_TSTRING;
                 copied.shared.push(if is_text {
                     Shared::Text(bytes_at(l, -1).into())
                 } else {
@@ -211,7 +216,7 @@ impl Reader {
                 // SAFETY: as above.
                 unsafe {
                     lua_pushvalue(self.l, index);
-                    lua_rawseti(self.l, self.list, saturating_c_int(next + 1));
+                    lua_rawseti(self.l, self.list, list_index(next));
                 }
                 *new.insert(next)
             }
@@ -234,7 +239,7 @@ impl Value {
                     push_integer(l, *integer);
                 }
                 Self::SharedAt(place) => {
-                    lua_rawgeti(l, list, saturating_c_int(place + 1));
+                    lua_rawgeti(l, list, list_index(*place));
                 }
             }
         }

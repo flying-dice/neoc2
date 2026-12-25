@@ -46,7 +46,7 @@ end
 local collections = 0
 
 -- Takes what `next_call` returns: a call, `false` after a collection, or nothing at the end. Returns whether the worker goes on.
-local function handle(call, place, ...)
+local function goes_on_after(call, place, ...)
 	if call then
 		collections = 0
 		spawn(run, call, functions[place], ...)
@@ -56,5 +56,5 @@ local function handle(call, place, ...)
 	return call ~= nil
 end
 
-while handle(next_call(collections)) do
+while goes_on_after(next_call(collections)) do
 end
