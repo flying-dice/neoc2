@@ -41,6 +41,11 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type containers_OnlyDefaultFunctions = {
+    new: () -> containers_OnlyDefault,
+}
+export type containers_OnlyDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::OnlyDefault", __index: containers_OnlyDefaultFunctions }))
+
 export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::Pairs",
     ["@K"]: K,
@@ -152,6 +157,12 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
+export type std_collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::set::BTreeSet",
+    ["@T"]: T,
+    __index: any,
+}))
+
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
 
 export type std_vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
@@ -189,6 +200,8 @@ return (nil :: any) :: {
     },
     --- Types with parameters, for which the script chooses.
     containers: {
+        --- No argument says what `S` is, so the binding has to name the type with its default.
+        OnlyDefault: containers_OnlyDefaultFunctions,
         Pairs: {
             --- Its own `T` is no parameter of the type.
             ["and"]: ((self: any, number) -> number) & ((self: any, string) -> string),
@@ -211,6 +224,8 @@ return (nil :: any) :: {
             new: <T>(value: T) -> containers_WithDefault<T>,
         },
         close_list: <T>(std_vec_Vec<T>) -> (),
+        --- Luau has no name for the type parameter of the container, but it is the same one for the key.
+        is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
         list: <T>(first: T) -> std_vec_Vec<T>,
     },

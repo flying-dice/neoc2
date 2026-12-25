@@ -781,7 +781,7 @@ pub mod chosen {
 
 /// Types with parameters, for which the script chooses.
 pub mod containers {
-    use std::{borrow::Borrow, collections::BTreeMap, marker::PhantomData};
+    use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, marker::PhantomData};
 
     pub struct Pairs<K, V>(BTreeMap<K, V>);
 
@@ -848,6 +848,20 @@ pub mod containers {
         pub fn into_inner(self) -> T {
             self.0
         }
+    }
+
+    /// No argument says what `S` is, so the binding has to name the type with its default.
+    pub struct OnlyDefault<S = u8>(PhantomData<S>);
+
+    impl<S> OnlyDefault<S> {
+        pub fn new() -> Self {
+            Self(PhantomData)
+        }
+    }
+
+    /// Luau has no name for the type parameter of the container, but it is the same one for the key.
+    pub fn is_in<Q: Ord + ?Sized>(all: &BTreeSet<impl Borrow<Q> + Ord>, key: &Q) -> bool {
+        all.contains(key)
     }
 
     /// Scripts have no functions of it here, because this crate does not pass it on.

@@ -276,7 +276,7 @@ impl<'tcx> Calls<'tcx> {
         let ty::Param(parameter) = *of.kind() else {
             return false;
         };
-        let has_it = |other: Ty<'tcx>| {
+        let occurrences_in = |other: Ty<'tcx>| {
             other
                 .walk()
                 .filter(|part| part.as_type() == Some(of))
@@ -295,13 +295,10 @@ impl<'tcx> Calls<'tcx> {
             .bounds(id)
             .into_iter()
             .filter(|clause| !is_met_by_all(clause));
+        let types = signature.inputs_and_output.iter();
+        let occurrences: usize = types.map(occurrences_in).sum();
         parameter.index as usize >= self.tcx.generics_of(id).parent_count
-            && signature
-                .inputs_and_output
-                .iter()
-                .map(has_it)
-                .sum::<usize>()
-                == 1
+            && occurrences == 1
             // One with a parameter is probably about this one.
             && !others.any(|clause| clause.has_param())
     }
@@ -400,6 +397,14 @@ impl Reasons {
             bounds => format!("none of these holds: {}", bounds.join(", ")),
         }
     }
+}
+
+/// Of a struct, enum or union.
+struct TypeParameter<'tcx> {
+    name: Symbol,
+    /// What it is here.
+    argument: Ty<'tcx>,
+    default: Option<Ty<'tcx>>,
 }
 
 /// One attempt to call a function, with types that are chosen for it.
@@ -555,26 +560,20 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let Some((_, parameters)) = self.parameters_of(of) else {
                 continue;
             };
-            for (_, argument, default) in parameters {
-                if self.infcx.shallow_resolve(argument).is_ty_var() {
-                    let choice = default.unwrap_or(self.calls.item);
-                    let _ = self.ocx.eq(&self.cause, self.env, argument, choice);
+            for parameter in parameters {
+                if self.infcx.shallow_resolve(parameter.argument).is_ty_var() {
+                    let choice = parameter.default.unwrap_or(self.calls.item);
+                    let _ = self
+                        .ocx
+                        .eq(&self.cause, self.env, parameter.argument, choice);
                 }
             }
         }
     }
 
-    /// The definition of a type that scripts could hold, and its type parameters: each with its name, what it is here and its
-    /// default. It must be a struct, enum or union without lifetime or const parameters. Scripts have something of their
+    /// The definition of a type that scripts could hold, and its type parameters. It must be a struct, enum or union without lifetime or const parameters. Scripts have something of their
     /// own for texts, `Option` and `Result`.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a name for the three would say no more"
-    )]
-    fn parameters_of(
-        &self,
-        of: Ty<'tcx>,
-    ) -> Option<(DefId, Vec<(Symbol, Ty<'tcx>, Option<Ty<'tcx>>)>)> {
+    fn parameters_of(&self, of: Ty<'tcx>) -> Option<(DefId, Vec<TypeParameter<'tcx>>)> {
         let ty::Adt(definition, arguments) = *of.kind() else {
             return None;
         };
@@ -591,11 +590,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let default = parameter.default_value(self.tcx);
             let default =
                 default.map(|default| default.instantiate(self.tcx, arguments).skip_norm_wip());
-            Some((
-                parameter.name,
-                argument.as_type()?,
-                default.and_then(GenericArg::as_type),
-            ))
+            Some(TypeParameter {
+                name: parameter.name,
+                argument: argument.as_type()?,
+                default: default.and_then(GenericArg::as_type),
+            })
         });
         Some((id, parameters.collect::<Option<_>>()?))
     }
@@ -782,7 +781,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let is_this = is_borrow && *bound.args.type_at(1).kind() == ty::Param(parameter);
             (is_this && owner != parameter).then_some(owner)
         });
-        name_in_luau(borrowed_from.unwrap_or(parameter).name, parameter.index)
+        let named = borrowed_from.unwrap_or(parameter);
+        name_in_luau(named.name, named.index)
     }
 
     /// Whether the function asks for an order or a hash of a type parameter.
@@ -803,12 +803,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
         let (id, parameters) = self.parameters_of(of)?;
         let mut names = Vec::new();
-        for (place, (name, argument, default)) in (0..).zip(parameters) {
-            if argument != default.unwrap_or(self.calls.item) {
+        for (place, parameter) in (0..).zip(parameters) {
+            if parameter.argument != parameter.default.unwrap_or(self.calls.item) {
                 return None;
             }
-            if default.is_none() {
-                names.push(name_in_luau(name, place));
+            if parameter.default.is_none() {
+                names.push(name_in_luau(parameter.name, place));
             }
         }
         let path = self.calls.paths_of_types.get(&id).cloned();
@@ -1069,10 +1069,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .parameters_of(written)
             .map(|(_, parameters)| parameters);
         let all = all.into_iter().flatten().enumerate();
-        all.filter(|(_, (_, _, default))| default.is_none())
-            .map(|(place, (_, argument, _))| {
+        all.filter(|(_, parameter)| parameter.default.is_none())
+            .map(|(place, parameter)| {
                 let written = written.as_ref().and_then(|written| written.get(place));
-                let chosen = written.and_then(|(_, written, _)| self.chosen(argument, *written));
+                let chosen =
+                    written.and_then(|written| self.chosen(parameter.argument, written.argument));
                 chosen.map_or(LuauType::Any, |(chosen, _)| chosen)
             })
             .collect()

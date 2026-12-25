@@ -11,7 +11,7 @@ use crate::{
         names_in,
     },
     systems::{Systems, restriction},
-    tree::{Entry, INDENTATION},
+    tree::{Entry, FunctionsByName, INDENTATION},
 };
 
 /// The start of every file: the types that `luau-vm` adds to Luau's own.
@@ -146,7 +146,7 @@ fn brand(of: &HeldType) -> String {
 fn functions_with<'a>(
     table: &Entry<'a>,
     change: impl Fn(&Binding) -> Option<Binding>,
-) -> BTreeMap<&'a str, Vec<(Systems, Vec<Binding>)>> {
+) -> FunctionsByName<'a> {
     let mut functions = BTreeMap::new();
     for (name, entry) in &table.members {
         let all = entry.functions.iter().filter_map(|(systems, bindings)| {
@@ -174,11 +174,12 @@ fn choices_of_method<'a>(of: &HeldType, binding: &'a Binding) -> Option<&'a [Lua
 fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
     let mut binding = binding.clone();
     if choices_of_method(of, &binding).is_some() {
-        for of in binding.types_mut() {
-            let depends_on_choice = |of: &LuauType| {
-                matches!(of, LuauType::Chosen(_) | LuauType::Held(..)) && !of.chosen().is_empty()
+        for one in binding.types_mut() {
+            let depends_on_choice = |luau: &LuauType| {
+                matches!(luau, LuauType::Chosen(_) | LuauType::Held(..))
+                    && !luau.chosen().is_empty()
             };
-            of.luau.forget(&depends_on_choice);
+            one.luau.forget(&depends_on_choice);
         }
     }
     binding
@@ -247,7 +248,7 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     /// The type parameters that a function brings, in front of its signature.
-    fn parameters_of_types(&self, binding: &Binding) -> String {
+    fn type_parameters(&self, binding: &Binding) -> String {
         let mut names = Vec::new();
         for name in types_in_luau(binding).flat_map(LuauType::chosen) {
             let is_there = matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name));
@@ -390,11 +391,11 @@ impl<'a> SignaturePrinter<'a> {
         )
     }
 
-    /// With those of the types.
+    /// The type parameters, if any, and then the parameters in parentheses.
     fn parameters(&self, binding: &Binding) -> String {
         let parameters = binding.parameters.iter();
         let parameters = parameters.map(|parameter| self.parameter(parameter));
-        let of_types = self.parameters_of_types(binding);
+        let of_types = self.type_parameters(binding);
         format!("{of_types}({})", parameters.collect::<Vec<_>>().join(", "))
     }
 

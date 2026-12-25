@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 161 | 115 |
+| all | 164 | 115 |
 | associated constant | 0 | 2 |
-| associated function | 12 | 7 |
+| associated function | 13 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 71 | 58 |
+| function | 72 | 58 |
 | method | 19 | 9 |
 | module | 13 | 0 |
 | static | 0 | 3 |
-| struct | 34 | 0 |
+| struct | 35 | 0 |
 | trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
@@ -65,6 +65,8 @@
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
 - module `signatures::containers`: a table
+- struct `signatures::containers::OnlyDefault`: a table
+- associated function `signatures::containers::OnlyDefault::new`: offered as `() -> OnlyDefault`
 - struct `signatures::containers::Pairs`: a table
 - method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
 - method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
@@ -79,6 +81,7 @@
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
 - function `signatures::containers::close_list`: offered as `(Vec<T>) -> ()`
+- function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions

@@ -34,7 +34,8 @@ pub enum Passed {
     Copied(String),
     /// The function has the value of this type for itself.
     Taken(String),
-    /// What the script chooses, as an `Item`. If the function compares it, there is no order for a NaN.
+    /// What the script chooses, as an `Item`. If the function compares it, it comes as a `Key`, which has an `Item` that is no
+    /// NaN, since that has no order.
     Chosen {
         is_compared: bool,
         is_borrowed: bool,
@@ -77,8 +78,8 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
-    /// A value of this type, which the script holds from now on. The binding names one that has type parameters, since
-    /// nothing else in the call has to.
+    /// A value of this type, which the script holds from now on. The binding names the type, since
+    /// nothing else in the call has to say what its parameters are.
     Object(HeldType),
     /// A `&Item`, of which the script gets a copy.
     Borrowed,
@@ -149,7 +150,8 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
-            Self::Object(of) if of.parameters.is_empty() => "::luau_vm::Object::new".to_owned(),
+            // No source can name it.
+            Self::Object(of) if !of.hidden_on.is_empty() => "::luau_vm::Object::new".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
             Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
