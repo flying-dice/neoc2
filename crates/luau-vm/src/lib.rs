@@ -14,6 +14,7 @@ compile_error!(
 
 mod coded;
 mod integer;
+mod luau;
 mod require;
 mod state;
 #[cfg(test)]
@@ -22,6 +23,7 @@ mod typed;
 mod vm;
 
 pub use coded::Coded;
+pub use luau::luau_functions;
 pub use require::{Files, Module};
 pub use state::{Returned, State, flush_output};
 pub use typed::ErrorCode;

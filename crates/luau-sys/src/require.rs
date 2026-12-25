@@ -70,6 +70,11 @@ pub type luarequire_Configuration_init = unsafe extern "C-unwind" fn(*mut luareq
 
 unsafe extern "C-unwind" {
     pub fn luarequire_clearcache(l: *mut lua_State) -> c_int;
+    pub fn luarequire_pushproxyrequire(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
     pub fn luarequire_pushrequire(
         l: *mut lua_State,
         init: luarequire_Configuration_init,

@@ -45,14 +45,17 @@ Feature: Run my Lute project
       | file                  |
       | lute/crypto.test.luau |
 
-    @next
-    Examples: `@lute/luau`. Three cases of the first need Luau's type checker
+    Examples: `@lute/luau`
       | file                         |
-      | std/luau.test.luau           |
       | std/syntax/parser.test.luau  |
       | std/syntax/printer.test.luau |
       | std/syntax/query.test.luau   |
       | std/syntax/utils.test.luau   |
+
+    @next
+    Examples: The type of a module in `@lute/luau`, which needs Luau's type checker
+      | file               |
+      | std/luau.test.luau |
 
     @next
     Examples: `@lute/task`, `@lute/net`, `@lute/vm` and watching files, which wait for async and threads
@@ -202,6 +205,61 @@ Feature: Run my Lute project
       true	true
       true	true
       """
+
+  Scenario: A script can change the source of another one
+    Given a file `main.luau` containing:
+      """
+      local parser = require("@std/syntax/parser")
+      local printer = require("@std/syntax/printer")
+      local query = require("@std/syntax/query")
+      local utils = require("@std/syntax/utils")
+      local file = parser.parse("-- today\nlocal price = 3 -- each\n")
+      local numbers = query.findAllFromRoot(file, utils.isExprConstantNumber)
+      print(printer.printFile(file, numbers:replace(function() return "4" end)))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      -- today
+      local price = 4 -- each
+
+      """
+
+  Scenario: A script can run source that it has as a text
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      print(luau.load(luau.compile("return pears * 2"), "prices", { pears = 3 })())
+      print(pcall(luau.load, luau.compile("return +"), "prices"))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      6
+      false	prices:1: Expected identifier when parsing expression, got '+'
+      """
+
+  Scenario: A script finds out which file another one would load
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      local found = luau.resolveModule("./fruit/pears", require("@lute/process").cwd() .. "/main.luau")
+      print(string.sub(found :: string, -#"/fruit/pears.luau"))
+      """
+    And a file `fruit/pears.luau` containing:
+      """
+      error("this does not run")
+      """
+    When I run `neoc main.luau`
+    Then stdout is "/fruit/pears.luau"
+
+  Scenario: Syntax that Lute has no tree for is an error, and not a tree without it
+    Given a file `main.luau` containing:
+      """
+      print(pcall(require("@std/syntax/parser").parse, "local pears = 3\nconst plums = 4"))
+      """
+    When I run `neoc main.luau`
+    Then it prints a line containing "Lute has no shape for the syntax at 2:1"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

@@ -1,0 +1,156 @@
+//! What a script can do with Luau itself: parse, compile and load a source, and find the file behind a `require`.
+//!
+//! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. A tree has
+//! one shape for each kind of syntax, and what Lute 1.0.0 has no shape for is an error.
+
+use std::ffi::c_int;
+
+use luau_sys::*;
+
+use crate::{require::resolve_module, vm::Offer};
+
+/// `parse`, `parse_expression`, `create_span`, `compile`, `load` and `resolve_module`, for a
+/// [`Module`](crate::Module).
+pub fn luau_functions() -> Vec<Offer> {
+    // SAFETY: all of them are made for scripts to call, and check their arguments.
+    unsafe {
+        vec![
+            Offer::from_c(c"parse", lute_parse),
+            Offer::from_c(c"parse_expression", lute_parse_expression),
+            Offer::from_c(c"create_span", lute_create_span),
+            Offer::from_c(c"compile", lute_compile),
+            Offer::from_c(c"load", load),
+            Offer::from_c(c"resolve_module", resolve_module),
+        ]
+    }
+}
+
+/// As every script that neoc loads, this one gets native code, if the VM has that.
+unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script. `lute_load` checks the arguments, and leaves the function on top.
+    unsafe {
+        lute_load(l);
+        luau_codegen_compile(l, -1);
+    }
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Files, Module, Vm};
+    use std::{
+        io,
+        path::{Path, PathBuf},
+    };
+
+    const LUAU: Module = Module {
+        name: c"@test/luau",
+        functions: luau_functions,
+        modules: &[],
+    };
+
+    /// `/shop/main.luau` and `/shop/pears.luau`. The second is no source that Luau could load.
+    struct Shop;
+
+    impl Files for Shop {
+        fn locate(&self, name: &Path) -> Option<PathBuf> {
+            Some(name.into())
+        }
+        fn name(&self, file: &Path) -> PathBuf {
+            file.into()
+        }
+        fn real_path(&self, file: &Path) -> Option<PathBuf> {
+            let is_there = ["/shop/main.luau", "/shop/pears.luau"]
+                .map(Path::new)
+                .contains(&file);
+            is_there.then(|| file.into())
+        }
+        fn is_directory(&self, path: &Path) -> bool {
+            path == Path::new("/shop") || path == Path::new("/")
+        }
+        fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+            Ok(b"this is no Luau".into())
+        }
+        fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    #[track_caller]
+    fn run(source: &str) {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Shop, &[LUAU]).unwrap();
+        let source = format!("local luau = require('@test/luau') {source}");
+        vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn a_module_resolves_to_its_path_and_is_not_loaded() {
+        run("local from = '@/shop/main.luau'
+            for _ = 1, 2 do
+                assert(luau.resolve_module('./pears', from) == '/shop/pears.luau')
+                assert(luau.resolve_module('@self', from) == '/shop/main.luau')
+                assert(luau.resolve_module('@test/luau', from) == '@test/luau')
+            end
+            assert(not pcall(luau.resolve_module, './plums', from))
+            assert(not pcall(luau.resolve_module, './pears', '=from no file'))
+            assert(not pcall(require, './pears'))
+            assert(require('@test/luau') == luau)");
+    }
+
+    #[test]
+    fn a_wrong_argument_is_an_error() {
+        run("local compiled = luau.compile('return 1')
+            for name, arguments in {
+                parse = { {} }, parse_expression = { {} }, compile = { {} }, create_span = { {} },
+                resolve_module = { './pears' },
+            } do
+                assert(not pcall(luau[name], table.unpack(arguments)), name)
+                assert(not pcall(luau[name]), name)
+            end
+            assert(not pcall(luau.load, 'return 1', '=text'))
+            assert(not pcall(luau.load, newproxy(true), '=text'))
+            assert(not pcall(luau.load, compiled))
+            assert(not pcall(luau.load, compiled, '=text', 5))
+            assert(luau.load(compiled, '=text')() == 1)");
+    }
+
+    /// Whatever Lute has no shape for must not get lost.
+    #[test]
+    fn what_has_no_shape_is_an_error() {
+        for source in [
+            "const pears = 3",
+            "local function pears() end const function plums() end",
+            "do const pears = 3 end",
+        ] {
+            run(&format!(
+                "local is_parsed, problem = pcall(luau.parse, {source:?})
+                assert(not is_parsed and string.find(problem, 'no shape', 1, true), problem)"
+            ));
+        }
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_or_a_tree() {
+        run("for _, count in { 900, 5000 } do
+                for _, parts in { { '(', '1', ')' }, { '{', '', '}' }, { '- ', '1', '' }, { 'a.', 'b', '' } } do
+                    local source = parts[1]:rep(count) .. parts[2] .. parts[3]:rep(count)
+                    local is_parsed, result = pcall(luau.parse_expression, source)
+                    assert(is_parsed or string.find(result, 'recursion', 1, true), result)
+                end
+            end");
+    }
+
+    #[test]
+    fn a_tree_has_only_what_lute_has_in_it() {
+        run(
+            "local tree = luau.parse('local pears: number = 3; pears = pears')
+            local names = {}
+            for name in tree do table.insert(names, name) end
+            table.sort(names)
+            assert(table.concat(names, ' ') == 'eof lineOffsets lines root')
+            assert(table.isfrozen(tree.root.statements[1].variables[1].node))",
+        );
+    }
+}

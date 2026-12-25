@@ -12,6 +12,7 @@ use std::{
 
 mod configuration;
 mod navigator;
+mod resolve;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
 use navigator::{ModuleSource, path_of};
+pub(crate) use resolve::{add_resolve, resolve_module};
 
 use crate::{
     integer::add_types,
@@ -202,11 +204,22 @@ unsafe extern "C-unwind" fn reset(
     script: *const c_char,
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
+    unsafe { start(context, script, Navigator::start_at_script) }
+}
+
+/// # Safety
+/// As for [`with_navigator`] and [`script_name`].
+unsafe fn start(
+    context: *mut c_void,
+    script: *const c_char,
+    start: fn(&mut Navigator, &Path) -> NavigateResult,
+) -> NavigateResult {
+    // SAFETY: as above.
     unsafe {
         let Some(name) = script_name(script) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.start_at_script(&name))
+        with_navigator(context, |navigator| start(navigator, &name))
     }
 }
 

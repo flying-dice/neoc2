@@ -5,11 +5,18 @@ mod program;
 
 use std::{error::Error, ffi::CString, fs, path::Path, process::ExitCode, thread};
 
-use luau_vm::{Files, Module, Vm};
+use luau_vm::{Files, Module, Vm, luau_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary};
 
-const MODULES: &[Module] = &[lute::MODULE, program::MODULE];
+const MODULES: &[Module] = &[lute::MODULE, program::MODULE, LUAU];
+
+/// Luau itself, for `@lute/luau`.
+const LUAU: Module = Module {
+    name: c"@neoc/luau",
+    functions: luau_functions,
+    modules: &[],
+};
 
 fn main() -> ExitCode {
     let arguments = Arguments::get();

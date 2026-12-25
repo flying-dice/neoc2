@@ -8,7 +8,7 @@ use luau_sys::*;
 
 use crate::{
     integer::add_types,
-    require::{Files, Module, Navigator, push_require},
+    require::{Files, Module, Navigator, add_resolve, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
 };
@@ -207,6 +207,7 @@ impl Vm {
             self.change_globals(|l| {
                 push_require(l, navigator);
                 lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
+                add_resolve(l, navigator);
             })
         }
     }
@@ -273,6 +274,17 @@ impl Offer {
             name,
             function: c_function(move |state: State<'_>| function.call(state)),
             needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
+            this_thread: PhantomData,
+        }
+    }
+
+    /// # Safety
+    /// `function` must be sound to call from any script.
+    pub(crate) unsafe fn from_c(name: &'static CStr, function: lua_CFunction) -> Self {
+        Self {
+            name,
+            function,
+            needs_integer_types: false,
             this_thread: PhantomData,
         }
     }

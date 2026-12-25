@@ -43,6 +43,6 @@ fn main() {
 
     println!("cargo::rerun-if-changed=src");
     build
-        .files(["src/check.cpp", "src/stdout.cpp"])
+        .files(["src/check.cpp", "src/stdout.cpp", "src/syntax.cpp"])
         .compile("luau");
 }

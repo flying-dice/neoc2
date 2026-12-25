@@ -29,6 +29,7 @@ pub struct lua_Callbacks {
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
 }
 
+pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
@@ -46,11 +47,13 @@ pub use require::*;
 
 unsafe extern "C-unwind" {
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
+    pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
     pub fn lua_error(l: *mut lua_State) -> !;
+    pub fn lua_getfield(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
@@ -119,6 +122,13 @@ unsafe extern "C-unwind" {
         size: usize,
         environment: c_int,
     ) -> c_int;
+
+    // From `syntax.cpp`, for scripts to call. They check their arguments.
+    pub fn lute_compile(l: *mut lua_State) -> c_int;
+    pub fn lute_create_span(l: *mut lua_State) -> c_int;
+    pub fn lute_load(l: *mut lua_State) -> c_int;
+    pub fn lute_parse(l: *mut lua_State) -> c_int;
+    pub fn lute_parse_expression(l: *mut lua_State) -> c_int;
 }
 
 unsafe extern "C" {

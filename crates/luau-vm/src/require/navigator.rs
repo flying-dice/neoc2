@@ -93,6 +93,14 @@ impl Navigator {
         NAVIGATE_SUCCESS
     }
 
+    /// Like [`Self::start_at_script`], but it does look for the file of the script itself.
+    pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
+        let result = self.start_at_script(name);
+        let file = self.locate(name).and_then(|file| self.file_at(file));
+        self.found = file.map_or(Found::Nothing, Found::File);
+        result
+    }
+
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         from_host(&self.files.locate(name)?)
     }
@@ -302,6 +310,20 @@ impl Navigator {
     /// What tells the module from all others.
     pub(super) fn cache_key(&self) -> Option<Vec<u8>> {
         self.tagged_name(|file| file.real_path.clone())
+    }
+
+    /// The whole path of the file of the module, with a `/` between its parts, or the name of a Rust module.
+    pub(super) fn resolved_path(&self) -> Option<Vec<u8>> {
+        let path = match &self.found {
+            Found::File(file) => file.path.as_os_str().as_encoded_bytes(),
+            Found::Rust(module) => module.name.to_bytes(),
+            Found::Nothing | Found::Folder | Found::Several => return None,
+        };
+        let in_words_of_scripts = |byte: &u8| match byte {
+            b'\\' if cfg!(windows) => b'/',
+            byte => *byte,
+        };
+        Some(path.iter().map(in_words_of_scripts).collect())
     }
 
     /// The name of the module behind a sign: `@` for a file, and `=` for a Rust module. `None` for a path with a
