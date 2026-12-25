@@ -33,8 +33,8 @@ pub enum Offer {
     Function(Vec<Binding>),
 }
 
-/// How a script calls a function. The types are for people, with short names. Only `source` is there to be
-/// compiled.
+/// How a script calls a function. The types are for people, with names as short as rustc can make them. Only
+/// `source` is there to be compiled.
 pub struct Binding {
     pub parameters: Vec<String>,
     pub result: String,

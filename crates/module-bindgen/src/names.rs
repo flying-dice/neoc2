@@ -273,11 +273,12 @@ impl<'tcx> Names<'tcx> {
         let is_equal = solve(self.tcx, |infcx| {
             let ocx = ObligationCtxt::new(infcx);
             let (cause, env) = (ObligationCause::dummy(), ty::ParamEnv::empty());
-            let [one, other] = [block, alias].map(|id| {
+            let [impl_type, alias_type] = [block, alias].map(|id| {
                 let any = infcx.fresh_args_for_item(DUMMY_SP, id);
                 ocx.normalize(&cause, env, self.tcx.type_of(id).instantiate(self.tcx, any))
             });
-            ocx.eq(&cause, env, one, other).is_ok() && ocx.try_evaluate_obligations().no_errors()
+            ocx.eq(&cause, env, impl_type, alias_type).is_ok()
+                && ocx.try_evaluate_obligations().no_errors()
         });
         // If rustc gives up here, it does so for each function too, which then has a line that says it.
         is_equal.unwrap_or(true)

@@ -32,7 +32,7 @@ pub struct Calls<'tcx> {
     error: DefId,
 }
 
-/// How far rustc and `luau-vm` agreed to a call before one of them refused it.
+/// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
     Arguments,
@@ -450,7 +450,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Err(Stop::Refused(Stage::Result, reason))
     }
 
-    /// The name of the error's type as a code.
+    /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
+    /// one knows `luau-vm` and implements its `ErrorCode`.
     fn code(&self, error: Ty<'tcx>, written: Option<Ty<'tcx>>) -> Result<String, Stop<'tcx>> {
         if !self.implements(self.calls.error, error) {
             let shown = self.short(error, written.unwrap_or(error));

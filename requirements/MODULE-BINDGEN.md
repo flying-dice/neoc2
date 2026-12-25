@@ -63,15 +63,16 @@ These are two programs. `module-bindgen` has cargo build the package, which also
 starts `module-bindgen-driver`, which links rustc, and tells it where rustc's libraries are. The driver also works without cargo: what follows the
 name of the crate is for rustc, which must find the crate, `luau_vm`, and those that they use. Started by hand, it gets rustc's libraries from rustup:
 
-    rustup run VERSION module-bindgen-driver shop --extern=shop=FILE --extern=luau_vm=FILE -Ldependency=FOLDER
+    rustup run VERSION module-bindgen-driver shop --extern=shop=SHOP_RLIB --extern=luau_vm=LUAU_VM_RLIB -Ldependency=FOLDER
 
-The version is the one of our `rust-toolchain.toml`. Each file is an `.rlib`. `-Ldependency` is there once for each folder with crates that they use.
+The version is the one of our `rust-toolchain.toml`. Both crates are `.rlib` files. `-Ldependency` is there once for each folder with crates that they use.
 
 A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside. If nothing there is for scripts, the bindings will leave it out.
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
-  its error must implement `Error`. A script gets a code, and what the error displays as the message.
+  its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
+  rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

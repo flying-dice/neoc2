@@ -35,7 +35,7 @@ struct Builder<'a> {
 }
 
 struct BindingError {
-    /// The place of the binding that it is about, if rustc says it.
+    /// Where in the build the binding is that it is about, if rustc says it.
     place: Option<usize>,
     message: String,
 }
@@ -45,8 +45,8 @@ impl Builder<'_> {
     /// before. What it refuses can hide other errors.
     fn settle(&self, accepted: &[&str], calls: &mut [Call]) -> Result<(), Box<dyn Error>> {
         loop {
-            let places = 0..calls.len();
-            let left: Vec<_> = places.filter(|&place| calls[place].is_ok()).collect();
+            let all = 0..calls.len();
+            let left: Vec<_> = all.filter(|&call| calls[call].is_ok()).collect();
             if left.is_empty() {
                 return Ok(());
             }
@@ -56,11 +56,11 @@ impl Builder<'_> {
             };
             let mut refused = BTreeMap::new();
             for error in errors {
-                let place = error
+                let in_left = error
                     .place
                     .and_then(|place| place.checked_sub(accepted.len()));
-                if let Some(&place) = place.and_then(|place| left.get(place)) {
-                    refused.entry(place).or_insert(error.message);
+                if let Some(&call) = in_left.and_then(|place| left.get(place)) {
+                    refused.entry(call).or_insert(error.message);
                 }
             }
             if refused.is_empty() {
@@ -69,8 +69,8 @@ impl Builder<'_> {
                 };
                 refused.insert(only, first);
             }
-            for (place, message) in refused {
-                refuse(&mut calls[place], message);
+            for (call, message) in refused {
+                refuse(&mut calls[call], message);
             }
         }
     }
