@@ -49,17 +49,6 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
         assert!(stderr.starts_with("real/main.luau:1: sold out"), "{stderr}");
     }
     assert_eq!(run(dir, &full).0, "mine\n");
-    // Where no link before a `..` changes where the path leads, all links stay in it.
-    symlink(dir.join("real"), dir.join("shop")).unwrap();
-    symlink("sub", dir.join("real/inner")).unwrap();
-    let (_, stderr) = run(dir, Path::new("shop/inner/../main.luau"));
-    assert!(stderr.starts_with("shop/main.luau:1: sold out"), "{stderr}");
-    symlink(dir.join("shop"), dir.join("real/market")).unwrap();
-    let (_, stderr) = run(dir, Path::new("link/../market/main.luau"));
-    assert!(
-        stderr.starts_with("real/market/main.luau:1: sold out"),
-        "{stderr}"
-    );
     assert_eq!(
         run(&dir.join("real/sub"), Path::new("../main.luau")).0,
         "mine\n"
@@ -94,19 +83,25 @@ fn a_link_stays_in_the_path_of_a_script() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir_all(dir.join("far/shop/sub")).unwrap();
-    fs::create_dir(dir.join("fruit")).unwrap();
+    fs::create_dir_all(dir.join("fruit/sub")).unwrap();
     symlink(dir.join("far/shop"), dir.join("shop")).unwrap();
+    symlink("sub", dir.join("far/shop/inner")).unwrap();
+    symlink(dir.join("fruit/sub"), dir.join("link")).unwrap();
+    symlink(dir.join("far/shop"), dir.join("fruit/market")).unwrap();
     fs::write(dir.join("far/shop/main.luau"), "print(require('../pears'))").unwrap();
     fs::write(dir.join("far/pears.luau"), "return 'far'").unwrap();
+    fs::write(dir.join("fruit/pears.luau"), "return 'fruit'").unwrap();
     fs::write(dir.join("pears.luau"), "return 'near'").unwrap();
 
-    for script in [
-        "shop/main.luau",
-        "fruit/../shop/main.luau",
-        "shop/sub/../main.luau",
+    for (script, pears) in [
+        ("shop/main.luau", "near"),
+        ("fruit/../shop/main.luau", "near"),
+        ("shop/sub/../main.luau", "near"),
+        ("shop/inner/../main.luau", "near"),
+        ("link/../market/main.luau", "fruit"),
     ] {
         let (stdout, stderr) = run(dir, Path::new(script));
-        assert_eq!(stdout, "near\n", "{script}: {stderr}");
+        assert_eq!(stdout.trim_end(), pears, "{script}: {stderr}");
     }
 }
 
@@ -157,10 +152,12 @@ fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
 #[test]
 fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
     let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    let folder = dir.to_str().unwrap();
-    let aliases = serde_json::json!({ "aliases": { "shop": format!("/..{folder}") } });
-    fs::write(dir.join(".luaurc"), aliases.to_string()).unwrap();
+    let dir = &dir.path().join(r"fruit\red");
+    fs::create_dir(dir).unwrap();
+    // Rust shows a text as Luau reads it.
+    let folder = format!("/..{}", dir.to_str().unwrap());
+    let configuration = format!("return {{ luau = {{ aliases = {{ shop = {folder:?} }} }} }}");
+    fs::write(dir.join(".config.luau"), configuration).unwrap();
     fs::write(dir.join("main.luau"), "print(require('@shop/pears'))").unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));

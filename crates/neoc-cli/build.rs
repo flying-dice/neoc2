@@ -13,8 +13,6 @@ const LIBRARY_FOLDERS: [(&str, &str); 3] = [
     ("@std", "../../vendor/lute/lute/std/libs"),
 ];
 
-const VENDORED: &str = "../../vendor/";
-
 /// As much as Linux gives. It must be at least `Vm::STACK_SIZE`, and Windows only gives a program 1 MB by itself.
 const WINDOWS_STACK_SIZE: usize = 8 << 20;
 
@@ -34,11 +32,6 @@ fn list_library() {
     for (alias, place) in LIBRARY_FOLDERS {
         println!("cargo::rerun-if-changed={place}");
         let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
-        assert!(
-            folder.exists() || !place.starts_with(VENDORED),
-            "{} is missing. Is the submodule there? git submodule update --init",
-            folder.display()
-        );
         add_files(alias, &folder, &mut files);
     }
     // In the order that paths have, by their names one after the other.
@@ -54,8 +47,10 @@ fn list_library() {
 }
 
 fn add_files(name: &str, folder: &Path, files: &mut Vec<(String, PathBuf)>) {
-    let entries =
-        fs::read_dir(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+    let entries = fs::read_dir(folder).unwrap_or_else(|error| {
+        let folder = folder.display();
+        panic!("{folder}: {error}. What is in `vendor` comes with `git submodule update --init`.")
+    });
     for entry in entries {
         let path = entry.unwrap().path();
         let is_folder = path.is_dir();

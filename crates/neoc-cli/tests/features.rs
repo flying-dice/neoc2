@@ -153,14 +153,15 @@ fn run_neoc(world: &mut World, arguments: String) {
 fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     let folder = world.dir.path().join(folder);
     // What is in quotes is one argument, so every second part stays whole.
-    let parts = arguments.split('"').enumerate();
-    let arguments: Vec<&str> = parts
-        .flat_map(|(place, part)| match place % 2 {
-            0 => part.split_whitespace().collect(),
-            _ => vec![part],
-        })
-        .collect();
-    world.run_in(&folder, "neoc", &arguments);
+    let mut all = Vec::new();
+    for (place, part) in arguments.split('"').enumerate() {
+        if place % 2 == 0 {
+            all.extend(part.split_whitespace());
+        } else {
+            all.push(part);
+        }
+    }
+    world.run_in(&folder, "neoc", &all);
 }
 
 #[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
@@ -207,8 +208,9 @@ fn run_lutes_tests(world: &mut World, file: String) {
     if cfg!(windows) {
         tests = tests.replace('\\', "/");
     }
-    let configuration = serde_json::json!({ "aliases": { "tests": tests } });
-    world.write(".luaurc", &configuration.to_string());
+    // Rust shows a text as Luau reads it. In a `.luaurc`, no path can have a `\` that stays one.
+    let configuration = format!("return {{ luau = {{ aliases = {{ tests = {tests:?} }} }} }}");
+    world.write(".config.luau", &configuration);
     let module = file.strip_suffix(".luau").unwrap();
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);

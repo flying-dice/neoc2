@@ -29,7 +29,8 @@ use crate::{
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
-/// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
+/// from one of those by adding names and taking them away. So nothing is found by a path from there that has a
+/// `..`. Such a path is empty where nothing is left to
 /// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
 ///
 /// A panic in any of these functions ends the process. `read` can return an error instead.
@@ -327,10 +328,9 @@ unsafe extern "C-unwind" fn get_config(
     // SAFETY: called by Luau's library.
     unsafe {
         with_navigator(context, |navigator| {
-            let content = navigator.configuration.as_deref();
-            let result = write(content, buffer, buffer_size, size);
+            let result = write(navigator.configuration(), buffer, buffer_size, size);
             if result == WRITE_SUCCESS {
-                navigator.configuration = None;
+                navigator.drop_configuration();
             }
             result
         })

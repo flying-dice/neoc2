@@ -114,7 +114,7 @@ Feature: Run my Lute project
     Then it exits with status 3
     And stdout is "closed"
 
-  Scenario: A status that is not a number does not end the program
+  Scenario: A status of `false` does not end the program
     Given a file `main.luau` containing:
       """
       print(pcall(require("@lute/process").exit, false) == false)

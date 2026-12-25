@@ -32,7 +32,7 @@ pub(crate) struct Navigator {
     followed_aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
-    pub(super) configuration: Option<Vec<u8>>,
+    configuration: Option<Vec<u8>>,
 }
 
 /// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
@@ -94,9 +94,7 @@ impl Navigator {
     }
 
     fn locate(&self, name: &Path) -> Option<PathBuf> {
-        self.files
-            .locate(name)
-            .map(|path| normalize_host_path(&path))
+        from_host(&self.files.locate(name)?)
     }
 
     /// The path of the module that this file is: without its suffix, and without the `init` of a folder. `None` if the
@@ -206,9 +204,10 @@ impl Navigator {
             return self.go_to(rust_path, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
-        path.map_or(NAVIGATE_NOT_FOUND, |path| {
-            self.go_to(normalize_host_path(&path), Place::Files)
-        })
+        match path.and_then(|path| from_host(&path)) {
+            Some(path) => self.go_to(path, Place::Files),
+            None => NAVIGATE_NOT_FOUND,
+        }
     }
 
     fn is_rust_folder(&self, path: &Path) -> bool {
@@ -246,10 +245,7 @@ impl Navigator {
         // An alias in a configuration can have more than one name in it.
         for part in name.components() {
             match part {
-                // On Windows, `sub/C:pears` has a part that alone would lead to another drive.
-                Component::Normal(name) if Path::new(name).components().eq([part]) => {
-                    path.push(name);
-                }
+                Component::Normal(name) if is_name_alone(name) => path.push(name),
                 Component::CurDir => {}
                 Component::ParentDir if path.pop() => {}
                 // Such a name, or what is above a root.
@@ -261,29 +257,30 @@ impl Navigator {
 
     fn find_file(&self, path: &Path) -> Found {
         let is_folder = self.files.is_directory(path);
-        let mut files = Vec::new();
+        let nothing_else = if is_folder {
+            Found::Folder
+        } else {
+            Found::Nothing
+        };
         // A root has no name, so there is no file next to it, and a file in it is not the one of its folder.
-        if path.file_name().is_some() {
-            files = self.files_with_suffixes(path);
-            // These two belong to their folder, and are no modules of their own.
-            files.retain(|File { path, .. }| {
-                self.folder_of_init(path).is_none() && !self.is_luau_configuration(path)
-            });
-            if is_folder {
-                if !files.is_empty() {
-                    return Found::Several;
-                }
-                files = self.files_with_suffixes(&path.join(INIT));
+        if path.file_name().is_none() {
+            return nothing_else;
+        }
+        let mut files = self.files_with_suffixes(path);
+        // These two belong to their folder, and are no modules of their own.
+        files.retain(|File { path, .. }| {
+            self.folder_of_init(path).is_none() && !self.is_luau_configuration(path)
+        });
+        if is_folder {
+            if !files.is_empty() {
+                return Found::Several;
             }
+            files = self.files_with_suffixes(&path.join(INIT));
         }
         if files.len() > 1 {
             return Found::Several;
         }
-        match files.pop() {
-            Some(file) => Found::File(file),
-            None if is_folder => Found::Folder,
-            None => Found::Nothing,
-        }
+        files.pop().map_or(nothing_else, Found::File)
     }
 
     /// The files that there are for this path without a suffix.
@@ -347,12 +344,32 @@ impl Navigator {
         self.configuration = self.files.read(&file.real_path).ok();
         status
     }
+
+    pub(super) fn configuration(&self) -> Option<&[u8]> {
+        self.configuration.as_deref()
+    }
+
+    /// For when the library has it.
+    pub(super) fn drop_configuration(&mut self) {
+        self.configuration = None;
+    }
 }
 
-/// For a path from [`Files::locate`] or [`Files::alias`], because it can end with a separator, and a suffix must
-/// not come behind that.
-fn normalize_host_path(path: &Path) -> PathBuf {
-    path.components().collect()
+/// A path from [`Files::locate`] or [`Files::alias`] in the only form that names can be added to and taken away
+/// from: without a separator at the end. `None` if it has a `..`, or a part that is no name by itself.
+fn from_host(path: &Path) -> Option<PathBuf> {
+    let can_stay = |part| match part {
+        Component::Normal(name) => is_name_alone(name),
+        Component::ParentDir => false,
+        Component::Prefix(_) | Component::RootDir | Component::CurDir => true,
+    };
+    let can_all_stay = path.components().all(can_stay);
+    can_all_stay.then(|| path.components().collect())
+}
+
+/// On Windows, `sub/C:pears` has a name that alone would lead to another drive.
+fn is_name_alone(name: &OsStr) -> bool {
+    Path::new(name).components().eq([Component::Normal(name)])
 }
 
 /// Unlike `Path::with_extension`, this keeps every dot that the path has.

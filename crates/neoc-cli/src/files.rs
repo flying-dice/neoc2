@@ -39,7 +39,8 @@ impl FilesAndLibrary {
             result = if self.are_one_folder(without_link, &real_folder) {
                 without_link.to_owned()
             } else {
-                self.ask(&real_folder, fs::canonicalize).ok()?
+                self.with_relative_fallback(&real_folder, fs::canonicalize)
+                    .ok()?
             };
         }
         Some(result)
@@ -50,7 +51,7 @@ impl FilesAndLibrary {
         use std::os::unix::fs::MetadataExt;
 
         let identity = |folder| {
-            let found = self.ask(folder, fs::metadata).ok()?;
+            let found = self.with_relative_fallback(folder, fs::metadata).ok()?;
             Some((found.dev(), found.ino()))
         };
         identity(one).is_some_and(|one| identity(other) == Some(one))
@@ -64,13 +65,17 @@ impl FilesAndLibrary {
     /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
     /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
     /// a folder.
-    fn ask<T>(&self, path: &Path, question: impl Fn(PathBuf) -> io::Result<T>) -> io::Result<T> {
-        question(path.to_owned()).or_else(|error| {
+    fn with_relative_fallback<T>(
+        &self,
+        path: &Path,
+        operation: impl Fn(PathBuf) -> io::Result<T>,
+    ) -> io::Result<T> {
+        operation(path.to_owned()).or_else(|error| {
             // The other way leads to nothing either.
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
-            question(self.relative_path(path))
+            operation(self.relative_path(path))
         })
     }
 
@@ -135,10 +140,10 @@ impl Files for FilesAndLibrary {
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
             let is_file = self
-                .ask(path, fs::metadata)
+                .with_relative_fallback(path, fs::metadata)
                 .is_ok_and(|found| found.is_file());
             // It does not say the full path if that is too long. The one asked for tells the file from others then.
-            let real_path = is_file.then(|| self.ask(path, fs::canonicalize))?;
+            let real_path = is_file.then(|| self.with_relative_fallback(path, fs::canonicalize))?;
             Some(real_path.unwrap_or_else(|_| path.to_owned()))
         }
     }
@@ -150,7 +155,7 @@ impl Files for FilesAndLibrary {
             let next = LIBRARY.get(index_after);
             next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
         } else {
-            self.ask(path, fs::metadata)
+            self.with_relative_fallback(path, fs::metadata)
                 .is_ok_and(|found| found.is_dir())
         }
     }
@@ -160,7 +165,7 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            self.ask(file, fs::read)
+            self.with_relative_fallback(file, fs::read)
         }
     }
 

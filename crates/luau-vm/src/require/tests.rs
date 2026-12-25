@@ -69,6 +69,8 @@ impl Files for Memory {
             "gone" => Some("/gone".into()),
             "cut" => Some("/home/shop/fruit\0/pears".into()),
             "stand" => Some("/stand/".into()),
+            "above" => Some("/home/../stand/pears".into()),
+            "drive" => Some(r"C:\shop\D:pears".into()),
             _ => None,
         }
     }
@@ -122,6 +124,29 @@ fn a_file_whose_path_has_a_zero_byte_is_an_error() {
     vm.add_require(files, &[]).unwrap();
     let source = b"assert(not pcall(require, '@cut'))";
     vm.run(c"@main.luau", source).unwrap();
+}
+
+/// Taking a name away from `/home/../stand` or `C:\shop\D:pears` does not lead to the folder around it.
+#[test]
+fn a_path_of_the_host_with_more_than_names_is_an_error() {
+    let mut files = vec![
+        ("/stand/pears.luau", "return 3"),
+        ("/home/../stand/pears.luau", "return 3"),
+    ];
+    // Elsewhere this is a name like any other.
+    if cfg!(windows) {
+        files.extend([
+            (r"C:\shop\D:pears.luau", "return 3"),
+            ("D:pears.luau", "return 3"),
+        ]);
+    }
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Memory::new(&files), &[]).unwrap();
+    let source = b"assert(not pcall(require, '@above') and not pcall(require, '@drive'))";
+    vm.run(c"@/main.luau", source).unwrap();
+    // The script itself is found nowhere.
+    let source = b"assert(not pcall(require, './stand/pears'))";
+    vm.run(c"@/home/../main.luau", source).unwrap();
 }
 
 /// `/stand/.lua` is a file in the folder, and not the folder with a suffix.
