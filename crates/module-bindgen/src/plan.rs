@@ -125,7 +125,7 @@ pub struct HeldType {
     /// Where Rust source finds it, such as `std::time::Duration`. For a type without a public name in the crate or
     /// elsewhere, where it is defined, so Rust source cannot always have it.
     pub path: String,
-    /// Systems can have different ones. Here, each has the systems where a function has the type.
+    /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
 }
 
@@ -134,16 +134,21 @@ pub struct HeldType {
 pub struct Definition {
     /// Such as `core`.
     pub crate_name: String,
-    /// If there are several crates with this name, such as two versions of one.
+    /// If the crate of the plan uses several with this name, such as two versions of one. It stands for none of the versions:
+    /// rustc does not know them, and an id for a single one would change with how that was built, though the type is the same.
     pub crate_id: Option<u64>,
     /// In that crate, such as `::time::Duration`.
     pub path: String,
 }
 
 impl HeldType {
-    /// No two types have the same. A type has the same one in the plans of all crates that have it on the same systems.
-    /// A plan does not know the definition for a system where no function of its crate has the type. So a type with several
-    /// definitions is another one in the file of a crate that has it on fewer systems.
+    /// No two types in a plan have the same. A type has the same one in the plans of all crates, with these limits, which only
+    /// the checker has, and not a script that runs:
+    ///
+    /// - A plan does not know the definition for a system where no function of its crate has the type. So a type with several
+    ///   definitions is another one in the file of a crate that has it on fewer systems.
+    /// - A plan only knows the versions of a crate that its own crate uses. If one uses two, their types are other ones than in
+    ///   the file of a crate that uses one. If two crates each use another one, their two types have the same.
     pub(crate) fn identity(&self) -> String {
         let all: Systems = self.definitions.values().flatten().cloned().collect();
         let definitions = self.definitions.iter();

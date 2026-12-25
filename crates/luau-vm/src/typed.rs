@@ -473,7 +473,7 @@ impl<T: Value> Value for Option<T> {
     }
 }
 
-/// The results of `A` and then those of `B`, so one of each has two results, and `((A, B), C)` three.
+/// The results of `A` and then those of `B`: `(f64, f64)` gives two, and `((f64, f64), f64)` three.
 impl<A: Value, B: Value> Value for (A, B) {
     type During<'call> = (A::During<'call>, B::During<'call>);
     const NEEDS_INTEGER_TYPES: bool = A::NEEDS_INTEGER_TYPES || B::NEEDS_INTEGER_TYPES;

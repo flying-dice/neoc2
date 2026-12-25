@@ -113,8 +113,8 @@ impl Vm {
     ///
     /// - nothing, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, a whole number, a `Vec` of
     ///   `String` or `Vec<u8>`, an `Object<T>`, or an `Item`
-    /// - an `Option` of any of these, which is `nil` for `None`
     /// - a pair of any of these, also of pairs, whose results follow each other: `((1.0, 2.0), 3.0)` gives three
+    /// - an `Option` of any of these: all results of what is inside, or one `nil` for `None`, also in place of a pair
     /// - a `Result` of any of these and an error that implements [`ErrorCode`](crate::ErrorCode)
     ///
     /// The script gets an error for an `Err`, and for a panic. When Rust itself runs out of memory, the process ends.

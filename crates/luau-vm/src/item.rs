@@ -179,7 +179,7 @@ impl Item {
 
 impl Argument for Item {
     type During<'call> = Self;
-    /// Nothing after it was lent.
+    /// `None` once it was lent.
     type Held<'state> = Option<Self>;
 
     fn fits(state: &State<'_>, argument: c_int) -> bool {

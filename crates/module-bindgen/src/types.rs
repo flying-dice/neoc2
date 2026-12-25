@@ -53,22 +53,32 @@ impl Plan {
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
-        let index = if !self.brings_methods_of(of) {
-            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
-            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
-            // another type.
-            ", __index: any".to_owned()
-        } else if functions.is_some() {
-            format!(", __index: {}", printer.table_name(of))
-        } else {
-            String::new()
-        };
+        let index = self.index_field(of, functions.is_some(), printer);
         // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
         );
+    }
+
+    /// What the checker takes for the methods of a value, behind another field.
+    fn index_field(
+        &self,
+        of: &HeldType,
+        has_functions: bool,
+        printer: &SignaturePrinter<'_>,
+    ) -> String {
+        if !self.brings_methods_of(of) {
+            // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
+            // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
+            // another type.
+            ", __index: any".to_owned()
+        } else if has_functions {
+            format!(", __index: {}", printer.table_name(of))
+        } else {
+            String::new()
+        }
     }
 
     /// The module of `std` also brings the methods of the types that it passes on from `core` and `alloc`.
@@ -129,7 +139,7 @@ impl<'a> SignaturePrinter<'a> {
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
     /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
-    fn signatures_for_all_systems(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
+    fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
         let kind = |parameter: &Parameter| match &parameter.of.luau {
             LuauType::U64 | LuauType::I64 => LuauType::Number,
             other => other.clone(),
@@ -285,7 +295,7 @@ impl Entry<'_> {
             *text += &format!("[\"{name}\"]");
         }
         *text += ": ";
-        let mut signatures = printer.signatures_for_all_systems(&signatures);
+        let mut signatures = printer.signatures_by_kinds(&signatures);
         // Luau takes no other type beside one without parentheses.
         if signatures.len() > 1 || self.is_table() {
             for signature in &mut signatures {
@@ -388,10 +398,10 @@ impl Entry<'_> {
 
 /// For Luau, whatever the errors are and how the parameters are called.
 fn has_same_types(one: &Binding, other: &Binding) -> bool {
-    luau_types(one).eq(luau_types(other))
+    types_in_luau(one).eq(types_in_luau(other))
 }
 
-fn luau_types(binding: &Binding) -> impl Iterator<Item = &LuauType> {
+fn types_in_luau(binding: &Binding) -> impl Iterator<Item = &LuauType> {
     binding.types().map(|of| &of.luau)
 }
 
