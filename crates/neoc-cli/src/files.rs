@@ -39,6 +39,10 @@ impl FilesAndLibrary {
         without_parents(path, |mut folder| {
             // The system has just followed these links to the script, so they end somewhere.
             while let Ok(target) = fs::read_link(self.on_disk(&folder)) {
+                // It does not say where if that path is too long.
+                if let Ok(real_folder) = fs::canonicalize(self.on_disk(&folder)) {
+                    return real_folder;
+                }
                 folder.pop();
                 folder = self.without_links_before_parents(&folder.join(target));
             }
