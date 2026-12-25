@@ -11,6 +11,7 @@ use luau_sys::*;
 use crate::{
     integer::add_types,
     limits::{Limiter, Limits},
+    permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{Returned, State, abort_on_panic, c_function, set_function, text_at},
     typed::Function,
@@ -238,17 +239,26 @@ impl Vm {
     /// [refuses](Module::refused) is an error with its reason. So a host can take a generated module, and decide on
     /// some functions itself.
     ///
+    /// The permissions are for the functions in `modules`, and stay the same for the life of the VM. Loading a Luau
+    /// file needs none. What the host gives with [`offer`](Self::offer) or [`register`](Self::register) is for every
+    /// script.
+    ///
     /// Each VM can try this once. If that fails, such as for too little memory, it stays without
     /// `require`. A second call returns an error, and changes nothing.
     pub fn add_require(
         &mut self,
         files: impl Files + 'static,
         modules: &'static [Module],
+        permissions: Permissions,
     ) -> Result<(), Error> {
         if !self.navigator.is_null() {
             return Err("`add_require` was called before, and works once for each VM".into());
         }
-        self.navigator = Box::into_raw(Box::new(Navigator::new(Box::new(files), modules)));
+        self.navigator = Box::into_raw(Box::new(Navigator::new(
+            Box::new(files),
+            modules,
+            permissions,
+        )));
         let navigator = self.navigator;
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
         unsafe {
