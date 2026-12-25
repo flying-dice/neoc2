@@ -74,7 +74,7 @@ pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
     Ok(contents)
 }
 
-/// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a`.
+/// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let file = handles::get(handle)?;
     (&*file).write_all(contents).map_err(Error::Writing)
@@ -230,11 +230,14 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
     let mut options = OpenOptions::new();
-    let mut target = options
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(target)?;
+    options.write(true).create(true).truncate(false);
+    // From the start, or others could open a new file before it has the permissions of the source.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(found.permissions().mode());
+    }
+    let mut target = options.open(target)?;
     if Handle::from_file(source.try_clone()?)? == Handle::from_file(target.try_clone()?)? {
         return Ok(());
     }

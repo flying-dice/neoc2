@@ -3,13 +3,13 @@
 //! Each thread has its own, as it has its own VM. So no script gets at the files of one on another thread, and they are
 //! closed when the thread ends.
 
-use std::{cell::RefCell, collections::BTreeMap, fs::File, sync::Arc};
+use std::{cell::RefCell, collections::BTreeMap, fs::File, rc::Rc};
 
 use crate::error::Error;
 
 #[derive(Default)]
 struct OpenFiles {
-    files: BTreeMap<usize, Arc<File>>,
+    files: BTreeMap<usize, Rc<File>>,
     /// No number is used twice, so a script that keeps the one of a closed file never gets another file.
     last_handle: usize,
 }
@@ -23,14 +23,14 @@ pub fn add_opened(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, E
     OPEN_FILES.with_borrow_mut(|open_files| {
         let handle = open_files.last_handle.checked_add(1);
         let handle = handle.ok_or(Error::NoHandleLeft)?;
-        open_files.files.insert(handle, Arc::new(open()?));
+        open_files.files.insert(handle, Rc::new(open()?));
         open_files.last_handle = handle;
         Ok(handle)
     })
 }
 
 /// It stays open while somebody uses it, also if a script closes it.
-pub fn get(handle: usize) -> Result<Arc<File>, Error> {
+pub fn get(handle: usize) -> Result<Rc<File>, Error> {
     let file = OPEN_FILES.with_borrow(|open_files| open_files.files.get(&handle).cloned());
     file.ok_or(Error::Closed)
 }
