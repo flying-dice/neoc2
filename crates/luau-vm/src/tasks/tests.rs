@@ -234,6 +234,10 @@ fn a_script_that_fails_leaves_nothing() {
             "task.wait() error(setmetatable({}, { __tostring = function() error('bad') end }))",
             "main.luau:7: bad",
         ),
+        (
+            "error(setmetatable({}, { __tostring = function() task.spawn(error, 'late') return 'own' end }))",
+            "own",
+        ),
     ] {
         let (notes, result) = run_in(&mut vm, &format!("{waiting}{end}"));
         assert_eq!((notes.as_str(), result.unwrap_err().as_str()), ("", error));
@@ -316,6 +320,8 @@ fn what_cannot_be_scheduled_is_an_error() {
         why(task.spawn, coroutine.running())
         why(task.delay, 0, waits)
         why(task.spawn)
+        why(task.delay, 1)
+        why(task.delay, 1, 'soon')
         why(task.resume, print)
         why(task.delay, 'soon', print)
         why(task.deferSelf, 1)
@@ -328,6 +334,8 @@ fn what_cannot_be_scheduled_is_an_error() {
         "cannot resume a coroutine that is not suspended",
         "this coroutine is already waiting or deferred",
         "missing argument #1 to 'spawn' (function or thread expected)",
+        "missing argument #2 to 'delay' (function or thread expected)",
+        "invalid argument #2 to 'delay' (function or thread expected, got string)",
         "invalid argument #1 to 'resume' (thread expected, got function)",
         "invalid argument #1 to 'delay' (number expected, got string)",
         "task.deferSelf does not take any arguments",

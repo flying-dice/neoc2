@@ -266,8 +266,8 @@ impl Vm {
     /// The first error that nothing in the script catches ends all of it, also one in a task that the script has started. What
     /// still waits then never goes on, and what it left for its end does not run.
     ///
-    /// Inside `async` code, a script gets an error when nothing can go on until some time has passed or an `async` function has
-    /// finished, because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
+    /// Inside `async` code, a script fails as soon as it calls an `async` function, or when all that is left of it waits for a time,
+    /// because tokio cannot wait inside itself. Such a program calls this on a thread of its own, or with
     /// `tokio::task::spawn_blocking` if its runtime gives threads enough stack.
     ///
     /// Luau shows a `name` that starts with `=` or `@` as it is, without that sign.
@@ -331,12 +331,11 @@ impl Offer {
     where
         F: for<'call> Function<'call, Arguments, R> + 'static,
     {
-        Self {
+        Self::with(
             name,
-            function: c_function(move |state: State<'_>| function.call(state)),
-            needs_integer_types: <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
-            this_thread: PhantomData,
-        }
+            c_function(move |state: State<'_>| function.call(state)),
+            <F as Function<'static, Arguments, R>>::NEEDS_INTEGER_TYPES,
+        )
     }
 
     /// Takes the functions that [`Vm::offer_async`] takes.
@@ -344,20 +343,23 @@ impl Offer {
     where
         F: AsyncFunction<Arguments, R> + 'static,
     {
-        Self {
+        Self::with(
             name,
-            function: async_c_function(move |state: &State<'_>| function.start(state)),
-            needs_integer_types: F::NEEDS_INTEGER_TYPES,
-            this_thread: PhantomData,
-        }
+            async_c_function(move |state: &State<'_>| function.start(state)),
+            F::NEEDS_INTEGER_TYPES,
+        )
     }
 
     /// For a function that any script may call, and that returns no integer.
     pub(crate) fn native(name: &'static CStr, function: NativeFunction) -> Self {
+        Self::with(name, function, false)
+    }
+
+    fn with(name: &'static CStr, function: NativeFunction, needs_integer_types: bool) -> Self {
         Self {
             name,
             function,
-            needs_integer_types: false,
+            needs_integer_types,
             this_thread: PhantomData,
         }
     }

@@ -36,7 +36,8 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - When a script fails, the coroutine that failed still runs what it left for its end, until that waits. All others just stop, and what they left for their end does not run.
   Go, Deno, Bun and Node.js do the same. We first closed the others one by one, but what they run then can start, resume and wait for more, without an end.
 - `coroutine.resume` leaves a coroutine the turn it had from `defer` or `delay`, until it ends or waits itself. `task.spawn` and `task.resume` take that turn.
-- A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script gets an error when nothing in it can go on at once.
+- A host that is async itself runs scripts on another thread, such as with `spawn_blocking`. Otherwise a script fails as soon as it calls an `async` function, or when all
+  that is left of it waits for a time.
 - Calls that do not wait cost what they did. The program grows by about 170 KB, and a run of a script by 13,000 instructions, 0.5% of the smallest one.
 - Open: a timer that does not keep the script alive, and groups of tasks that end together. Nothing here stands in their way.
 - Using all cores takes a VM for each, which is a decision of its own.
