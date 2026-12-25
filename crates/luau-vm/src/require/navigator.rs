@@ -107,20 +107,20 @@ impl Navigator {
     /// suffix of Luau is found, because a script can ask for any path, and must not learn which others are there.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.start_at(name, |navigator, file| {
-            if navigator.module_path(file).is_none() {
-                return Found::Nothing;
-            }
             let file = navigator.file_at(file.to_owned());
             file.map_or(Found::Nothing, Found::File)
         })
     }
 
+    /// `find` gets the file only if it has a suffix of Luau.
     fn start_at(&mut self, name: &Path, find: fn(&Self, &Path) -> Found) -> NavigateResult {
         let Some(file) = self.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
-        let found = find(self, &file);
-        let module = self.module_path(&file).unwrap_or(file);
+        let (module, found) = match self.module_path(&file) {
+            Some(module) => (module, find(self, &file)),
+            None => (file, Found::Nothing),
+        };
         self.arrive(module, Place::Files, found);
         self.followed_aliases = 0;
         NAVIGATE_SUCCESS

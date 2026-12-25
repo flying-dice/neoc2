@@ -14,7 +14,7 @@ use super::{
     resolve::resolve_module,
     with_navigator,
 };
-use crate::state::{abort_on_panic, raise};
+use crate::state::raise;
 
 /// Where the VM keeps the pointer to the navigator, for [`MODULE_FILES`]. Scripts cannot get at it.
 const NAVIGATOR: &CStr = c"luau-vm.navigator";
@@ -53,7 +53,7 @@ unsafe extern "C-unwind" fn resolve_file(l: *mut lua_State) -> c_int {
     // SAFETY: called as `resolve_module`, which has checked that there is a navigator, and has just used it.
     unsafe {
         resolve_module(l);
-        if with_navigator(navigator(l), |navigator| navigator.is_at_rust_module()) {
+        if with_navigator(kept_navigator(l), |navigator| navigator.is_at_rust_module()) {
             lua_pushnil(l);
         }
     }
@@ -76,7 +76,8 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
         let mut place = 0;
         for (path, is_luau) in files {
             // One at a time, as only what the VM has counts for its memory limit.
-            let Some(contents) = with_navigator(navigator(l), |navigator| navigator.read(&path))
+            let Some(contents) =
+                with_navigator(kept_navigator(l), |navigator| navigator.read(&path))
             else {
                 continue;
             };
@@ -93,8 +94,7 @@ unsafe extern "C-unwind" fn read_configurations(l: *mut lua_State) -> c_int {
 /// `l` is the VM of a configuration in Luau, right before it runs. Returns the most milliseconds that it can run.
 unsafe extern "C-unwind" fn prepare_configuration(l: *mut lua_State) -> c_int {
     // SAFETY: as above. The script that has asked for a type runs in a protected call.
-    abort_on_panic(|| unsafe { configuration::limit_and_prepare(l) });
-    configuration::TIMEOUT
+    unsafe { configuration::limit_and_prepare(l) }
 }
 
 /// Asks the navigator about the path that is the first argument.
@@ -108,13 +108,15 @@ unsafe fn ask_about_path<R>(
     // SAFETY: as above.
     unsafe {
         let path = CStr::from_ptr(luaL_checklstring(l, 1, ptr::null_mut()));
-        with_navigator(navigator(l), |navigator| ask(navigator, &path_of(path)?))
+        with_navigator(kept_navigator(l), |navigator| {
+            ask(navigator, &path_of(path)?)
+        })
     }
 }
 
 /// # Safety
 /// `l` must be running a call. The navigator lives as long as the VM, and nothing may call Luau while it is in use.
-unsafe fn navigator(l: *mut lua_State) -> *mut c_void {
+unsafe fn kept_navigator(l: *mut lua_State) -> *mut c_void {
     // SAFETY: as above, so there is room for one value.
     unsafe {
         lua_getfield(l, LUA_REGISTRYINDEX, NAVIGATOR.as_ptr());

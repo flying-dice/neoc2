@@ -20,7 +20,7 @@
 
 #include "lute/type.h"
 
-#include "memory_aside.h"
+#include "native_memory.h"
 
 // As in `lib.rs`, which says what each of them does.
 struct lute_ModuleFiles
@@ -41,23 +41,13 @@ struct Files
 {
     lua_State* L;
     lute_ModuleFiles functions;
-    // The place on the stack of a table that keeps the memory for all sources.
-    int memoryAside;
 
     std::optional<std::string> readFile(const std::string& name) const
     {
         lua_pushcfunction(L, functions.read, "read");
         lua_pushlstring(L, name.data(), name.size());
         lua_call(L, 1, 1);
-        std::optional<std::string> text = popText();
-        if (text)
-        {
-            // Nothing that we have found needs more: a list of 100,000 small tables takes 170, with those that the script gets.
-            constexpr size_t kTypesPerByte = 256;
-            setMemoryAside(L, text->size(), kTypesPerByte);
-            lua_rawseti(L, memoryAside, lua_objlen(L, memoryAside) + 1);
-        }
-        return text;
+        return popText();
     }
 
     std::optional<std::string> resolveModule(const std::string& required, const std::string& script) const
@@ -197,10 +187,7 @@ private:
     mutable std::unordered_map<std::string, Luau::Config> configurations;
 };
 
-} // namespace
-
-// For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
-extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
+static int typeOfModule(lua_State* L, lute_ModuleFiles functions)
 {
     size_t size = 0;
     const char* text = luaL_checklstring(L, 1, &size);
@@ -209,8 +196,7 @@ extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
     if (path.find('\0') != std::string::npos)
         luaL_argerror(L, 1, "a path cannot have a zero byte");
 
-    lua_createtable(L, 0, 0);
-    Files files{L, functions, lua_gettop(L)};
+    Files files{L, functions};
     ModuleFinder moduleFinder(files);
     ConfigurationFiles configurationFiles(files);
     Luau::FrontendOptions options;
@@ -238,4 +224,18 @@ extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
     else
         lua_pushnil(L);
     return 1;
+}
+
+} // namespace
+
+// For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
+extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles functions)
+{
+    return withNativeMemory(
+        L,
+        [functions](lua_State* L)
+        {
+            return typeOfModule(L, functions);
+        }
+    );
 }

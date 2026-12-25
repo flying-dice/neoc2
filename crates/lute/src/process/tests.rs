@@ -103,7 +103,7 @@ fn a_command_that_no_system_takes_is_not_copied() {
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
     let refused = run(
         b"no such program",
-        vec![b""; 1 << 20],
+        vec![b""; MAX_SIZE_OF_COMMAND / size_of::<usize>()],
         None,
         vec![],
         "default",
