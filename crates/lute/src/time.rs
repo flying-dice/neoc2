@@ -113,10 +113,10 @@ fn divided(nanoseconds: u128, divisor: u128, halvings: u32) -> Option<u128> {
 
 /// The seconds and the nanoseconds on top of them. If there is no exact result, it is below 0, infinite or no number, or
 /// longer than any duration, or it is 0 because the divisor is so large. For all of these, `seconds` alone tell enough.
-/// If the result is finite, but too large for an `f64`, this gives the largest instead.
-fn in_parts(nanoseconds: Option<u128>, seconds: f64, is_finite: bool) -> (f64, f64) {
+/// `clamp_overflow` is for a finite result, which only has no room in an `f64`: this gives the largest instead.
+fn in_parts(nanoseconds: Option<u128>, seconds: f64, clamp_overflow: bool) -> (f64, f64) {
     let Some(nanoseconds) = nanoseconds else {
-        let seconds = if is_finite {
+        let seconds = if clamp_overflow {
             seconds.clamp(f64::MIN, f64::MAX)
         } else {
             seconds

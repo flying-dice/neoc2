@@ -41,6 +41,7 @@ impl Ord for Name {
                 (Some(unit), Some(other)) => (unit, other),
                 (unit, other) => return unit.is_some().cmp(&other.is_some()),
             };
+            // Most names differ in ASCII, where every version of Windows says the same. The system takes far longer to ask.
             let [upper, other_upper] = [unit, other].map(|unit| match u8::try_from(unit) {
                 Ok(byte) => byte.to_ascii_uppercase().into(),
                 Err(_) => unit,
@@ -51,10 +52,14 @@ impl Ord for Name {
             if upper < 128 && other_upper < 128 {
                 return upper.cmp(&other_upper);
             }
-            return compare_as_system(
-                iter::once(unit).chain(units).collect(),
-                iter::once(other).chain(others).collect(),
+            // In parts, so that a long name is not copied for a difference at its start.
+            let order = compare_as_system(
+                iter::once(unit).chain(units.by_ref().take(255)).collect(),
+                iter::once(other).chain(others.by_ref().take(255)).collect(),
             );
+            if order.is_ne() {
+                return order;
+            }
         }
     }
 }
