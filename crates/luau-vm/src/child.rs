@@ -51,7 +51,7 @@ use crate::{
         text_argument, text_of_error,
     },
     tags::userdata::CALL,
-    tasks::{drop_turns, spawn, wait_for_call, with_tasks},
+    tasks::{Report, drop_turns, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
     vm::{Error, Offer, Vm},
 };
@@ -301,17 +301,23 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
             ready: Cell::new(Some(ready.clone())),
             not_started: Cell::new(None),
         };
-        // After `create` nobody hears it, but then it was reported.
-        let refuse = |error: Error| drop(ready.send(Err(error.into())));
+        // After `create` nobody hears it, but then it is reported.
+        let refuse = |error: &Error| drop(ready.send(Err(error.clone().into())));
         match new_vm() {
             Ok(mut vm) => {
-                vm.run_as_child(&script, &path, parent)
-                    .unwrap_or_else(refuse);
-                vm.close()
+                let result = vm.run_as_child(&script, &path, parent);
+                let failure = result.err().map(|error| {
+                    refuse(&error);
+                    (vm.reporter(), error)
+                });
+                Ended {
+                    failure,
+                    vms: vm.close(),
+                }
             }
             Err(error) => {
-                refuse(error);
-                EndingVms::default()
+                refuse(&error);
+                Ended::default()
             }
         }
     };
@@ -322,13 +328,21 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     names.unwrap_or_else(|_| Err("the other VM has ended".into()))
 }
 
+/// What a VM from `create` leaves.
+#[derive(Default)]
+struct Ended {
+    /// The error that has ended it, and what tells of it.
+    failure: Option<(Report, Error)>,
+    vms: EndingVms,
+}
+
 /// Runs this on a thread with the stack that a VM needs. The result is the handle of another thread, which joins that one.
 ///
 /// Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. The other thread has none, and is only
-/// finished when all of the first is gone. It also waits for the VMs that `run_vm` returns, and only then, because one of them can be waiting for something that
-/// the first still has. `on_failure` runs on it if the first cannot start.
+/// finished when all of the first is gone. Only then does it report the error, because who reads that can be waiting for something that the first still has, such as the end of a file. So can
+/// the VMs that `run_vm` returns, for which it waits last. `on_failure` runs on it if the first cannot start.
 fn spawn_until_gone(
-    run_vm: impl FnOnce() -> EndingVms + Send + 'static,
+    run_vm: impl FnOnce() -> Ended + Send + 'static,
     on_failure: impl FnOnce(io::Error) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     /// Enough to start a thread and wait for it.
@@ -340,8 +354,14 @@ fn spawn_until_gone(
             Ok(thread) => {
                 // The caller of `create` waits until nobody can report anything any more.
                 drop(on_failure);
-                // Dropping the VMs that it returns waits for them.
-                join(thread);
+                // Rust has shown the panic, if there was one.
+                if let Ok(Ended { failure, vms }) = thread.join() {
+                    if let Some((report, error)) = failure {
+                        abort_on_panic(|| report(&error));
+                    }
+                    // Waits for them.
+                    drop(vms);
+                }
             }
             Err(error) => on_failure(error),
         }
@@ -494,7 +514,7 @@ unsafe extern "C-unwind" fn give_up(l: *mut lua_State) -> c_int {
     })
 }
 
-/// Tells `create` the names of the functions, or why there are none, unless it knows already. If there are none, what the module has started does not go on, as in Lute.
+/// Tells `create` the names of the functions, or why there are none, unless it knows already. If the module could not be loaded, what it has started does not go on, as in Lute.
 ///
 /// # Safety
 /// `l` must be running a call in a VM with a [`Parent`].

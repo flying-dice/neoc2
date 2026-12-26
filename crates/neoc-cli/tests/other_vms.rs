@@ -106,19 +106,53 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     }
 }
 
-/// As in Lute, those calls still run, so their arguments are kept. All of them would need 5 GB, so some calls fail.
+/// As in Lute, those calls still run, so their arguments are kept. All of them would need 5 GB, so some calls fail. The tables are small enough to fail at any step.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
-    let dir = TempDir::new().unwrap();
-    let busy = "return { work = function() while true do end end, take = function() end }";
-    fs::write(dir.path().join("busy.luau"), busy).unwrap();
-    let main = "local task = require('@lute/task')
-        local busy = require('@lute/vm').create('./busy')
-        task.spawn(busy.work)
+    let other = "return { work = function() while true do end end, take = function() end }";
+    let main = "task.spawn(other.work)
         local bytes = buffer.create(64 * 1024 * 1024)
-        for _ = 1, 80 do coroutine.close(task.spawn(busy.take, bytes)) end
-        require('@lute/process').exit(3)";
+        for _ = 1, 80 do coroutine.close(task.spawn(other.take, bytes)) end
+        local tables = {}
+        for place = 1, 50000 do tables[place] = { place } end
+        for _ = 1, 20 do coroutine.close(task.spawn(other.take, tables)) end";
+    let errors = errors_without_memory(other, main);
+    assert!(
+        errors.contains("Failed to copy arguments between VMs"),
+        "{errors}"
+    );
+}
+
+/// The caller takes none of them before there is no memory for the next.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
+    let other = "local count = 0
+        return {
+            fail = function()
+                count += 1
+                if count == 80 then require('@lute/fs').open('done', 'w') end
+                error(string.rep('x', 64 * 1024 * 1024), 0)
+            end,
+        }";
+    let main = "for _ = 1, 80 do task.spawn(pcall, other.fail) end
+        while not require('@lute/fs').exists('done') do end";
+    let errors = errors_without_memory(other, main);
+    assert_eq!(errors, "");
+}
+
+/// Runs a script that has `task` and the functions of another module in `other`, with 3 GB of memory. It must reach its end.
+#[cfg(target_os = "linux")]
+fn errors_without_memory(other: &str, main: &str) -> String {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("other.luau"), other).unwrap();
+    let main = format!(
+        "local task = require('@lute/task')
+        local other = require('@lute/vm').create('./other')
+        {main}
+        require('@lute/process').exit(3)"
+    );
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let mut shell = Command::new("bash");
     shell.env_remove("NEOC_ALLOW");
@@ -129,11 +163,7 @@ fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
     ]);
     let output = shell.current_dir(dir.path()).output().unwrap();
     assert_eq!(output.status.code(), Some(3), "{output:?}");
-    let errors = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        errors.contains("Failed to copy arguments between VMs"),
-        "{errors}"
-    );
+    String::from_utf8(output.stderr).unwrap()
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.
@@ -174,16 +204,30 @@ fn a_file_handle_from_another_vm_is_no_other_file() {
 /// It is more than fits into the pipe of stderr, and who reads that waits first for the end of a file that the script has left open.
 #[cfg(target_os = "linux")]
 #[test]
-fn the_error_of_a_script_comes_after_the_end_of_its_files() {
+fn an_error_comes_after_the_end_of_the_files_of_its_vm() {
     let dir = TempDir::new().unwrap();
     let pipe = dir.path().join("pipe");
     let made = Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
-    for (before, status) in [("", 1), ("require('@lute/task').wait()", 0)] {
-        let main = format!(
-            "KEPT = require('@lute/fs').open('pipe', 'w') {before} error(string.rep('x', 200000), 0)"
-        );
-        fs::write(dir.path().join("main.luau"), main).unwrap();
+    let open = "KEPT = require('@lute/fs').open('pipe', 'w')";
+    let fail = "error(string.rep('x', 200000), 0)";
+    let child = format!(
+        "{open} require('@lute/task').delay(0.01, function() {fail} end) return {{ ok = type }}"
+    );
+    fs::write(dir.path().join("child.luau"), child).unwrap();
+    for (main, status) in [
+        (format!("{open} {fail}"), 1),
+        (format!("{open} require('@lute/task').wait() {fail}"), 0),
+        // What runs for its end closes the file.
+        (
+            format!(
+                "{open} coroutine.finally(coroutine.running(), function() require('@lute/fs').close(KEPT) end) {fail}"
+            ),
+            0,
+        ),
+        ("require('@lute/vm').create('./child')".to_owned(), 0),
+    ] {
+        fs::write(dir.path().join("main.luau"), &main).unwrap();
         // Without a deadline, a mistake would hold up all tests.
         let mut neoc = Command::new("timeout");
         neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
@@ -193,9 +237,9 @@ fn the_error_of_a_script_comes_after_the_end_of_its_files() {
             .args(["20", "cat"])
             .arg(&pipe)
             .output();
-        assert!(reader.unwrap().status.success());
+        assert!(reader.unwrap().status.success(), "{main}");
         let output = neoc.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(status));
-        assert!(output.stderr.len() > 200_000);
+        assert_eq!(output.status.code(), Some(status), "{main}");
+        assert!(output.stderr.len() > 200_000, "{main}");
     }
 }

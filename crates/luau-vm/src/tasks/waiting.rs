@@ -2,7 +2,7 @@
 
 use std::{
     ffi::c_int,
-    mem::{self, MaybeUninit},
+    mem,
     ptr::{self, NonNull},
     time::Instant,
 };
@@ -11,6 +11,7 @@ use luau_sys::*;
 
 use super::{check_not_stopped, with_tasks, within_limits};
 use crate::{
+    place::running_c_function,
     schedule::{Call, Coroutine, EndedWait, Finish, ResumeWith, Turn, WaitResult},
     state::finish_call,
     typed::drop_quietly,
@@ -64,7 +65,8 @@ unsafe fn reference_with_arguments(l: *mut lua_State) -> c_int {
     // SAFETY: as above.
     unsafe {
         let arguments = lua_gettop(l);
-        luaL_checkstack(l, 3, c"arguments".as_ptr());
+        // `lua_checkstack` would refuse it to a call with nearly as many arguments as a script can give.
+        lua_rawcheckstack(l, 3);
         lua_createtable(l, arguments + FIRST_UPVALUE_IN_TABLE, 0);
         lua_insert(l, 1);
         for place in (1..=arguments).rev() {
@@ -131,9 +133,11 @@ unsafe fn give_seconds(
     let seconds = start.elapsed().as_millis() as f64 / 1000.0;
     // SAFETY: as above. Making room can fail for lack of memory.
     unsafe {
-        protect(main, |_| {
-            lua_rawcheckstack(coroutine, 1);
-            lua_pushnumber(coroutine, seconds);
+        within_limits(main, coroutine, || {
+            protect(main, |l| {
+                make_room_on_other(l, coroutine, 1);
+                lua_pushnumber(coroutine, seconds);
+            })
         })?;
     }
     Ok(ResumeWith::Values(1))
@@ -153,25 +157,26 @@ unsafe fn give_results(
     let mut given = ResumeWith::Values(0);
     // SAFETY: as above. In the protected call, only the table is on the stack at first.
     let result = unsafe {
-        protect(main, |l| {
+        let give = |l| {
             lua_rawgeti(l, LUA_REGISTRYINDEX, reference);
             lua_rawgeti(l, 1, COROUTINE_IN_TABLE);
             // From now on, nothing keeps the arguments of the call but this stack.
-            let table = mem::replace(&mut reference, lua_ref(l, -1));
-            lua_unref(l, table);
+            let arguments_reference = mem::replace(&mut reference, lua_ref(l, -1));
+            lua_unref(l, arguments_reference);
             lua_rawgeti(l, 1, FIRST_UPVALUE_IN_TABLE);
             lua_insert(l, -2);
             lua_pushcclosurek(l, Some(results_of_call), ptr::null(), 2, None);
             lua_pushlightuserdatatagged(l, (&raw mut finish).cast(), 0);
-            let status = within_limits(l, coroutine, || lua_pcall(l, 1, LUA_MULTRET, 0));
+            let status = lua_pcall(l, 1, LUA_MULTRET, 0);
             let count = lua_gettop(l) - 1;
-            lua_rawcheckstack(coroutine, count);
+            make_room_on_other(l, coroutine, count);
             lua_xmove(l, coroutine, count);
             given = match status {
                 LUA_OK => ResumeWith::Values(count),
                 _ => ResumeWith::Error,
             };
-        })
+        };
+        within_limits(main, coroutine, || protect(main, give))
     };
     drop_quietly(finish);
     // SAFETY: as above.
@@ -197,13 +202,9 @@ unsafe extern "C-unwind" fn results_of_call(l: *mut lua_State) -> c_int {
 /// # Safety
 /// `l` must be running a call, with room for one value.
 pub(crate) unsafe fn coroutine_of_results(l: *mut lua_State) -> Option<Coroutine> {
-    let mut function = MaybeUninit::<lua_Debug>::uninit();
-    // SAFETY: as above. `f` only pushes the function.
+    // SAFETY: as above.
     unsafe {
-        lua_getinfo(l, 0, c"f".as_ptr(), function.as_mut_ptr());
-        let function = lua_tocfunction(l, -1);
-        lua_settop(l, -2);
-        let is_it = function
+        let is_it = running_c_function(l)
             .is_some_and(|function| ptr::fn_addr_eq(function, results_of_call as lua_CFunction));
         is_it.then(|| lua_tothread(l, WAITING_COROUTINE))
     }

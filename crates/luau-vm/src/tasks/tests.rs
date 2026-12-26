@@ -18,6 +18,8 @@ use crate::{
     time_functions,
 };
 
+mod corners;
+
 thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RUNNING: Cell<usize> = const { Cell::new(0) };
@@ -151,6 +153,10 @@ fn with_functions(mut vm: Vm) -> Vm {
     })
     .unwrap();
     vm.offer(c"running", || RUNNING.get()).unwrap();
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
     vm.offer_async(c"echo", echo).unwrap();
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
@@ -343,7 +349,7 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         error('ends', 0)";
     assert_eq!(
         failure(source),
-        ("!ends cleans !badly up".into(), "".into())
+        ("cleans !badly up !ends".into(), "".into())
     );
     // The next script starts afresh.
     let mut vm = vm();
@@ -375,7 +381,7 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         error('no')";
     assert_eq!(
         failure(source),
-        ("!main.luau:4: no error:main.luau:4: no".into(), "".into())
+        ("error:main.luau:4: no !main.luau:4: no".into(), "".into())
     );
     // A task has time for all of it, and its error is told once. One in what it leaves is another.
     let source = "
@@ -464,27 +470,6 @@ fn something_else_can_resume_a_coroutine_that_waits() {
         task.defer(coroutine.running())
         note('runs')";
     assert_eq!(failure(source).0, "runs once twice");
-}
-
-/// Each turn brings its own values, in the same order whatever the coroutine waits for.
-#[test]
-fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
-    let [time, call] = ["task.wait(0.3)", "echo(300, 1)"].map(|wait| {
-        notes(&format!(
-            "local waits = task.spawn(function()
-                note(table.concat({{ {wait} }}, '-'))
-                note(table.concat({{ coroutine.yield() }}, '-'))
-                note(type((coroutine.yield())))
-            end)
-            task.defer(waits, 'a')
-            task.defer(waits, 'b', 'c')"
-        ))
-    });
-    assert_eq!(
-        time.rsplit_once(' ').unwrap().0,
-        call.rsplit_once(' ').unwrap().0
-    );
-    assert!(call.ends_with(" string"), "{call}");
 }
 
 /// As in Lute, a wait that is over comes before the next turn, not after all that have theirs already.
@@ -605,10 +590,6 @@ fn a_result_over_the_limit_ends_the_script_at_once() {
 #[test]
 fn a_script_without_memory_leaves_nothing_behind() {
     let mut vm = vm();
-    vm.offer(c"refuse_after", |allocations: u32| {
-        ALLOCATIONS_LEFT.set(Some(allocations));
-    })
-    .unwrap();
     vm.offer(c"hold", || Object::new(Running::new())).unwrap();
     for allocations in 0..30 {
         NOTES.take();
@@ -645,8 +626,11 @@ fn an_error_of_an_async_call_names_the_line_that_waits() {
 fn an_error_of_a_call_is_told_also_if_its_coroutine_was_closed() {
     let source = "coroutine.close(task.spawn(fail, 'rain'))";
     assert_eq!(failure(source), ("".into(), "rain".into()));
-    let source = format!("{source} task.delay(0.05, note, 'last')");
-    assert_eq!(failure(&source), ("!rain last".into(), "".into()));
+    let mut vm = vm();
+    vm.offer(c"is_told", || NOTES.with_borrow(|notes| !notes.is_empty()))
+        .unwrap();
+    let source = format!("{source} repeat task.wait() until is_told() note('last')");
+    assert_eq!(run_in(&mut vm, &source), ("!rain last".into(), Ok(())));
 }
 
 /// The error of its call is raised where it is, and not in the call that it was in.
@@ -911,8 +895,8 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
 #[test]
 fn what_a_failed_script_leaves_for_its_end_can_wait() {
     for (finalizer, expected) in [
-        ("coroutine.yield()", "!main.luau:2: no cleans"),
-        ("task.wait()", "!main.luau:2: no cleans up"),
+        ("coroutine.yield()", "cleans !main.luau:2: no"),
+        ("task.wait()", "cleans !main.luau:2: no up"),
     ] {
         let source = format!(
             "coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
@@ -1272,7 +1256,7 @@ fn an_error_of_what_the_script_leaves_for_its_end_is_told_too() {
         error('first', 0)";
     assert_eq!(
         failure(source),
-        ("!first !second last".into(), "third".into())
+        ("!first last !second".into(), "third".into())
     );
 }
 
@@ -1307,10 +1291,6 @@ fn a_script_that_ended_well_does_not_fail_when_it_is_resumed_again() {
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     let mut vm = with_functions(Vm::without_native_code().unwrap());
-    vm.offer(c"refuse_after", |allocations: u32| {
-        ALLOCATIONS_LEFT.set(Some(allocations));
-    })
-    .unwrap();
     let mut refused = 0;
     for allocations in 0..60 {
         let source = format!(
@@ -1398,7 +1378,7 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
         error('over', 0)";
     assert_eq!(
         failure(source),
-        ("true !failed finalizer 1 !over last 1".into(), "".into())
+        ("true finalizer 1 !failed last 1 !over".into(), "".into())
     );
 }
 

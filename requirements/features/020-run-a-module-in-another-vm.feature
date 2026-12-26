@@ -11,11 +11,12 @@ Feature: Run a module in another VM
   Anything else is an error, such as a function, or a table that contains itself. So is a copy of more than 1 GiB, where a value counts each time that it occurs.
 
   This follows Lute's main branch where that has corrected version 1.0.0: a call returns only its results, not its arguments too, and an error in a call is one for
-  its caller. A `nil` at the end of arguments or results is lost, as in both.
+  its caller. If the last argument or result is `nil`, some are lost, as in both: as many arrive as Luau says that a table of them has. So
+  `1, nil` arrives as `1`, and `1, nil, nil, 4, nil` too.
 
   Once nothing can call the other VM any more, it ends as a script does: when nothing that it has started is left to do. Nothing can call it when Luau has collected
   the functions, or when the script has ended. neoc waits for all of them before it exits, so a loop without an end in one keeps neoc running, as in Lute.
-  An error that nothing in it catches is told at once, and does not change the status of the script.
+  An error that nothing in it catches is told at once, or once its files are closed if it is the last thing that happens there, and does not change the status of the script.
 
   neoc sets no limit to how many VMs there are. A program that hosts the VM and limits its scripts cannot offer this to them.
 

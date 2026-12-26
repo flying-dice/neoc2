@@ -14,7 +14,7 @@ use luau_sys::*;
 /// # Safety
 /// `l` must be alive.
 pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
-    let mut found = String::new();
+    let mut found = Vec::new();
     let mut seen = Vec::new();
     let mut running = Some(l);
     while let Some(l) = running {
@@ -25,7 +25,7 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
             running = resumed_by(l, &seen);
         }
     }
-    found
+    String::from_utf8_lossy(&found).into_owned()
 }
 
 /// The lines that Lute shows with an error: the functions that the coroutine is in, or was in when it failed. Of a deep stack only the ends.
@@ -90,17 +90,17 @@ unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Opti
 ///
 /// # Safety
 /// `l` must be alive.
-pub(crate) unsafe fn line_of_caller(l: *mut lua_State) -> String {
+pub(crate) unsafe fn line_of_caller(l: *mut lua_State) -> Vec<u8> {
     // SAFETY: as above.
     match unsafe { function_at(l, 1) } {
         Some(Function::Luau { line }) => line,
-        _ => String::new(),
+        _ => Vec::new(),
     }
 }
 
 /// # Safety
 /// `l` must be alive.
-unsafe fn line_of(l: *mut lua_State) -> Option<String> {
+unsafe fn line_of(l: *mut lua_State) -> Option<Vec<u8>> {
     (0..)
         // SAFETY: as above.
         .map_while(|level| unsafe { function_at(l, level) })
@@ -129,9 +129,26 @@ unsafe fn resumed_by(l: *mut lua_State, seen: &[*mut lua_State]) -> Option<*mut 
     }
 }
 
+/// The function in C or Rust that `l` is in at the moment, if it is in one.
+///
+/// # Safety
+/// `l` must be alive, with room for one value.
+pub(crate) unsafe fn running_c_function(l: *mut lua_State) -> Option<lua_CFunction> {
+    let mut function = MaybeUninit::<lua_Debug>::uninit();
+    // SAFETY: as above. `f` only pushes the function, if there is one.
+    unsafe {
+        if lua_getinfo(l, 0, c"f".as_ptr(), function.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let function = lua_tocfunction(l, -1);
+        lua_settop(l, -2);
+        function
+    }
+}
+
 enum Function {
-    /// The line as `file:12: `.
-    Luau { line: String },
+    /// The line as `file:12: `. The name of a file can be any bytes.
+    Luau { line: Vec<u8> },
     /// Or Rust.
     C,
 }
@@ -153,8 +170,8 @@ unsafe fn function_at(l: *mut lua_State, level: c_int) -> Option<Function> {
         if function.currentline <= 0 {
             return Some(Function::C);
         }
-        let file = CStr::from_ptr(function.short_src).to_string_lossy();
-        let line = format!("{file}:{}: ", function.currentline);
+        let mut line = CStr::from_ptr(function.short_src).to_bytes().to_vec();
+        line.extend(format!(":{}: ", function.currentline).bytes());
         Some(Function::Luau { line })
     }
 }

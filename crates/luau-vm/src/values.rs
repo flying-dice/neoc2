@@ -75,7 +75,8 @@ impl Reader<'_> {
     /// The call must be running, with a value at this index.
     unsafe fn read(&mut self, index: c_int) -> Result<(), CannotCopy> {
         let l = self.l;
-        let mut steps = vec![Step::Read];
+        let mut steps = Vec::new();
+        try_push(&mut steps, Step::Read)?;
         // Where the tables around the value on top begin in the items.
         let mut open_tables = Vec::new();
         // SAFETY: as above. Before anything is pushed, there is room for it.
@@ -99,10 +100,11 @@ impl Reader<'_> {
                             None => {
                                 ensure_stack_space(l)?;
                                 self.charge_table()?;
+                                self.tables.try_reserve(1).map_err(|_| CannotCopy)?;
                                 self.tables.insert(address, FoundTable::Visiting);
-                                open_tables.push((address, self.items.len()));
+                                try_push(&mut open_tables, (address, self.items.len()))?;
                                 self.add(Item::Table)?;
-                                steps.push(Step::ReadFieldsFrom(0));
+                                try_push(&mut steps, Step::ReadFieldsFrom(0))?;
                             }
                         }
                     }
@@ -122,7 +124,9 @@ impl Reader<'_> {
                             }
                             lua_settop(l, -2);
                         } else {
-                            steps.extend([Step::ReadFieldsFrom(next), Step::Read, Step::Read]);
+                            for step in [Step::ReadFieldsFrom(next), Step::Read, Step::Read] {
+                                try_push(&mut steps, step)?;
+                            }
                         }
                     }
                 }
@@ -138,9 +142,7 @@ impl Reader<'_> {
 
     /// For one that is charged already.
     fn push(&mut self, item: Item) -> Result<(), CannotCopy> {
-        self.items.try_reserve(1).map_err(|_| CannotCopy)?;
-        self.items.push(item);
-        Ok(())
+        try_push(&mut self.items, item)
     }
 
     /// Adds what is at these places once more.
@@ -226,6 +228,23 @@ fn try_copy(bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
     Ok(copy)
 }
 
+fn try_push<T>(items: &mut Vec<T>, item: T) -> Result<(), CannotCopy> {
+    items.try_reserve(1).map_err(|_| CannotCopy)?;
+    items.push(item);
+    Ok(())
+}
+
+/// Lets go of the memory of the others, because a call can wait for long. `shrink_to_fit` would end the process if the system refuses it.
+fn keep_first(mut items: Vec<Item>, count: usize) -> Result<Vec<Item>, CannotCopy> {
+    if count == items.len() {
+        return Ok(items);
+    }
+    let mut kept = Vec::new();
+    kept.try_reserve_exact(count).map_err(|_| CannotCopy)?;
+    kept.extend(items.drain(..count));
+    Ok(kept)
+}
+
 impl Values {
     /// Copies what is on the stack from the index `first` on. All of it must be what can be copied, but only as much is kept as [`length_as_in_lute`] says. Leaves more there if it fails.
     /// Stops once `is_needed` says no.
@@ -258,9 +277,8 @@ impl Values {
                 wanted_items = reader.items.len();
             }
         }
-        reader.items.truncate(wanted_items);
         Ok(Self {
-            items: reader.items,
+            items: keep_first(reader.items, wanted_items)?,
             count,
         })
     }
@@ -295,7 +313,7 @@ impl Values {
                     }
                     Item::Table => {
                         lua_createtable(l, 0, 0);
-                        open_tables.push(false);
+                        try_push(&mut open_tables, false)?;
                         continue;
                     }
                     Item::EndOfTable => {
@@ -348,6 +366,15 @@ unsafe fn ensure_stack_space(l: *mut lua_State) -> Result<(), CannotCopy> {
 mod tests {
     use super::*;
     use crate::Vm;
+
+    #[test]
+    fn what_is_not_kept_takes_no_memory() {
+        for count in [0, 2] {
+            let items = vec![Item::Nil; 1000];
+            let kept = keep_first(items, count).ok().unwrap();
+            assert_eq!((kept.len(), kept.capacity()), (count, count));
+        }
+    }
 
     /// All ways to have up to nine values, against what Luau says of a table that is made as Lute makes it.
     #[test]

@@ -81,7 +81,7 @@ fn main() -> ExitCode {
     })
 }
 
-/// If nobody can read it, the status still says that there was one. `eprintln!` would panic.
+/// Goes on if nobody can read it, because the status says too how it went. `eprintln!` would panic.
 fn show_error(error: &dyn Display) {
     let _ = writeln!(io::stderr(), "{error}");
 }

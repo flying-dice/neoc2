@@ -57,7 +57,12 @@ fn main() {
 
     println!("cargo::rerun-if-changed=src");
     build
-        .files(["src/check.cpp", "src/finalizers.cpp", "src/stdout.cpp"])
+        .files([
+            "src/check.cpp",
+            "src/finalizers.cpp",
+            "src/stacks.cpp",
+            "src/stdout.cpp",
+        ])
         .compile("luau");
 }
 

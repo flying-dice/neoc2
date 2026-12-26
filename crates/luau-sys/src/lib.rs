@@ -91,6 +91,11 @@ unsafe extern "C-unwind" {
     /// # Safety
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
+    /// From `stacks.cpp`: gives `other` room for as many more values, even if it has as many as a script may have. Raises an error on `l` if there is no memory for that.
+    ///
+    /// # Safety
+    /// `l` must be running a protected call. `other` must be alive, and of the same VM.
+    pub fn make_room_on_other(l: *mut lua_State, other: *mut lua_State, size: c_int);
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;

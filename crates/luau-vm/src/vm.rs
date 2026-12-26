@@ -20,7 +20,7 @@ use crate::{
         NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
     },
-    tasks::{self, Tasks},
+    tasks::{self, Report, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
 };
 
@@ -333,16 +333,16 @@ impl Vm {
     }
 
     /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. Without this, they go to stderr. A
-    /// panic in `report` ends the process.
+    /// panic in `report` ends the process. The error that ends a VM from [`vm_functions`](crate::vm_functions) comes on another thread, once all that this VM had is released.
     ///
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
     /// vm.report_failed_tasks(|error| println!("a task failed: {error}"));
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
-    pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {
+    pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + Send + Sync + 'static) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
-        unsafe { (*self.tasks).report = Rc::new(report) };
+        unsafe { (*self.tasks).report = Arc::new(report) };
     }
 
     /// Adds the lines of the stack to the text of each error that nothing in a script catches, as Lute does.
@@ -375,7 +375,11 @@ impl Vm {
     /// Give the thread [`Self::STACK_SIZE`] of stack.
     ///
     /// Returns an error if the thread is panicking.
+    ///
+    /// [`is_last_error_ignored`](Self::is_last_error_ignored) tells whether Lute would exit as if there was no error.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+        // SAFETY: the VM is open, and `&mut self` means it is idle.
+        unsafe { (*self.tasks).is_last_error_ignored = false };
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
@@ -419,7 +423,7 @@ impl Vm {
     }
 
     /// Runs what [`vm_functions`](crate::vm_functions) starts, until nothing can call it and nothing is left to do.
-    /// An error that is the result has been reported too when this returns.
+    /// An error that is the result still has to be [reported](Self::reporter), after this VM is gone.
     pub(crate) fn run_as_child(
         &mut self,
         script: &CStr,
@@ -430,13 +434,14 @@ impl Vm {
         unsafe {
             (*self.tasks).parent = Some(Rc::new(parent));
             protect(self.main, |l| child::prepare(l))?;
-            let result =
-                self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
-            if let Err(error) = &result {
-                abort_on_panic(|| ((*self.tasks).report)(error));
-            }
-            result
+            self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path))
         }
+    }
+
+    /// What tells of an error, for when this VM is gone.
+    pub(crate) fn reporter(&self) -> Report {
+        // SAFETY: the VM is open and idle, so nothing else uses this.
+        unsafe { (*self.tasks).report.clone() }
     }
 
     /// Whether the error that [`run`](Self::run) has just returned changes nothing about how the script counts, which has not failed then. As in Lute, that is so if it comes right after a wait for a time.
@@ -470,8 +475,6 @@ impl Vm {
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
-        // SAFETY: nothing runs yet.
-        unsafe { (*self.tasks).is_last_error_ignored = false };
         // SAFETY: as above. `reference` keeps the script alive, which is new, until that ends. `protect` gets an idle state each time.
         unsafe {
             protect(self.main, |main| {
