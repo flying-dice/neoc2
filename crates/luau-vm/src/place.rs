@@ -3,7 +3,6 @@
 use std::{
     ffi::{CStr, c_int},
     mem::MaybeUninit,
-    ops::Range,
 };
 
 use luau_sys::*;
@@ -35,22 +34,24 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
 /// `l` must be alive.
 pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
     const AT_EACH_END: c_int = 10;
+    /// As in Luau. A name can be of any length.
+    const MOST_BYTES: usize = 4095;
 
     // SAFETY: as above.
     let depth = unsafe { lua_stackdepth(l) };
-    let lines = |levels: Range<c_int>| -> String {
-        // SAFETY: as above.
-        levels
-            .filter_map(|level| unsafe { stack_line(l, level) })
-            .collect()
-    };
     let skipped = depth - 2 * AT_EACH_END;
-    let text = if skipped > 0 {
-        let (first, last) = (lines(0..AT_EACH_END), lines(depth - AT_EACH_END..depth));
-        format!("{first}... (+{skipped} frames)\n{last}")
-    } else {
-        lines(0..depth)
-    };
+    let mut text = String::new();
+    let mut level = 0;
+    while level < depth && text.len() < MOST_BYTES {
+        if skipped > 0 && level == AT_EACH_END {
+            text += &format!("... (+{skipped} frames)\n");
+            level += skipped;
+        }
+        // SAFETY: as above.
+        text += &unsafe { stack_line(l, level) }.unwrap_or_default();
+        level += 1;
+    }
+    text.truncate(text.floor_char_boundary(MOST_BYTES));
     format!("\nstacktrace:\n{text}")
 }
 

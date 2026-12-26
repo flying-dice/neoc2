@@ -627,7 +627,12 @@ unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_i
             results.map_err(|_| CannotCopy::TEXT.into())
         } else {
             // Lute's words.
-            let text = text_of_error(l, lua_gettop(l));
+            // What failed can have left so much below it that there is no room for its text.
+            if lua_gettop(l) > FUNCTION {
+                lua_replace(l, FUNCTION);
+                lua_settop(l, FUNCTION);
+            }
+            let text = text_of_error(l, FUNCTION);
             Err(text.unwrap_or_else(|| "cross-VM call failed".into()))
         });
         0

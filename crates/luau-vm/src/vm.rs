@@ -20,7 +20,7 @@ use crate::{
         NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
     },
-    tasks::{self, TASK_FAILED, Tasks},
+    tasks::{self, Tasks, was_reported},
     typed::{Arguments, AsyncFunction, Function, call},
 };
 
@@ -356,7 +356,8 @@ impl Vm {
         unsafe { (*self.tasks).shows_stack = true };
     }
 
-    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
+    /// Runs a script with globals and modules of its own, until neither it nor any of its tasks has something left to do.
+    /// The VMs that it has created can go on after that: [`close`](Self::close) tells how to wait for them.
     ///
     /// An error that nothing catches ends its coroutine, and all others go on. If that was the main one and nothing is left to do then, its error is the result. Any other goes to
     /// what [`report_failed_tasks`](Self::report_failed_tasks) got, and the result is [`TASK_FAILED`](crate::TASK_FAILED).
@@ -429,7 +430,7 @@ impl Vm {
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
             if let Err(error) = &result
-                && error != TASK_FAILED
+                && !was_reported(error)
             {
                 abort_on_panic(|| ((*self.tasks).report)(error));
             }

@@ -10,9 +10,8 @@ use std::{
 
 use tokio::time::sleep;
 
-use crate::TASK_FAILED;
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm,
+    Coded, Error, Everything, Files, Module, TASK_FAILED, Vm,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
@@ -271,6 +270,24 @@ fn a_script_that_fails_goes_on_with_its_tasks() {
     }
 }
 
+/// Its tasks can go on for long.
+#[test]
+fn nothing_keeps_what_a_failed_script_had() {
+    let mut vm = vm();
+    vm.register(c"collect", |state| {
+        state.collect();
+        state.return_nothing()
+    })
+    .unwrap();
+    let source = "
+        local weak = setmetatable({}, { __mode = 'v' })
+        task.defer(function() collect() note(if weak[1] then 'kept' else 'gone') end)
+        local held = {}
+        weak[1] = held
+        error('own', 0)";
+    assert_eq!(run_in(&mut vm, source).0, "!own gone");
+}
+
 #[test]
 fn an_error_ends_its_task_and_the_others_go_on() {
     let source = "
@@ -319,7 +336,10 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         local function clean() task.spawn(note, 'cleans') task.spawn(error, 'badly', 0) note('up') end
         coroutine.finally(coroutine.running(), clean)
         error('ends', 0)";
-    assert_eq!(failure(source), ("cleans !badly up".into(), "ends".into()));
+    assert_eq!(
+        failure(source),
+        ("!ends cleans !badly up".into(), TASK_FAILED.into())
+    );
     // The next script starts afresh.
     let mut vm = vm();
     assert!(run_in(&mut vm, "task.spawn(error, 'lost')").1.is_err());
@@ -350,7 +370,10 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         error('no')";
     assert_eq!(
         failure(source),
-        ("error:main.luau:4: no".into(), "main.luau:4: no".into())
+        (
+            "!main.luau:4: no error:main.luau:4: no".into(),
+            TASK_FAILED.into()
+        )
     );
     // A task has time for all of it, and its error is told once. One in what it leaves is another.
     let source = "
@@ -523,7 +546,8 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
         for _, ended in { returned, closed, failed } do
             assert(task.defer(ended, 1, 2) == ended)
         end
-        task.delay(0.05, task.spawn(function() end))
+        task.delay(0.05, returned)
+        assert(not coroutine.resume(returned))
         note('open')";
     assert_eq!(
         failure(source).0,
@@ -602,14 +626,14 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
 #[test]
 fn what_a_failed_script_leaves_for_its_end_can_wait() {
     for (finalizer, expected) in [
-        ("coroutine.yield()", ("cleans", "main.luau:2: no")),
-        ("task.wait()", ("cleans !main.luau:2: no up", TASK_FAILED)),
+        ("coroutine.yield()", "!main.luau:2: no cleans"),
+        ("task.wait()", "!main.luau:2: no cleans up"),
     ] {
         let source = format!(
             "coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
             error('no')"
         );
-        assert_eq!(failure(&source), (expected.0.into(), expected.1.into()));
+        assert_eq!(failure(&source), (expected.into(), TASK_FAILED.into()));
     }
 }
 
@@ -648,7 +672,7 @@ fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
     let source = "
         coroutine.finally(coroutine.running(), function() coroutine.yield() end)
         error('lost')";
-    assert_eq!(failure(source).1, "main.luau:3: lost");
+    assert_eq!(failure(source).0, "!main.luau:3: lost");
     let source = "
         local cleans_up
         task.spawn(function()
@@ -901,7 +925,7 @@ fn a_limit_also_ends_what_shows_an_error() {
 
 /// As in Lute, and as for any other coroutine.
 #[test]
-fn an_error_of_the_script_is_one_for_the_task_that_resumed_it() {
+fn coroutine_resume_returns_the_error_of_the_script() {
     let source = "
         task.defer(function(script)
             note(tostring(select(2, coroutine.resume(script))))
@@ -970,7 +994,7 @@ fn an_error_of_what_the_script_leaves_for_its_end_is_told_too() {
         error('first', 0)";
     assert_eq!(
         failure(source),
-        ("!second last !third".into(), "first".into())
+        ("!first !second last !third".into(), TASK_FAILED.into())
     );
 }
 
@@ -1150,7 +1174,7 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
     assert_eq!(
         failure(source),
         (
-            "true shows 1 !shown finalizer 1 ends 1 last 1 !over".into(),
+            "true shows 1 !shown finalizer 1 ends 1 !over last 1".into(),
             TASK_FAILED.into()
         )
     );
@@ -1175,4 +1199,9 @@ fn an_error_can_show_the_stack() {
         line.repeat(9)
     );
     assert_eq!(result.unwrap_err(), long);
+    // As in Luau, however long a name is.
+    let name = "x".repeat(10_000);
+    let source = format!("local function {name}() error('no', 0) end {name}()");
+    let error = run_in(&mut vm, &source).1.unwrap_err();
+    assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
 }

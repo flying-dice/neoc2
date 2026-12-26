@@ -42,6 +42,6 @@ pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
-pub use tasks::{TASK_FAILED, task_functions};
+pub use tasks::{TASK_FAILED, task_functions, was_reported};
 pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};

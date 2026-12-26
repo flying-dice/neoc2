@@ -74,6 +74,11 @@ return {
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
     fail_later = function() task.delay(0.01, error) end,
     fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
+    fail_deeply = function()
+        local function fail(depth) if depth > 0 then fail(depth - 1) end error({}, 0) end
+        task.wait()
+        fail(9000)
+    end,
     call_what_is_below = function() return 42, pcall(debug.info(2, 'f'), 1) end,
     trace = function() return debug.traceback() end,
 }";
@@ -221,6 +226,8 @@ fn an_error_in_a_call_is_a_text_for_the_caller() {
         check('no\\0pears\\xff', 'no\\0pears\\xff')
         check(5, '5')
         check({}, 'cross-VM call failed')
+        check(nil, 'cross-VM call failed')
+        shop.fail = shop.fail_deeply
         check(nil, 'cross-VM call failed')",
     )
     .unwrap();
@@ -323,25 +330,6 @@ fn a_function_can_do_no_harm_with_what_calls_it() {
         assert(result == 42 and not is_ok and problem == 'a call expected', problem)",
     )
     .unwrap();
-}
-
-/// Its tasks can go on for long.
-#[test]
-fn nothing_keeps_what_a_failed_script_had() {
-    static IS_GONE: AtomicBool = AtomicBool::new(false);
-    let mut vm = vm();
-    vm.report_failed_tasks(|_| ());
-    vm.offer(c"tell", |is_gone: bool| {
-        IS_GONE.store(is_gone, Ordering::Relaxed);
-    })
-    .unwrap();
-    let source = "local weak = setmetatable({}, { __mode = 'v' })
-        task.defer(function() collect() tell(weak[1] == nil) end)
-        local held = {}
-        weak[1] = held
-        error('own', 0)";
-    assert!(run(&mut vm, source).is_err());
-    assert!(IS_GONE.load(Ordering::Relaxed));
 }
 
 #[test]

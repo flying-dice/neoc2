@@ -21,7 +21,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, TASK_FAILED, Vm, task_functions, vm_functions};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions, was_reported};
 
 use crate::{
     arguments::Arguments,
@@ -140,7 +140,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one. What failed in a task was shown when it did.
     if let Err(error) = &result
-        && error != TASK_FAILED
+        && !was_reported(error)
     {
         show_error(error);
     }

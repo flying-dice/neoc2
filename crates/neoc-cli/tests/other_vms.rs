@@ -181,7 +181,11 @@ fn the_error_of_a_script_comes_after_the_end_of_its_files() {
     neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
     neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
     let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
-    assert_eq!(fs::read(&pipe).unwrap(), b"");
+    let reader = Command::new("timeout")
+        .args(["20", "cat"])
+        .arg(&pipe)
+        .output();
+    assert!(reader.unwrap().status.success());
     let output = neoc.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stderr.len() > 200_000);

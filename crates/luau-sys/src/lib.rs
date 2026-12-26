@@ -129,9 +129,9 @@ unsafe extern "C-unwind" {
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pcallyieldable(
         l: *mut lua_State,
-        argument_count: c_int,
-        result_count: c_int,
-        error_function: c_int,
+        arguments: c_int,
+        results: c_int,
+        handler: c_int,
     ) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
