@@ -116,6 +116,14 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
     let Ok(hash) = PasswordHash::new(text) else {
         return Ok(false);
     };
+    // The same as in libsodium.
+    let is_known = matches!(
+        Algorithm::try_from(hash.algorithm.as_str()),
+        Ok(Algorithm::Argon2i | Algorithm::Argon2id)
+    ) && hash.version == Some(Version::V0x13.into());
+    if !is_known || hash.salt.is_none() || hash.hash.is_none() {
+        return Ok(false);
+    }
     let Ok(costs) = Params::try_from(&hash) else {
         return Ok(false);
     };

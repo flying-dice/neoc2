@@ -89,6 +89,7 @@ unsafe extern "C-unwind" {
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
 
+    pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_clonetable(l: *mut lua_State, index: c_int);

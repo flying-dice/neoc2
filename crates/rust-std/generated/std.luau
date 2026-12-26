@@ -11712,6 +11712,159 @@ return (nil :: any) :: {
         Option: {
             --- Some value of type `T`.
             Some: ((number) -> number?) & ((string) -> string?),
+            --- Returns [`None`] if the option is [`None`], otherwise returns `optb`.
+            ---
+            --- Arguments passed to `and` are eagerly evaluated; if you are passing the
+            --- result of a function call, it is recommended to use [`and_then`], which is
+            --- lazily evaluated.
+            ---
+            --- [`and_then`]: Option::and_then
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = Some(2);
+            --- let y: Option<&str> = None;
+            --- assert_eq!(x.and(y), None);
+            ---
+            --- let x: Option<u32> = None;
+            --- let y = Some("foo");
+            --- assert_eq!(x.and(y), None);
+            ---
+            --- let x = Some(2);
+            --- let y = Some("foo");
+            --- assert_eq!(x.and(y), Some("foo"));
+            ---
+            --- let x: Option<u32> = None;
+            --- let y: Option<&str> = None;
+            --- assert_eq!(x.and(y), None);
+            --- ```
+            ["and"]: ((self: number?, optb: number?) -> number?) & ((self: number?, optb: string?) -> string?) & ((self: string?, optb: number?) -> number?) & ((self: string?, optb: string?) -> string?),
+            --- Returns the contained [`Some`] value, consuming the `self` value.
+            ---
+            --- # Panics
+            ---
+            --- Panics if the value is a [`None`] with a custom panic message provided by
+            --- `msg`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = Some("value");
+            --- assert_eq!(x.expect("fruits are healthy"), "value");
+            --- ```
+            ---
+            --- ```should_panic
+            --- let x: Option<&str> = None;
+            --- x.expect("fruits are healthy"); // panics with `fruits are healthy`
+            --- ```
+            ---
+            --- # Recommended Message Style
+            ---
+            --- We recommend that `expect` messages are used to describe the reason you
+            --- _expect_ the `Option` should be `Some`.
+            ---
+            --- ```should_panic
+            --- # let slice: &[u8] = &[];
+            --- let item = slice.get(0)
+            ---     .expect("slice should not be empty");
+            --- ```
+            ---
+            --- **Hint**: If you're having trouble remembering how to phrase expect
+            --- error messages remember to focus on the word "should" as in "env
+            --- variable should be set by blah" or "the given binary should be available
+            --- and executable by the current user".
+            ---
+            --- For more detail on expect message styles and the reasoning behind our
+            --- recommendation please refer to the section on ["Common Message
+            --- Styles"](../../std/error/index.html#common-message-styles) in the [`std::error`](../../std/error/index.html) module docs.
+            expect: ((self: number?, msg: string) -> number) & ((self: string?, msg: string) -> string),
+            --- Converts from `Option<Option<T>>` to `Option<T>`.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- let x: Option<Option<u32>> = Some(Some(6));
+            --- assert_eq!(Some(6), x.flatten());
+            ---
+            --- let x: Option<Option<u32>> = Some(None);
+            --- assert_eq!(None, x.flatten());
+            ---
+            --- let x: Option<Option<u32>> = None;
+            --- assert_eq!(None, x.flatten());
+            --- ```
+            ---
+            --- Flattening only removes one level of nesting at a time:
+            ---
+            --- ```
+            --- let x: Option<Option<Option<u32>>> = Some(Some(Some(6)));
+            --- assert_eq!(Some(Some(6)), x.flatten());
+            --- assert_eq!(Some(6), x.flatten().flatten());
+            --- ```
+            flatten: ((self: number??) -> number?) & ((self: string??) -> string?),
+            --- Returns the option if it contains a value, otherwise returns `optb`.
+            ---
+            --- Arguments passed to `or` are eagerly evaluated; if you are passing the
+            --- result of a function call, it is recommended to use [`or_else`], which is
+            --- lazily evaluated.
+            ---
+            --- [`or_else`]: Option::or_else
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = Some(2);
+            --- let y = None;
+            --- assert_eq!(x.or(y), Some(2));
+            ---
+            --- let x = None;
+            --- let y = Some(100);
+            --- assert_eq!(x.or(y), Some(100));
+            ---
+            --- let x = Some(2);
+            --- let y = Some(100);
+            --- assert_eq!(x.or(y), Some(2));
+            ---
+            --- let x: Option<u32> = None;
+            --- let y = None;
+            --- assert_eq!(x.or(y), None);
+            --- ```
+            ["or"]: ((self: number?, optb: number?) -> number?) & ((self: string?, optb: string?) -> string?),
+            --- Returns the contained [`Some`] value, consuming the `self` value.
+            ---
+            --- Because this function may panic, its use is generally discouraged.
+            --- Panics are meant for unrecoverable errors, and
+            --- [may abort the entire program][panic-abort].
+            ---
+            --- Instead, prefer to use pattern matching and handle the [`None`]
+            --- case explicitly, or call [`unwrap_or`], [`unwrap_or_else`], or
+            --- [`unwrap_or_default`]. In functions returning `Option`, you can use
+            --- [the `?` (try) operator][try-option].
+            ---
+            --- [panic-abort]: https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html
+            --- [try-option]: https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html#where-the--operator-can-be-used
+            --- [`unwrap_or`]: Option::unwrap_or
+            --- [`unwrap_or_else`]: Option::unwrap_or_else
+            --- [`unwrap_or_default`]: Option::unwrap_or_default
+            ---
+            --- # Panics
+            ---
+            --- Panics if the self value equals [`None`].
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = Some("air");
+            --- assert_eq!(x.unwrap(), "air");
+            --- ```
+            ---
+            --- ```should_panic
+            --- let x: Option<&str> = None;
+            --- assert_eq!(x.unwrap(), "air"); // fails
+            --- ```
+            unwrap: ((self: number?) -> number) & ((self: string?) -> string),
             --- Returns the contained [`Some`] value or a provided default.
             ---
             --- Arguments passed to `unwrap_or` are eagerly evaluated; if you are passing
@@ -11727,6 +11880,48 @@ return (nil :: any) :: {
             --- assert_eq!(None.unwrap_or("bike"), "bike");
             --- ```
             unwrap_or: ((self: number?, default: number) -> number) & ((self: string?, default: string) -> string),
+            --- Returns the contained [`Some`] value or a default.
+            ---
+            --- Consumes the `self` argument then, if [`Some`], returns the contained
+            --- value, otherwise if [`None`], returns the [default value] for that
+            --- type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x: Option<u32> = None;
+            --- let y: Option<u32> = Some(12);
+            ---
+            --- assert_eq!(x.unwrap_or_default(), 0);
+            --- assert_eq!(y.unwrap_or_default(), 12);
+            --- ```
+            ---
+            --- [default value]: Default::default
+            --- [`parse`]: str::parse
+            --- [`FromStr`]: crate::str::FromStr
+            unwrap_or_default: ((self: number?) -> number) & ((self: string?) -> string),
+            --- Returns [`Some`] if exactly one of `self`, `optb` is [`Some`], otherwise returns [`None`].
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let x = Some(2);
+            --- let y: Option<u32> = None;
+            --- assert_eq!(x.xor(y), Some(2));
+            ---
+            --- let x: Option<u32> = None;
+            --- let y = Some(2);
+            --- assert_eq!(x.xor(y), Some(2));
+            ---
+            --- let x = Some(2);
+            --- let y = Some(2);
+            --- assert_eq!(x.xor(y), None);
+            ---
+            --- let x: Option<u32> = None;
+            --- let y: Option<u32> = None;
+            --- assert_eq!(x.xor(y), None);
+            --- ```
+            xor: ((self: number?, optb: number?) -> number?) & ((self: string?, optb: string?) -> string?),
         },
     },
     --- OS-specific functionality.

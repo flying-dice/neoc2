@@ -128,7 +128,7 @@ impl<T: ?Sized> KeptText<T> {
 
 /// The functions of Lute's `task`. For a [`Module`](crate::Module).
 ///
-/// A time is a number of seconds, or a duration: a table whose metatable has a function `__seconds`, which gives them for it.
+/// A time is a number of seconds, or a duration: a table whose metatable has a function `__seconds`, which gives them for it and must not wait.
 ///
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
@@ -802,13 +802,28 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
         if lua_type(l, 1) == LUA_TNUMBER {
             return Some(luaL_checknumber(l, 1));
         }
-        if lua_type(l, 1) != LUA_TTABLE || luaL_callmeta(l, 1, c"__seconds".as_ptr()) == 0 {
+        if lua_type(l, 1) != LUA_TTABLE {
             return None;
         }
+        // `wait` can suspend its coroutine, and Luau would let what it calls itself do that too. It does not let this one.
+        lua_pushcclosurek(l, Some(call_seconds), c"__seconds".as_ptr(), 0, None);
+        lua_pushvalue(l, 1);
+        lua_call(l, 1, 1);
         let seconds = (lua_type(l, -1) == LUA_TNUMBER).then(|| luaL_checknumber(l, -1));
         lua_settop(l, -2);
         seconds
     }
+}
+
+/// Returns what `__seconds` in the metatable of its argument says, or `nil` without such a function.
+unsafe extern "C-unwind" fn call_seconds(l: *mut lua_State) -> c_int {
+    // SAFETY: Luau calls this with one argument.
+    unsafe {
+        if luaL_callmeta(l, 1, c"__seconds".as_ptr()) == 0 {
+            lua_pushnil(l);
+        }
+    }
+    1
 }
 
 /// 30 years is as good as for ever, and still a time that every system has.

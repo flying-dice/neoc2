@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 141 | 109 |
+| all | 143 | 108 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 65 | 53 |
+| function | 67 | 52 |
 | method | 12 | 8 |
 | module | 11 | 0 |
 | static | 0 | 3 |
@@ -51,6 +51,7 @@
 - function `signatures::chosen::inferred`: offered as `(f64) -> f64` or `(&str) -> f64`
 - function `signatures::chosen::known_later`: offered as `(f64, f64) -> ()` or `(u32, &str) -> ()`
 - function `signatures::chosen::known_later_inside_an_option`: offered as `(u8, f64) -> ()` or `(u16, &str) -> ()`
+- function `signatures::chosen::list`: offered as `(Vec<&str>) -> usize`
 - function `signatures::chosen::maker_first`: not available: none of these holds: `f64: Maker`, `&str: Maker`
 - function `signatures::chosen::maker_last`: not available: none of these holds: `f64: Maker`, `&str: Maker`
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
@@ -59,6 +60,7 @@
 - function `signatures::chosen::not_inferred`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
+- function `signatures::chosen::optional`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
@@ -202,7 +204,6 @@
 - associated type `signatures::not_yet::Trait::Type`: not available: scripts only get functions
 - method `signatures::not_yet::Trait::method`: not available: it belongs to a trait
 - function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn std::error::Error>`, which is no `Error`
-- function `signatures::not_yet::any_value`: not available: it takes `Vec<T>`
 - function `signatures::not_yet::any_value_as_result`: not available: it gives `Option<T>`
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`

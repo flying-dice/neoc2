@@ -29,20 +29,21 @@ local function refuse_type(place: number, caller: string, value: unknown): never
 end
 
 -- A text from inside a table, for which Lute's errors have the place -1. A number counts as its text.
-local function to_text(value: unknown, caller: string): string
+local function to_text(value: unknown, caller: string, place: number?): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
-		refuse_type(-1, caller, value)
+		refuse_type(place or -1, caller, value)
 	end
 	return value
 end
 
+-- As in Lute, an empty text is none.
 local function to_optional_text(value: unknown, caller: string): string?
-	return if value == nil then nil else to_text(value, caller)
+	return if value == nil or value == "" then nil else to_text(value, caller)
 end
 
-type NormalizedOptions = { cwd: string?, stdio: string, variables: { string } }
+type NormalizedOptions = { cwd: string?, shell: string?, stdio: string, variables: { string } }
 
 -- All variables of the new program, as they are now: each name, and behind it the value. Of two with one name, the later one counts.
 local function read_environment(env: unknown, caller: string): { string }
@@ -64,9 +65,11 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 		error("process options must be a table", 0)
 	end
 	local given = (options or {}) :: { [string]: unknown }
+	local shell = to_optional_text(given.system, caller)
 	local cwd = to_optional_text(given.cwd, caller)
 	local stdio = to_optional_text(given.stdio, caller)
-	return { cwd = cwd, stdio = stdio or "default", variables = read_environment(given.env, caller) }
+	local variables = read_environment(given.env, caller)
+	return { cwd = cwd, shell = shell, stdio = stdio or "default", variables = variables }
 end
 
 local function to_process_result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
@@ -129,17 +132,13 @@ return table.freeze({
 		return to_process_result(process.run(name, arguments, settings.cwd, settings.variables, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
-		if type(command) ~= "string" then
-			refuse_type(1, "system", command)
-		elseif command == "" then
+		local text = to_text(command, "system", 1)
+		if text == "" then
 			error("process.system requires a non-empty string as the command", 0)
 		end
 		local settings = read_options(options, "system")
-		local shell = if options then to_optional_text(options.system, "system") else nil
-		if shell == nil then
-			shell = environment.shell()
-		end
+		local shell = settings.shell or environment.shell()
 		program.flush_output()
-		return to_process_result(process.run_in_shell(command, shell, settings.cwd, settings.variables, settings.stdio))
+		return to_process_result(process.run_in_shell(text, shell, settings.cwd, settings.variables, settings.stdio))
 	end,
 })

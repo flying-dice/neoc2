@@ -74,7 +74,23 @@ fn a_hash_knows_its_password() {
     assert_eq!(hash.len(), 128);
     assert!(is_password(&hash, b"pears").unwrap());
     assert!(!is_password(&hash, b"plums").unwrap());
-    assert!(!is_password(b"pears", b"pears").unwrap());
+    // The last ones ask for more than is allowed, but are no hashes at all.
+    let [costs, salt] = ["m=1048577,t=1,p=1", "cAStl2ExHaL92LUGnotERA"];
+    let end = format!("{costs}${salt}$CsiOZO7VchTHwEHsN+ee3g");
+    for no_hash in [
+        "pears",
+        &format!("$argon2id$v=19${costs}"),
+        &format!("$argon2id$v=19${costs}${salt}"),
+        &format!("$argon2d$v=19${end}"),
+        &format!("$argon2id$v=16${end}"),
+        &format!("$argon2id${end}"),
+        &format!("$scrypt$v=19${end}"),
+    ] {
+        assert!(
+            !is_password(no_hash.as_bytes(), b"pears").unwrap(),
+            "{no_hash}"
+        );
+    }
 }
 
 /// These costs would keep the script busy for hours, or take all the memory.

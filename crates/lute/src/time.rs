@@ -23,10 +23,10 @@ pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
         halved(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) * factor;
-    let is_result_finite = [seconds, nanoseconds, factor]
+    let clamps_overflow = [seconds, nanoseconds, factor]
         .into_iter()
         .all(f64::is_finite);
-    let inexact = clamped_if(is_result_finite, inexact);
+    let inexact = clamped_if(clamps_overflow, inexact);
     let is_rounded = true;
     exact().map_or_else(|| inexact_parts(inexact, is_rounded), in_parts)
 }
@@ -39,8 +39,8 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
         divided(nanoseconds, numerator, halvings)
     };
     let inexact = inexact_seconds(seconds, nanoseconds) / divisor;
-    let is_result_finite = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
-    let inexact = clamped_if(is_result_finite, inexact);
+    let clamps_overflow = seconds.is_finite() && nanoseconds.is_finite() && divisor != 0.0;
+    let inexact = clamped_if(clamps_overflow, inexact);
     let is_rounded = divisor.fract() != 0.0;
     exact().map_or_else(|| inexact_parts(inexact, is_rounded), in_parts)
 }
@@ -141,8 +141,8 @@ fn in_parts(nanoseconds: u128) -> (f64, f64) {
 }
 
 /// A finite result can have no room in an `f64`. Then this gives the largest instead.
-fn clamped_if(is_result_finite: bool, seconds: f64) -> f64 {
-    if is_result_finite {
+fn clamped_if(clamps_overflow: bool, seconds: f64) -> f64 {
+    if clamps_overflow {
         seconds.clamp(f64::MIN, f64::MAX)
     } else {
         seconds

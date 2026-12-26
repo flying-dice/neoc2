@@ -570,6 +570,15 @@ pub mod chosen {
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
 
+    pub fn optional<T>(value: Option<T>) -> bool {
+        value.is_some()
+    }
+
+    /// `luau-vm` takes no list of numbers.
+    pub fn list<T>(list: Vec<T>) -> usize {
+        list.len()
+    }
+
     /// The same type each time, and it comes back.
     pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
         if a < b { a } else { b }
@@ -773,8 +782,6 @@ pub mod never {
 /// `luau-vm` has no way yet to pass these.
 pub mod not_yet {
     use std::path::{Path, PathBuf};
-
-    pub fn any_value<T>(_: Vec<T>) {}
 
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()

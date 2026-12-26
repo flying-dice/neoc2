@@ -521,11 +521,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
             return Some((input, vec![types.f64, text]));
         }
-        let ty::Ref(_, to, Mutability::Not) = *input.kind() else {
-            return None;
-        };
-        let to = self.infcx.shallow_resolve(to);
-        to.is_ty_var().then(|| (to, vec![types.str_]))
+        match *input.kind() {
+            ty::Ref(_, to, Mutability::Not) => {
+                let to = self.infcx.shallow_resolve(to);
+                to.is_ty_var().then(|| (to, vec![types.str_]))
+            }
+            // A choice that `luau-vm` does not take there, such as a list of numbers, does not get far.
+            ty::Adt(of, arguments)
+                if [sym::Option, sym::Vec]
+                    .iter()
+                    .any(|&name| self.tcx.is_diagnostic_item(name, of.did())) =>
+            {
+                self.open_type(arguments.type_at(0))
+            }
+            _ => None,
+        }
     }
 
     /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after

@@ -144,7 +144,7 @@ impl<'call> State<'call> {
             )
         }
         // SAFETY: it is a text. No script changes the table while the call has it, so the table keeps the text, which never
-        // moves or changes, until the call ends.
+        // moves or changes, until the call ends. Even a table with weak values does, because Luau counts texts as values.
         unsafe {
             let text = bytes_at(self.0, -1);
             lua_settop(self.0, -2);
