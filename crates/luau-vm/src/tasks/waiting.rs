@@ -81,7 +81,7 @@ unsafe fn reference_with_arguments(l: *mut lua_State) -> c_int {
 /// Fails if there is no memory for them, or if a limit has stopped the script.
 ///
 /// # Safety
-/// As for [`run`].
+/// As for [`run`](super::run).
 pub(super) unsafe fn give_turn(main: *mut lua_State, waited: Waited) -> Result<(), Error> {
     let Waited {
         coroutine,
@@ -133,7 +133,7 @@ unsafe fn give_seconds(coroutine: Coroutine, start: Instant) -> Result<ResumeWit
 /// Gives what an async call has returned, or its error. The reference is that of [`reference_with_arguments`]. The result has one that must be released instead.
 ///
 /// # Safety
-/// As for [`run`]. The coroutine must be the one of the reference.
+/// As for [`run`](super::run). The coroutine must be the one of the reference.
 unsafe fn give_results(
     main: *mut lua_State,
     coroutine: Coroutine,
