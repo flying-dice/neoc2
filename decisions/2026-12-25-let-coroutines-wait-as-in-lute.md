@@ -27,12 +27,14 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **The main part of a script is a task as any other.** If it fails, its tasks go on to their end, and so does what it left for its own.
 - **A failed task ends alone.** Its error is reported at once, on stderr unless the host wants it elsewhere. `neoc` shows the lines of its stack too, and another host can.
 
-In two things we differ from Lute on purpose:
+In three things we differ from Lute on purpose:
 
 - **After an error that nothing caught, the script has failed**, also if it was in another VM, and `neoc` exits with 1. In Lute that depends on whether something else ran after it, so a build could pass
   although half of it failed.
 - **Nothing else can resume a coroutine that waits.** Whoever tries gets an error, and the wait goes on. In Lute the coroutine goes on too early, without what it waited for, and is resumed again
   when that arrives, wherever it is then. A script that wants to wake a coroutine itself lets that call `coroutine.yield`.
+- **A coroutine that has ended stays dead.** One that has returned can still be deferred with arguments, and at its turn that is the same error as in Lute. But Lute gives it the arguments at once. Until its turn, Luau then
+  counts it as suspended, would call the last argument as if it were its function, and drops the error if it is closed again. Here it is dead all the time, and the error always comes.
 
 ## Consequences
 

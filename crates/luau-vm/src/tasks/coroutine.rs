@@ -86,8 +86,8 @@ impl Drop for RetireIfEnded {
                 && lua_status(self.coroutine) == LUA_OK
                 && lua_gettop(self.coroutine) > 1;
             if has_results {
-                // More than there was room for, so Luau has raised an error. With them it would count as suspended. One that has not started
-                // has only its function.
+                // With results on its stack it would count as suspended. Luau leaves them there when it raises an error instead of taking them, such as
+                // for more than there is room for. One that has not started has only its function.
                 lua_settop(self.coroutine, 0);
             }
             if has_ended(self.l, self.coroutine) {

@@ -166,6 +166,7 @@ pub struct EndingVms {
 
 impl EndingVms {
     /// Waits for them, and returns whether one had an error that nothing caught, at any time. It was [reported](Vm::report_failed_tasks) there.
+    /// A panic of one counts too, of which Rust has told by itself.
     pub fn have_failed(mut self) -> bool {
         self.join();
         self.has_failed

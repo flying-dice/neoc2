@@ -3,6 +3,7 @@
 use std::{
     ffi::{CStr, c_int},
     mem::MaybeUninit,
+    slice,
 };
 
 use luau_sys::*;
@@ -42,20 +43,22 @@ pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
     let skipped = depth - 2 * AT_EACH_END;
     let mut text = String::new();
     let mut level = 0;
-    while level < depth && text.len() < MOST_BYTES {
+    while level < depth
+        && let Some(room @ 1..) = MOST_BYTES.checked_sub(text.len())
+    {
         if skipped > 0 && level == AT_EACH_END {
             text += &format!("... (+{skipped} frames)\n");
             level += skipped;
         }
         // SAFETY: as above.
-        text += &unsafe { stack_line(l, level, MOST_BYTES - text.len()) }.unwrap_or_default();
+        text += &unsafe { stack_line(l, level, room) }.unwrap_or_default();
         level += 1;
     }
     text.truncate(text.floor_char_boundary(MOST_BYTES));
     format!("\nstacktrace:\n{text}")
 }
 
-/// Of a longer name of the function, only this many bytes are read and copied.
+/// Of a longer name of the function, only this many bytes are read.
 ///
 /// # Safety
 /// `l` must be alive.
@@ -74,8 +77,9 @@ unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Opti
             line += &format!(":{}", function.currentline);
         }
         if !function.name.is_null() {
-            let name = CStr::from_ptr(function.name).to_bytes();
-            let name = &name[..name.len().min(most_bytes)];
+            let is_in_name = |place: &usize| *function.name.add(*place) != 0;
+            let length = (0..most_bytes).take_while(is_in_name).count();
+            let name = slice::from_raw_parts(function.name.cast(), length);
             line += &format!(" function {}", String::from_utf8_lossy(name));
         }
         Some(line + "\n")

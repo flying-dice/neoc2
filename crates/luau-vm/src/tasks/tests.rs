@@ -540,15 +540,19 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
     const DEAD: &str = "!cannot resume dead coroutine";
     const FAILED: &str = "!cannot resume non-suspended coroutine";
     for end in ["coroutine.resume(ended)", "coroutine.close(ended)"] {
-        for schedule in ["task.defer(ended", "task.delay(0.01, ended"] {
+        for schedule in [
+            "task.defer",
+            "function(...) return task.delay(0.01, ...) end",
+        ] {
             let source = format!(
-                "local ended = coroutine.create(function() end)
+                "local schedule = {schedule}
+                local ended = coroutine.create(function() end)
                 {end}
-                assert({schedule}) == ended)
+                assert(schedule(ended) == ended)
                 task.wait(0.02)
                 note('nothing')
-                {schedule}, 1, 2)
-                {schedule})
+                schedule(ended, 1, 2)
+                schedule(ended)
                 task.wait(0.02)
                 note(coroutine.status(ended))"
             );
@@ -566,6 +570,16 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
     assert_eq!(
         failure(source),
         (format!("open {FAILED} {FAILED}"), TASK_FAILED.into())
+    );
+    // As many as Lute takes. Unlike there, it is dead all the time, so closing it once more changes nothing.
+    let source = "
+        local ended = task.spawn(function() end)
+        task.defer(ended, table.unpack(table.create(7998, 1)))
+        note(coroutine.status(ended))
+        coroutine.close(ended)";
+    assert_eq!(
+        failure(source),
+        (format!("dead {DEAD}"), TASK_FAILED.into())
     );
     let start = Instant::now();
     notes("task.delay(0.05, task.spawn(function() end))");
@@ -1260,6 +1274,13 @@ fn an_error_can_show_the_stack() {
     // As in Luau, however long a name is.
     let name = "x".repeat(10_000);
     let source = format!("local function {name}() error('no', 0) end {name}()");
+    let error = run_in(&mut vm, &source).1.unwrap_err();
+    assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
+    // Here the line about the skipped functions goes over the limit.
+    let name = "x".repeat(430);
+    let source = format!(
+        "local function {name}(depth) if depth > 0 then {name}(depth - 1) end error('no', 0) end {name}(30)"
+    );
     let error = run_in(&mut vm, &source).1.unwrap_err();
     assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
 }

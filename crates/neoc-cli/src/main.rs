@@ -136,13 +136,14 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
+    // What failed in a task was shown when it did.
     let error_to_show = result
         .as_ref()
         .err()
         .filter(|error| !vm.was_reported(error));
     let ending = vm.close();
     ::lute::fs::close_all();
-    // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one. What failed in a task was shown when it did.
+    // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
     if let Some(error) = error_to_show {
         show_error(error);
     }

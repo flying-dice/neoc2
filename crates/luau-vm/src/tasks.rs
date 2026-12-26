@@ -36,7 +36,7 @@ pub(crate) struct Tasks {
     script_error: Option<String>,
     /// Whether an error was reported. The others go on, but the script has failed when it ends.
     has_failed_task: bool,
-    /// Whether the last script failed only because of errors that were reported. A script can have an error of its own with the text of [`TASK_FAILED`].
+    /// Whether the last script that ran failed only because of errors that were reported. A script can have an error of its own with the text of [`TASK_FAILED`].
     pub has_only_reported_errors: bool,
     /// Tells of that error, when it happens.
     pub report: Rc<dyn Fn(&str)>,
@@ -778,32 +778,47 @@ unsafe fn prepare_to_schedule(
 /// Another coroutine for a turn of the one that is this argument, which has ended. When it has that turn, it resumes the ended one with the arguments behind it, which is an
 /// error. As in Lute, nothing happens instead for one that has returned or was closed if there are no arguments. Leaves the argument on top.
 ///
+/// Unlike in Lute, the ended one gets the arguments only then. With them, Luau would count it as suspended until its turn.
+///
 /// # Safety
 /// `l` must be running a call.
 unsafe fn stand_in_for_ended(l: *mut lua_State, argument: c_int) -> (Coroutine, Anchor) {
     unsafe extern "C-unwind" fn resume_ended(l: *mut lua_State) -> c_int {
-        // SAFETY: called by Luau, with the coroutine that has ended and the arguments for it. Luau refuses to resume it, which leaves an error on it
-        // as if it had failed with that.
+        const PACKED: c_int = 1;
+        const COUNT: c_int = 2;
+
+        // SAFETY: called by Luau, with what is packed below. Luau refuses to resume a coroutine that has ended, which leaves an error on it as if it had failed
+        // with that.
         unsafe {
-            let ended = lua_tothread(l, 1);
-            let count = lua_gettop(l) - 1;
-            if count > 0 || lua_costatus(l, ended) == LUA_COERR {
-                move_arguments(l, ended, count);
+            let count = luaL_checknumber(l, COUNT) as c_int;
+            lua_rawgeti(l, PACKED, 1);
+            let ended = lua_tothread(l, -1);
+            if lua_costatus(l, ended) == LUA_COERR {
+                resume_with_finalizers(l, ended, 0);
+            } else if count > 0 {
+                if lua_checkstack(ended, count) == 0 {
+                    raise(l, "too many arguments to resume");
+                }
+                for place in 2..=count + 1 {
+                    lua_rawgeti(l, PACKED, place);
+                    lua_xmove(l, ended, 1);
+                }
                 resume_with_finalizers(l, ended, count);
             }
         }
         0
     }
-    // SAFETY: as above.
+    // SAFETY: as above. Once the arguments are packed, there is room for a few values.
     unsafe {
-        luaL_checkstack(l, 3, c"arguments".as_ptr());
-        lua_pushvalue(l, argument);
-        lua_insert(l, argument);
+        let count = pack(l, argument);
         let stand_in = lua_newthread(l);
         lua_pushcclosurek(l, Some(resume_ended), c"resume".as_ptr(), 0, None);
         lua_xmove(l, stand_in, 1);
-        lua_insert(l, argument + 1);
+        lua_pushvalue(l, argument);
+        lua_pushnumber(l, count.into());
         let anchor = anchor_with_arguments(l, argument + 1);
+        lua_rawgeti(l, argument, 1);
+        lua_replace(l, argument);
         lua_settop(l, argument);
         (stand_in, anchor)
     }
@@ -908,12 +923,7 @@ unsafe fn anchor_with_arguments(l: *mut lua_State, index: c_int) -> Anchor {
     unsafe {
         let arguments = lua_gettop(l) - index;
         if arguments > 0 {
-            luaL_checkstack(l, 1, c"arguments".as_ptr());
-            lua_createtable(l, arguments + 1, 0);
-            lua_insert(l, index);
-            for place in (1..=arguments + 1).rev() {
-                lua_rawseti(l, index, place);
-            }
+            pack(l, index);
         }
         let reference = lua_ref(l, index);
         if arguments > 0 {
@@ -924,6 +934,24 @@ unsafe fn anchor_with_arguments(l: *mut lua_State, index: c_int) -> Anchor {
             reference,
             arguments,
         }
+    }
+}
+
+/// Replaces the value at this index and those above it by a table that has them. Returns how many are above it.
+///
+/// # Safety
+/// `l` must be running a call. The index must be positive, and that of a value.
+unsafe fn pack(l: *mut lua_State, index: c_int) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let above = lua_gettop(l) - index;
+        luaL_checkstack(l, 1, c"arguments".as_ptr());
+        lua_createtable(l, above + 1, 0);
+        lua_insert(l, index);
+        for place in (1..=above + 1).rev() {
+            lua_rawseti(l, index, place);
+        }
+        above
     }
 }
 
