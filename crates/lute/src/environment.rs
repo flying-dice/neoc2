@@ -8,13 +8,14 @@ use std::{
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
+    path::Path,
     sync::{Mutex, PoisonError},
 };
 
 use name::Name;
 
 use crate::{
-    error::{Error, shown},
+    error::{Error, shown, utf8_path},
     os_text,
 };
 
@@ -65,6 +66,16 @@ pub fn all() -> Result<Vec<Vec<u8>>, Error> {
 /// The shell that the variables name, if they do: `COMSPEC` does on Windows, and elsewhere `SHELL`.
 pub fn shell() -> Result<Option<Vec<u8>>, Error> {
     get(if cfg!(windows) { b"COMSPEC" } else { b"SHELL" })
+}
+
+/// The path in the first of these variables that is there, also if a script has set it. [`Error::NotUtf8`] if it is not UTF-8.
+pub(crate) fn path_in(names: &[&str]) -> Result<Option<String>, Error> {
+    for name in names {
+        if let Some(path) = get(name.as_bytes())? {
+            return utf8_path(Path::new(os_text::from_bytes(&path)?)).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 impl Changes {

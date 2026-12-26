@@ -174,6 +174,18 @@ Feature: Run my Lute project
       nil
       """
 
+  Scenario: The home folder and the one for temporary files are those of the variables that a script has set
+    Given a file `main.luau` containing:
+      """
+      local process, system = require("@lute/process"), require("@lute/system")
+      local is_windows = system.os == "Windows_NT"
+      process.env[if is_windows then "USERPROFILE" else "HOME"] = "/pears"
+      process.env[if is_windows then "TMP" else "TMPDIR"] = "/plums/"
+      print(process.homedir(), system.tmpdir())
+      """
+    When I run `neoc --allow @lute/process,@lute/system main.luau`
+    Then stdout is "/pears	/plums"
+
   Scenario: An empty option is none, and a number counts as its text, as in Lute
     Given a file `main.luau` containing:
       """

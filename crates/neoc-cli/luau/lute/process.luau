@@ -1,5 +1,9 @@
 --!strict
--- `@lute/process`.
+-- `@lute/process`, as in Lute 1.0.0 but for these points:
+--
+-- - A text with a zero byte is an error where the system takes none. Lute cuts it off there.
+-- - A program that reads its standard input gets none, and so goes on. With `default` in Lute it waits for ever.
+-- - What the system or the crate refuses is an error with a code, see `requirements/features/013-run-my-lute-project.feature`.
 local lute = require("@rust/lute")
 local program = require("@neoc/program")
 local environment, process = lute.environment, lute.process
@@ -24,23 +28,33 @@ for place = 1, program.argument_count() do
 	args[place] = program.argument(place - 1)
 end
 
-local function refuse_type(place: number, caller: string, value: unknown): never
-	error(`invalid argument #{place} to '{caller}' (string expected, got {typeof(value)})`, 0)
+-- An error at the line of the script, from however deep in this file.
+local function refuse(message: string): never
+	local this_file = debug.info(1, "s")
+	local level = 2
+	while debug.info(level, "s") == this_file do
+		level += 1
+	end
+	error(message, level)
 end
 
--- A text from inside a table, for which Lute's errors have the place -1. A number counts as its text.
-local function to_text(value: unknown, caller: string, place: number?): string
+-- For what is inside a table, Lute's errors have the place where it is on the stack.
+local TOP_OF_STACK = -1
+local BELOW_TOP_OF_STACK = -2
+
+-- A number counts as its text.
+local function to_text(value: unknown, caller: string, place: number): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
-		refuse_type(place or -1, caller, value)
+		refuse(`invalid argument #{place} to '{caller}' (string expected, got {typeof(value)})`)
 	end
 	return value
 end
 
 -- As in Lute, an empty text is none.
 local function to_optional_text(value: unknown, caller: string): string?
-	return if value == nil or value == "" then nil else to_text(value, caller)
+	return if value == nil or value == "" then nil else to_text(value, caller, TOP_OF_STACK)
 end
 
 type NormalizedOptions = { cwd: string?, shell: string?, stdio: string, variables: { string } }
@@ -50,11 +64,11 @@ local function read_environment(env: unknown, caller: string): { string }
 	local names_and_values = environment.all()
 	if type(env) == "table" then
 		for name, value in env :: { [unknown]: unknown } do
-			table.insert(names_and_values, to_text(name, caller))
-			table.insert(names_and_values, to_text(value, caller))
+			table.insert(names_and_values, to_text(name, caller, BELOW_TOP_OF_STACK))
+			table.insert(names_and_values, to_text(value, caller, TOP_OF_STACK))
 		end
 	elseif env ~= nil then
-		error("process option 'env' must be a table", 0)
+		refuse("process option 'env' must be a table")
 	end
 	return names_and_values
 end
@@ -62,7 +76,7 @@ end
 -- What `run` and `system` have in common.
 local function read_options(options: unknown, caller: string): NormalizedOptions
 	if options ~= nil and type(options) ~= "table" then
-		error("process options must be a table", 0)
+		refuse("process options must be a table")
 	end
 	local given = (options or {}) :: { [string]: unknown }
 	local shell = to_optional_text(given.system, caller)
@@ -87,10 +101,10 @@ end
 -- when it begins.
 local env = setmetatable({}, {
 	__index = function(_, name: string): string?
-		return environment.get(name)
+		return environment.get(to_text(name, "__index", 2))
 	end,
 	__newindex = function(_, name: string, value: string?)
-		environment.set(name, value)
+		environment.set(to_text(name, "__newindex", 2), if value == nil then nil else to_text(value, "__newindex", 3))
 	end,
 	__iter = function()
 		local names_and_values = environment.all()
@@ -113,32 +127,36 @@ return table.freeze({
 	end,
 	run = function(command: { string }, options: ProcessRunOptions?): ProcessResult
 		if type(command) ~= "table" then
-			error("process.run expects a table of arguments as the first parameter", 0)
+			refuse("process.run expects a table of arguments as the first parameter")
 		end
 		if #command == 0 then
-			error("process.run requires a non-empty table of arguments", 0)
+			refuse("process.run requires a non-empty table of arguments")
 		end
-		local name = to_text(command[1], "run")
+		local name = to_text(command[1], "run", TOP_OF_STACK)
 		local arguments = {}
 		for place = 2, #command do
-			table.insert(arguments, to_text(command[place], "run"))
+			table.insert(arguments, to_text(command[place], "run", TOP_OF_STACK))
 		end
 		if name == "" then
-			error("process.run requires a non-empty command as the first argument", 0)
+			refuse("process.run requires a non-empty command as the first argument")
 		end
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
 		return to_process_result(process.run(name, arguments, settings.cwd, settings.variables, settings.stdio))
 	end,
-	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
+	system = function(...: any): ProcessResult
+		local command, options = ...
+		if select("#", ...) == 0 then
+			refuse("missing argument #1 to 'system' (string expected)")
+		end
 		local text = to_text(command, "system", 1)
 		if text == "" then
-			error("process.system requires a non-empty string as the command", 0)
+			refuse("process.system requires a non-empty string as the command")
 		end
 		local settings = read_options(options, "system")
 		local shell = settings.shell or environment.shell()
 		program.flush_output()
 		return to_process_result(process.run_in_shell(text, shell, settings.cwd, settings.variables, settings.stdio))
-	end,
+	end :: (command: string, options: ProcessSystemOptions?) -> ProcessResult,
 })

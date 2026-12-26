@@ -11,7 +11,7 @@ use output::output_of;
 
 use crate::{
     MAX_TEXT_SIZE,
-    environment::{checked_name, checked_value},
+    environment::{self, checked_name, checked_value},
     error::{Error, shown, utf8_path},
     os_text,
 };
@@ -23,8 +23,12 @@ pub fn current_directory() -> Result<String, Error> {
     utf8_path(&env::current_dir().map_err(Error::CurrentDirectory)?)
 }
 
-/// The home folder of the user. [`Error::NotUtf8`] if its path is not UTF-8.
+/// The home folder of the user: what the variables say, or else the system. [`Error::NotUtf8`] if its path is not UTF-8.
 pub fn home_directory() -> Result<String, Error> {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    if let Some(home) = environment::path_in(&[variable])? {
+        return Ok(home);
+    }
     utf8_path(&env::home_dir().ok_or(Error::NoHomeDirectory)?)
 }
 

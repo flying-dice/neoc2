@@ -8,7 +8,10 @@ use std::{
 
 use sysinfo::System;
 
-use crate::error::{Error, utf8_path};
+use crate::{
+    environment,
+    error::{Error, utf8_path},
+};
 
 pub use processors::processors;
 
@@ -40,10 +43,21 @@ pub fn thread_count() -> u32 {
     count.try_into().unwrap_or(u32::MAX)
 }
 
-/// The system's folder for temporary files, without a separator at its end unless it is a root, such as
+/// The folder for temporary files: what the variables say, or else the system. It is without a separator at its end unless it is a root, such as
 /// `/` or `C:\`. [`Error::NotUtf8`] if its path is not UTF-8.
 pub fn temporary_directory() -> Result<String, Error> {
-    utf8_path(&env::temp_dir()).map(without_trailing_separators)
+    const VARIABLES: &[&str] = if cfg!(windows) {
+        &["TMP", "TEMP"]
+    } else {
+        &["TMPDIR", "TMP", "TEMP", "TEMPDIR"]
+    };
+
+    let folder = match environment::path_in(VARIABLES)? {
+        Some(folder) => folder,
+        None if cfg!(unix) => "/tmp".to_owned(),
+        None => utf8_path(&env::temp_dir())?,
+    };
+    Ok(without_trailing_separator(folder))
 }
 
 /// The name of this computer in its network.
@@ -78,9 +92,10 @@ fn no_information(what: &'static str) -> impl FnOnce(sysinfo::Error) -> Error {
     move |error| Error::SystemInformation { what, error }
 }
 
-fn without_trailing_separators(mut folder: String) -> String {
+/// As in Lute, only without the last one.
+fn without_trailing_separator(mut folder: String) -> String {
     let is_root = Path::new(&folder).parent().is_none();
-    while !is_root && folder.ends_with(path::is_separator) {
+    if !is_root && folder.ends_with(path::is_separator) {
         folder.pop();
     }
     folder
@@ -92,13 +107,13 @@ mod tests {
 
     #[test]
     fn only_a_root_keeps_its_separator() {
-        assert_eq!(without_trailing_separators("/shop/".into()), "/shop");
-        assert_eq!(without_trailing_separators("/shop//".into()), "/shop");
-        assert_eq!(without_trailing_separators("/shop".into()), "/shop");
-        assert_eq!(without_trailing_separators("/".into()), "/");
+        assert_eq!(without_trailing_separator("/shop/".into()), "/shop");
+        assert_eq!(without_trailing_separator("/shop//".into()), "/shop/");
+        assert_eq!(without_trailing_separator("/shop".into()), "/shop");
+        assert_eq!(without_trailing_separator("/".into()), "/");
         if cfg!(windows) {
-            assert_eq!(without_trailing_separators(r"C:\shop\".into()), r"C:\shop");
-            assert_eq!(without_trailing_separators(r"C:\".into()), r"C:\");
+            assert_eq!(without_trailing_separator(r"C:\shop\".into()), r"C:\shop");
+            assert_eq!(without_trailing_separator(r"C:\".into()), r"C:\");
         }
     }
 }
