@@ -6,10 +6,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Where the modules behind each of Lute's aliases are. `src/files.rs` offers them all, but `@batteries` only to
-/// the library.
-const LIBRARY_FOLDERS: [(&str, &str); 3] = [
+/// Where the modules behind each of Lute's aliases are. `src/files.rs` offers them all, but `@batteries` and
+/// `@internal` only to the library.
+const LIBRARY_FOLDERS: [(&str, &str); 4] = [
     ("@batteries", "../../vendor/lute/batteries"),
+    ("@internal", "luau/internal"),
     ("@lute", "luau/lute"),
     ("@std", "../../vendor/lute/lute/std/libs"),
 ];
