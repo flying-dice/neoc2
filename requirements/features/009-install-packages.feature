@@ -388,6 +388,65 @@ Feature: Install packages
         | luau-lang/lute@v1.0.0 |
       And there is no `.luaurc`
 
+  Rule: I see which modules a package asks me to allow
+
+    An author lists them under `allow` in the `neoc.json` of the package. That is only a request: my scripts can still load
+    nothing that I have not allowed myself.
+
+    Scenario: A package asks for modules
+      Given `example/pears` has released `v1.2.0` with the files:
+        | init.luau | return require("@lute/fs")            |
+        | neoc.json | { "allow": ["@lute/fs", "my-shop"] } |
+      And a file `main.luau` containing:
+        """
+        require("@pears")
+        """
+      When I run `neoc install example/pears`
+      Then it prints a line containing "example/pears@v1.2.0 asks you to allow @lute/fs, my-shop. Installing it has allowed nothing"
+      When I run `neoc main.luau`
+      Then stderr contains "--allow @lute/fs"
+
+    Scenario: So does a package that came with another one
+      Given `example/plums` has released `v1.0.0` with the files:
+        | init.luau | return {}                    |
+        | neoc.json | { "allow": ["@lute/net"] } |
+      And `example/pears` has released `v1.2.0`, which uses `example/plums@v1.0.0`
+      When I run `neoc install example/pears`
+      Then it prints a line containing "example/plums@v1.0.0 asks you to allow @lute/net"
+
+    Scenario Outline: A package that asks for nothing gets no such line
+      Given `example/pears` has released `v1.2.0` with the files:
+        | init.luau | return {} |
+        | neoc.json | <content> |
+      When I run `neoc install example/pears`
+      Then stdout is "installed example/pears@v1.2.0"
+
+      Examples:
+        | content         |
+        | {}              |
+        | { "allow": [] } |
+
+    Scenario Outline: A request that neoc cannot show is a warning
+      Given `example/pears` has released `v1.2.0` with the files:
+        | init.luau | return {} |
+        | neoc.json | <content> |
+      When I run `neoc install example/pears`
+      Then it prints a line containing "warning: neoc cannot tell what `example/pears@v1.2.0` asks you to allow: <reason>"
+
+      Examples:
+        | content                                 | reason                                              |
+        | { "allow":                              | its `neoc.json` is not valid JSON                   |
+        | []                                      | its `neoc.json` is not an object                    |
+        | { "allow": "@lute/fs" }                 | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": [1] }                        | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": ["@lute/fs. All is well"] } | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": [], "allow": ["@lute/fs"] } | its `neoc.json` has `allow` twice                   |
+
+    Scenario: After 20 modules, the line says that there are more
+      Given `example/pears` has released `v1.2.0`, which asks for 23 modules
+      When I run `neoc install example/pears`
+      Then it prints a line containing "module20 and 3 more. Installing it has allowed nothing"
+
   Rule: Native modules are installed for my system
 
     The Luau types of the native module are the file `native.luau`. The module comes with the release, once for each system.

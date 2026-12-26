@@ -36,8 +36,7 @@ anything finer.
 - **neoc keeps no answers yet**, so there is no "always". It also does not read what a project lists under `allow` in its `neoc.json`: that is only a
   request, and neoc would have to remember who accepted it. The panel had decided for both, and they were built. But to keep the answers in a file that
   nobody else can change, on every system, took more code than the permissions themselves. They come back as a change of their own.
-- **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it (still to
-  come).
+- **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it.
 
 **Where it is enforced**
 - **In `luau-vm`, when a script loads a module**, or reads one that is inside `@rust/std`. Calls cost nothing more. The host decides, for each VM.
@@ -54,4 +53,4 @@ anything finer.
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. It
   does not ask if the output of the script goes through a pipe, because that could come after the question. But a script can still print
   something misleading before it.
-- Still to come: what packages list, and answers that neoc keeps, with the list of a project.
+- Still to come: answers that neoc keeps, with the list of a project.

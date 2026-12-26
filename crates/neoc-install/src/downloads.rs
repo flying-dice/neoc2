@@ -22,6 +22,7 @@ use crate::{
         Configuration, configurations_without_aliases_of_author, warnings_for_names,
     },
     release::{Release, Repository},
+    requested_modules::line_for_requested_modules,
     system,
 };
 
@@ -117,7 +118,7 @@ impl Downloads {
         systems.iter().map(of_system).collect()
     }
 
-    /// Writes a package into this folder, with the native module for this system. Returns warnings.
+    /// Writes a package into this folder, with the native module for this system. Returns what to tell the user about it.
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Vec<String>, Error> {
         let release = &package.release;
         let library = self.library(package)?;
@@ -140,7 +141,9 @@ impl Downloads {
             file.map_err(|error| in_file(&path, &error))?;
         }
         write_record(folder, package).map_err(in_folder)?;
-        Ok(warnings_for_names(package, &files, &configurations))
+        let mut lines = warnings_for_names(package, &files, &configurations);
+        lines.extend(line_for_requested_modules(release, &files));
+        Ok(lines)
     }
 
     fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {

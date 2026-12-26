@@ -195,6 +195,16 @@ fn has_released_with_unknown_names(world: &mut World, repository: String, tag: S
     );
 }
 
+#[given(regex = "^`(.+)` has released `(.+)`, which asks for ([0-9]+) modules$")]
+fn has_released_with_requests(world: &mut World, repository: String, tag: String, count: u32) {
+    let modules: Vec<_> = (1..=count)
+        .map(|number| format!("\"module{number}\""))
+        .collect();
+    let requests = format!("{{ \"allow\": [{}] }}", modules.join(", "));
+    let files = vec![("neoc.json".to_owned(), requests)];
+    release(world, &repository, &tag, files);
+}
+
 /// Changes the version if the project uses that already.
 #[given(regex = "^my project uses `(.+)` as `(.+)`$")]
 fn my_project_uses(world: &mut World, used: String, name: String) {
