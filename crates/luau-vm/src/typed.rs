@@ -641,8 +641,12 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
-/// The bytes of a text, for a function that cannot give the text itself, such as a closure. If there is too little memory, this
-/// panics, so the script gets an error. `to_owned` would end the program.
+/// A copy of a text, which [`copied`] makes, or `None` if there was too little memory for it. Then the script gets an error once it is given
+/// the result. `copied` itself does not panic, because a value that is dropped meanwhile could panic too, which ends the program.
+pub struct Copied(pub(crate) Option<Vec<u8>>);
+
+/// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
+/// there is too little memory. This gives the script an error.
 ///
 /// ```
 /// let mut vm = luau_vm::Vm::new()?;
@@ -650,16 +654,29 @@ borrowed_text!(str, [u8]);
 /// vm.run(c"=example", br#"assert(first_line("pears\nplums") == "pears")"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
-pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Vec<u8> {
-    try_copied(text.as_ref()).expect("not enough memory")
+pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
+    let text = text.as_ref();
+    let mut copy = Vec::new();
+    let has_room = copy.try_reserve_exact(text.len()).is_ok();
+    Copied(has_room.then(|| {
+        copy.extend_from_slice(text);
+        copy
+    }))
 }
 
-/// `None` if there is too little memory.
-pub(crate) fn try_copied(text: &[u8]) -> Option<Vec<u8>> {
-    let mut copy = Vec::new();
-    copy.try_reserve_exact(text.len()).ok()?;
-    copy.extend_from_slice(text);
-    Some(copy)
+impl Copied {
+    pub(crate) fn or_raise(self, state: &State<'_>) -> Vec<u8> {
+        self.0.unwrap_or_else(|| state.raise("not enough memory"))
+    }
+}
+
+impl Value for Copied {
+    type During<'call> = Self;
+
+    fn give(value: Self, state: State<'_>) -> Returned<'_> {
+        let text = value.or_raise(&state);
+        state.return_text(&text)
+    }
 }
 
 /// `nil` in place of `None`.

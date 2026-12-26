@@ -45,5 +45,5 @@ pub use require::{Files, Module, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::{Either, ErrorCode, copied};
+pub use typed::{Copied, Either, ErrorCode, copied};
 pub use vm::{Error, Offer, Vm};

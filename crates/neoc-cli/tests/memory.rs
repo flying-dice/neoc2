@@ -21,7 +21,7 @@ end
 fn a_result_that_cannot_be_copied_is_an_error_in_the_script() {
     assert_eq!(
         printed_with_full_memory("print(pcall(std.primitive.str.strip_prefix, texts[1], ''))"),
-        "false\tstrip_prefix: not enough memory\n"
+        "false\tnot enough memory\n"
     );
 }
 

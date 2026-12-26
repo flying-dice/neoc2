@@ -13,7 +13,7 @@ use crate::{
     integer::{Integer, whole},
     object::{self, Object, Taker},
     state::{Returned, State},
-    typed::{Argument, Value, try_copied},
+    typed::{Argument, Value, copied},
 };
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
@@ -167,9 +167,7 @@ impl Item {
         Self(if let Some(number) = state.number_only(argument) {
             Scalar::Number(number)
         } else if state.is_text(argument) {
-            let text = try_copied(state.text(argument))
-                .unwrap_or_else(|| state.raise("not enough memory"));
-            Scalar::Text(Rc::new(text))
+            Scalar::Text(Rc::new(copied(state.text(argument)).or_raise(state)))
         } else if state.is_boolean(argument) {
             Scalar::Boolean(state.boolean(argument))
         } else if let Some(integer) = state.integer(argument) {
