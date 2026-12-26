@@ -33,7 +33,7 @@ mod values;
 mod vm;
 mod watchdog;
 
-pub use child::vm_functions;
+pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;

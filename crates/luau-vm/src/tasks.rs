@@ -43,8 +43,6 @@ pub(crate) struct Tasks {
     pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
-    /// What the host does when a script has ended.
-    pub at_end: Option<Rc<dyn Fn()>>,
 }
 
 /// How far the script is. It goes from one to the next, and never back.
@@ -116,7 +114,6 @@ impl Tasks {
             new_child: None,
             children: Children::default(),
             parent: None,
-            at_end: None,
         }
     }
 }
@@ -247,6 +244,9 @@ unsafe fn release_all(main: *mut lua_State) {
     unsafe {
         let (phase, anchors) = with_tasks(main, |tasks| {
             tasks.children.stop();
+            if let Some(parent) = &tasks.parent {
+                parent.refuse_calls();
+            }
             tasks.finish = None;
             let phase = mem::take(&mut tasks.phase);
             (phase, tasks.schedule.end())
@@ -259,9 +259,6 @@ unsafe fn release_all(main: *mut lua_State) {
             for reference in finalizer.into_iter().chain(error) {
                 lua_unref(main, reference);
             }
-        }
-        if let Some(at_end) = with_tasks(main, |tasks| tasks.at_end.clone()) {
-            abort_on_panic(|| at_end());
         }
     }
 }

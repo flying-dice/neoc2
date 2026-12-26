@@ -498,6 +498,11 @@ impl StopSwitch {
         self.lock().was_used
     }
 
+    /// Whether a script ended with this error because a switch has stopped it. One that ended by itself can be stopped too, but later.
+    pub fn is_reason(error: &Error) -> bool {
+        error.ends_with(STOPPED_BY_SWITCH)
+    }
+
     /// Does nothing if the script has ended.
     pub fn stop(&self) {
         let mut switch = self.lock();
@@ -523,6 +528,9 @@ impl StopSwitch {
             .for_each(|child| child.stop());
     }
 }
+
+/// Why a script ended that a [`StopSwitch`] has stopped.
+const STOPPED_BY_SWITCH: &str = "another thread has stopped the script";
 
 /// [`interrupt`] and what other threads set in its place, as Luau holds them.
 const INTERRUPT: *mut () = interrupt as *mut ();
@@ -570,7 +578,7 @@ unsafe extern "C-unwind" fn must_stop(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {
         if phase < 0 {
-            limiter_of(l).record_stop(l, "another thread has stopped the script".into());
+            limiter_of(l).record_stop(l, STOPPED_BY_SWITCH.into());
         }
         interrupt(l, phase);
     }

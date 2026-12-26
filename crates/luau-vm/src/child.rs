@@ -19,11 +19,11 @@
 //! | The VM is | and belongs to | If the script that created it ends or is stopped | If it panics |
 //! |---|---|---|---|
 //! | starting, and `create` waits | its thread and [`Children`] | [`StopSwitch::while_held_up`] ends the wait | nobody can report any more, which ends the wait |
-//! | running | also the functions that call it | it is told to stop, with all that it has created. The VM of the script waits for it after its own end, because it can be waiting for something that one has | as if it had ended |
+//! | running | also the functions that call it | it is told to stop, with all that it has created. Its creator waits for it as [`EndingVms`], after letting go of everything: it can be reading from a pipe that its creator writes to | as if it had ended |
 //! | stopping, because nothing can call it or it was refused | only [`Children`] | waited for | as if it had ended |
-//! | gone, with its thread locals | [`Children`], until the next is created | nothing is left to wait for | |
+//! | gone, with its thread locals | [`Children`], until all that it has created are gone too and the next is created | those that it has created are waited for | |
 //!
-//! Only a function of Rust, or one of Luau's own that takes long, keeps a VM from stopping. Nothing waits for that but the end of the VM that created it.
+//! Only a function of Rust, or one of Luau's own that takes long, keeps a VM from stopping. Nothing waits for that but [`EndingVms`].
 
 mod queue;
 
@@ -69,7 +69,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// texts, buffers, and tables of these.
 ///
 /// The other VM ends, with all that it still does, when nothing in this one can call it any more: once Luau has collected those
-/// functions, or the run of the script that created it ends. This VM waits for its thread when it is dropped, after its own end. Only a Rust function, or one of Luau's own that takes long, can hold it up.
+/// functions, or the run of the script that created it ends. This VM waits for its thread when it is dropped, after it is closed: see [`Vm::close`]. Only a Rust function, or one of Luau's own that takes long, can hold it up.
 pub fn vm_functions() -> Vec<Offer> {
     let create = NativeFunction {
         call: create,
@@ -117,22 +117,6 @@ impl Child {
             .as_ref()
             .is_none_or(|running| running.thread.is_finished())
     }
-
-    /// Waits for it.
-    fn end(&self) {
-        // Not borrowed while this waits.
-        let running = self.0.take();
-        if let Some(Running { stop, thread, .. }) = running {
-            stop.stop();
-            let _ = thread.join();
-        }
-    }
-}
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        self.end();
-    }
 }
 
 /// Those that a script has created. Luau only [stops](Child::stop) one that nothing can call any more: it can be waiting for something that another has, such as
@@ -151,10 +135,26 @@ impl Children {
         self.0.iter().for_each(|child| child.stop());
     }
 
-    /// Waits for them. The VM of the script must be closed before, because one of these can be waiting for something that it has.
-    pub fn end(self) {
+    pub fn into_ending(self) -> EndingVms {
         self.stop();
-        self.0.iter().for_each(|child| child.end());
+        let running = self.0.iter().filter_map(|child| child.0.take());
+        EndingVms(running.map(|running| running.thread).collect())
+    }
+}
+
+/// The VMs that the scripts of a closed VM have created. They were told to stop, and dropping this waits until their threads are gone.
+///
+/// See [`Vm::close`].
+#[derive(Default)]
+#[must_use = "dropping it waits"]
+pub struct EndingVms(Vec<JoinHandle<()>>);
+
+impl Drop for EndingVms {
+    fn drop(&mut self) {
+        for thread in self.0.drain(..) {
+            // Rust has shown the panic, if there was one.
+            let _ = thread.join();
+        }
     }
 }
 
@@ -167,9 +167,16 @@ pub(crate) struct Parent {
     stop: Arc<StopSwitch>,
 }
 
+impl Parent {
+    /// For when the script has ended: nothing takes them any more, and the VM can take a while to close.
+    pub fn refuse_calls(&self) {
+        self.requests.close();
+    }
+}
+
 impl Drop for Parent {
     fn drop(&mut self) {
-        self.requests.close();
+        self.refuse_calls();
     }
 }
 
@@ -290,11 +297,18 @@ fn start(
             ready: (*ready).clone(),
             stop: stop_of_thread.clone(),
         };
-        let vm = new_vm();
-        let result = vm.and_then(|mut vm| vm.run_as_child(&script, &path, parent, &stop_of_thread));
-        if let Err(error) = result {
-            // After `create` nobody hears it, but then it was reported.
-            let _ = ready.send(Err(error.into()));
+        // After `create` nobody hears it, but then it was reported.
+        let refuse = |error: Error| drop(ready.send(Err(error.into())));
+        match new_vm() {
+            Ok(mut vm) => {
+                let result = vm.run_as_child(&script, &path, parent, &stop_of_thread);
+                result.unwrap_or_else(refuse);
+                vm.close()
+            }
+            Err(error) => {
+                refuse(error);
+                EndingVms::default()
+            }
         }
     };
     let on_failure = move |error| drop(ready.send(Err(cannot_start(&error))));
@@ -325,9 +339,10 @@ fn start(
 /// Runs this on a thread with the stack that a VM needs. The result is the handle of another thread, which joins that one.
 ///
 /// Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. The other thread has none, and is only
-/// finished when all of the first is gone. `on_failure` runs on it if the first cannot start.
+/// finished when all of the first is gone. It also waits for the VMs that `run_vm` returns, and only then, because one of them can be waiting for something that
+/// the first still has. `on_failure` runs on it if the first cannot start.
 fn spawn_until_gone(
-    run_vm: impl FnOnce() + Send + 'static,
+    run_vm: impl FnOnce() -> EndingVms + Send + 'static,
     on_failure: impl FnOnce(io::Error) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     /// Enough to start a thread and wait for it.
@@ -336,11 +351,12 @@ fn spawn_until_gone(
     let see_to_the_end = move || {
         let vm = thread::Builder::new().stack_size(Vm::STACK_SIZE);
         match vm.spawn(run_vm) {
-            // Rust has shown the panic, if there was one.
             Ok(thread) => {
                 // The caller of `create` waits until nobody can report anything any more.
                 drop(on_failure);
-                let _ = thread.join();
+                // Rust has shown the panic, if there was one.
+                let ending = thread.join();
+                drop(ending);
             }
             Err(error) => on_failure(error),
         }

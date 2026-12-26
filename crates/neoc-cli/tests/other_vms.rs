@@ -66,14 +66,20 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
             read_from_own = function() task.spawn(require('@lute/vm').create('./pipe').hold) fs.read(fs.open('pipe')) end,
         }";
     fs::write(path.join("pipe.luau"), pipe).unwrap();
-    let siblings = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
+    let sibling_writer = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
     let hold = "fs.write(fs.open('held', 'w'), 'yes')";
-    let lute = format!("task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
-    let rust = format!(
+    let creator_with_file_of_lute =
+        format!("task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
+    let creator_with_file_of_rust = format!(
         "task.spawn(create('./pipe').read) KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
     );
-    let own = "task.spawn(create('./pipe').read_from_own)";
-    for start in [siblings, own, &lute, &rust] {
+    let own_child_writer = "task.spawn(create('./pipe').read_from_own)";
+    for start in [
+        sibling_writer,
+        own_child_writer,
+        &creator_with_file_of_lute,
+        &creator_with_file_of_rust,
+    ] {
         let main = format!(
             "local fs, task = require('@lute/fs'), require('@lute/task')
             local create = require('@lute/vm').create

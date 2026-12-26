@@ -132,8 +132,12 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
         wants_native_code: arguments.wants_native_code,
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
-    vm.run(&name, &source)?;
-    Ok(())
+    let result = vm.run(&name, &source);
+    let ending = vm.close();
+    ::lute::fs::close_all();
+    // Waits for other VMs, of which one can be reading from a pipe that was open here.
+    drop(ending);
+    Ok(result?)
 }
 
 /// What each VM from `vm.create` gets, however deep they are in each other.
@@ -151,7 +155,6 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
         Vm::without_native_code()?
     };
     vm.add_require(files, MODULES, permissions)?;
-    vm.at_end_of_script(::lute::fs::close_all);
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
         let permissions = other_vms.permissions.for_other_vm();

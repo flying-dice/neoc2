@@ -2,8 +2,9 @@
 
 use std::{
     cell::RefCell,
-    io,
+    env, io,
     path::{Path, PathBuf},
+    process::Command,
     sync::{
         Barrier, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -63,6 +64,10 @@ return {
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
     hold = hold,
+    hold_and_wait_in_another = function()
+        hold()
+        require('@neoc/vm').create('./shop').wait_until_released()
+    end,
     wait_until_released = wait_until_released,
 }";
 
@@ -259,7 +264,7 @@ fn a_vm_ends_with_the_one_that_created_it() {
 
 /// A host can keep the VM of the script.
 #[test]
-fn a_vm_ends_with_the_run_that_created_it() {
+fn the_end_of_a_run_stops_its_vms_and_dropping_the_vm_waits_for_them() {
     static OPEN: AtomicUsize = AtomicUsize::new(0);
     thread_local!(static THREAD: Open = Open::new(&OPEN));
 
@@ -340,6 +345,44 @@ fn vms_that_wait_for_each_other_can_be_collected() {
         );
         run(&mut vm, &source).unwrap();
     }
+}
+
+/// The one in the middle has a thread local that the last one waits for.
+#[test]
+fn a_vm_waits_for_others_only_after_its_thread_is_gone() {
+    static IS_RELEASED: AtomicBool = AtomicBool::new(false);
+    static IS_WAITING: AtomicBool = AtomicBool::new(false);
+    struct Held;
+    impl Drop for Held {
+        fn drop(&mut self) {
+            IS_RELEASED.store(true, Ordering::Relaxed);
+        }
+    }
+    thread_local!(static HELD: RefCell<Option<Held>> = const { RefCell::new(None) });
+    fn wait_until_released() {
+        IS_WAITING.store(true, Ordering::Relaxed);
+        while !IS_RELEASED.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+    fn middle() -> Result<Vm, Error> {
+        let mut vm = vm();
+        vm.offer(c"hold", || HELD.set(Some(Held)))?;
+        vm.offer(c"wait_until_released", wait_until_released)?;
+        vm.add_child_vms(middle);
+        Ok(vm)
+    }
+
+    let mut vm = vm();
+    vm.offer(c"is_waiting", || IS_WAITING.load(Ordering::Relaxed))
+        .unwrap();
+    vm.add_child_vms(middle);
+    let source = "task.spawn(create('./shop').hold_and_wait_in_another)
+        while not is_waiting() do task.wait(0.001) end
+        error('own', 0)";
+    assert_eq!(run(&mut vm, source).unwrap_err(), "own");
+    drop(vm);
+    assert!(IS_RELEASED.load(Ordering::Relaxed));
 }
 
 #[test]
@@ -504,6 +547,38 @@ fn create_needs_a_script_that_calls_it() {
 fn a_call_that_nothing_goes_on_with_is_an_error() {
     let error = run(&mut vm_with_children(), "create('./shop').forget()").unwrap_err();
     assert_eq!(error, "nothing in the other VM goes on with this call");
+}
+
+/// It ends the process, so the test starts itself again.
+#[test]
+fn a_panic_in_the_report_of_a_vm_ends_the_process() {
+    const IS_STARTED_AGAIN: &str = "LUAU_VM_TEST_PANICS_IN_REPORT";
+    if env::var_os(IS_STARTED_AGAIN).is_none() {
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("child::tests::a_panic_in_the_report_of_a_vm_ends_the_process")
+            .env(IS_STARTED_AGAIN, "yes")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stderr);
+        assert!(shown.contains("this report panics on purpose"), "{shown}");
+        assert!(!shown.contains("the creator went on"), "{shown}");
+        assert!(!output.status.success());
+        return;
+    }
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.limit(Limits {
+            memory: Some(4 << 20),
+            ..Limits::default()
+        });
+        vm.report_failed_tasks(|_| panic!("this report panics on purpose"));
+        Ok(vm)
+    });
+    let _ = run(&mut vm, "create('./shop').grow()");
+    drop(vm);
+    eprintln!("the creator went on");
 }
 
 #[test]

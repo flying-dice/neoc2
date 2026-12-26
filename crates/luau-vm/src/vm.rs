@@ -10,7 +10,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    child::{self, Parent},
+    child::{self, EndingVms, Parent},
     integer::add_types,
     limits::{Limiter, Limits, StopSwitch},
     object::{self, forget_methods},
@@ -379,12 +379,27 @@ impl Vm {
         unsafe { (*self.tasks).new_child = Some(Arc::new(new_vm)) };
     }
 
-    /// Calls this each time that a script has ended, to let go of what the host has kept for it, such as open files. Another VM can be waiting for that, such as for
-    /// the end of a pipe, and dropping this VM waits for the others.
-    /// A panic in `release` ends the process.
-    pub fn at_end_of_script(&mut self, release: impl Fn() + 'static) {
-        // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
-        unsafe { (*self.tasks).at_end = Some(Rc::new(release)) };
+    /// Closes this VM, as dropping it does, but does not wait for the VMs that its scripts have created. One of them can be waiting for something that the host has
+    /// kept for a script, such as the end of a pipe. So let go of that before you drop the result, which waits.
+    pub fn close(mut self) -> EndingVms {
+        self.close_once()
+    }
+
+    fn close_once(&mut self) -> EndingVms {
+        if self.main.is_null() {
+            return EndingVms::default();
+        }
+        self.limiter.detach();
+        // SAFETY: the VM is open, and nobody can use it after this. Then nobody can use the
+        // navigator and the tasks either, which came from a `Box`.
+        unsafe {
+            lua_close(mem::replace(&mut self.main, ptr::null_mut()));
+            if !self.navigator.is_null() {
+                drop(Box::from_raw(self.navigator));
+            }
+            let mut tasks = Box::from_raw(self.tasks);
+            mem::take(&mut tasks.children).into_ending()
+        }
     }
 
     /// Runs what [`vm_functions`](crate::vm_functions) starts, until `stop` is used. If it ends before that, it reports the error as that of a task.
@@ -402,13 +417,13 @@ impl Vm {
             let _connection = stop.connect(self.main);
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
-            if stop.was_used() {
-                return Ok(());
+            match result {
+                Err(error) if !StopSwitch::is_reason(&error) => {
+                    abort_on_panic(|| ((*self.tasks).report)(&error));
+                    Err(error)
+                }
+                _ => Ok(()),
             }
-            if let Err(error) = &result {
-                ((*self.tasks).report)(error);
-            }
-            result
         }
     }
 
@@ -474,20 +489,7 @@ impl Vm {
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        self.limiter.detach();
-        // SAFETY: the VM is open, and nobody can use it after this. Then nobody can use the
-        // navigator and the tasks either, which came from a `Box`.
-        unsafe {
-            lua_close(self.main);
-            if !self.navigator.is_null() {
-                drop(Box::from_raw(self.navigator));
-            }
-            let mut tasks = Box::from_raw(self.tasks);
-            let children = mem::take(&mut tasks.children);
-            // The parent of this VM hears of its end now, and not after the wait.
-            drop(tasks);
-            children.end();
-        }
+        drop(self.close_once());
     }
 }
 

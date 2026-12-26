@@ -18,7 +18,7 @@ as much code, and its reviews found no end.
 
 - **`vm.create` does what it does in Lute**, with its words for errors. Where Lute's main branch has corrected version 1.0.0, we follow that: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too.
-- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop. The VM of the script waits for all threads after its own end, so none is ever left behind,
+- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop. Whoever closes the VM of the script waits for all threads after that, so none is ever left behind,
   and nothing has to be counted.
 - **Luau's collector does not wait for a VM**, unlike in Lute. The VM could be waiting for another that is collected next, such as for the end of a pipe, and then the collection would never end.
 - **A busy loop stops too.** Lute waits for it for ever. We use what already stops a script at its time limit.
@@ -35,7 +35,7 @@ as much code, and its reviews found no end.
 ## Consequences
 
 - As in Lute, a script can start as many VMs as there is memory for, `create` holds up all tasks until the module is loaded, and lines that two VMs print at the same time can mix.
-- A Rust function that takes long in another VM, or one of Luau's own, holds up the end of the script. `exit` does not wait for it.
+- A Rust function that takes long in another VM, or one of Luau's own, holds up the end of the program, after the script has ended. `exit` does not wait for it.
 - As in Lute, a call whose coroutine in the other VM is closed gets no answer. Here it is an error for the caller once Luau has collected that coroutine.
 - A call whose caller is closed before the other VM has started it does not run. In Lute it does.
 - An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
