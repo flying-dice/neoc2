@@ -7,7 +7,7 @@ use std::{
         Barrier, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -46,6 +46,8 @@ return {
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
     wait = function() task.wait(3600) end,
     has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
+    slow = function() return table.create(5000, table.create(10000000)) end,
+    send_slow = function() require('@neoc/vm').create('./shop').same(table.create(5000, table.create(10000000))) end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
@@ -153,10 +155,6 @@ fn values_are_copied_as_in_lute() {
         copy = shop.same({ twice, twice })
         assert(copy[1] and copy[2] and copy[1] ~= copy[2])
 
-        -- A text is copied once, however often it is there.
-        copy = shop.same(table.create(1000, string.rep('x', 1000000)))
-        assert(#copy == 1000 and #copy[1000] == 1000000)
-
         local bytes = buffer.fromstring('pears')
         assert(buffer.tostring(shop.change(bytes)) == 'cears')
         assert(buffer.tostring(bytes) == 'pears' and buffer.len(shop.same(buffer.create(0))) == 0)",
@@ -175,11 +173,14 @@ fn what_cannot_be_copied_is_an_error_and_changes_nothing() {
         for _ = 1, 50000 do deep = { deep } end
         local many = {}
         for _ = 1, 64 do many = { many, many } end
-        for _, value in { print, coroutine.running(), newproxy(), circle, deep, { [print] = 1 }, many } do
+        local short = {}
+        for number = 1, 40000 do short[number] = 'pear' .. number end
+        local long = table.create(1000, string.rep('x', 1000000))
+        for _, value in { short, long, print, coroutine.running(), newproxy(), circle, deep, { [print] = 1 }, many } do
             local is_ok, problem = pcall(shop.same, 1, value)
             assert(not is_ok and problem == 'Failed to copy arguments between VMs', problem)
             is_ok, problem = pcall(function() shop.same(value) end)
-            assert(problem == '/main.luau:12: Failed to copy arguments between VMs', problem)
+            assert(problem == '/main.luau:15: Failed to copy arguments between VMs', problem)
         end
         -- Results too, and also if there are more than the stack has room for.
         local is_ok, problem = pcall(shop.many)
@@ -335,6 +336,26 @@ fn a_call_can_be_cancelled() {
         assert(shop.same(3) == 3)",
     )
     .unwrap();
+}
+
+/// Luau looks through all places of a table for what is in it.
+#[test]
+fn a_long_copy_stops_with_the_vm_or_when_nobody_waits() {
+    let began = Instant::now();
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local call = task.spawn(shop.slow)
+        task.wait(0.05)
+        coroutine.close(call)
+        assert(shop.same(3) == 3)
+        task.spawn(shop.slow)
+        task.spawn(create('./shop').send_slow)
+        task.wait(0.05)
+        error('own', 0)",
+    )
+    .unwrap_err();
+    assert!(began.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

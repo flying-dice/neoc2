@@ -6,9 +6,10 @@ use std::{
     ffi::{c_int, c_void},
     ptr::{self, NonNull},
     sync::{
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicPtr, Ordering},
     },
+    task::{Context, Waker},
     time::{Duration, Instant},
 };
 
@@ -396,7 +397,8 @@ unsafe extern "C-unwind" fn allocate(
     }
 }
 
-/// Lets another thread stop the script that runs in a VM. The script cannot catch that. If it waits, it must be woken too.
+/// Lets another thread stop the script that runs in a VM. The script cannot catch that. This wakes a VM that waits for a call or for another VM
+/// to start, and stops the VMs that it has created too: its own thread could be waiting for one of them, such as for the end of a pipe.
 #[derive(Default)]
 pub(crate) struct StopSwitch(Mutex<Switch>);
 
@@ -406,6 +408,10 @@ struct Switch {
     connected: Option<InterruptField>,
     /// What wakes the thread of the VM while it is held up.
     wake: Option<Box<dyn FnOnce() + Send>>,
+    /// What wakes the VM while it waits for a call.
+    waker: Option<Waker>,
+    /// Those of the VMs that this one has created.
+    children: Vec<Weak<StopSwitch>>,
 }
 
 /// Luau's `interrupt` in one VM.
@@ -467,6 +473,23 @@ impl StopSwitch {
         result
     }
 
+    /// Whether the VM has to end, instead of waiting for a call. If not, this wakes it once it has.
+    pub fn poll_stop(&self, context: &Context) -> bool {
+        let mut switch = self.lock();
+        switch.waker = Some(context.waker().clone());
+        switch.was_used
+    }
+
+    /// From here on, stopping this stops `child` too.
+    pub fn add_child(&self, child: &Arc<StopSwitch>) {
+        let mut switch = self.lock();
+        if switch.was_used {
+            child.stop();
+        }
+        switch.children.retain(|child| child.strong_count() > 0);
+        switch.children.push(Arc::downgrade(child));
+    }
+
     fn lock(&self) -> MutexGuard<'_, Switch> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -486,6 +509,15 @@ impl StopSwitch {
         if let Some(wake) = switch.wake.take() {
             wake();
         }
+        if let Some(waker) = switch.waker.take() {
+            waker.wake();
+        }
+        // No VM has created one of those that it comes from, so nothing waits for this lock in turn.
+        switch
+            .children
+            .iter()
+            .filter_map(Weak::upgrade)
+            .for_each(|child| child.stop());
     }
 }
 

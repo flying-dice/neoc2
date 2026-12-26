@@ -15,7 +15,7 @@ use std::{
     fmt::Display,
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     thread,
 };
@@ -24,7 +24,7 @@ use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions
 
 use crate::{
     arguments::Arguments,
-    files::{FilesAndLibrary, StartDirectory},
+    files::FilesAndLibrary,
     permissions::{Grants, SharedGrants},
 };
 
@@ -125,7 +125,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        start_directory: files.start_directory(),
+        start_directory: files.start_directory().to_owned(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };
@@ -137,7 +137,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
 /// What each VM from `vm.create` gets, however deep they are in each other.
 #[derive(Clone)]
 struct OtherVms {
-    start_directory: StartDirectory,
+    start_directory: PathBuf,
     permissions: SharedGrants,
     wants_native_code: bool,
 }
@@ -150,7 +150,6 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     };
     vm.add_require(files, MODULES, permissions)?;
     vm.add_child_vms(move || {
-        program::note_created_vm();
         let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
         let permissions = other_vms.permissions.for_other_vm();
         new_vm(files, permissions, other_vms.clone())

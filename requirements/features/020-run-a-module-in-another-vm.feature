@@ -8,7 +8,7 @@ Feature: Run a module in another VM
   coroutine that calls it waits for the results, and others go on.
 
   Arguments and results are copied: `nil`, booleans, numbers, vectors, texts, buffers and tables. Metatables stay behind, and a copy is never frozen.
-  Anything else is an error, such as a function, or a table that contains itself. So is a copy of more than 1 GiB.
+  Anything else is an error, such as a function, or a table that contains itself. So is a copy of more than 1 GiB, where a value counts each time that it occurs.
 
   This follows Lute's main branch where that has corrected version 1.0.0: a call returns only its results, not its arguments too, and an error in a call is one for
   its caller.

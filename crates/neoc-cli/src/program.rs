@@ -4,15 +4,9 @@
 use std::{
     ffi::{CStr, c_int},
     io::{self, Write},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread,
-    time::Duration,
 };
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output, hold_output};
+use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
 use crate::arguments::Arguments;
 
@@ -89,48 +83,10 @@ fn exit(status: i32) {
         safe fn _exit(status: c_int) -> !;
     }
 
-    if has_created_vm() {
-        flush_beside_other_vms();
-    } else {
-        flush();
-    }
-    _exit(status)
-}
-
-/// Another thread can be in the middle of printing something that nobody reads, and holds the output until somebody does.
-const LONGEST_WAIT_FOR_OUTPUT: Duration = Duration::from_secs(5);
-
-/// Gives up if another thread does not let go of the output. After that it takes as long as whoever reads the output needs.
-fn flush_beside_other_vms() {
-    let (sender, steps) = mpsc::channel();
-    let _ = thread::Builder::new().spawn(move || {
-        hold_output();
-        let _held = io::stdout().lock();
-        let _ = sender.send(());
-        flush();
-        let _ = sender.send(());
-    });
-    if steps.recv_timeout(LONGEST_WAIT_FOR_OUTPUT).is_ok() {
-        let _ = steps.recv();
-    }
-}
-
-fn flush() {
+    // As in Lute, this waits until everything is read, also what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
-}
-
-/// Stays set when all others have ended.
-static HAS_CREATED_VM: AtomicBool = AtomicBool::new(false);
-
-/// Whether a script has used `vm.create`, so that other threads can print something.
-pub fn has_created_vm() -> bool {
-    HAS_CREATED_VM.load(Ordering::Relaxed)
-}
-
-/// The script that creates it waits meanwhile, so nothing else that looks at this can be running yet.
-pub fn note_created_vm() {
-    HAS_CREATED_VM.store(true, Ordering::Relaxed);
+    _exit(status)
 }
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.

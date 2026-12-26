@@ -10,6 +10,7 @@ use std::{
     mem::MaybeUninit,
     rc::{Rc, Weak},
     sync::{Arc, mpsc},
+    task::Poll,
     thread::{self, JoinHandle},
 };
 
@@ -58,12 +59,14 @@ pub fn vm_functions() -> Vec<Offer> {
 /// What a script gets instead of values. It can have bytes that are no text for Rust.
 type Failure = Vec<u8>;
 
+type Answer = Result<Values, Failure>;
+
 /// A call on its way to the other VM.
 struct Request {
     /// Which of the functions that `child.luau` has found.
     function: usize,
     arguments: Values,
-    answer: oneshot::Sender<Result<Values, Failure>>,
+    answer: oneshot::Sender<Answer>,
 }
 
 /// The other VM, for the functions that call it. They all have this as an upvalue, and while a call waits, its function is on the stack.
@@ -78,18 +81,18 @@ struct Running {
 }
 
 impl Child {
+    /// Does not wait for it.
+    fn stop(&self) {
+        if let Some(running) = &*self.0.borrow() {
+            running.stop.stop();
+        }
+    }
+
     fn end(&self) {
         // Not borrowed while this waits.
         let running = self.0.take();
-        if let Some(Running {
-            requests,
-            stop,
-            thread,
-        }) = running
-        {
+        if let Some(Running { stop, thread, .. }) = running {
             stop.stop();
-            // Wakes it, in case it waits.
-            drop(requests);
             // Rust has shown the panic, if there was one.
             let _ = thread.join();
         }
@@ -102,7 +105,7 @@ impl Drop for Child {
     }
 }
 
-/// Those that a script has created, but for the ones that have ended.
+/// Those that a script has created, to end them with it. Ones that have ended can be among them until the next is added.
 #[derive(Default)]
 pub(crate) struct Children(Vec<Weak<Child>>);
 
@@ -114,10 +117,10 @@ impl Children {
 
     /// Ends all, also those that Luau has not collected yet.
     pub fn end(self) {
-        self.0
-            .iter()
-            .filter_map(Weak::upgrade)
-            .for_each(|child| child.end());
+        let running: Vec<_> = self.0.iter().filter_map(Weak::upgrade).collect();
+        // One can wait for something that another has, such as the other end of a pipe.
+        running.iter().for_each(|child| child.stop());
+        running.iter().for_each(|child| child.end());
     }
 }
 
@@ -149,14 +152,10 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     abort_on_panic(|| unsafe {
         luaL_checklstring(l, 1, &mut 0);
         let path = bytes_at(l, 1).to_vec();
-        let (new_vm, has_limits, own_stop) = with_tasks(l, |tasks| {
-            let own_stop = tasks.parent.as_ref().map(|parent| parent.stop.clone());
-            (
-                tasks.new_child.clone(),
-                tasks.limiter.has_limits(),
-                own_stop,
-            )
+        let (new_vm, has_limits) = with_tasks(l, |tasks| {
+            (tasks.new_child.clone(), tasks.limiter.has_limits())
         });
+        let own_stop = own_stop(l);
         if has_limits {
             raise(l, "a script with limits cannot create a VM");
         }
@@ -259,6 +258,9 @@ fn start(
         .stack_size(Vm::STACK_SIZE)
         .spawn(thread)
         .map_err(|error| format!("cannot start a thread: {error}"))?;
+    if let Some(own_stop) = own_stop {
+        own_stop.add_child(&stop);
+    }
     child.0.replace(Some(Running {
         requests,
         stop,
@@ -286,7 +288,8 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         // Before the other VM gets something to do.
         check_can_wait(l);
         let child = &*lua_touserdata(l, CHILD).cast::<Rc<Child>>();
-        let arguments = Values::read(l, 1).unwrap_or_else(|_| {
+        let own_stop = own_stop(l);
+        let arguments = Values::read(l, 1, &|| !is_used(&own_stop)).unwrap_or_else(|_| {
             make_room_to_raise(l);
             raise(l, CannotCopy::TEXT)
         });
@@ -369,6 +372,23 @@ unsafe fn parent_of(l: *mut lua_State) -> Rc<Parent> {
         .expect("only such a VM has these functions")
 }
 
+/// What stops the VM of this call, if another has created it.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn own_stop(l: *mut lua_State) -> Option<Arc<StopSwitch>> {
+    // SAFETY: as above.
+    unsafe {
+        with_tasks(l, |tasks| {
+            tasks.parent.as_ref().map(|parent| parent.stop.clone())
+        })
+    }
+}
+
+fn is_used(stop: &Option<Arc<StopSwitch>>) -> bool {
+    stop.as_ref().is_some_and(|stop| stop.was_used())
+}
+
 /// `ready(names)`
 unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
@@ -376,9 +396,11 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
         if lua_type(l, 1) != LUA_TTABLE {
             raise(l, "the names must be in a table");
         }
-        let names = Values::read(l, 1).map_err(|_| CannotCopy::TEXT.into());
+        let parent = parent_of(l);
+        let names =
+            Values::read(l, 1, &|| !parent.stop.was_used()).map_err(|_| CannotCopy::TEXT.into());
         // `create` hears only the first one.
-        let _ = parent_of(l).ready.send(names);
+        let _ = parent.ready.send(names);
         0
     })
 }
@@ -395,7 +417,7 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
 /// A call, for `child.luau`. Luau drops it if nothing goes on with it, and then the caller gets an error.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
-    answer: Cell<Option<oneshot::Sender<Result<Values, Failure>>>>,
+    answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
 impl AcceptedCall {
@@ -416,8 +438,13 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
         wait_for_call(
             l,
             Box::pin(async move {
-                let request =
-                    poll_fn(|context| parent.requests.borrow_mut().poll_recv(context)).await;
+                let request = poll_fn(|context| {
+                    if parent.stop.poll_stop(context) {
+                        return Poll::Ready(None);
+                    }
+                    parent.requests.borrow_mut().poll_recv(context)
+                })
+                .await;
                 let finish: Finish =
                     Box::new(move |state| state.return_pushed(|l| push_request(l, request)));
                 finish
@@ -475,7 +502,9 @@ unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
             return 0;
         }
         // The caller gets this error, for which the line here means nothing.
-        let results = Values::read(l, 2).unwrap_or_else(|_| raise_cannot_copy(l));
+        let own_stop = own_stop(l);
+        let is_needed = || call.is_wanted() && !is_used(&own_stop);
+        let results = Values::read(l, 2, &is_needed).unwrap_or_else(|_| raise_cannot_copy(l));
         send_answer(call, Ok(results));
         0
     })
@@ -485,15 +514,18 @@ unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        send_answer(accepted_call(l), Err(text_argument(l, 2)));
+        let call = accepted_call(l);
+        if call.is_wanted() {
+            send_answer(call, Err(text_argument(l, 2)));
+        }
         0
     })
 }
 
-fn send_answer(call: &AcceptedCall, result: Result<Values, Failure>) {
-    if let Some(answer) = call.answer.take() {
+fn send_answer(call: &AcceptedCall, answer: Answer) {
+    if let Some(caller) = call.answer.take() {
         // The caller can have stopped waiting.
-        let _ = answer.send(result);
+        let _ = caller.send(answer);
     }
 }
 
@@ -532,7 +564,8 @@ unsafe extern "C-unwind" fn text_of(l: *mut lua_State) -> c_int {
 unsafe fn push(l: *mut lua_State, values: &Values) -> c_int {
     // SAFETY: as above.
     unsafe {
-        let count = values.push(l);
+        let own_stop = own_stop(l);
+        let count = values.push(l, &|| !is_used(&own_stop));
         count.unwrap_or_else(|_| raise_cannot_copy(l))
     }
 }

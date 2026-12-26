@@ -23,9 +23,11 @@ as much code, and its reviews found no end.
 - **A busy loop stops too.** Lute waits for it for ever. We use what already stops a script at its time limit.
 - **A script with limits cannot use it.** `create` is an error in a VM that has any, so that it is no way around them. `neoc` has none.
 - **The other VM has the permissions of the script**, and cannot ask for more. From the first `create` on, `neoc` asks no questions at all: another thread could print something over them.
-- **`exit` ends the process at once.** What C++ does at a usual end would take away what the other threads still use. If one of them is printing something that nobody reads,
-  `exit` gives up on the output after 5 seconds. Otherwise it waits until everything is read, as without other VMs.
-- **One copy takes at most 1 GiB.** A few tables that are in each other many times would otherwise need more memory than there is, which ends the process.
+- **`exit` waits for the output, as in Lute**, which [calls C's `exit`](https://github.com/luau-lang/lute/blob/a4fbce2b78fe307878c2dfe594e753c33a574836/lute/process/src/process.cpp#L492-L498). If nobody reads what a VM is printing, that takes until somebody does. We looked at
+  giving up after some time, which loses output of a script whose reader is slow. After the output, the process ends at once: what C++ does at a usual end would take away what the
+  other threads still use.
+- **Copies are Lute's, with one bound.** [Lute](https://github.com/luau-lang/lute/blob/a4fbce2b78fe307878c2dfe594e753c33a574836/lute/vm/src/spawn.cpp#L23-L70) copies each value each time that it occurs, however much that is. So do we, up to 1 GiB for one copy, because Rust ends the
+  process when there is no more memory. A copy also stops when its caller or its VM does.
 
 ## Consequences
 
@@ -36,4 +38,5 @@ as much code, and its reviews found no end.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
 - Each VM takes about 1.3 ms to start.
+- A script that changes its current directory, and runs from inside of a folder whose path is too long for the system, finds no modules after that. That is so without other VMs too (#26).
 - Threads of Rust's standard library are a decision of their own.

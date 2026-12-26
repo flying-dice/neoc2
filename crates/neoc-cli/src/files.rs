@@ -3,12 +3,6 @@ use std::{
     path::{self, Component, Path, PathBuf},
 };
 
-#[cfg(target_os = "linux")]
-use std::{
-    os::fd::{AsRawFd, OwnedFd},
-    sync::Arc,
-};
-
 use luau_vm::Files;
 
 use crate::sources::Sources;
@@ -18,68 +12,31 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    start: StartDirectory,
+    /// Empty if the system does not say, such as when it was deleted.
+    current_directory: PathBuf,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
-}
-
-/// The directory in which neoc has started. All names of files go from there, also if a script changes the current directory later.
-#[derive(Clone)]
-pub struct StartDirectory {
-    /// Empty if the system does not say, such as when it was deleted.
-    path: PathBuf,
-    /// `None` if the system does not open it.
-    #[cfg(target_os = "linux")]
-    opened: Option<Arc<OwnedFd>>,
-}
-
-impl StartDirectory {
-    fn get() -> Self {
-        Self {
-            path: env::current_dir().unwrap_or_default(),
-            #[cfg(target_os = "linux")]
-            opened: {
-                use rustix::fs::{Mode, OFlags, open};
-
-                let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
-                open(".", flags, Mode::empty()).ok().map(Arc::new)
-            },
-        }
-    }
-
-    /// Through the open directory, which stays the same one after a change of the current directory. That keeps the path short enough for the system.
-    #[cfg(target_os = "linux")]
-    fn short_way_to(&self, relative_path: &Path) -> Option<PathBuf> {
-        let number = self.opened.as_ref()?.as_raw_fd();
-        Some(Path::new(&format!("/proc/self/fd/{number}")).join(relative_path))
-    }
-
-    /// `None` if a script has changed the current directory, because the path would lead to something else.
-    #[cfg(not(target_os = "linux"))]
-    fn short_way_to(&self, relative_path: &Path) -> Option<PathBuf> {
-        let is_current = env::current_dir().ok()? == self.path;
-        is_current.then(|| relative_path.to_owned())
-    }
 }
 
 impl FilesAndLibrary {
     pub fn new(sources: Option<Sources>) -> Self {
         Self {
-            start: StartDirectory::get(),
+            current_directory: env::current_dir().unwrap_or_default(),
             sources,
         }
     }
 
-    /// For a VM from `vm.create`. neoc never asks there, so no question needs the sources.
-    pub fn without_sources(start: StartDirectory) -> Self {
+    /// For a VM from `vm.create`: paths start where the script has started, also if it has changed its directory. neoc never asks there, so no question needs
+    /// the sources.
+    pub fn without_sources(start_directory: PathBuf) -> Self {
         Self {
-            start,
+            current_directory: start_directory,
             sources: None,
         }
     }
 
-    pub fn start_directory(&self) -> StartDirectory {
-        self.start.clone()
+    pub fn start_directory(&self) -> &Path {
+        &self.current_directory
     }
 
     /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
@@ -132,7 +89,7 @@ impl FilesAndLibrary {
         one == other
     }
 
-    /// Asks the system about this path. If it cannot say, asks again by the way from the directory in which neoc started. It
+    /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
     /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
     /// a folder.
     fn with_relative_fallback<T>(
@@ -145,18 +102,17 @@ impl FilesAndLibrary {
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
-            let way = self.start.short_way_to(&self.relative_path(path));
-            way.map_or(Err(error), operation)
+            operation(self.relative_path(path))
         })
     }
 
     fn relative_path(&self, path: &Path) -> PathBuf {
-        let both = self.start.path.components().zip(path.components());
+        let both = self.current_directory.components().zip(path.components());
         let shared = both.take_while(|(ours, its)| ours == its).count();
         if shared == 0 {
             return path.to_owned();
         }
-        let up = self.start.path.components().skip(shared);
+        let up = self.current_directory.components().skip(shared);
         let up = up.map(|_| Component::ParentDir);
         let down = path.components().skip(shared);
         // The dot is for the current directory itself.
@@ -182,13 +138,13 @@ impl Files for FilesAndLibrary {
             Err(_) => name.to_owned(),
         };
         // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
-        let path = without_parents(&self.start.path.join(name));
+        let path = without_parents(&self.current_directory.join(name));
         path.is_absolute().then_some(path)
     }
 
     fn name(&self, file: &Path) -> PathBuf {
         let mut name = file
-            .strip_prefix(&self.start.path)
+            .strip_prefix(&self.current_directory)
             .unwrap_or(file)
             .to_owned();
         // A folder on the disk can have a name like one of the library, or like the home folder.

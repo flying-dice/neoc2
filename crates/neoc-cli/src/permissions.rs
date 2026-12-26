@@ -6,7 +6,10 @@ use std::{
     cell::{LazyCell, RefCell},
     collections::BTreeSet,
     env,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use luau_vm::{Module, Permissions};
@@ -14,7 +17,6 @@ use luau_vm::{Module, Permissions};
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
-    program,
     question::Question,
     sources::Sources,
     terminal,
@@ -56,11 +58,14 @@ pub struct SharedGrants(Arc<Shared>);
 struct Shared {
     everything: bool,
     allowed: Mutex<BTreeSet<String>>,
+    /// Whether a script has used `vm.create`, also if all other VMs have ended.
+    has_created_vm: AtomicBool,
 }
 
 impl SharedGrants {
     /// For a new VM. A script there cannot ask for more.
     pub fn for_other_vm(&self) -> Grants {
+        self.0.has_created_vm.store(true, Ordering::Relaxed);
         Grants {
             of_all_vms: self.clone(),
             sources_to_show: None,
@@ -95,6 +100,7 @@ impl Grants {
             of_all_vms: SharedGrants(Arc::new(Shared {
                 everything: arguments.allows_everything,
                 allowed: Mutex::new(allowed),
+                has_created_vm: AtomicBool::new(false),
             })),
             sources_to_show: can_ask.then(Sources::new),
             refused: RefCell::default(),
@@ -189,7 +195,7 @@ impl Permissions for Grants {
         }
         if let Some(sources) = &self.sources_to_show
             // What another thread prints could change what a question seems to say.
-            && !program::has_created_vm()
+            && !self.of_all_vms.0.has_created_vm.load(Ordering::Relaxed)
         {
             let line = sources.line_at(place);
             let question = Question {

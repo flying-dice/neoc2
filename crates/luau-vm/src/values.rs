@@ -1,10 +1,8 @@
 //! Values on their way from one VM to another, which can be on another thread: Rust memory that belongs to neither.
 
 use std::{
-    collections::HashMap,
     ffi::{c_int, c_void},
     ptr, slice,
-    sync::Arc,
 };
 
 use luau_sys::*;
@@ -17,9 +15,9 @@ pub(crate) struct Values {
     count: c_int,
 }
 
-/// How many bytes one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
-/// Luau's largest text and buffer have this size too. It is small in tests, because another test measures the memory of the whole
-/// process at the same time.
+/// How much memory one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
+/// Each value counts each time that it occurs, so this bounds the work as well. Luau's largest text and buffer have this size too. It is small in tests, because
+/// another test measures the memory of the whole process at the same time.
 const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 
 enum Item {
@@ -27,15 +25,14 @@ enum Item {
     Boolean(bool),
     Number(f64),
     Vector([f32; 3]),
-    /// The same for each time that it occurs, as in Luau.
-    Text(Arc<[u8]>),
+    Text(Vec<u8>),
     Buffer(Vec<u8>),
     /// Its fields follow, each with the value first and then the key, until [`Item::EndOfTable`].
     Table,
     EndOfTable,
 }
 
-/// A value has another type, a table contains itself, the copy is too large, or there is no room on the stack, such as for tables in tables that are about 4,000
+/// A value has another type, a table contains itself, the copy is too large, nobody needs the copy any more, or there is no room on the stack, such as for tables in tables that are about 4,000
 /// deep.
 pub(crate) struct CannotCopy;
 
@@ -51,16 +48,15 @@ enum Step {
     ReadFieldsFrom(c_int),
 }
 
-struct Reader {
+struct Reader<'a> {
     l: *mut lua_State,
     items: Vec<Item>,
-    /// By where Luau has them. They stay there, because the arguments keep them.
-    texts: HashMap<*const u8, Arc<[u8]>>,
+    is_needed: &'a dyn Fn() -> bool,
     /// How much of [`LARGEST_COPY`] is left.
     room: usize,
 }
 
-impl Reader {
+impl Reader<'_> {
     /// Leaves values on the stack if it fails.
     ///
     /// # Safety
@@ -75,6 +71,10 @@ impl Reader {
             make_room(l)?;
             lua_pushvalue(l, index);
             while let Some(step) = steps.pop() {
+                // Finding out that a large table is empty can take a while too.
+                if !(self.is_needed)() {
+                    return Err(CannotCopy);
+                }
                 match step {
                     Step::Read => {
                         let item = self.item_at_top()?;
@@ -109,9 +109,18 @@ impl Reader {
     }
 
     fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
-        self.take_room(size_of::<Item>())?;
+        // While a full `Vec` moves to one of twice the size, there are both.
+        self.take_room(3 * size_of::<Item>())?;
         self.items.push(item);
         Ok(())
+    }
+
+    fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
+        /// Enough for what the system adds to each piece of memory.
+        const OVERHEAD: usize = 32;
+
+        self.take_room(OVERHEAD + bytes.len())?;
+        Ok(bytes.to_vec())
     }
 
     fn take_room(&mut self, size: usize) -> Result<(), CannotCopy> {
@@ -130,21 +139,11 @@ impl Reader {
                 LUA_TBOOLEAN => Item::Boolean(lua_toboolean(l, -1) != 0),
                 LUA_TNUMBER => Item::Number(luaL_checknumber(l, -1)),
                 LUA_TVECTOR => Item::Vector(*lua_tovector(l, -1).cast()),
-                LUA_TSTRING => {
-                    let text = bytes_at(l, -1);
-                    if let Some(copy) = self.texts.get(&text.as_ptr()) {
-                        return Ok(Item::Text(copy.clone()));
-                    }
-                    self.take_room(text.len())?;
-                    let copy: Arc<[u8]> = text.into();
-                    self.texts.insert(text.as_ptr(), copy.clone());
-                    Item::Text(copy)
-                }
+                LUA_TSTRING => Item::Text(self.copy(bytes_at(l, -1))?),
                 LUA_TBUFFER => {
                     let mut size = 0;
                     let bytes: *mut c_void = lua_tobuffer(l, -1, &mut size);
-                    self.take_room(size)?;
-                    Item::Buffer(slice::from_raw_parts(bytes.cast(), size).to_vec())
+                    Item::Buffer(self.copy(slice::from_raw_parts(bytes.cast(), size))?)
                 }
                 LUA_TTABLE => Item::Table,
                 _ => return Err(CannotCopy),
@@ -155,16 +154,21 @@ impl Reader {
 
 impl Values {
     /// Copies what is on the stack from the index `first` on. Leaves more there if it fails.
+    /// Stops once `is_needed` says no.
     ///
     /// # Safety
-    /// `l` must be running a call, and `first` must be positive and at most one behind the last value.
-    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, CannotCopy> {
+    /// `l` must be running a call, and `first` must be from 1 to `lua_gettop(l) + 1`, which is for no values.
+    pub unsafe fn read(
+        l: *mut lua_State,
+        first: c_int,
+        is_needed: &dyn Fn() -> bool,
+    ) -> Result<Self, CannotCopy> {
         // SAFETY: as above.
         let last = unsafe { lua_gettop(l) };
         let mut reader = Reader {
             l,
             items: Vec::new(),
-            texts: HashMap::new(),
+            is_needed,
             room: LARGEST_COPY,
         };
         for index in first..=last {
@@ -177,14 +181,21 @@ impl Values {
         })
     }
 
-    /// Pushes the copies, and returns how many there are.
+    /// Pushes the copies, and returns how many there are. Stops once `is_needed` says no.
     ///
     /// # Safety
     /// `l` must be running a call.
-    pub unsafe fn push(&self, l: *mut lua_State) -> Result<c_int, CannotCopy> {
+    pub unsafe fn push(
+        &self,
+        l: *mut lua_State,
+        is_needed: &dyn Fn() -> bool,
+    ) -> Result<c_int, CannotCopy> {
         // For each table that is not complete, whether the value of a field is on top of it, and only the key is missing.
         let mut open_tables = Vec::new();
         for item in &self.items {
+            if !is_needed() {
+                return Err(CannotCopy);
+            }
             // SAFETY: as above. There is room for a few values. `read` puts two items into a table for each field.
             unsafe {
                 make_room(l)?;

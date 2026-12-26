@@ -1,25 +1,15 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
 
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Stdio},
-    thread,
-    time::Duration,
-};
+use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
 
-fn neoc(folder: &Path) -> Command {
+/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
+fn run(folder: &Path) -> (Option<i32>, String) {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["-A", "main.luau"]).current_dir(folder);
     neoc.env_remove("NEOC_ALLOW");
-    neoc
-}
-
-/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
-fn run(folder: &Path) -> (Option<i32>, String) {
-    let output = neoc(folder).output().unwrap();
+    let output = neoc.output().unwrap();
     let shown = [output.stdout, output.stderr].concat();
     let shown = String::from_utf8(shown).unwrap().replace("\r\n", "\n");
     (output.status.code(), shown)
@@ -60,40 +50,35 @@ fn a_script_can_exit_while_other_vms_are_busy() {
     }
 }
 
-/// The other VM waits for somebody to read what it prints, and holds the output meanwhile.
+/// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, or one of its own.
+#[cfg(unix)]
 #[test]
-fn a_script_can_exit_while_nobody_reads_what_another_vm_prints() {
+fn vms_that_wait_for_each_other_end_with_the_script() {
     let dir = TempDir::new().unwrap();
-    let prints = "return { print = function() while true do print('pears') end end }";
-    fs::write(dir.path().join("prints.luau"), prints).unwrap();
-    let main = "local task = require('@lute/task')
-        task.spawn(require('@lute/vm').create('./prints').print)
-        task.wait(0.5)
-        require('@lute/process').exit(3)";
-    fs::write(dir.path().join("main.luau"), main).unwrap();
-    let mut neoc = neoc(dir.path());
-    let mut running = neoc.stdout(Stdio::piped()).spawn().unwrap();
-    let unread = running.stdout.take();
-    assert_eq!(running.wait().unwrap().code(), Some(3));
-    drop(unread);
-}
-
-/// The other VM prints nothing, so `exit` waits for the reader, as without it.
-#[test]
-fn a_slow_reader_gets_all_output_of_a_script_that_exits() {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("idle.luau"), "return { idle = print }").unwrap();
-    // More than a pipe on Linux holds, by less than C keeps back.
-    let main = "local idle = require('@lute/vm').create('./idle')
-        print(string.rep('x', 65536 + 1000))
-        require('@lute/process').exit(3)";
-    fs::write(dir.path().join("main.luau"), main).unwrap();
-    let mut neoc = neoc(dir.path());
-    let running = neoc.stdout(Stdio::piped()).spawn().unwrap();
-    thread::sleep(Duration::from_secs(6));
-    let output = running.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(3));
-    assert_eq!(output.stdout.trim_ascii_end().len(), 65536 + 1000);
+    let path = dir.path();
+    let made = Command::new("mkfifo").arg(path.join("pipe")).status();
+    assert!(made.unwrap().success());
+    let pipe = "local fs, task = require('@lute/fs'), require('@lute/task')
+        return {
+            read = function() fs.read(fs.open('pipe')) end,
+            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(3600) fs.close(pipe) end,
+            read_from_own = function() task.spawn(require('@lute/vm').create('./pipe').hold) fs.read(fs.open('pipe')) end,
+        }";
+    fs::write(path.join("pipe.luau"), pipe).unwrap();
+    let siblings = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
+    for start in [siblings, "task.spawn(create('./pipe').read_from_own)"] {
+        let main = format!(
+            "local fs, task = require('@lute/fs'), require('@lute/task')
+            local create = require('@lute/vm').create
+            {start}
+            while not fs.exists('held') do task.wait(0.01) end
+            task.wait(0.1)
+            fs.remove('held')
+            error('own', 0)"
+        );
+        fs::write(path.join("main.luau"), main).unwrap();
+        assert_eq!(run(path), (Some(1), "own\n".to_owned()));
+    }
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.
