@@ -7,14 +7,16 @@ use std::{
     sync::OnceLock,
 };
 
-use luau_vm::Permission;
-
 #[derive(Debug, PartialEq)]
 pub struct Arguments {
     /// Whether scripts run as native code, if Luau can make it here.
     pub wants_native_code: bool,
-    /// What the scripts may reach.
-    pub allowed: Vec<Permission>,
+    /// The modules that scripts may load.
+    pub allowed: Vec<String>,
+    /// Whether they may load every module, whatever `allowed` lists. This is `-A`.
+    pub allows_everything: bool,
+    /// Whether to ask at the terminal about a module that is not allowed.
+    pub can_ask: bool,
     /// The file of the script, and what is behind it. Empty if there is no file.
     pub of_script: Vec<OsString>,
 }
@@ -33,41 +35,64 @@ impl Arguments {
         Self::get().map_or(&[], |arguments| &arguments.of_script)
     }
 
-    /// Flags come first. The first argument that is none is the script, and all behind it is for the script.
+    /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
+    /// behind it is for the script.
     fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let mut result = Self {
+            wants_native_code: true,
+            allowed: Vec::new(),
+            allows_everything: false,
+            can_ask: true,
+            of_script: Vec::new(),
+        };
         let mut arguments = arguments.peekable();
-        let mut wants_native_code = true;
-        let mut allowed = Vec::new();
         while let Some(flag) = next_flag(&mut arguments) {
-            if flag == "--no-native" {
-                wants_native_code = false;
-            } else if let Some(names) = flag.strip_prefix("--allow=") {
-                for name in names.split(',') {
-                    allowed.push(name.parse()?);
+            match flag.as_str() {
+                "--no-native" => result.wants_native_code = false,
+                "-A" | "--allow-all" => result.allows_everything = true,
+                "--no-prompt" => result.can_ask = false,
+                "--allow" => {
+                    let names = arguments.next_if(|next| !is_flag(next));
+                    result.allow(&names.unwrap_or_default().to_string_lossy())?;
                 }
-            } else {
-                return Err(format!("there is no option `{flag}`"));
+                other => match other.strip_prefix("--allow=") {
+                    Some(names) => result.allow(names)?,
+                    None => return Err(format!("there is no option `{flag}`")),
+                },
             }
         }
-        Ok(Self {
-            wants_native_code,
-            allowed,
-            of_script: arguments.collect(),
-        })
+        result.of_script = arguments.collect();
+        Ok(result)
+    }
+
+    fn allow(&mut self, names: &str) -> Result<(), String> {
+        let mut names = names_in(names).peekable();
+        if names.peek().is_none() {
+            return Err("--allow: no module is named".into());
+        }
+        self.allowed.extend(names);
+        Ok(())
     }
 }
 
-/// A file whose name starts with `--` can still be run, as `./--name.luau`.
+/// The names between the commas. Spaces around them and empty ones do not matter.
+pub fn names_in(text: &str) -> impl Iterator<Item = String> {
+    let names = text.split(',').map(str::trim);
+    names.filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+fn is_flag(argument: &OsString) -> bool {
+    argument.as_encoded_bytes().starts_with(b"-")
+}
+
+/// A file whose name starts with `-` can still be run, as `./-name.luau`.
 fn next_flag(arguments: &mut Peekable<impl Iterator<Item = OsString>>) -> Option<String> {
-    let is_flag = |argument: &OsString| argument.as_encoded_bytes().starts_with(b"--");
     let flag = arguments.next_if(is_flag)?;
     Some(OsStr::to_string_lossy(&flag).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
-    use luau_vm::Permission::{Network, Read, Write};
-
     use super::*;
 
     fn parse(arguments: &str) -> Result<Arguments, String> {
@@ -76,20 +101,31 @@ mod tests {
 
     #[test]
     fn flags_in_front_of_the_script_are_for_neoc() {
-        let arguments =
-            parse("--allow=read,write --no-native --allow=network main.luau --allow=all");
+        let flags = "--allow @lute/fs,pears --no-native --allow=plums, --no-prompt";
+        let arguments = parse(&format!("{flags} main.luau -A"));
         let expected = Arguments {
             wants_native_code: false,
-            allowed: vec![Read, Write, Network],
-            of_script: vec!["main.luau".into(), "--allow=all".into()],
+            allowed: vec!["@lute/fs".into(), "pears".into(), "plums".into()],
+            allows_everything: false,
+            can_ask: false,
+            of_script: vec!["main.luau".into(), "-A".into()],
         };
         assert_eq!(arguments, Ok(expected));
     }
 
     #[test]
     fn a_flag_that_is_not_right_is_an_error() {
-        for flag in ["--allow", "--allow=", "--allow=read,", "--alow=read", "--"] {
+        for flag in [
+            "--allow=",
+            "--allow ,",
+            "--allow --no-prompt",
+            "--alow=pears",
+            "--",
+            "-a",
+            "-",
+        ] {
             assert!(parse(&format!("{flag} main.luau")).is_err(), "{flag}");
         }
+        assert!(parse("--allow").is_err());
     }
 }

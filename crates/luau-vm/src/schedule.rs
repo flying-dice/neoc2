@@ -1,0 +1,437 @@
+//! Which coroutine runs next. The loop in `tasks.rs` owns this, on the thread that runs the script, and nothing here
+//! calls Luau. A finished call of an async Rust function reaches it only through a channel.
+
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    ffi::c_int,
+    future::poll_fn,
+    io, mem,
+    pin::Pin,
+    rc::Rc,
+    task::Poll,
+    time::Instant,
+};
+
+use luau_sys::lua_State;
+use tokio::{
+    runtime::{Builder, Handle, LocalOptions, LocalRuntime},
+    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    task::AbortHandle,
+    time::timeout_at,
+};
+
+use crate::{
+    state::{Returned, State},
+    typed::drop_quietly,
+};
+
+/// Gives the script what an async Rust function returned, or raises its error.
+pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
+/// A call of an async Rust function. It never panics: a script would wait for it for ever. `typed.rs` catches what the function does.
+pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
+
+/// Only tells coroutines apart here. An [`Anchor`] keeps it valid.
+pub(crate) type Coroutine = *mut lua_State;
+
+/// Keeps a scheduled coroutine alive, and what to resume it with.
+#[must_use = "Luau keeps what this refers to until it is released"]
+#[derive(Clone, Copy)]
+pub(crate) struct Anchor {
+    /// In Luau's registry: the coroutine, or if it has arguments a table with it and them.
+    pub reference: c_int,
+    /// How many arguments there are. Luau does not count what is `nil` at the end of a table.
+    pub arguments: c_int,
+}
+
+struct Entry {
+    /// No two entries have the same, so what belongs to one that is gone is never taken for another's.
+    entry_id: u64,
+    anchor: Anchor,
+    resume_when: ResumeWhen,
+}
+
+/// When a coroutine is resumed.
+enum ResumeWhen {
+    InTurn {
+        /// The key in `turns`.
+        turn: u64,
+        /// If it waited for a call.
+        finish: Option<Finish>,
+    },
+    At(Instant),
+    /// Nothing if the call has not started.
+    AfterCall(Option<StartedCall>),
+}
+
+/// The task of the runtime and the schedule share the call. The runtime drops what is aborted only when the script waits, but the schedule can take
+/// the call out and drop it at once. It has to: a call can borrow what is on the stack of its coroutine, so it must be gone before anything
+/// releases the anchor of that, resumes it or closes it.
+struct StartedCall {
+    call: Rc<RefCell<Option<Call>>>,
+    task: AbortHandle,
+}
+
+impl StartedCall {
+    fn start(call: Call, coroutine: Coroutine, entry_id: u64, background: &Background) -> Self {
+        let call = Rc::new(RefCell::new(Some(call)));
+        let sender = background.sender.clone();
+        let running = call.clone();
+        let task = background.runtime.spawn_local(async move {
+            let finish = poll_fn(|context| match &mut *running.borrow_mut() {
+                Some(call) => call.as_mut().poll(context),
+                // Only until the runtime looks whether this was aborted.
+                None => Poll::Pending,
+            })
+            .await;
+            running.take();
+            // It fails only when the script is over.
+            let _ = sender.send(Finished {
+                coroutine,
+                entry_id,
+                finish,
+            });
+        });
+        Self {
+            call,
+            task: task.abort_handle(),
+        }
+    }
+
+    /// `background` is there whenever a call has started, and nothing ends it earlier.
+    fn cancel(self, background: Option<&Background>) {
+        self.task.abort();
+        // What the call holds may need the runtime to be dropped.
+        let _entered = background.map(|background| background.runtime.enter());
+        drop_quietly(self.call.take());
+    }
+}
+
+pub(crate) struct Turn {
+    pub coroutine: Coroutine,
+    pub anchor: Anchor,
+    pub finish: Option<Finish>,
+}
+
+/// A coroutine is in here at most once, and not when it has ended: whatever resumes coroutines takes them out then.
+#[derive(Default)]
+pub(crate) struct Schedule {
+    entries: HashMap<Coroutine, Entry>,
+    /// The last number that `next_sequence` gave. These numbers order turns and timers, and tell entries apart.
+    last_sequence: u64,
+    /// The first runs first.
+    turns: BTreeMap<u64, Coroutine>,
+    /// Of two for the same moment, the one that was scheduled first comes first.
+    timers: BTreeMap<(Instant, u64), Coroutine>,
+    /// The calls that have not started.
+    new_calls: BTreeMap<u64, (Coroutine, Call)>,
+    /// Made when a script first needs it, and gone at its end.
+    background: Option<Background>,
+}
+
+/// What waits beside the script: for times, and for the calls that have started. Those that have finished come out of the channel.
+struct Background {
+    runtime: LocalRuntime,
+    sender: UnboundedSender<Finished>,
+    receiver: UnboundedReceiver<Finished>,
+}
+
+struct Finished {
+    coroutine: Coroutine,
+    entry_id: u64,
+    finish: Finish,
+}
+
+impl Schedule {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn contains(&self, coroutine: Coroutine) -> bool {
+        self.entries.contains_key(&coroutine)
+    }
+
+    /// Resumes it after those that already have their turn. It must not be scheduled yet.
+    pub fn add(&mut self, coroutine: Coroutine, anchor: Anchor) {
+        let sequence = self.next_sequence();
+        self.turns.insert(sequence, coroutine);
+        self.insert(
+            sequence,
+            coroutine,
+            anchor,
+            ResumeWhen::InTurn {
+                turn: sequence,
+                finish: None,
+            },
+        );
+    }
+
+    /// Resumes it at this time, or as soon after as it can. It must not be scheduled yet.
+    pub fn add_at(&mut self, time: Instant, coroutine: Coroutine, anchor: Anchor) {
+        let sequence = self.next_sequence();
+        self.insert(sequence, coroutine, anchor, ResumeWhen::At(time));
+        self.timers.insert((time, sequence), coroutine);
+    }
+
+    /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`]. The coroutine must not be scheduled yet.
+    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, anchor: Anchor) {
+        let sequence = self.next_sequence();
+        self.new_calls.insert(sequence, (coroutine, call));
+        self.insert(sequence, coroutine, anchor, ResumeWhen::AfterCall(None));
+    }
+
+    fn start_new_calls(&mut self) -> io::Result<()> {
+        while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
+            let started =
+                StartedCall::start(call, coroutine, entry_id, self.background_or_start()?);
+            let entry = self.entries.get_mut(&coroutine);
+            debug_assert!(entry.is_some(), "a call leaves `new_calls` with its entry");
+            if let Some(entry) = entry {
+                entry.resume_when = ResumeWhen::AfterCall(Some(started));
+            }
+        }
+        Ok(())
+    }
+
+    fn next_sequence(&mut self) -> u64 {
+        self.last_sequence += 1;
+        self.last_sequence
+    }
+
+    fn insert(
+        &mut self,
+        entry_id: u64,
+        coroutine: Coroutine,
+        anchor: Anchor,
+        resume_when: ResumeWhen,
+    ) {
+        let entry = Entry {
+            entry_id,
+            anchor,
+            resume_when,
+        };
+        let before = self.entries.insert(coroutine, entry);
+        debug_assert!(before.is_none(), "a coroutine is scheduled twice");
+    }
+
+    /// Takes a coroutine out. If it waits for a call, that is gone when this returns, as [`StartedCall`] requires.
+    pub fn remove(&mut self, coroutine: Coroutine) -> Option<Anchor> {
+        let entry = self.entries.remove(&coroutine)?;
+        match entry.resume_when {
+            ResumeWhen::At(time) => {
+                self.timers.remove(&(time, entry.entry_id));
+            }
+            ResumeWhen::InTurn { turn, .. } => {
+                self.turns.remove(&turn);
+            }
+            ResumeWhen::AfterCall(None) => {
+                self.new_calls.remove(&entry.entry_id);
+            }
+            ResumeWhen::AfterCall(Some(call)) => call.cancel(self.background.as_ref()),
+        }
+        Some(entry.anchor)
+    }
+
+    /// The last turn that there is now. What comes up later is for the next round, so that calls go on in between.
+    pub fn end_of_round(&self) -> Option<u64> {
+        self.turns.last_key_value().map(|(turn, _)| *turn)
+    }
+
+    /// Takes out the coroutine that has its turn, if that is not after this one.
+    pub fn next(&mut self, end_of_round: Option<u64>) -> Option<Turn> {
+        let end_of_round = end_of_round?;
+        let first = self.turns.first_entry()?;
+        if *first.key() > end_of_round {
+            return None;
+        }
+        let coroutine = first.remove();
+        let entry = self.entries.remove(&coroutine)?;
+        let finish = match entry.resume_when {
+            ResumeWhen::InTurn { finish, .. } => finish,
+            // It is in `turns` only while it has one.
+            _ => {
+                debug_assert!(false, "a coroutine without a turn gets one");
+                None
+            }
+        };
+        Some(Turn {
+            coroutine,
+            anchor: entry.anchor,
+            finish,
+        })
+    }
+
+    /// Starts new calls, lets all go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, but
+    /// not after `end`.
+    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<()> {
+        self.start_new_calls()?;
+        self.wake_due();
+        if !self.turns.is_empty() {
+            if let Some(background) = &mut self.background
+                && background.runtime.metrics().num_alive_tasks() > 0
+            {
+                background.runtime.block_on(tokio::task::yield_now());
+            }
+        } else if !self.entries.is_empty() {
+            let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
+            let deadline = next_time.into_iter().chain(end).min().map(Into::into);
+            let Background {
+                runtime, receiver, ..
+            } = self.background_or_start()?;
+            let finished = runtime.block_on(async {
+                match deadline {
+                    Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
+                    None => receiver.recv().await,
+                }
+            });
+            match finished {
+                Some(finished) => self.accept(finished),
+                None => self.wake_due(),
+            }
+        }
+        while let Some(background) = &mut self.background
+            && let Ok(finished) = background.receiver.try_recv()
+        {
+            self.accept(finished);
+        }
+        Ok(())
+    }
+
+    fn accept(&mut self, finished: Finished) {
+        // The coroutine may be gone, or wait for something else by now.
+        let entry = self.entries.get(&finished.coroutine);
+        if entry.is_some_and(|entry| entry.entry_id == finished.entry_id) {
+            self.give_turn(finished.coroutine, Some(finished.finish));
+        }
+    }
+
+    fn wake_due(&mut self) {
+        if self.timers.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        while let Some(timer) = self.timers.first_entry()
+            && timer.key().0 <= now
+        {
+            let coroutine = timer.remove();
+            self.give_turn(coroutine, None);
+        }
+    }
+
+    fn give_turn(&mut self, coroutine: Coroutine, finish: Option<Finish>) {
+        let turn = self.next_sequence();
+        if let Some(entry) = self.entries.get_mut(&coroutine) {
+            entry.resume_when = ResumeWhen::InTurn { turn, finish };
+            self.turns.insert(turn, coroutine);
+        }
+    }
+
+    /// Makes the runtime when it is first needed. That fails on a thread of tokio.
+    fn background_or_start(&mut self) -> io::Result<&mut Background> {
+        if self.background.is_none() {
+            // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
+            // around, so this also refuses the threads of `spawn_blocking`.
+            if Handle::try_current().is_ok() {
+                return Err(io::Error::other(
+                    "the program runs this script inside async code; give it a thread of its own",
+                ));
+            }
+            let runtime = Builder::new_current_thread()
+                .enable_all()
+                .build_local(LocalOptions::default())?;
+            let (sender, receiver) = unbounded_channel();
+            self.background = Some(Background {
+                runtime,
+                sender,
+                receiver,
+            });
+        }
+        Ok(self.background.as_mut().expect("it was just made"))
+    }
+
+    /// Drops everything, and gives what kept the coroutines alive. Work that a call has given to another thread goes on there, because
+    /// nothing can stop it.
+    pub fn end(&mut self) -> Vec<Anchor> {
+        let ended = mem::take(self);
+        let anchors = ended
+            .entries
+            .into_values()
+            .map(|entry| {
+                if let ResumeWhen::AfterCall(Some(call)) = entry.resume_when {
+                    call.cancel(ended.background.as_ref());
+                }
+                entry.anchor
+            })
+            .collect();
+        if let Some(background) = ended.background {
+            background.runtime.shutdown_background();
+        }
+        anchors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{ptr, time::Duration};
+
+    use super::*;
+
+    #[test]
+    fn times_come_in_order() {
+        let mut schedule = Schedule::default();
+        let start = Instant::now()
+            .checked_sub(Duration::from_millis(3))
+            .unwrap();
+        for (place, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
+            let anchor = Anchor {
+                reference: 0,
+                arguments: 0,
+            };
+            let time = start + Duration::from_millis(milliseconds);
+            schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
+        }
+        schedule.wait_for_turns(None).unwrap();
+        let end = schedule.end_of_round();
+        let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
+            .map(|turn| turn.coroutine.addr())
+            .collect();
+        assert_eq!(order, [4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn who_waits_for_a_time_has_a_turn_then() {
+        let mut schedule = Schedule::default();
+        let anchor = Anchor {
+            reference: 0,
+            arguments: 0,
+        };
+        let time = Instant::now() + Duration::from_millis(5);
+        schedule.add_at(time, ptr::null_mut(), anchor);
+        schedule.wait_for_turns(None).unwrap();
+        assert!(schedule.next(schedule.end_of_round()).is_some());
+    }
+
+    /// Otherwise a script that never waits could fill the memory with them.
+    #[test]
+    fn what_is_taken_out_leaves_nothing() {
+        let mut schedule = Schedule::default();
+        let coroutine = ptr::null_mut();
+        let anchor = Anchor {
+            reference: 0,
+            arguments: 0,
+        };
+        let later = Instant::now() + Duration::from_secs(60);
+
+        schedule.add(coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+        schedule.add_at(later, coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+        schedule.add_after(Box::pin(std::future::pending()), coroutine, anchor);
+        assert!(schedule.remove(coroutine).is_some());
+
+        assert!(schedule.is_empty());
+        assert!(schedule.turns.is_empty());
+        assert!(schedule.timers.is_empty());
+        assert!(schedule.new_calls.is_empty());
+    }
+}

@@ -1,12 +1,19 @@
 mod arguments;
 mod files;
+mod install;
 mod lute;
 mod permissions;
 mod program;
+mod question;
+mod sources;
+mod start_directory;
+mod terminal;
 
 use std::{
+    env,
     error::Error,
     ffi::CString,
+    fmt::Display,
     fs,
     io::{self, Write},
     path::Path,
@@ -14,9 +21,14 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Permissions, Vm};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, time_functions, vm_functions};
 
-use crate::{arguments::Arguments, files::FilesAndLibrary};
+use crate::{
+    arguments::Arguments,
+    files::FilesAndLibrary,
+    permissions::{Grants, SharedGrants},
+    start_directory::StartDirectory,
+};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -25,29 +37,59 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
+    TASK,
+    VM,
+    TIME,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
 
-const USAGE: &str = "usage: neoc [--no-native] [--allow=PERMISSION,...] FILE [ARGUMENT...]";
+const TASK: Module = Module {
+    functions: task_functions,
+    ..program::nothing_in(c"@neoc/task")
+};
+
+const VM: Module = Module {
+    functions: vm_functions,
+    ..program::nothing_in(c"@neoc/vm")
+};
+
+const TIME: Module = Module {
+    functions: time_functions,
+    ..program::nothing_in(c"@neoc/time")
+};
+
+const USAGE: &str = "\
+usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
+       neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    let Err(error) = run_command_line() else {
-        return ExitCode::SUCCESS;
-    };
-    // If nobody can read the error, the status still says it. `eprintln!` would panic.
-    let _ = writeln!(io::stderr(), "{error}");
-    ExitCode::FAILURE
+    run_command_line().unwrap_or_else(|error| {
+        // If nobody can read the error, the status still says it. `eprintln!` would panic.
+        let _ = writeln!(io::stderr(), "{error}");
+        ExitCode::FAILURE
+    })
 }
 
-fn run_command_line() -> Outcome {
+fn run_command_line() -> Outcome<ExitCode> {
+    // A script with this name runs as `./install`.
+    let mut arguments = env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == "install") {
+        return install::run(arguments);
+    }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
-    run_with_enough_stack(Path::new(file), arguments)
+    run_with_enough_stack(Path::new(file), arguments)?;
+    Ok(ExitCode::SUCCESS)
 }
 
-type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+/// Goes on if nobody can read it.
+fn warn(problem: impl Display) {
+    let _ = writeln!(io::stderr(), "warning: {problem}");
+}
+
+type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
 fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {
@@ -78,26 +120,51 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, arguments: &Arguments) -> Outcome {
+    let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let files = FilesAndLibrary::new();
+    let files = FilesAndLibrary::new(permissions.sources_to_show());
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
     let (sign, name) = match files.path_of_script(file) {
         Some(path) => (b"@", files.name(&path)),
         None => (b"=", file.to_owned()),
     };
+    // `luau_vm` only notes the sources of the modules that this one loads.
+    files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    let mut vm = if arguments.wants_native_code {
+    let other_vms = OtherVms {
+        start_directory: files.start_directory().clone(),
+        permissions: permissions.of_all_vms(),
+        wants_native_code: arguments.wants_native_code,
+    };
+    let mut vm = new_vm(files, permissions, other_vms)?;
+    let result = vm.run(&name, &source);
+    let ending = vm.close();
+    ::lute::fs::close_all();
+    // Waits for other VMs, of which one can be reading from a pipe that was open here.
+    drop(ending);
+    Ok(result?)
+}
+
+/// What each VM from `vm.create` gets, however deep they are in each other.
+#[derive(Clone)]
+struct OtherVms {
+    start_directory: StartDirectory,
+    permissions: SharedGrants,
+    wants_native_code: bool,
+}
+
+fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> Result<Vm, String> {
+    let mut vm = if other_vms.wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
-    let permissions = Permissions {
-        allowed: arguments.allowed.clone(),
-        needed_for: permissions::needed_for,
-        how_to_allow: |missing| format!("To allow it, run neoc with --allow={missing}"),
-    };
     vm.add_require(files, MODULES, permissions)?;
-    vm.run(&name, &source)?;
-    Ok(())
+    vm.add_child_vms(move || {
+        let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
+        let permissions = other_vms.permissions.for_other_vm();
+        new_vm(files, permissions, other_vms.clone())
+    });
+    Ok(vm)
 }

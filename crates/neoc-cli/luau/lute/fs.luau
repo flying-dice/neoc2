@@ -7,7 +7,7 @@ export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
 export type DirectoryEntry = { name: string, type: FileType }
 
--- The functions are apart, so that a script can be allowed to read and not to write.
+-- Rust has one function for each kind of access: `r` only reads, a mode that ends in `+` reads and writes, and any other only writes.
 local function open(path: string, mode: string): number
 	if mode == "r" then
 		return fs.open_to_read(path)

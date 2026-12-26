@@ -13,7 +13,7 @@ use crate::{
     integer::{Integer, whole},
     object::{self, Object, Taker},
     state::{Returned, State},
-    typed::{Argument, Value},
+    typed::{Argument, Value, try_copied},
 };
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
@@ -51,8 +51,9 @@ enum Scalar {
     Boolean(bool),
     Number(f64),
     Integer(Integer),
-    /// Shared, so that a copy for the script does not copy the text twice.
-    Text(Rc<[u8]>),
+    /// Shared, so that a copy for the script does not copy the text twice. A `Vec`, because an `Rc<[u8]>` ends the program if
+    /// there is too little memory for a long text.
+    Text(Rc<Vec<u8>>),
 }
 
 /// An [`Item`] that a function compares with others. A script that passes NaN gets an error, as with a key of a Luau
@@ -166,7 +167,9 @@ impl Item {
         Self(if let Some(number) = state.number_only(argument) {
             Scalar::Number(number)
         } else if state.is_text(argument) {
-            Scalar::Text(state.text(argument).into())
+            let text = try_copied(state.text(argument))
+                .unwrap_or_else(|| state.raise("not enough memory"));
+            Scalar::Text(Rc::new(text))
         } else if state.is_boolean(argument) {
             Scalar::Boolean(state.boolean(argument))
         } else if let Some(integer) = state.integer(argument) {

@@ -51,6 +51,19 @@ Feature: Keep a script within limits
       | xpcall(function() while true do end end, function() while true do end end) print("on")      |
       | coroutine.resume(coroutine.create(function() while true do end end)) print("on")            |
 
+  Scenario: A script that waits is stopped too
+    Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`
+    And a time limit of 100 ms
+    When a script runs `pcall(fetch, "a page", 60000) print("on")`
+    Then it fails with "the script takes longer than its limit of 100ms"
+    And stdout is empty
+
+  Scenario: A task of a script is stopped too
+    Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`
+    And a time limit of 100 ms
+    When a script runs `coroutine.wrap(function() fetch("a page", 10) while true do end end)()`
+    Then it fails with "main.luau:1: the script takes longer than its limit of 100ms"
+
   Scenario: A script that keeps more and more is stopped
     Given a memory limit of 16 MiB
     And a file `main.luau` containing:

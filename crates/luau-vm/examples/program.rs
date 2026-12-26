@@ -1,5 +1,5 @@
 //! A program with functions for scripts:
-//! `program [--time MS] [--memory MIB] low-level|ordinary FILE...` runs the files, one after the
+//! `program [--time MS] [--memory MIB] low-level|typed FILE...` runs the files, one after the
 //! other in one VM.
 
 use std::{
@@ -25,11 +25,9 @@ fn run() -> Outcome {
     vm.limit(limits_from(&mut arguments)?);
     match arguments.next().as_deref() {
         Some("low-level") => register_low_level(&mut vm)?,
-        Some("ordinary") => offer_ordinary(&mut vm)?,
+        Some("typed") => offer_typed(&mut vm)?,
         _ => {
-            return Err(
-                "usage: program [--time MS] [--memory MIB] low-level|ordinary FILE...".into(),
-            );
+            return Err("usage: program [--time MS] [--memory MIB] low-level|typed FILE...".into());
         }
     }
 
@@ -61,7 +59,7 @@ fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcom
     Ok(limits)
 }
 
-fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
+fn offer_typed(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
     vm.offer(c"broken", broken)?;
@@ -85,7 +83,16 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
         basket.into_inner().0.len() * price as usize
     })?;
     // Beyond 2^53, so a script that calls it gets an error.
-    vm.offer(c"last_position", || usize::MAX)
+    vm.offer(c"last_position", || usize::MAX)?;
+    vm.offer_async(c"fetch", fetch)
+}
+
+async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError> {
+    tokio::time::sleep(Duration::from_millis(milliseconds.into())).await;
+    if name == "figs" {
+        return Err(LoadError(name.to_owned()));
+    }
+    Ok(format!("fresh {name}"))
 }
 
 /// With the names of fruits.

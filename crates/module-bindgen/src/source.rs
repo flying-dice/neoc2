@@ -149,7 +149,7 @@ impl Returns {
     fn converter(&self) -> String {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
-            Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
+            Self::Text => "::luau_vm::copied".to_owned(),
             // No source can name it.
             Self::Object(of) if !of.hidden_on.is_empty() => "::luau_vm::Object::new".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
