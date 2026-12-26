@@ -13,9 +13,11 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"HostName", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::HostName(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"Random", |a0: &_| ::luau_vm::Object::new(::lute::Error::Random(*a0))),
                 ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"SystemInformation", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::SystemInformation(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
             ],
@@ -86,9 +88,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"system",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"architecture", ::lute::system::architecture),
+                ::luau_vm::Offer::new(c"free_memory", ::lute::system::free_memory),
+                ::luau_vm::Offer::new(c"host_name", || ::std::result::Result::map_err(::lute::system::host_name(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"operating_system", ::lute::system::operating_system),
+                ::luau_vm::Offer::new(c"processors", || ::std::result::Result::map_err(::lute::system::processors(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"temporary_directory", || ::std::result::Result::map_err(::lute::system::temporary_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"thread_count", ::lute::system::thread_count),
+                ::luau_vm::Offer::new(c"total_memory", ::lute::system::total_memory),
+                ::luau_vm::Offer::new(c"uptime", || ::std::result::Result::map_err(::lute::system::uptime(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

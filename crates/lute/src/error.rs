@@ -18,6 +18,7 @@ pub enum Error {
     CurrentDirectory(io::Error),
     ExecutablePath(io::Error),
     HandlesExhausted,
+    HostName(io::Error),
     /// For [`fs::list_directory`](crate::fs::list_directory).
     Listing {
         path: PathBuf,
@@ -41,6 +42,8 @@ pub enum Error {
     },
     Random(getrandom::Error),
     Reading(io::Error),
+    /// About the computer, such as when it was started.
+    SystemInformation(io::Error),
     UnknownHash(String),
     UnknownMode(String),
     Writing(io::Error),
@@ -61,6 +64,8 @@ impl Error {
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
+            | Self::HostName(error)
+            | Self::SystemInformation(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
             Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
@@ -127,6 +132,8 @@ impl fmt::Display for Error {
             ),
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {}", words_when_reading(error)),
+            Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
+            Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
