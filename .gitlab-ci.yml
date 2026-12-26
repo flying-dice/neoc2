@@ -6,7 +6,8 @@ include:
       claude-effort: high
       codex-model: gpt-6.3-astra
       codex-effort: high
-      # After this many blocked rounds, both reviewers look for the cause, and then reconsider the approach. Then the count starts again.
+      # After the minor threshold of blocked rounds, both reviewers look for the cause.
+      # After the major one, they reconsider the approach, and the count starts again.
       minor-review-threshold: 6
       major-review-threshold: 12
 
