@@ -176,10 +176,10 @@ fn notes(source: &str) -> String {
     notes
 }
 
-/// The same with the error of the script, if it fails.
-fn notes_and_error(source: &str) -> (String, Option<String>) {
+/// The same with the error of the script, which is empty if it did not fail.
+fn failure(source: &str) -> (String, String) {
     let (notes, result) = run_in(&mut vm(), source);
-    (notes, result.err())
+    (notes, result.err().unwrap_or_default())
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn only_texts_and_numbers_show_what_failed() {
         local shows = setmetatable({}, { __tostring = function() note('asked') return 'own' end })
         for _, error_value in { 'text', 5, shows, {}, true } do task.spawn(error, error_value, 0) end
         task.spawn(error)";
-    assert_eq!(notes_and_error(source).0, "!text !5 ! ! ! !");
+    assert_eq!(failure(source).0, "!text !5 ! ! ! !");
 }
 
 /// Its tasks can go on for long.
@@ -311,20 +311,14 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         task.resume(coroutine.create(error), 'own')
         note('last')";
     assert_eq!(
-        notes_and_error(source),
-        ("!first second !third !rain !own last".into(), None)
+        failure(source),
+        ("!first second !third !rain !own last".into(), "".into())
     );
     // That of the script too. Only if nothing is left to do, it is the result.
     let source = "task.spawn(error, 'first') task.delay(0.01, note, 'goes on') error('ends', 0)";
-    assert_eq!(
-        notes_and_error(source),
-        ("!first !ends goes on".into(), None)
-    );
+    assert_eq!(failure(source), ("!first !ends goes on".into(), "".into()));
     let source = "task.spawn(error, 'first') error('ends', 0)";
-    assert_eq!(
-        notes_and_error(source),
-        ("!first".into(), Some("ends".into()))
-    );
+    assert_eq!(failure(source), ("!first".into(), "ends".into()));
     // Whoever has resumed it goes on too, however it did so. That can be for long, so the error is told before.
     for resume in [
         "task.resume(script)",
@@ -339,8 +333,8 @@ fn an_error_ends_its_task_and_the_others_go_on() {
             error('ends', 0)"
         );
         assert_eq!(
-            notes_and_error(&source),
-            ("!ends goes on other waited".into(), None)
+            failure(&source),
+            ("!ends goes on other waited".into(), "".into())
         );
     }
     let source = "
@@ -348,8 +342,8 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         coroutine.finally(coroutine.running(), clean)
         error('ends', 0)";
     assert_eq!(
-        notes_and_error(source),
-        ("!ends cleans !badly up".into(), None)
+        failure(source),
+        ("!ends cleans !badly up".into(), "".into())
     );
     // The next script starts afresh.
     let mut vm = vm();
@@ -380,8 +374,8 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         task.wait()
         error('no')";
     assert_eq!(
-        notes_and_error(source),
-        ("!main.luau:4: no error:main.luau:4: no".into(), None)
+        failure(source),
+        ("!main.luau:4: no error:main.luau:4: no".into(), "".into())
     );
     // A task has time for all of it, and its error is told once. One in what it leaves is another.
     let source = "
@@ -405,10 +399,10 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         end
         note('open')";
     assert_eq!(
-        notes_and_error(source),
+        failure(source),
         (
             "!no !main.luau:8: 5 !worse !1 !2 !nan ! open cleaned up".into(),
-            None
+            "".into()
         )
     );
     let source = "
@@ -420,10 +414,10 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             coroutine.finally(coroutine.running(), function() error(vector.create(0 / 0, 0, 0), 0) end)
             error(0 / 0, 0)
         end)";
-    assert_eq!(notes_and_error(source).0, "! ! !nan !");
+    assert_eq!(failure(source).0, "! ! !nan !");
     let source =
         "coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
-    assert_eq!(notes_and_error(source), ("!late".into(), None));
+    assert_eq!(failure(source), ("!late".into(), "".into()));
 }
 
 /// As in Lute.
@@ -469,7 +463,7 @@ fn something_else_can_resume_a_coroutine_that_waits() {
         task.defer(twice)
         task.defer(coroutine.running())
         note('runs')";
-    assert_eq!(notes_and_error(source).0, "runs once twice");
+    assert_eq!(failure(source).0, "runs once twice");
 }
 
 /// Each turn brings its own values, in the same order whatever the coroutine waits for.
@@ -526,7 +520,7 @@ fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
             end)(table.unpack(arguments))
         end
         note('done')";
-    assert!(notes_and_error(source).0.starts_with("done"));
+    assert!(failure(source).0.starts_with("done"));
 }
 
 /// The coroutine that would get it is closed, so nothing runs that could tell.
@@ -581,8 +575,8 @@ fn an_error_of_an_async_call_names_the_line_that_waits() {
         end))))
         fail('snow')";
     assert_eq!(
-        notes_and_error(source),
-        ("main.luau:2: rain".into(), Some("main.luau:4: snow".into()))
+        failure(source),
+        ("main.luau:2: rain".into(), "main.luau:4: snow".into())
     );
 }
 
@@ -590,9 +584,9 @@ fn an_error_of_an_async_call_names_the_line_that_waits() {
 #[test]
 fn an_error_of_a_call_is_told_also_if_its_coroutine_was_closed() {
     let source = "coroutine.close(task.spawn(fail, 'rain'))";
-    assert_eq!(notes_and_error(source), ("".into(), Some("rain".into())));
+    assert_eq!(failure(source), ("".into(), "rain".into()));
     let source = format!("{source} task.delay(0.05, note, 'last')");
-    assert_eq!(notes_and_error(&source), ("!rain last".into(), None));
+    assert_eq!(failure(&source), ("!rain last".into(), "".into()));
 }
 
 /// The error of its call is raised where it is, and not in the call that it was in.
@@ -667,7 +661,7 @@ fn what_cannot_be_scheduled_is_an_error() {
         waits_here,
     ];
     // The last two still have their turn, which is an error of the script or is told, depending on which is over first.
-    assert!(notes_and_error(source).0.starts_with(&expected.join(" ")));
+    assert!(failure(source).0.starts_with(&expected.join(" ")));
 }
 
 /// As in Lute: it is an error then, but for one that has returned or was closed only with arguments. After that error it is one that has failed.
@@ -693,7 +687,7 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
                 note(coroutine.status(ended))"
             );
             let expected = format!("nothing {DEAD} {FAILED} dead");
-            assert_eq!(notes_and_error(&source), (expected, None), "{source}");
+            assert_eq!(failure(&source), (expected, "".into()), "{source}");
         }
     }
     let source = "
@@ -704,8 +698,8 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
         assert(not coroutine.resume(failed))
         note('open')";
     assert_eq!(
-        notes_and_error(source),
-        (format!("open {FAILED}"), Some(FAILED[1..].into()))
+        failure(source),
+        (format!("open {FAILED}"), FAILED[1..].into())
     );
     // As many as Lute takes. It counts as suspended with them, and closing takes them away.
     let source = "
@@ -713,7 +707,7 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
         task.defer(ended, table.unpack(table.create(7998, 1)))
         note(coroutine.status(ended))
         coroutine.close(ended)";
-    assert_eq!(notes_and_error(source), ("suspended".to_owned(), None));
+    assert_eq!(failure(source), ("suspended".to_owned(), "".into()));
     let start = Instant::now();
     notes("task.delay(0.05, task.spawn(function() end))");
     assert!(start.elapsed() >= Duration::from_millis(50));
@@ -839,19 +833,19 @@ fn a_module_that_waits_is_refused_and_goes_on() {
         assert!(notes.starts_with("module can not yield\n"), "{notes}");
         assert!(notes.ends_with(" went on"), "{notes}");
     }
-    let (notes, error) = notes_and_error("pcall(require, './escapes')");
+    let (notes, error) = failure("pcall(require, './escapes')");
     let late = "!cannot resume non-suspended coroutine";
     assert_eq!(
         notes,
         format!("went on attempt to call a number value {late}")
     );
-    assert_eq!(error.unwrap(), "cannot resume non-suspended coroutine");
+    assert_eq!(error, "cannot resume non-suspended coroutine");
 }
 
 #[test]
 fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
     let source = "local function again() task.spawn(again) end again()";
-    assert!(notes_and_error(source).0.contains("stack overflow"));
+    assert!(failure(source).0.contains("stack overflow"));
 }
 
 #[test]
@@ -864,7 +858,7 @@ fn what_a_failed_script_leaves_for_its_end_can_wait() {
             "coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
             error('no')"
         );
-        assert_eq!(notes_and_error(&source), (expected.into(), None));
+        assert_eq!(failure(&source), (expected.into(), "".into()));
     }
 }
 
@@ -903,7 +897,7 @@ fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
     let source = "
         coroutine.finally(coroutine.running(), function() coroutine.yield() end)
         error('lost')";
-    assert_eq!(notes_and_error(source).0, "!main.luau:3: lost");
+    assert_eq!(failure(source).0, "!main.luau:3: lost");
     let source = "
         local cleans_up
         task.spawn(function()
@@ -913,8 +907,8 @@ fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
         coroutine.close(cleans_up)
         note('closed')";
     assert_eq!(
-        notes_and_error(source),
-        ("!main.luau:5: lost closed".into(), None)
+        failure(source),
+        ("!main.luau:5: lost closed".into(), "".into())
     );
 }
 
@@ -926,7 +920,7 @@ fn a_coroutine_that_something_else_resumed_can_go_on_and_wait() {
         assert(coroutine.resume(task.delay(0.05, work)))
         local asks = task.defer(function() coroutine.yield() note('asks') end)
         coroutine.resume(asks)";
-    assert_eq!(notes_and_error(source), ("ran asks end".into(), None));
+    assert_eq!(failure(source), ("ran asks end".into(), "".into()));
 }
 
 #[test]
@@ -1144,8 +1138,8 @@ fn an_error_of_what_the_script_leaves_for_its_end_is_told_too() {
         end)
         error('first', 0)";
     assert_eq!(
-        notes_and_error(source),
-        ("!first !second last".into(), Some("third".into()))
+        failure(source),
+        ("!first !second last".into(), "third".into())
     );
 }
 
@@ -1215,7 +1209,7 @@ fn a_finalizer_that_raises_an_equal_error_is_told_too() {
             coroutine.finally(coroutine.running(), function() error('same', 0) end)
             error('same', 0)
         end)";
-    assert_eq!(notes_and_error(source).0, "!same !same");
+    assert_eq!(failure(source).0, "!same !same");
 }
 
 #[test]
@@ -1229,7 +1223,7 @@ fn a_coroutine_with_too_many_results_for_its_finalizers_has_ended() {
         end)
         note(coroutine.status(ended))";
     assert_eq!(
-        notes_and_error(source).0,
+        failure(source).0,
         "!too many results to invoke finalizer dead"
     );
 }
@@ -1270,8 +1264,8 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
         coroutine.yield()
         error('over', 0)";
     assert_eq!(
-        notes_and_error(source),
-        ("true !failed finalizer 1 !over last 1".into(), None)
+        failure(source),
+        ("true !failed finalizer 1 !over last 1".into(), "".into())
     );
 }
 

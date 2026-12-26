@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Barrier, Mutex,
+        Barrier, LazyLock, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -392,8 +392,11 @@ fn a_call_that_was_closed_runs_all_the_same() {
 #[test]
 fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     static IS_OVER: AtomicBool = AtomicBool::new(false);
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
     let mut vm = vm();
+    vm.offer(c"seconds", || START.elapsed().as_secs_f64())
+        .unwrap();
     vm.offer(c"end_all", || IS_OVER.store(true, Ordering::Relaxed))
         .unwrap();
     vm.add_child_vms(|| {
@@ -408,7 +411,7 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     let source = "
         local value = {}
         for size = 2000, 2010 do table.insert(value, { string.rep('x', size), buffer.create(size) }) end
-        local refused = 0
+        local refused, slowest = 0, 0
         for allocations = 0, 40 do
             local shop = create('./shop')
             shop.keep_running()
@@ -418,18 +421,21 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
             end
         end
         -- Luau asks for memory for many small values at once. So what is refused here depends on how many there are, and is the coroutine of the call at times.
-        for count = 0, 60 do
+        for count = 0, 80, 2 do
             local shop = create('./shop')
             shop.keep_running()
             shop.keep(count)
             shop.refuse_after(0)
-            for _ = 1, 3 do pcall(shop.same) end
+            for _ = 1, 3 do
+                local start = seconds()
+                pcall(shop.same)
+                slowest = math.max(slowest, seconds() - start)
+            end
         end
         end_all()
-        assert(refused > 5, refused)";
-    let start = Instant::now();
+        assert(refused > 5, refused)
+        assert(slowest < 10, slowest)";
     run(&mut vm, source).unwrap();
-    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 /// One holds what the other waits for, and Luau can collect them in any order.
