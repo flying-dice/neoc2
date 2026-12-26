@@ -225,6 +225,11 @@ show("open with __index", secretbox.open, reading(RIGHT))
 show("open with __index and no key", secretbox.open, reading({ ciphertext = 1, nonce = 2 }))
 show("open with __index and no nonce", secretbox.open, reading({ ciphertext = 1, key = 2 }))
 show("open with __index and nothing", secretbox.open, reading({}))
+for _, problem in { "@lute/crypto.luau:7: missing key", "missing key" } do
+	local box = setmetatable({}, { __index = function() error(problem, 0) end })
+	show(`open with __index that raises {problem}`, secretbox.open, box)
+end
+show("open with __index that is a number", secretbox.open, setmetatable({}, { __index = 5 }))
 
 -- The result has no room in a buffer, which comes before a wrong key.
 local too_large = buffer.create(2 ^ 30 - 15)

@@ -92,15 +92,18 @@ end
 
 -- Lute reads all of them before it checks the first one. What has no fields is Luau's error, but without a line, as from C++.
 local function read_box(box: SecretBox): (any, any, any)
-	local ok, ciphertext, nonce, key = pcall(function()
+	local function read(): (any, any, any)
 		return box.ciphertext, box.nonce, box.key
+	end
+	local ok, ciphertext, nonce, key = xpcall(read, function(problem: any): any
+		-- What an `__index` of the script raises stays as it is. Then the function that failed is another one.
+		local is_of_luau = debug.info(2, "f") == read
+		return if is_of_luau then (string.gsub(problem, "^@lute/crypto%.luau:%d+: ", "")) else problem
 	end)
 	if ok then
 		return ciphertext, nonce, key
 	end
-	local problem: any = ciphertext
-	-- An `__index` of the script can raise anything, and names another file.
-	error(if type(problem) == "string" then (string.gsub(problem, "^@lute/crypto%.luau:%d+: ", "")) else problem, 0)
+	error(ciphertext, 0)
 end
 
 return table.freeze({

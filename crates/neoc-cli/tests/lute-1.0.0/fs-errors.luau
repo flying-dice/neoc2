@@ -102,8 +102,8 @@ for _, name in { "open", "remove", "type", "listdir", "rmdir" } do
 end
 show("exists(a zero byte)", fs.exists, `{missing}\0/other`)
 show("mkdir(folder and a zero byte)", fs.mkdir, `{folder}\0/other`)
-show("link(missing and a zero byte, link)", fs.link, `{missing}\0/other`, `{root}/link\0/other`)
-show("symlink(file, file and a zero byte)", fs.symlink, `{file}\0/other`, `{file}\0/other`)
+show("link(missing and a zero byte, link and a zero byte)", fs.link, `{missing}\0/other`, `{root}/link\0/other`)
+show("symlink(file and a zero byte, file and a zero byte)", fs.symlink, `{file}\0/other`, `{file}\0/other`)
 
 local written = fs.open(file, "w")
 show_call("write(file)", function() (fs.write :: any)(written) end)

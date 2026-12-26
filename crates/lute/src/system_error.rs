@@ -25,7 +25,7 @@ pub(crate) fn words_when_reading(error: &io::Error) -> String {
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
 
     match code_of(error) {
-        Some(ERROR_ACCESS_DENIED) => NOT_OPENED_FOR_IT.into(),
+        Some(ERROR_ACCESS_DENIED) => BAD_FILE_DESCRIPTOR.into(),
         _ => words(error),
     }
 }
@@ -37,17 +37,18 @@ pub(crate) fn words_when_writing(error: &io::Error) -> String {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_NO_DATA};
 
     match code_of(error) {
-        Some(ERROR_ACCESS_DENIED) => NOT_OPENED_FOR_IT.into(),
+        Some(ERROR_ACCESS_DENIED) => BAD_FILE_DESCRIPTOR.into(),
         Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => "broken pipe".into(),
         _ => words(error),
     }
 }
 
 #[cfg(windows)]
-const NOT_OPENED_FOR_IT: &str = "bad file descriptor";
+const BAD_FILE_DESCRIPTOR: &str = "bad file descriptor";
 
 /// A folder cannot be emptied like a file. Rust opens it first and then sets its size to 0, for which Windows has this code. libuv has another
-/// one for the same, because it asks Windows to empty the file while opening it.
+/// one for the same, because it asks Windows to empty the file while opening it. A script that uses the crate itself gets the code of
+/// Unix with it, `is_a_directory`.
 #[cfg(windows)]
 pub(crate) fn when_opening(error: io::Error) -> io::Error {
     use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
@@ -171,7 +172,7 @@ fn words_for_code(code: i32) -> String {
         ERROR_ELEVATION_REQUIRED | ERROR_CANT_ACCESS_FILE => "permission denied",
         ERROR_ADDRESS_ALREADY_ASSOCIATED => "address already in use",
         ERROR_NO_DATA => "resource temporarily unavailable",
-        ERROR_INVALID_FLAGS | ERROR_INVALID_HANDLE => "bad file descriptor",
+        ERROR_INVALID_FLAGS | ERROR_INVALID_HANDLE => BAD_FILE_DESCRIPTOR,
         ERROR_LOCK_VIOLATION | ERROR_PIPE_BUSY | ERROR_SHARING_VIOLATION => {
             "resource busy or locked"
         }
