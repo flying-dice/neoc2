@@ -115,18 +115,21 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> bool {
     let Some((argon2, salt, expected)) = str::from_utf8(text).ok().and_then(read_hash) else {
         return false;
     };
-    let mut hash = vec![0; expected.len()];
-    let hashed = argon2.hash_password_into(password, &salt, &mut hash);
-    hashed.is_ok() && hash.ct_eq(&expected).into()
+    let Some(mut calculated) = zeros(expected.len()) else {
+        return false;
+    };
+    let hashed = argon2.hash_password_into(password, &salt, &mut calculated);
+    hashed.is_ok() && calculated.ct_eq(&expected).into()
 }
 
 /// The function with its costs, the salt and the hash in a text of libsodium. `None` for what libsodium refuses, which is all that it would
-/// not write itself. So this is no reader for other texts of this kind.
+/// not write itself, and if there is no memory. So this is no reader for other texts of this kind.
 fn read_hash(text: &str) -> Option<(Argon2<'static>, Vec<u8>, Vec<u8>)> {
     /// `ARGON2_MIN_OUTLEN`.
     const MIN_SIZE: usize = 16;
 
-    let parts: Vec<_> = text.split('$').collect();
+    // One more than there can be, because a script can pass a text of as many as it likes.
+    let parts: Vec<_> = text.splitn(7, '$').collect();
     let &["", algorithm, "v=19", costs, salt, hash] = &parts[..] else {
         return None;
     };
@@ -135,8 +138,8 @@ fn read_hash(text: &str) -> Option<(Argon2<'static>, Vec<u8>, Vec<u8>)> {
         "argon2id" => Algorithm::Argon2id,
         _ => return None,
     };
-    let salt = Base64Unpadded::decode_vec(salt).ok()?;
-    let hash = Base64Unpadded::decode_vec(hash).ok()?;
+    let salt = from_base64(salt)?;
+    let hash = from_base64(hash)?;
     if hash.len() < MIN_SIZE {
         return None;
     }
@@ -153,6 +156,21 @@ fn read_hash(text: &str) -> Option<(Argon2<'static>, Vec<u8>, Vec<u8>)> {
     }
     let costs = Params::new(memory_kib, rounds, lanes, Some(hash.len())).ok()?;
     Some((argon2(algorithm, costs), salt, hash))
+}
+
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = zeros(text.len())?;
+    let size = Base64Unpadded::decode(text, &mut bytes).ok()?.len();
+    bytes.truncate(size);
+    Some(bytes)
+}
+
+/// `None` if there is no memory for so many.
+fn zeros(count: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(count).ok()?;
+    bytes.resize(count, 0);
+    Some(bytes)
 }
 
 fn argon2(algorithm: Algorithm, costs: Params) -> Argon2<'static> {

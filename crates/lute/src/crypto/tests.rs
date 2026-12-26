@@ -120,6 +120,7 @@ fn a_text_is_a_hash_if_libsodium_can_read_it() {
         &right[1..],
         &format!("{right}="),
         &format!("{right}$"),
+        &"$".repeat(1000),
         // The last bits of the hash belong to no byte.
         &right.replace("ABgM", "ABgN"),
     ] {
