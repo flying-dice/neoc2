@@ -65,7 +65,7 @@ pub fn memory() -> Result<(f64, f64), Error> {
     // It says nothing about a failure, such as in a container without `/proc`.
     if system.total_memory() == 0 {
         return Err(no_information(what)(sysinfo::Error::Other(
-            "the system does not say".into(),
+            "it gives 0 bytes".into(),
         )));
     }
     Ok((

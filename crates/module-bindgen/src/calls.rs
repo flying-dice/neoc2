@@ -282,7 +282,8 @@ fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
     }
 }
 
-/// The short name of a type can be one that only the crate has for it.
+/// The short name of a type can be one that only the crate has for it. The whole one starts with the name of a crate, without `::` in front, also
+/// inside of others. Rust finds that too, since nothing in the bindings has the name of a crate.
 fn with_whole_paths(of: Ty<'_>) -> String {
     with_no_trimmed_paths!(of.to_string())
 }

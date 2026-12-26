@@ -501,20 +501,28 @@ macro_rules! async_by_reference {
 }
 
 /// For texts in a table. The copy of it on the stack keeps them, whatever the script does with its own meanwhile.
-macro_rules! async_by_references {
+macro_rules! async_texts_in_table {
     ($Type:ty) => {
         impl AsyncArgument for Vec<&$Type> {
             type Kept = Vec<KeptText<$Type>>;
 
             unsafe fn keep(state: &State<'_>, argument: c_int) -> Vec<KeptText<$Type>> {
                 state.replace_table_by_copy(argument);
-                let texts = Self::hold(state, argument).into_iter();
+                let texts = Self::hold(state, argument);
+                let mut kept = Vec::new();
+                state.expect_memory(kept.try_reserve_exact(texts.len()));
                 // SAFETY: the texts are in the argument, and the rest is as for this function.
-                texts.map(|text| unsafe { KeptText::new(text) }).collect()
+                kept.extend(texts.into_iter().map(|text| unsafe { KeptText::new(text) }));
+                kept
             }
 
             fn lend_kept(kept: &Vec<KeptText<$Type>>) -> Vec<&$Type> {
-                kept.iter().map(KeptText::get).collect()
+                let mut texts = Vec::new();
+                // A panic of the call is an error in the script, and without memory `collect` would end the program.
+                let reserved = texts.try_reserve_exact(kept.len());
+                reserved.expect("not enough memory");
+                texts.extend(kept.iter().map(KeptText::get));
+                texts
             }
         }
     };
@@ -537,8 +545,8 @@ async_by_copy!(f64);
 async_by_copy!(bool);
 async_by_reference!(str);
 async_by_reference!([u8]);
-async_by_references!(str);
-async_by_references!([u8]);
+async_texts_in_table!(str);
+async_texts_in_table!([u8]);
 
 impl Argument for f64 {
     type During<'call> = f64;
