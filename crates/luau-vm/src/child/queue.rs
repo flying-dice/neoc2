@@ -51,11 +51,11 @@ impl<T> Queue<T> {
         Some(Withdrawal { queue, number })
     }
 
-    /// Whether one waits. If not, the next one wakes the caller.
+    /// Whether one waits, or none can come any more. If not, the caller is woken once that changes.
     pub fn poll_waiting(&self, context: &Context) -> bool {
         let mut state = self.lock();
         state.waker = Some(context.waker().clone());
-        !state.waiting.is_empty()
+        state.is_closed || !state.waiting.is_empty()
     }
 
     pub fn take(&self) -> Option<T> {
@@ -72,6 +72,9 @@ impl<T> Queue<T> {
         let mut state = self.lock();
         state.is_closed = true;
         let waiting = mem::take(&mut state.waiting);
+        if let Some(waker) = state.waker.take() {
+            waker.wake();
+        }
         drop(state);
         // Without the lock, because this can wake callers.
         drop(waiting);

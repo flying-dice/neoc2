@@ -10,6 +10,7 @@ use std::{
 
 use tokio::time::sleep;
 
+use crate::TASK_FAILED;
 use crate::{
     Coded, Error, Everything, Files, Module, Vm,
     limits::Limits,
@@ -73,7 +74,8 @@ const WAITING_FILES: [(&str, &str); 3] = [
     (
         "/shop/escapes.luau",
         "task.defer(function(me)
-            for _, resume in { task.defer, task.spawn, coroutine.resume } do
+            task.defer(me)
+            for _, resume in { task.spawn, coroutine.resume } do
                 note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
             end
         end, coroutine.running())
@@ -142,8 +144,6 @@ fn with_functions(mut vm: Vm) -> Vm {
         .unwrap();
     vm
 }
-
-const A_TASK_FAILED: &str = "a task of the script failed";
 
 /// The notes of the script, with the errors of its tasks behind a `!`, one after the other, and how it ended.
 fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
@@ -239,35 +239,35 @@ fn closing_a_coroutine_drops_what_it_waits_for() {
 }
 
 #[test]
-fn a_script_that_fails_leaves_nothing() {
-    let waiting = "
+fn a_script_that_fails_goes_on_with_its_tasks() {
+    let others = "
         task.spawn(function()
-            coroutine.finally(coroutine.running(), function() note('never') end)
-            never()
+            coroutine.finally(coroutine.running(), function() note('cleans') end)
+            task.wait(0.01)
         end)
-        task.delay(60, note, 'never')
+        task.delay(0.03, note, 'last')
         ";
     let mut vm = vm();
-    for (end, error) in [
-        ("error('over')", "main.luau:7: over"),
-        ("task.wait() error('over')", "main.luau:7: over"),
+    for (end, reports) in [
+        ("error('over')", "!main.luau:7: over"),
+        ("task.wait() error('over')", "!main.luau:7: over"),
         (
             "task.wait() error(setmetatable({}, { __tostring = function() return 'own' end }))",
-            "own",
+            "!own",
         ),
         (
             "task.wait() error(setmetatable({}, { __tostring = function() error('bad') end }))",
-            "main.luau:7: bad",
+            "!main.luau:7: bad",
         ),
         (
             "error(setmetatable({}, { __tostring = function() task.defer(error, 'late') return 'own' end }))",
-            "own",
+            "!own !late",
         ),
     ] {
-        let (notes, result) = run_in(&mut vm, &format!("{waiting}{end}"));
-        assert_eq!((notes.as_str(), result.unwrap_err().as_str()), ("", error));
-        // The next script finds nothing of it.
-        assert_eq!(run_in(&mut vm, "note(running())"), ("0".into(), Ok(())));
+        let (notes, result) = run_in(&mut vm, &format!("{others}{end}"));
+        assert_eq!(notes, format!("{reports} cleans last"));
+        assert_eq!(result.unwrap_err(), TASK_FAILED);
+        assert_eq!(run_in(&mut vm, "note('next')"), ("next".into(), Ok(())));
     }
 }
 
@@ -286,13 +286,18 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         failure(source),
         (
             "!first second !third !rain !own !an error that cannot be shown last".into(),
-            A_TASK_FAILED.into()
+            TASK_FAILED.into()
         )
     );
-    // The error of the script ends all, and is the one to show.
-    let source = "task.spawn(error, 'first') task.delay(0.01, note, 'never') error('ends', 0)";
+    // That of the script too. Only if nothing is left to do, it is the result.
+    let source = "task.spawn(error, 'first') task.delay(0.01, note, 'goes on') error('ends', 0)";
+    assert_eq!(
+        failure(source),
+        ("!first !ends goes on".into(), TASK_FAILED.into())
+    );
+    let source = "task.spawn(error, 'first') error('ends', 0)";
     assert_eq!(failure(source), ("!first".into(), "ends".into()));
-    // Whoever has resumed it goes on until it waits, however it did so.
+    // Whoever has resumed it goes on too, however it did so.
     for resume in [
         "task.resume(script)",
         "coroutine.wrap(task.resume)(script)",
@@ -300,12 +305,15 @@ fn an_error_ends_its_task_and_the_others_go_on() {
     ] {
         let source = format!(
             "local script = coroutine.running()
-            task.defer(function() {resume} note('goes on') task.wait() note('never') end)
-            task.defer(note, 'never')
+            task.defer(function() {resume} note('goes on') task.wait() note('waited') end)
+            task.defer(note, 'other')
             coroutine.yield()
             error('ends', 0)"
         );
-        assert_eq!(failure(&source), ("goes on".into(), "ends".into()));
+        assert_eq!(
+            failure(&source),
+            ("goes on !ends other waited".into(), TASK_FAILED.into())
+        );
     }
     let source = "
         local function clean() task.spawn(note, 'cleans') task.spawn(error, 'badly', 0) note('up') end
@@ -369,7 +377,7 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         failure(source),
         (
             "!no !main.luau:8: 5 !worse !1 !2 !nan !nan, 0, 0 open cleaned up".into(),
-            A_TASK_FAILED.into()
+            TASK_FAILED.into()
         )
     );
     let source = "
@@ -382,22 +390,18 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
             error(0 / 0, 0)
         end)";
     assert_eq!(failure(source).0, "!nil !new !nan !nan, 0, 0");
-    // What the script leaves is a part of the script.
-    let source = "
-        task.delay(60, note, 'never')
-        coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
-    assert_eq!(failure(source), (String::new(), "late".into()));
-    let source = "coroutine.finally(coroutine.running(), function() coroutine.yield() end)";
-    assert_eq!(
-        failure(source).1,
-        "the script waits for something that never happens"
-    );
+    let source =
+        "coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
+    assert_eq!(failure(source), ("!late".into(), TASK_FAILED.into()));
 }
 
+/// As in Lute.
 #[test]
-fn a_script_that_waits_for_nothing_is_an_error() {
-    let never_happens = "the script waits for something that never happens";
-    assert_eq!(failure("coroutine.yield()").1, never_happens);
+fn a_script_that_waits_for_nothing_ends() {
+    assert_eq!(
+        notes("task.delay(0.01, note, 'last') coroutine.yield() note('never')"),
+        "last"
+    );
     let source = "local main = coroutine.running() task.delay(0.01, task.resume, main) coroutine.yield() note('on')";
     assert_eq!(notes(source), "on");
 }
@@ -479,7 +483,9 @@ fn what_cannot_be_scheduled_is_an_error() {
         local function why(...) note((string.gsub(select(2, pcall(...)), '^main.luau:%d+: ', ''))) end
         local dead = task.spawn(function() end)
         local waits = task.spawn(function() task.wait(0.01) end)
-        why(task.defer, dead)
+        -- Lute takes a dead one, whose turn then does nothing.
+        task.defer(dead)
+        task.delay(0, dead)
         why(task.spawn, dead)
         why(task.spawn, coroutine.running())
         why(task.delay, 0, waits)
@@ -493,7 +499,6 @@ fn what_cannot_be_scheduled_is_an_error() {
         why(function() return setmetatable({}, { __index = never }).x end)";
     let waits_here = "cannot wait here: a metamethod, or a function that Luau's library calls, must return at once";
     let expected = [
-        "cannot resume dead coroutine",
         "cannot resume thread with status dead",
         "cannot resume thread with status running",
         "this coroutine is already waiting or deferred",
@@ -529,7 +534,7 @@ fn a_module_that_waits_does_not_go_on() {
     let source = "pcall(require, './escapes')";
     assert_eq!(
         notes(source),
-        "cannot resume dead coroutine cannot resume thread with status dead cannot resume dead coroutine"
+        "cannot resume thread with status dead cannot resume dead coroutine"
     );
 }
 
@@ -542,7 +547,7 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
         local again
         again = setmetatable({}, { __tostring = function() task.spawn(error, again) return 'again' end })
         task.spawn(error, again)";
-    assert_eq!(failure(source).1, A_TASK_FAILED);
+    assert_eq!(failure(source).1, TASK_FAILED);
     let source = "
         local again
         again = setmetatable({}, { __tostring = function() again() end, __call = function() error(again) end })
@@ -559,19 +564,17 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
     assert!(start.elapsed() < Duration::from_secs(30));
 }
 
-/// While another waits for ever, too.
 #[test]
-fn a_script_ends_at_an_error_whatever_is_left_for_the_end() {
-    for finalizer in ["coroutine.yield()", "task.wait(60)", "never()"] {
+fn what_a_failed_script_leaves_for_its_end_can_wait() {
+    for (finalizer, expected) in [
+        ("coroutine.yield()", ("cleans", "main.luau:2: no")),
+        ("task.wait()", ("cleans !main.luau:2: no up", TASK_FAILED)),
+    ] {
         let source = format!(
-            "task.spawn(never)
-            coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
+            "coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
             error('no')"
         );
-        assert_eq!(
-            failure(&source),
-            ("cleans".into(), "main.luau:3: no".into())
-        );
+        assert_eq!(failure(&source), (expected.0.into(), expected.1.into()));
     }
 }
 
@@ -621,7 +624,7 @@ fn an_error_is_not_lost_when_what_is_left_for_the_end_never_finishes() {
         note('closed')";
     assert_eq!(
         failure(source),
-        ("!main.luau:5: lost closed".into(), A_TASK_FAILED.into())
+        ("!main.luau:5: lost closed".into(), TASK_FAILED.into())
     );
 }
 
@@ -676,7 +679,7 @@ fn a_vm_inside_async_code_says_that_it_cannot_wait() {
 fn the_text_of_an_error_changes_nothing_for_the_next_script() {
     let mut vm = vm();
     let source =
-        "error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'no' end }))";
+        "error(setmetatable({}, { __tostring = function() note, tostring = nil return 'no' end }))";
     assert_eq!(run_in(&mut vm, source).1.unwrap_err(), "no");
     assert_eq!(run_in(&mut vm, "note('next')"), ("next".into(), Ok(())));
 }
@@ -743,9 +746,11 @@ fn a_call_that_is_cancelled_is_dropped_at_once() {
         task.wait()
         coroutine.close(call)
         note('then')
-        task.spawn(hold, 'at the' .. ' end')
-        task.wait()
-        error('over')";
+        task.spawn(hold, 'at the' .. ' end')";
+    vm.limit(Limits {
+        time: Some(Duration::from_millis(100)),
+        memory: None,
+    });
     assert_eq!(run_in(&mut vm, source).0, "closed then at the end");
 }
 
@@ -859,68 +864,16 @@ fn a_limit_also_ends_what_shows_an_error() {
     assert!(start.elapsed() < Duration::from_secs(30));
 }
 
+/// As in Lute, and as for any other coroutine.
 #[test]
-fn an_error_ends_the_script_also_if_a_task_resumed_it() {
+fn an_error_of_the_script_is_one_for_the_task_that_resumed_it() {
     let source = "
         task.defer(function(script)
             note(tostring(select(2, coroutine.resume(script))))
-            never()
         end, coroutine.running())
         coroutine.yield()
         error('over')";
-    assert_eq!(
-        failure(source),
-        ("main.luau:7: over".into(), "main.luau:7: over".into())
-    );
-}
-
-/// What it leaves for its end can wait, fail, or never finish.
-#[test]
-fn a_script_that_a_task_resumes_ends_as_always() {
-    for (at_end, last_line, expected) in [
-        ("", "return 1, 2", ("true 2", "")),
-        ("", "error('over')", ("false main.luau:7: over", "over")),
-        (
-            "task.wait(0.001) note('waited')",
-            "return 1, 2",
-            ("true 2 waited", ""),
-        ),
-        (
-            "task.wait(0.001) note('waited')",
-            "error('over')",
-            ("false main.luau:7: over", "over"),
-        ),
-        (
-            "task.wait(0.001) error('over')",
-            "return 1, 2",
-            ("true 2", "over"),
-        ),
-        (
-            "coroutine.yield()",
-            "error('over')",
-            ("false main.luau:7: over", "over"),
-        ),
-        (
-            "coroutine.yield()",
-            "return 1, 2",
-            ("true 2", "never happens"),
-        ),
-    ] {
-        let source = format!(
-            "task.defer(function(script)
-                local is_ok, first, second = coroutine.resume(script)
-                note(`{{is_ok}} {{second or first}}`)
-            end, coroutine.running())
-            coroutine.finally(coroutine.running(), function() {at_end} end)
-            coroutine.yield()
-            {last_line}"
-        );
-        let (notes, result) = run_in(&mut vm(), &source);
-        let error = result.err().unwrap_or_default();
-        assert_eq!(notes, expected.0, "{at_end} {last_line}");
-        assert!(error.ends_with(expected.1), "{at_end} {last_line}: {error}");
-        assert_eq!(error.is_empty(), expected.1.is_empty(), "{error}");
-    }
+    assert_eq!(notes(source), "main.luau:6: over");
 }
 
 #[test]
@@ -941,19 +894,6 @@ fn a_task_can_resume_the_script_and_get_what_it_yields() {
         notes(source),
         "cannot resume running coroutine cannot resume normal coroutine given two suspended end"
     );
-}
-
-#[test]
-fn a_script_with_too_many_results_for_who_resumes_it_has_ended() {
-    let source = "
-        local many = table.create(7990, 1)
-        task.defer(function(script)
-            note(select(2, pcall(coroutine.resume, script)))
-            note(coroutine.status(script))
-        end, coroutine.running())
-        coroutine.yield()
-        return table.unpack(many)";
-    assert_eq!(notes(source), "too many results to resume dead");
 }
 
 #[test]
@@ -986,15 +926,17 @@ fn errors_that_leave_errors_when_they_are_shown_do_not_fill_the_stack() {
 }
 
 #[test]
-fn the_first_error_of_the_script_stays_when_its_cleanup_fails() {
+fn an_error_of_what_the_script_leaves_for_its_end_is_told_too() {
     let source = "
         coroutine.finally(coroutine.running(), function()
-            coroutine.finally(coroutine.running(), function() note('last') error('third') end)
-            error('second')
+            coroutine.finally(coroutine.running(), function() note('last') error('third', 0) end)
+            error('second', 0)
         end)
         error('first', 0)";
-    let (notes, error) = failure(source);
-    assert_eq!((notes.as_str(), error.as_str()), ("last", "first"));
+    assert_eq!(
+        failure(source),
+        ("!second last !third".into(), "first".into())
+    );
 }
 
 #[test]
@@ -1020,17 +962,18 @@ fn a_task_can_close_the_script_and_its_cleanup() {
 #[test]
 fn what_shows_the_error_of_the_script_can_leave_something_for_its_end() {
     let source = "
-        task.defer(note, 'never')
+        task.defer(note, 'other')
         error(setmetatable({}, { __tostring = function()
             coroutine.finally(coroutine.running(), function(how)
                 note(how)
                 task.wait()
-                note('never')
+                note('waited')
             end)
             return 'shown'
         end }))";
     let (notes, error) = failure(source);
-    assert_eq!((notes.as_str(), error.as_str()), ("finished", "shown"));
+    assert_eq!(notes, "!shown other finished waited");
+    assert_eq!(error, TASK_FAILED);
 }
 
 #[test]
@@ -1078,8 +1021,8 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
         let source = format!(
             "local text = string.rep('x', 2000)
             local function start(n)
-                coroutine.finally(task.delay(60, print, n), function() end)
-                task.spawn(function(...) task.wait() never(...) end, text .. n)
+                coroutine.finally(task.delay(0.01, type, n), function() end)
+                task.spawn(function(...) task.wait() echo(5, ...) end, text .. n)
                 task.defer(function(...) echo(1, ...) end, text .. n, nil)
                 task.wait()
             end
@@ -1088,9 +1031,10 @@ fn running_out_of_memory_leaves_the_vm_in_order() {
             for n = 2, 50 do start(n) end
             error('over')"
         );
-        let error = run_in(&mut vm, &source).1.unwrap_err();
+        let (notes, result) = run_in(&mut vm, &source);
         ALLOCATIONS_LEFT.set(None);
-        refused += u32::from(error == "not enough memory");
+        let error = result.unwrap_err();
+        refused += u32::from(error == "not enough memory" || notes.contains("!not enough memory"));
         run_in(&mut vm, "task.wait() note(echo(0, 'x'))").1.unwrap();
     }
     assert!(refused > 40, "{refused}");
@@ -1144,7 +1088,7 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
                 if not known then break end
                 if runs == '[C]' then
                     count += 1
-                    for _, arguments in { {}, { 1, 2, 3, 4, 5 }, { coroutine.running(), {}, 1, 1 }, { task.spawn(never) } } do
+                    for _, arguments in { {}, { 1, 2, 3, 4, 5 }, { coroutine.running(), {}, 1, 1 }, { task.spawn(task.wait, 0.01) } } do
                         pcall(known, table.unpack(arguments))
                     end
                 end
@@ -1171,8 +1115,29 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
     assert_eq!(
         failure(source),
         (
-            "true shows 1 !shown finalizer 1 last 1 ends 1".into(),
-            "over".into()
+            "true shows 1 !shown finalizer 1 ends 1 last 1 !over".into(),
+            TASK_FAILED.into()
         )
     );
+}
+
+#[test]
+fn an_error_can_show_the_stack() {
+    let mut vm = vm();
+    vm.show_stack();
+    let source = "
+        local function fails(depth) if depth > 0 then fails(depth - 1) end error('no', 0) end
+        task.spawn(function() task.wait() fails(1) end)
+        task.wait(0.01)
+        fails(30)";
+    let (notes, result) = run_in(&mut vm, source);
+    let line = "main.luau:2 function fails\n";
+    let short = format!("stacktrace:\n[C] function error\n{line}{line}main.luau:3\n");
+    assert_eq!(notes, format!("!no\n{short}"));
+    let long = format!(
+        "no\nstacktrace:\n[C] function error\n{}... (+13 frames)\n{}main.luau:5\n",
+        line.repeat(9),
+        line.repeat(9)
+    );
+    assert_eq!(result.unwrap_err(), long);
 }

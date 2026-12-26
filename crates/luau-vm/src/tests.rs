@@ -54,7 +54,6 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
         vm.run(c"=test", source).unwrap_err(),
         "an error that cannot be shown"
     );
-    assert!(vm.run(c"=test", b"coroutine.yield()").is_err());
     vm.run(c"=test", b"").unwrap();
 }
 
@@ -102,8 +101,8 @@ fn text_is_any_bytes() {
 #[test]
 fn a_function_registered_after_a_hostile_script_works() {
     let hostile: [&[u8]; 2] = [
-        b"setfenv(0, {})",
-        b"error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'x' end }))",
+        b"one, pcall = 1, nil",
+        b"error(setmetatable({}, { __tostring = function() one, pcall = 1, nil return 'x' end }))",
     ];
     for source in hostile {
         let mut vm = Vm::new().unwrap();
@@ -637,7 +636,6 @@ fn no_script_can_break_the_integers_of_another() {
         local values = { five, i64("-1"), 5, 0/0, "x", false, {}, print, newproxy(true), coroutine.create(print), buffer.create(8) }
         for name, method in shared do
             if type(method) == "function" then
-                pcall(setfenv, method, {})
                 pcall(method)
                 for _, a in values do
                     pcall(method, a)
@@ -1713,4 +1711,12 @@ fn a_call_can_have_more_results_than_luau_has_room_for() {
         for n = 0, 200 do assert(deep(n) == 64) end",
     )
     .unwrap();
+}
+
+/// As in Lute. They reach the globals of any function, also of the ones below.
+#[test]
+fn no_script_can_reach_the_globals_of_another_function() {
+    let mut vm = Vm::new().unwrap();
+    vm.run(c"=test", b"assert(getfenv == nil and setfenv == nil)")
+        .unwrap();
 }

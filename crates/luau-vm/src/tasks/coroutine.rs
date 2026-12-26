@@ -7,7 +7,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{has_ended, is_script, is_waiting, resume_script, retire};
+use super::{has_ended, is_waiting, retire};
 use crate::{schedule::Coroutine, state::raise};
 
 /// Puts these in the place of Luau's own.
@@ -50,7 +50,7 @@ unsafe extern "C-unwind" fn close(l: *mut lua_State) -> c_int {
     }
 }
 
-/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait, and for the script. One that ends like this loses the
+/// Luau's own `coroutine.resume`, which is the first upvalue, but for coroutines that wait. One that ends like this loses the
 /// turn that it still had.
 unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
@@ -66,13 +66,7 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
             return 2;
         }
         let _guard = RetireIfEnded { l, coroutine };
-        let is_suspended_script =
-            is_script(l, coroutine) && lua_costatus(l, coroutine) == LUA_COSUS;
-        if is_suspended_script {
-            resume_script(l, coroutine)
-        } else {
-            call_in_place(l, FIRST_UPVALUE)
-        }
+        call_in_place(l, FIRST_UPVALUE)
     }
 }
 
@@ -146,14 +140,14 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
 /// # Safety
 /// `l` must be running a call of a function with this upvalue, which must be a C function. That finds the
 /// upvalues of the running one in the place of its own, so those that it uses must be the same. Others can follow. If it can yield, the running one needs a continuation with [`continue_in_place`].
-unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
+pub(crate) unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }
 }
 
 /// # Safety
 /// Only in the continuation of a function that called [`call_in_place`] with this upvalue.
-unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
+pub(crate) unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { continuation_at(l, upvalue).map_or(0, |go_on| go_on(l, status)) }
 }

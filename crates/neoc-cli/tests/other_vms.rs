@@ -62,16 +62,16 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
     let pipe = "local fs, task = require('@lute/fs'), require('@lute/task')
         return {
             read = function() fs.read(fs.open('pipe')) end,
-            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(3600) fs.close(pipe) end,
+            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(0.5) fs.close(pipe) end,
             read_from_own = function() task.spawn(require('@lute/vm').create('./pipe').hold) fs.read(fs.open('pipe')) end,
         }";
     fs::write(path.join("pipe.luau"), pipe).unwrap();
     let sibling_writer = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
     let hold = "fs.write(fs.open('held', 'w'), 'yes')";
     let creator_with_file_of_lute =
-        format!("task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
+        format!("CALL = task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
     let creator_with_file_of_rust = format!(
-        "task.spawn(create('./pipe').read) KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
+        "CALL = task.spawn(create('./pipe').read) KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
     );
     let own_child_writer = "task.spawn(create('./pipe').read_from_own)";
     for start in [
@@ -87,6 +87,8 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
             while not fs.exists('held') do task.wait(0.01) end
             task.wait(0.1)
             fs.remove('held')
+            -- Otherwise the script would wait for it, and still have its end of the pipe.
+            if CALL then coroutine.close(CALL) end
             error('own', 0)"
         );
         fs::write(path.join("main.luau"), main).unwrap();
@@ -97,8 +99,8 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
         let output = neoc.current_dir(path).output().unwrap();
         let shown = String::from_utf8(output.stderr).unwrap();
         assert_eq!(
-            (output.status.code(), &*shown),
-            (Some(1), "own\n"),
+            (output.status.code(), shown.lines().next()),
+            (Some(1), Some("own")),
             "{start}"
         );
     }

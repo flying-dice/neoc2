@@ -22,7 +22,14 @@ Feature: Run a script
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:2: no data"
+    And stderr contains:
+      """
+      main.luau:2: no data
+      stacktrace:
+      [C] function error
+      main.luau:2 function read
+      main.luau:4
+      """
 
   Scenario: An error can be an object with its own text
     Given a file `main.luau` containing:

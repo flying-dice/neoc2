@@ -5,6 +5,8 @@ Date: 2026-12-25
 ## Status
 
 Proposed. [A panel of experts](../.debates/2026-12-25-waiting.md) decided what was still open, as the owner had asked. The owner has not looked at the outcome yet.
+Since then the owner has asked for all that Lute does, and we ran 184 small scripts in both. What the panel had taken from the first neoc or from others, and
+Lute does otherwise, now follows Lute.
 
 Adds waiting to [one thread first](2026-12-23-run-on-one-thread-first.md), which left it for later.
 
@@ -20,12 +22,17 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **An `async` Rust function is offered as it is.** It runs on the same thread, on tokio, which starts when a script first has to wait.
 - **A call of such a function always lets others go on**, also if its result is there at once. So whether they do never depends on how fast it was. Those that wait for
   results go on in the order in which these arrive.
-- **A script ends when nothing is left to do.** If its main coroutine still waits then, for something that can never happen, that is an error.
-- **Nothing else can resume a coroutine that waits.** Whoever tries gets an error, and the wait goes on. A script that wants to wake a coroutine itself lets that call `coroutine.yield`.
-- **A failed task ends alone.** As in the first neoc, its error is reported at once, on stderr unless the host wants it elsewhere, the others go on, and the
-  script has failed when it ends. An error that the script itself does not catch ends everything. If a task has resumed the script's main coroutine by then, it goes on until it waits. In Lute a script can still count as a success when a task has failed.
-- **Where Lute and we could differ otherwise, we do as the first neoc does.** Its scenarios for `@lute/task` pass here, but for those that need `@lute/time`, and two texts of
-  errors that begin with the name of a file. Only a coroutine that something else resumes while it waits is another matter: in the first neoc it goes on waiting without a word.
+- **Lute 1.0.0 is the reference.** We follow Lute's main branch only where that corrects something that is wrong in 1.0.0.
+- **A script ends when nothing is left to do**, as in Lute, also if a coroutine still waits for something that can never happen.
+- **The main part of a script is a task as any other.** If it fails, its tasks go on to their end, and so does what it left for its own.
+- **A failed task ends alone.** Its error is reported at once, with the lines of its stack, on stderr unless the host wants it elsewhere.
+
+In two things we differ from Lute on purpose:
+
+- **After an error that nothing caught, the script has failed**, and `neoc` exits with 1. In Lute that depends on whether something else ran after it, so a build could pass
+  although half of it failed.
+- **Nothing else can resume a coroutine that waits.** Whoever tries gets an error, and the wait goes on. In Lute the coroutine goes on too early, without what it waited for, and is resumed again
+  when that arrives, wherever it is then. A script that wants to wake a coroutine itself lets that call `coroutine.yield`.
 
 ## Consequences
 
@@ -36,9 +43,8 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - However a coroutine ends, one function takes away its turn, its arguments and the future that it waits for: by returning, by an error, when it is closed, or
-  when something else resumed it until its end. When that coroutine is the script, the script goes on to a cleanup phase, which keeps the first error.
-- When a script fails, it still runs what it left for its end, until that waits. Its tasks just stop, and what they left for their end does not run.
-  Go, Deno, Bun and Node.js do the same. We first closed the others one by one, but what they run then can start, resume and wait for more, without an end.
+  when something else resumed it until its end.
+- A script that fails while a task waits for an hour ends after that hour, as in Lute. `exit` ends it at once. Only a limit of the host stops everything.
 - We first let the error of a task end the script, as Go, Deno, Bun and Node.js do. But one bad request must not end a server, so there each task would have to
   catch its own errors.
 - `coroutine.resume` and `coroutine.wrap` look whether the coroutine waits. A step of a generator takes 37 ns and not 31.

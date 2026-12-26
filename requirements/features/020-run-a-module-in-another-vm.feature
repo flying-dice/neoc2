@@ -13,8 +13,8 @@ Feature: Run a module in another VM
   This follows Lute's main branch where that has corrected version 1.0.0: a call returns only its results, not its arguments too, and an error in a call is one for
   its caller.
 
-  The other VM ends, with all that it still does, once nothing can call it any more. That is when Luau collects the functions, or when the script ends.
-  Only a function of Rust, or one of Luau's own that takes long, can hold that up.
+  Once nothing can call the other VM any more, it ends as a script does: when nothing that it has started is left to do. Nothing can call it when Luau has collected
+  the functions, or when the script has ended. neoc waits for all of them before it exits, so a loop without an end in one keeps neoc running, as in Lute.
 
   neoc sets no limit to how many VMs there are. A program that hosts the VM and limits its scripts cannot offer this to them.
 
@@ -28,8 +28,7 @@ Feature: Run a module in another VM
         price = function(fruit, count) return fruit, count * 3 end,
         sell = function() sold += 1 return sold end,
         fail = function() error("no pears") end,
-        wait = function() task.wait(60) end,
-        work = function() while true do end end,
+        close = function() task.delay(0.1, print, "closed") end,
       }
       """
 
@@ -65,20 +64,25 @@ Feature: Run a module in another VM
       1
       """
 
-  Scenario: A script ends, whatever the other VMs do
+  Scenario Outline: What the other VM has started goes on to its end
     Given a file `main.luau` containing:
       """
-      local task, vm = require("@lute/task"), require("@lute/vm")
-      for _, name in { "wait", "work" } do
-        local caller = task.spawn(vm.create("./shop")[name])
-        task.wait(0.05)
-        task.defer(coroutine.close, caller)
-      end
-      print("closed")
+      require("@lute/vm").create("./shop").close()
+      print("open")
+      <end>
       """
     When I run `neoc main.luau`
-    Then stdout is "closed"
-    And it exits with status 0
+    Then stdout is:
+      """
+      open
+      closed
+      """
+    And it exits with status <status>
+
+    Examples:
+      | end               | status |
+      |                   | 0      |
+      | error("no pears") | 1      |
 
   Scenario: A module that does not load is an error of `create`
     Given a file `broken.luau` containing:

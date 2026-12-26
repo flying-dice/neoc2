@@ -27,6 +27,48 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
     found
 }
 
+/// What follows the text of an error, in the form that Lute has: the functions that the coroutine is in, or was in when it failed. Of a deep stack only the ends.
+/// Luau's own `lua_debugtrace` writes to memory that all threads share.
+///
+/// # Safety
+/// `l` must be alive.
+pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
+    const AT_EACH_END: usize = 10;
+
+    let mut lines: Vec<String> = (0..)
+        // SAFETY: as above.
+        .map_while(|level| unsafe { stack_line(l, level) })
+        .collect();
+    let skipped = lines.len().saturating_sub(2 * AT_EACH_END);
+    if skipped > 0 {
+        let text = format!("... (+{skipped} frames)\n");
+        lines.splice(AT_EACH_END..AT_EACH_END + skipped, [text]);
+    }
+    format!("\nstacktrace:\n{}", lines.concat())
+}
+
+/// # Safety
+/// `l` must be alive.
+unsafe fn stack_line(l: *mut lua_State, level: c_int) -> Option<String> {
+    let mut function = MaybeUninit::<lua_Debug>::zeroed();
+    // SAFETY: as in `function_at`. A name lives as long as its function, which is on the stack.
+    unsafe {
+        if lua_getinfo(l, level, c"sln".as_ptr(), function.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let function = function.assume_init_ref();
+        let text = |text| CStr::from_ptr(text).to_string_lossy();
+        let mut line = text(function.short_src).into_owned();
+        if function.currentline > 0 {
+            line += &format!(":{}", function.currentline);
+        }
+        if !function.name.is_null() {
+            line += &format!(" function {}", text(function.name));
+        }
+        Some(line + "\n")
+    }
+}
+
 /// # Safety
 /// `l` must be alive.
 unsafe fn line_of(l: *mut lua_State) -> Option<String> {

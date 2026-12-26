@@ -7,7 +7,10 @@ Feature: Do several things at once
   nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
   A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
-  as soon as the coroutine waits. Nothing but the end of its wait lets that go on.
+  as soon as the coroutine waits. Nothing but the end of its wait lets that go on. Lute lets others resume it, and then the wait returns too early.
+
+  The main part of a script is a task as any other. In one thing neoc is stricter than Lute: after an error that nothing catches, it always exits with status 1. Lute
+  does so only if nothing else was left to do.
 
   Scenario: Others go on while one waits
     Given a file `main.luau` containing:
@@ -64,16 +67,16 @@ Feature: Do several things at once
     And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
-  Scenario: An error of the script ends it, whatever its tasks still wait for
+  Scenario: Tasks go on also after an error of the script itself
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
-      task.delay(60, print, "closed")
+      task.delay(0.05, print, "closed")
       error("no pears")
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stdout is empty
+    And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
   Scenario: Nothing else can resume a coroutine while it waits
@@ -88,7 +91,11 @@ Feature: Do several things at once
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stdout is "cannot resume waiting coroutine"
+    And stdout is:
+      """
+      cannot resume waiting coroutine
+      true
+      """
     And stderr contains "cannot resume thread with status waiting"
 
   Scenario: What is cancelled does not hold up the end
@@ -110,14 +117,16 @@ Feature: Do several things at once
       closed
       """
 
-  Scenario: A script that can never go on says so
+  Scenario: What waits for nothing does not hold up the end
     Given a file `main.luau` containing:
       """
+      print("open")
       coroutine.yield()
+      print("closed")
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "the script waits for something that never happens"
+    Then it exits with status 0
+    And stdout is "open"
 
   Scenario: Waiting is refused where Luau cannot wait
     Given a file `main.luau` containing:
