@@ -13,6 +13,7 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
+  `cpus` of `@lute/system` is only on Linux yet, and an error elsewhere.
   `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
   of Lute wherever Lute has an error too.
 
@@ -179,6 +180,31 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/process,@lute/system main.luau`
     Then stdout is "/pears	/plums"
+
+  Scenario: A script sees what computer it is on
+    Given a file `main.luau` containing:
+      """
+      local system = require("@lute/system")
+      print(system.hostName() ~= "", system.uptime() > 0, system.threadCount() > 0)
+      -- In units of 2^20 bytes, whatever Lute's documentation says.
+      print(system.totalMemory() > system.freeMemory(), system.freeMemory() > 1, system.totalMemory() < 2 ^ 30)
+      if system.os == "Linux" then
+          local cpus = system.cpus()
+          print(#cpus > 0, cpus[1].model ~= "", cpus[1].speed >= 0, cpus[1].times.idle > 0)
+          for name in cpus[1].times do
+              assert(table.find({ "user", "nice", "sys", "idle", "irq" }, name))
+          end
+      else
+          print("true	true	true	true")
+      end
+      """
+    When I run `neoc --allow @lute/system main.luau`
+    Then stdout is:
+      """
+      true	true	true
+      true	true	true
+      true	true	true	true
+      """
 
   Scenario: A text for the system ends before its first zero byte, as in Lute
     Given a file `main.luau` containing:

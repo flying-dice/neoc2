@@ -16,6 +16,7 @@ pub enum Error {
     EndOfInput,
     ExecutablePath(io::Error),
     HandlesExhausted,
+    HostName(io::Error),
     /// For [`fs::list_directory`](crate::fs::list_directory).
     Listing {
         path: PathBuf,
@@ -47,6 +48,8 @@ pub enum Error {
     Stdout(io::Error),
     /// The path of the folder for temporary files.
     TemporaryDirectory(io::Error),
+    /// About the computer, such as when it was started.
+    SystemInformation(io::Error),
     /// The variables that a script has changed would take too much memory.
     VariablesTooLarge,
     UnknownHash(String),
@@ -80,6 +83,8 @@ impl Error {
             | Self::Reading(error)
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
+            | Self::HostName(error)
+            | Self::SystemInformation(error)
             | Self::TemporaryDirectory(error)
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
@@ -162,6 +167,8 @@ impl fmt::Display for Error {
                 write!(f, "Failed to spawn process: {}", words(error))
             }
             Self::Stdin(error) | Self::Stdout(error) => f.write_str(&words(error)),
+            Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
+            Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::TemporaryDirectory(error) => {
                 write!(f, "failed to get temporary directory: {}", words(error))
             }
