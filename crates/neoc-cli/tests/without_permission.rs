@@ -22,12 +22,9 @@ local function walk(module, path)
     if #functions > 0 then print(`{path}: {table.concat(functions, " ")}`) end
     for _, name in inside do walk(module[name], `{path}.{name}`) end
 end
-walk(require("@lute/crypto"), "@lute/crypto")
-walk(require("@lute/task"), "@lute/task")
-walk(require("@lute/time"), "@lute/time")
-walk(require("@neoc/crypto"), "@neoc/crypto")
-walk(require("@neoc/task"), "@neoc/task")
-walk(require("@neoc/time"), "@neoc/time")
+for _, name in { "@lute/crypto", "@lute/task", "@lute/time", "@neoc/crypto", "@neoc/task", "@neoc/time" } do
+    walk(require(name), name)
+end
 walk(require("@rust/lute").crypto, "@rust/lute/crypto")
 walk(require("@rust/std"), "std")
 "#;

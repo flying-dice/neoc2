@@ -222,6 +222,72 @@ weeks(15250284452472) => error: duration is too large
 (weeks(12345.678)):subsecnanos() => 399999618
 (weeks(12345.678)):subsecmicros() => 399999
 (weeks(12345.678)):subsecmillis() => 399
+(seconds(9223372036)):toNanoseconds() => 9.223372036e+18
+(seconds(9223372036)):toMicroseconds() => 9223372036000000
+(seconds(9223372036)):toMilliseconds() => 9223372036000
+(seconds(9223372036)):toSeconds() => 9223372036
+(seconds(9223372036)):toMinutes() => 153722867.26666668
+(seconds(9223372036)):toHours() => 2562047.7877777778
+(seconds(9223372036)):toDays() => 106751
+(seconds(9223372036)):toWeeks() => 15250
+(seconds(9223372036)):subsecnanos() => 0
+(seconds(9223372036)):subsecmicros() => 0
+(seconds(9223372036)):subsecmillis() => 0
+(seconds(9223372037)):toNanoseconds() => -9.2233720367095521e+18
+(seconds(9223372037)):toMicroseconds() => 9223372037000000
+(seconds(9223372037)):toMilliseconds() => 9223372037000
+(seconds(9223372037)):toSeconds() => 9223372037
+(seconds(9223372037)):toMinutes() => 153722867.28333333
+(seconds(9223372037)):toHours() => 2562047.7880555554
+(seconds(9223372037)):toDays() => 106751
+(seconds(9223372037)):toWeeks() => 15250
+(seconds(9223372037)):subsecnanos() => 0
+(seconds(9223372037)):subsecmicros() => 0
+(seconds(9223372037)):subsecmillis() => 0
+(seconds(185542587100800)):toNanoseconds() => 5.2352074293298463e+18
+(seconds(185542587100800)):toMicroseconds() => 1.8554258710079999e+20
+(seconds(185542587100800)):toMilliseconds() => 1.855425871008e+17
+(seconds(185542587100800)):toSeconds() => 185542587100800
+(seconds(185542587100800)):toMinutes() => 3092376451680
+(seconds(185542587100800)):toHours() => 51539607528
+(seconds(185542587100800)):toDays() => 2147483647
+(seconds(185542587100800)):toWeeks() => 306783378
+(seconds(185542587100800)):subsecnanos() => 0
+(seconds(185542587100800)):subsecmicros() => 0
+(seconds(185542587100800)):subsecmillis() => 0
+(seconds(185542587187200)):toNanoseconds() => 5.2352938293298463e+18
+(seconds(185542587187200)):toMicroseconds() => 1.855425871872e+20
+(seconds(185542587187200)):toMilliseconds() => 1.855425871872e+17
+(seconds(185542587187200)):toSeconds() => 185542587187200
+(seconds(185542587187200)):toMinutes() => 3092376453120
+(seconds(185542587187200)):toHours() => 51539607552
+(seconds(185542587187200)):toDays() => -2147483648
+(seconds(185542587187200)):toWeeks() => 306783378
+(seconds(185542587187200)):subsecnanos() => 0
+(seconds(185542587187200)):subsecmicros() => 0
+(seconds(185542587187200)):subsecmillis() => 0
+(seconds(1298798109705600)):toNanoseconds() => -2.4703614211017933e+17
+(seconds(1298798109705600)):toMicroseconds() => 1.2987981097056e+21
+(seconds(1298798109705600)):toMilliseconds() => 1.2987981097056e+18
+(seconds(1298798109705600)):toSeconds() => 1298798109705600
+(seconds(1298798109705600)):toMinutes() => 21646635161760
+(seconds(1298798109705600)):toHours() => 360777252696
+(seconds(1298798109705600)):toDays() => -2147483648
+(seconds(1298798109705600)):toWeeks() => 2147483647
+(seconds(1298798109705600)):subsecnanos() => 0
+(seconds(1298798109705600)):subsecmicros() => 0
+(seconds(1298798109705600)):subsecmillis() => 0
+(seconds(1298798110310400)):toNanoseconds() => -2.4643134211017933e+17
+(seconds(1298798110310400)):toMicroseconds() => 1.2987981103104e+21
+(seconds(1298798110310400)):toMilliseconds() => 1.2987981103104e+18
+(seconds(1298798110310400)):toSeconds() => 1298798110310400
+(seconds(1298798110310400)):toMinutes() => 21646635171840
+(seconds(1298798110310400)):toHours() => 360777252864
+(seconds(1298798110310400)):toDays() => -2147483648
+(seconds(1298798110310400)):toWeeks() => -2147483648
+(seconds(1298798110310400)):subsecnanos() => 0
+(seconds(1298798110310400)):subsecmicros() => 0
+(seconds(1298798110310400)):subsecmillis() => 0
 create(0, 0) => duration 0.000000000, 0 ns
 create(0, 0.9) => duration 0.000000000, 0 ns
 create(0, 999999999) => duration 0.999999999, 999999999 ns
@@ -272,50 +338,50 @@ create(1, nil) => error: invalid argument #2 to 'create' (number expected, got n
 since(nil) => error: invalid argument #1 to 'since' (instant expected, got nil)
 elapsed(nil) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got nil)
 toSeconds(nil) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got nil)
-3 s + nil => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got nil)
-nil + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got nil)
-now + nil => error: time.luau:88: attempt to perform arithmetic (add) on instant and nil
-nil + now => error: time.luau:88: attempt to perform arithmetic (add) on nil and instant
-3 s - nil => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got nil)
-nil - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got nil)
-now - nil => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got nil)
-nil - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got nil)
-3 s * nil => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got nil)
-nil * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got nil)
-now * nil => error: time.luau:90: attempt to perform arithmetic (mul) on instant and nil
-nil * now => error: time.luau:90: attempt to perform arithmetic (mul) on nil and instant
-3 s / nil => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got nil)
-nil / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got nil)
-now / nil => error: time.luau:91: attempt to perform arithmetic (div) on instant and nil
-nil / now => error: time.luau:91: attempt to perform arithmetic (div) on nil and instant
-3 s // nil => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and nil
-nil // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on nil and duration
-now // nil => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and nil
-nil // now => error: time.luau:92: attempt to perform arithmetic (idiv) on nil and instant
-3 s % nil => error: time.luau:93: attempt to perform arithmetic (mod) on duration and nil
-nil % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on nil and duration
-now % nil => error: time.luau:93: attempt to perform arithmetic (mod) on instant and nil
-nil % now => error: time.luau:93: attempt to perform arithmetic (mod) on nil and instant
-3 s ^ nil => error: time.luau:94: attempt to perform arithmetic (pow) on duration and nil
-nil ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on nil and duration
-now ^ nil => error: time.luau:94: attempt to perform arithmetic (pow) on instant and nil
-nil ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on nil and instant
-3 s .. nil => error: time.luau:95: attempt to concatenate duration with nil
-nil .. 3 s => error: time.luau:95: attempt to concatenate nil with duration
-now .. nil => error: time.luau:95: attempt to concatenate instant with nil
-nil .. now => error: time.luau:95: attempt to concatenate nil with instant
+3 s + nil => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got nil)
+nil + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got nil)
+now + nil => error: time.luau:92: attempt to perform arithmetic (add) on instant and nil
+nil + now => error: time.luau:92: attempt to perform arithmetic (add) on nil and instant
+3 s - nil => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got nil)
+nil - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got nil)
+now - nil => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got nil)
+nil - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got nil)
+3 s * nil => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got nil)
+nil * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got nil)
+now * nil => error: time.luau:94: attempt to perform arithmetic (mul) on instant and nil
+nil * now => error: time.luau:94: attempt to perform arithmetic (mul) on nil and instant
+3 s / nil => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got nil)
+nil / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got nil)
+now / nil => error: time.luau:95: attempt to perform arithmetic (div) on instant and nil
+nil / now => error: time.luau:95: attempt to perform arithmetic (div) on nil and instant
+3 s // nil => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and nil
+nil // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on nil and duration
+now // nil => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and nil
+nil // now => error: time.luau:96: attempt to perform arithmetic (idiv) on nil and instant
+3 s % nil => error: time.luau:97: attempt to perform arithmetic (mod) on duration and nil
+nil % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on nil and duration
+now % nil => error: time.luau:97: attempt to perform arithmetic (mod) on instant and nil
+nil % now => error: time.luau:97: attempt to perform arithmetic (mod) on nil and instant
+3 s ^ nil => error: time.luau:98: attempt to perform arithmetic (pow) on duration and nil
+nil ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on nil and duration
+now ^ nil => error: time.luau:98: attempt to perform arithmetic (pow) on instant and nil
+nil ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on nil and instant
+3 s .. nil => error: time.luau:99: attempt to concatenate duration with nil
+nil .. 3 s => error: time.luau:99: attempt to concatenate nil with duration
+now .. nil => error: time.luau:99: attempt to concatenate instant with nil
+nil .. now => error: time.luau:99: attempt to concatenate nil with instant
 3 s == nil => false
 nil == 3 s => false
 now == nil => false
 nil == now => false
-3 s < nil => error: time.luau:97: attempt to compare duration < nil
-nil < 3 s => error: time.luau:97: attempt to compare nil < duration
-now < nil => error: time.luau:97: attempt to compare instant < nil
-nil < now => error: time.luau:97: attempt to compare nil < instant
-3 s <= nil => error: time.luau:98: attempt to compare duration <= nil
-nil <= 3 s => error: time.luau:98: attempt to compare nil <= duration
-now <= nil => error: time.luau:98: attempt to compare instant <= nil
-nil <= now => error: time.luau:98: attempt to compare nil <= instant
+3 s < nil => error: time.luau:101: attempt to compare duration < nil
+nil < 3 s => error: time.luau:101: attempt to compare nil < duration
+now < nil => error: time.luau:101: attempt to compare instant < nil
+nil < now => error: time.luau:101: attempt to compare nil < instant
+3 s <= nil => error: time.luau:102: attempt to compare duration <= nil
+nil <= 3 s => error: time.luau:102: attempt to compare nil <= duration
+now <= nil => error: time.luau:102: attempt to compare instant <= nil
+nil <= now => error: time.luau:102: attempt to compare nil <= instant
 digest(md5, nil) => error: invalid argument #2 to 'digest' (string or buffer expected, got nil)
 digest(nil, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got nil)
 nanoseconds('5') => duration 0.000000005, 5 ns
@@ -331,50 +397,50 @@ create(1, '5') => duration 1.000000005, 5 ns
 since('5') => error: invalid argument #1 to 'since' (instant expected, got string)
 elapsed('5') => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got string)
 toSeconds('5') => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got string)
-3 s + '5' => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got string)
-'5' + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got string)
-now + '5' => error: time.luau:88: attempt to perform arithmetic (add) on instant and string
-'5' + now => error: time.luau:88: attempt to perform arithmetic (add) on string and instant
-3 s - '5' => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got string)
-'5' - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got string)
-now - '5' => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got string)
-'5' - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got string)
+3 s + '5' => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got string)
+'5' + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got string)
+now + '5' => error: time.luau:92: attempt to perform arithmetic (add) on instant and string
+'5' + now => error: time.luau:92: attempt to perform arithmetic (add) on string and instant
+3 s - '5' => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got string)
+'5' - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got string)
+now - '5' => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got string)
+'5' - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got string)
 3 s * '5' => duration 15.000000000, 0 ns
-'5' * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got string)
-now * '5' => error: time.luau:90: attempt to perform arithmetic (mul) on instant and string
-'5' * now => error: time.luau:90: attempt to perform arithmetic (mul) on string and instant
+'5' * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got string)
+now * '5' => error: time.luau:94: attempt to perform arithmetic (mul) on instant and string
+'5' * now => error: time.luau:94: attempt to perform arithmetic (mul) on string and instant
 3 s / '5' => duration 0.600000000, 600000000 ns
-'5' / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got string)
-now / '5' => error: time.luau:91: attempt to perform arithmetic (div) on instant and string
-'5' / now => error: time.luau:91: attempt to perform arithmetic (div) on string and instant
-3 s // '5' => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and string
-'5' // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on string and duration
-now // '5' => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and string
-'5' // now => error: time.luau:92: attempt to perform arithmetic (idiv) on string and instant
-3 s % '5' => error: time.luau:93: attempt to perform arithmetic (mod) on duration and string
-'5' % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on string and duration
-now % '5' => error: time.luau:93: attempt to perform arithmetic (mod) on instant and string
-'5' % now => error: time.luau:93: attempt to perform arithmetic (mod) on string and instant
-3 s ^ '5' => error: time.luau:94: attempt to perform arithmetic (pow) on duration and string
-'5' ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on string and duration
-now ^ '5' => error: time.luau:94: attempt to perform arithmetic (pow) on instant and string
-'5' ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on string and instant
-3 s .. '5' => error: time.luau:95: attempt to concatenate duration with string
-'5' .. 3 s => error: time.luau:95: attempt to concatenate string with duration
-now .. '5' => error: time.luau:95: attempt to concatenate instant with string
-'5' .. now => error: time.luau:95: attempt to concatenate string with instant
+'5' / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got string)
+now / '5' => error: time.luau:95: attempt to perform arithmetic (div) on instant and string
+'5' / now => error: time.luau:95: attempt to perform arithmetic (div) on string and instant
+3 s // '5' => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and string
+'5' // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on string and duration
+now // '5' => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and string
+'5' // now => error: time.luau:96: attempt to perform arithmetic (idiv) on string and instant
+3 s % '5' => error: time.luau:97: attempt to perform arithmetic (mod) on duration and string
+'5' % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on string and duration
+now % '5' => error: time.luau:97: attempt to perform arithmetic (mod) on instant and string
+'5' % now => error: time.luau:97: attempt to perform arithmetic (mod) on string and instant
+3 s ^ '5' => error: time.luau:98: attempt to perform arithmetic (pow) on duration and string
+'5' ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on string and duration
+now ^ '5' => error: time.luau:98: attempt to perform arithmetic (pow) on instant and string
+'5' ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on string and instant
+3 s .. '5' => error: time.luau:99: attempt to concatenate duration with string
+'5' .. 3 s => error: time.luau:99: attempt to concatenate string with duration
+now .. '5' => error: time.luau:99: attempt to concatenate instant with string
+'5' .. now => error: time.luau:99: attempt to concatenate string with instant
 3 s == '5' => false
 '5' == 3 s => false
 now == '5' => false
 '5' == now => false
-3 s < '5' => error: time.luau:97: attempt to compare duration < string
-'5' < 3 s => error: time.luau:97: attempt to compare string < duration
-now < '5' => error: time.luau:97: attempt to compare instant < string
-'5' < now => error: time.luau:97: attempt to compare string < instant
-3 s <= '5' => error: time.luau:98: attempt to compare duration <= string
-'5' <= 3 s => error: time.luau:98: attempt to compare string <= duration
-now <= '5' => error: time.luau:98: attempt to compare instant <= string
-'5' <= now => error: time.luau:98: attempt to compare string <= instant
+3 s < '5' => error: time.luau:101: attempt to compare duration < string
+'5' < 3 s => error: time.luau:101: attempt to compare string < duration
+now < '5' => error: time.luau:101: attempt to compare instant < string
+'5' < now => error: time.luau:101: attempt to compare string < instant
+3 s <= '5' => error: time.luau:102: attempt to compare duration <= string
+'5' <= 3 s => error: time.luau:102: attempt to compare string <= duration
+now <= '5' => error: time.luau:102: attempt to compare instant <= string
+'5' <= now => error: time.luau:102: attempt to compare string <= instant
 digest(md5, '5') => buffer
 digest('5', 'text') => error: invalid argument #1 to 'digest' (hash function expected, got string)
 nanoseconds(2) => duration 0.000000002, 2 ns
@@ -390,50 +456,50 @@ create(1, 2) => duration 1.000000002, 2 ns
 since(2) => error: invalid argument #1 to 'since' (instant expected, got number)
 elapsed(2) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got number)
 toSeconds(2) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got number)
-3 s + 2 => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got number)
-2 + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got number)
-now + 2 => error: time.luau:88: attempt to perform arithmetic (add) on instant and number
-2 + now => error: time.luau:88: attempt to perform arithmetic (add) on number and instant
-3 s - 2 => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got number)
-2 - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got number)
-now - 2 => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got number)
-2 - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got number)
+3 s + 2 => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got number)
+2 + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got number)
+now + 2 => error: time.luau:92: attempt to perform arithmetic (add) on instant and number
+2 + now => error: time.luau:92: attempt to perform arithmetic (add) on number and instant
+3 s - 2 => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got number)
+2 - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got number)
+now - 2 => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got number)
+2 - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got number)
 3 s * 2 => duration 6.000000000, 0 ns
-2 * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got number)
-now * 2 => error: time.luau:90: attempt to perform arithmetic (mul) on instant and number
-2 * now => error: time.luau:90: attempt to perform arithmetic (mul) on number and instant
+2 * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got number)
+now * 2 => error: time.luau:94: attempt to perform arithmetic (mul) on instant and number
+2 * now => error: time.luau:94: attempt to perform arithmetic (mul) on number and instant
 3 s / 2 => duration 1.500000000, 500000000 ns
-2 / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got number)
-now / 2 => error: time.luau:91: attempt to perform arithmetic (div) on instant and number
-2 / now => error: time.luau:91: attempt to perform arithmetic (div) on number and instant
-3 s // 2 => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and number
-2 // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on number and duration
-now // 2 => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and number
-2 // now => error: time.luau:92: attempt to perform arithmetic (idiv) on number and instant
-3 s % 2 => error: time.luau:93: attempt to perform arithmetic (mod) on duration and number
-2 % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on number and duration
-now % 2 => error: time.luau:93: attempt to perform arithmetic (mod) on instant and number
-2 % now => error: time.luau:93: attempt to perform arithmetic (mod) on number and instant
-3 s ^ 2 => error: time.luau:94: attempt to perform arithmetic (pow) on duration and number
-2 ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on number and duration
-now ^ 2 => error: time.luau:94: attempt to perform arithmetic (pow) on instant and number
-2 ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on number and instant
-3 s .. 2 => error: time.luau:95: attempt to concatenate duration with number
-2 .. 3 s => error: time.luau:95: attempt to concatenate number with duration
-now .. 2 => error: time.luau:95: attempt to concatenate instant with number
-2 .. now => error: time.luau:95: attempt to concatenate number with instant
+2 / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got number)
+now / 2 => error: time.luau:95: attempt to perform arithmetic (div) on instant and number
+2 / now => error: time.luau:95: attempt to perform arithmetic (div) on number and instant
+3 s // 2 => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and number
+2 // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on number and duration
+now // 2 => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and number
+2 // now => error: time.luau:96: attempt to perform arithmetic (idiv) on number and instant
+3 s % 2 => error: time.luau:97: attempt to perform arithmetic (mod) on duration and number
+2 % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on number and duration
+now % 2 => error: time.luau:97: attempt to perform arithmetic (mod) on instant and number
+2 % now => error: time.luau:97: attempt to perform arithmetic (mod) on number and instant
+3 s ^ 2 => error: time.luau:98: attempt to perform arithmetic (pow) on duration and number
+2 ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on number and duration
+now ^ 2 => error: time.luau:98: attempt to perform arithmetic (pow) on instant and number
+2 ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on number and instant
+3 s .. 2 => error: time.luau:99: attempt to concatenate duration with number
+2 .. 3 s => error: time.luau:99: attempt to concatenate number with duration
+now .. 2 => error: time.luau:99: attempt to concatenate instant with number
+2 .. now => error: time.luau:99: attempt to concatenate number with instant
 3 s == 2 => false
 2 == 3 s => false
 now == 2 => false
 2 == now => false
-3 s < 2 => error: time.luau:97: attempt to compare duration < number
-2 < 3 s => error: time.luau:97: attempt to compare number < duration
-now < 2 => error: time.luau:97: attempt to compare instant < number
-2 < now => error: time.luau:97: attempt to compare number < instant
-3 s <= 2 => error: time.luau:98: attempt to compare duration <= number
-2 <= 3 s => error: time.luau:98: attempt to compare number <= duration
-now <= 2 => error: time.luau:98: attempt to compare instant <= number
-2 <= now => error: time.luau:98: attempt to compare number <= instant
+3 s < 2 => error: time.luau:101: attempt to compare duration < number
+2 < 3 s => error: time.luau:101: attempt to compare number < duration
+now < 2 => error: time.luau:101: attempt to compare instant < number
+2 < now => error: time.luau:101: attempt to compare number < instant
+3 s <= 2 => error: time.luau:102: attempt to compare duration <= number
+2 <= 3 s => error: time.luau:102: attempt to compare number <= duration
+now <= 2 => error: time.luau:102: attempt to compare instant <= number
+2 <= now => error: time.luau:102: attempt to compare number <= instant
 digest(md5, 2) => buffer
 digest(2, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got number)
 nanoseconds({}) => error: invalid argument #1 to 'nanoseconds' (number expected, got table)
@@ -449,50 +515,50 @@ create(1, {}) => error: invalid argument #2 to 'create' (number expected, got ta
 since({}) => error: invalid argument #1 to 'since' (instant expected, got table)
 elapsed({}) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got table)
 toSeconds({}) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got table)
-3 s + {} => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got table)
-{} + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got table)
-now + {} => error: time.luau:88: attempt to perform arithmetic (add) on instant and table
-{} + now => error: time.luau:88: attempt to perform arithmetic (add) on table and instant
-3 s - {} => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got table)
-{} - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got table)
-now - {} => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got table)
-{} - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got table)
-3 s * {} => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got table)
-{} * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got table)
-now * {} => error: time.luau:90: attempt to perform arithmetic (mul) on instant and table
-{} * now => error: time.luau:90: attempt to perform arithmetic (mul) on table and instant
-3 s / {} => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got table)
-{} / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got table)
-now / {} => error: time.luau:91: attempt to perform arithmetic (div) on instant and table
-{} / now => error: time.luau:91: attempt to perform arithmetic (div) on table and instant
-3 s // {} => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and table
-{} // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on table and duration
-now // {} => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and table
-{} // now => error: time.luau:92: attempt to perform arithmetic (idiv) on table and instant
-3 s % {} => error: time.luau:93: attempt to perform arithmetic (mod) on duration and table
-{} % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on table and duration
-now % {} => error: time.luau:93: attempt to perform arithmetic (mod) on instant and table
-{} % now => error: time.luau:93: attempt to perform arithmetic (mod) on table and instant
-3 s ^ {} => error: time.luau:94: attempt to perform arithmetic (pow) on duration and table
-{} ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on table and duration
-now ^ {} => error: time.luau:94: attempt to perform arithmetic (pow) on instant and table
-{} ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on table and instant
-3 s .. {} => error: time.luau:95: attempt to concatenate duration with table
-{} .. 3 s => error: time.luau:95: attempt to concatenate table with duration
-now .. {} => error: time.luau:95: attempt to concatenate instant with table
-{} .. now => error: time.luau:95: attempt to concatenate table with instant
+3 s + {} => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got table)
+{} + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got table)
+now + {} => error: time.luau:92: attempt to perform arithmetic (add) on instant and table
+{} + now => error: time.luau:92: attempt to perform arithmetic (add) on table and instant
+3 s - {} => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got table)
+{} - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got table)
+now - {} => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got table)
+{} - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got table)
+3 s * {} => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got table)
+{} * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got table)
+now * {} => error: time.luau:94: attempt to perform arithmetic (mul) on instant and table
+{} * now => error: time.luau:94: attempt to perform arithmetic (mul) on table and instant
+3 s / {} => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got table)
+{} / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got table)
+now / {} => error: time.luau:95: attempt to perform arithmetic (div) on instant and table
+{} / now => error: time.luau:95: attempt to perform arithmetic (div) on table and instant
+3 s // {} => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and table
+{} // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on table and duration
+now // {} => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and table
+{} // now => error: time.luau:96: attempt to perform arithmetic (idiv) on table and instant
+3 s % {} => error: time.luau:97: attempt to perform arithmetic (mod) on duration and table
+{} % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on table and duration
+now % {} => error: time.luau:97: attempt to perform arithmetic (mod) on instant and table
+{} % now => error: time.luau:97: attempt to perform arithmetic (mod) on table and instant
+3 s ^ {} => error: time.luau:98: attempt to perform arithmetic (pow) on duration and table
+{} ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on table and duration
+now ^ {} => error: time.luau:98: attempt to perform arithmetic (pow) on instant and table
+{} ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on table and instant
+3 s .. {} => error: time.luau:99: attempt to concatenate duration with table
+{} .. 3 s => error: time.luau:99: attempt to concatenate table with duration
+now .. {} => error: time.luau:99: attempt to concatenate instant with table
+{} .. now => error: time.luau:99: attempt to concatenate table with instant
 3 s == {} => false
 {} == 3 s => false
 now == {} => false
 {} == now => false
-3 s < {} => error: time.luau:97: attempt to compare duration < table
-{} < 3 s => error: time.luau:97: attempt to compare table < duration
-now < {} => error: time.luau:97: attempt to compare instant < table
-{} < now => error: time.luau:97: attempt to compare table < instant
-3 s <= {} => error: time.luau:98: attempt to compare duration <= table
-{} <= 3 s => error: time.luau:98: attempt to compare table <= duration
-now <= {} => error: time.luau:98: attempt to compare instant <= table
-{} <= now => error: time.luau:98: attempt to compare table <= instant
+3 s < {} => error: time.luau:101: attempt to compare duration < table
+{} < 3 s => error: time.luau:101: attempt to compare table < duration
+now < {} => error: time.luau:101: attempt to compare instant < table
+{} < now => error: time.luau:101: attempt to compare table < instant
+3 s <= {} => error: time.luau:102: attempt to compare duration <= table
+{} <= 3 s => error: time.luau:102: attempt to compare table <= duration
+now <= {} => error: time.luau:102: attempt to compare instant <= table
+{} <= now => error: time.luau:102: attempt to compare table <= instant
 digest(md5, {}) => error: invalid argument #2 to 'digest' (string or buffer expected, got table)
 digest({}, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got table)
 nanoseconds(newproxy(true)) => error: invalid argument #1 to 'nanoseconds' (number expected, got userdata)
@@ -508,50 +574,50 @@ create(1, newproxy(true)) => error: invalid argument #2 to 'create' (number expe
 since(newproxy(true)) => error: invalid argument #1 to 'since' (instant expected, got userdata)
 elapsed(newproxy(true)) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got userdata)
 toSeconds(newproxy(true)) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got userdata)
-3 s + newproxy(true) => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
-newproxy(true) + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
-now + newproxy(true) => error: time.luau:88: attempt to perform arithmetic (add) on instant and userdata
-newproxy(true) + now => error: time.luau:88: attempt to perform arithmetic (add) on userdata and instant
-3 s - newproxy(true) => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
-newproxy(true) - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
-now - newproxy(true) => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
-newproxy(true) - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
-3 s * newproxy(true) => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
-newproxy(true) * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got userdata)
-now * newproxy(true) => error: time.luau:90: attempt to perform arithmetic (mul) on instant and userdata
-newproxy(true) * now => error: time.luau:90: attempt to perform arithmetic (mul) on userdata and instant
-3 s / newproxy(true) => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got userdata)
-newproxy(true) / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
-now / newproxy(true) => error: time.luau:91: attempt to perform arithmetic (div) on instant and userdata
-newproxy(true) / now => error: time.luau:91: attempt to perform arithmetic (div) on userdata and instant
-3 s // newproxy(true) => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and userdata
-newproxy(true) // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and duration
-now // newproxy(true) => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and userdata
-newproxy(true) // now => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and instant
-3 s % newproxy(true) => error: time.luau:93: attempt to perform arithmetic (mod) on duration and userdata
-newproxy(true) % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and duration
-now % newproxy(true) => error: time.luau:93: attempt to perform arithmetic (mod) on instant and userdata
-newproxy(true) % now => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and instant
-3 s ^ newproxy(true) => error: time.luau:94: attempt to perform arithmetic (pow) on duration and userdata
-newproxy(true) ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and duration
-now ^ newproxy(true) => error: time.luau:94: attempt to perform arithmetic (pow) on instant and userdata
-newproxy(true) ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and instant
-3 s .. newproxy(true) => error: time.luau:95: attempt to concatenate duration with userdata
-newproxy(true) .. 3 s => error: time.luau:95: attempt to concatenate userdata with duration
-now .. newproxy(true) => error: time.luau:95: attempt to concatenate instant with userdata
-newproxy(true) .. now => error: time.luau:95: attempt to concatenate userdata with instant
+3 s + newproxy(true) => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
+newproxy(true) + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
+now + newproxy(true) => error: time.luau:92: attempt to perform arithmetic (add) on instant and userdata
+newproxy(true) + now => error: time.luau:92: attempt to perform arithmetic (add) on userdata and instant
+3 s - newproxy(true) => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
+newproxy(true) - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
+now - newproxy(true) => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
+newproxy(true) - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
+3 s * newproxy(true) => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
+newproxy(true) * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got userdata)
+now * newproxy(true) => error: time.luau:94: attempt to perform arithmetic (mul) on instant and userdata
+newproxy(true) * now => error: time.luau:94: attempt to perform arithmetic (mul) on userdata and instant
+3 s / newproxy(true) => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got userdata)
+newproxy(true) / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
+now / newproxy(true) => error: time.luau:95: attempt to perform arithmetic (div) on instant and userdata
+newproxy(true) / now => error: time.luau:95: attempt to perform arithmetic (div) on userdata and instant
+3 s // newproxy(true) => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and userdata
+newproxy(true) // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on userdata and duration
+now // newproxy(true) => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and userdata
+newproxy(true) // now => error: time.luau:96: attempt to perform arithmetic (idiv) on userdata and instant
+3 s % newproxy(true) => error: time.luau:97: attempt to perform arithmetic (mod) on duration and userdata
+newproxy(true) % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on userdata and duration
+now % newproxy(true) => error: time.luau:97: attempt to perform arithmetic (mod) on instant and userdata
+newproxy(true) % now => error: time.luau:97: attempt to perform arithmetic (mod) on userdata and instant
+3 s ^ newproxy(true) => error: time.luau:98: attempt to perform arithmetic (pow) on duration and userdata
+newproxy(true) ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on userdata and duration
+now ^ newproxy(true) => error: time.luau:98: attempt to perform arithmetic (pow) on instant and userdata
+newproxy(true) ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on userdata and instant
+3 s .. newproxy(true) => error: time.luau:99: attempt to concatenate duration with userdata
+newproxy(true) .. 3 s => error: time.luau:99: attempt to concatenate userdata with duration
+now .. newproxy(true) => error: time.luau:99: attempt to concatenate instant with userdata
+newproxy(true) .. now => error: time.luau:99: attempt to concatenate userdata with instant
 3 s == newproxy(true) => false
 newproxy(true) == 3 s => false
 now == newproxy(true) => false
 newproxy(true) == now => false
-3 s < newproxy(true) => error: time.luau:97: attempt to compare duration < userdata
-newproxy(true) < 3 s => error: time.luau:97: attempt to compare userdata < duration
-now < newproxy(true) => error: time.luau:97: attempt to compare instant < userdata
-newproxy(true) < now => error: time.luau:97: attempt to compare userdata < instant
-3 s <= newproxy(true) => error: time.luau:98: attempt to compare duration <= userdata
-newproxy(true) <= 3 s => error: time.luau:98: attempt to compare userdata <= duration
-now <= newproxy(true) => error: time.luau:98: attempt to compare instant <= userdata
-newproxy(true) <= now => error: time.luau:98: attempt to compare userdata <= instant
+3 s < newproxy(true) => error: time.luau:101: attempt to compare duration < userdata
+newproxy(true) < 3 s => error: time.luau:101: attempt to compare userdata < duration
+now < newproxy(true) => error: time.luau:101: attempt to compare instant < userdata
+newproxy(true) < now => error: time.luau:101: attempt to compare userdata < instant
+3 s <= newproxy(true) => error: time.luau:102: attempt to compare duration <= userdata
+newproxy(true) <= 3 s => error: time.luau:102: attempt to compare userdata <= duration
+now <= newproxy(true) => error: time.luau:102: attempt to compare instant <= userdata
+newproxy(true) <= now => error: time.luau:102: attempt to compare userdata <= instant
 task.delay(newproxy(true), print) => error: invalid argument #1 to 'delay' (duration expected, got userdata)
 digest(md5, newproxy(true)) => error: invalid argument #2 to 'digest' (string or buffer expected, got userdata)
 digest(newproxy(true), 'text') => error: invalid argument #1 to 'digest' (hash function expected, got userdata)
@@ -570,48 +636,48 @@ elapsed(a duration) => error: invalid argument #1 to 'Instant__elapsed' (instant
 toSeconds(a duration) => 3
 3 s + a duration => duration 6.000000000, 0 ns
 a duration + 3 s => duration 6.000000000, 0 ns
-now + a duration => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got instant)
-a duration + now => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got instant)
+now + a duration => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got instant)
+a duration + now => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got instant)
 3 s - a duration => duration 0.000000000, 0 ns
 a duration - 3 s => duration 0.000000000, 0 ns
-now - a duration => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
-a duration - now => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got instant)
-3 s * a duration => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got duration)
-a duration * 3 s => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got duration)
-now * a duration => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got instant)
-a duration * now => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got instant)
-3 s / a duration => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got duration)
-a duration / 3 s => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got duration)
-now / a duration => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got instant)
-a duration / now => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got instant)
-3 s // a duration => error: time.luau:92: attempt to perform arithmetic (idiv) on duration
-a duration // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on duration
-now // a duration => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and duration
-a duration // now => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and instant
-3 s % a duration => error: time.luau:93: attempt to perform arithmetic (mod) on duration
-a duration % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on duration
-now % a duration => error: time.luau:93: attempt to perform arithmetic (mod) on instant and duration
-a duration % now => error: time.luau:93: attempt to perform arithmetic (mod) on duration and instant
-3 s ^ a duration => error: time.luau:94: attempt to perform arithmetic (pow) on duration
-a duration ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on duration
-now ^ a duration => error: time.luau:94: attempt to perform arithmetic (pow) on instant and duration
-a duration ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on duration and instant
-3 s .. a duration => error: time.luau:95: attempt to concatenate duration with duration
-a duration .. 3 s => error: time.luau:95: attempt to concatenate duration with duration
-now .. a duration => error: time.luau:95: attempt to concatenate instant with duration
-a duration .. now => error: time.luau:95: attempt to concatenate duration with instant
+now - a duration => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+a duration - now => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got instant)
+3 s * a duration => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got duration)
+a duration * 3 s => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got duration)
+now * a duration => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got instant)
+a duration * now => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got instant)
+3 s / a duration => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got duration)
+a duration / 3 s => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got duration)
+now / a duration => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got instant)
+a duration / now => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got instant)
+3 s // a duration => error: time.luau:96: attempt to perform arithmetic (idiv) on duration
+a duration // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on duration
+now // a duration => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and duration
+a duration // now => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and instant
+3 s % a duration => error: time.luau:97: attempt to perform arithmetic (mod) on duration
+a duration % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on duration
+now % a duration => error: time.luau:97: attempt to perform arithmetic (mod) on instant and duration
+a duration % now => error: time.luau:97: attempt to perform arithmetic (mod) on duration and instant
+3 s ^ a duration => error: time.luau:98: attempt to perform arithmetic (pow) on duration
+a duration ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on duration
+now ^ a duration => error: time.luau:98: attempt to perform arithmetic (pow) on instant and duration
+a duration ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on duration and instant
+3 s .. a duration => error: time.luau:99: attempt to concatenate duration with duration
+a duration .. 3 s => error: time.luau:99: attempt to concatenate duration with duration
+now .. a duration => error: time.luau:99: attempt to concatenate instant with duration
+a duration .. now => error: time.luau:99: attempt to concatenate duration with instant
 3 s == a duration => true
 a duration == 3 s => true
 now == a duration => false
 a duration == now => false
 3 s < a duration => false
 a duration < 3 s => false
-now < a duration => error: time.luau:97: attempt to compare instant < duration
-a duration < now => error: time.luau:97: attempt to compare duration < instant
+now < a duration => error: time.luau:101: attempt to compare instant < duration
+a duration < now => error: time.luau:101: attempt to compare duration < instant
 3 s <= a duration => true
 a duration <= 3 s => true
-now <= a duration => error: time.luau:98: attempt to compare instant <= duration
-a duration <= now => error: time.luau:98: attempt to compare duration <= instant
+now <= a duration => error: time.luau:102: attempt to compare instant <= duration
+a duration <= now => error: time.luau:102: attempt to compare duration <= instant
 digest(md5, a duration) => error: invalid argument #2 to 'digest' (string or buffer expected, got duration)
 digest(a duration, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got duration)
 nanoseconds(an instant) => error: invalid argument #1 to 'nanoseconds' (number expected, got instant)
@@ -625,22 +691,22 @@ weeks(an instant) => error: invalid argument #1 to 'weeks' (number expected, got
 create(an instant, 1) => error: invalid argument #1 to 'create' (number expected, got instant)
 create(1, an instant) => error: invalid argument #2 to 'create' (number expected, got instant)
 toSeconds(an instant) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
-now + an instant => error: time.luau:88: attempt to perform arithmetic (add) on instant
-an instant + now => error: time.luau:88: attempt to perform arithmetic (add) on instant
+now + an instant => error: time.luau:92: attempt to perform arithmetic (add) on instant
+an instant + now => error: time.luau:92: attempt to perform arithmetic (add) on instant
 now - an instant => duration 0.000000000, 0 ns
 an instant - now => duration 0.000000000, 0 ns
-now * an instant => error: time.luau:90: attempt to perform arithmetic (mul) on instant
-an instant * now => error: time.luau:90: attempt to perform arithmetic (mul) on instant
-now / an instant => error: time.luau:91: attempt to perform arithmetic (div) on instant
-an instant / now => error: time.luau:91: attempt to perform arithmetic (div) on instant
-now // an instant => error: time.luau:92: attempt to perform arithmetic (idiv) on instant
-an instant // now => error: time.luau:92: attempt to perform arithmetic (idiv) on instant
-now % an instant => error: time.luau:93: attempt to perform arithmetic (mod) on instant
-an instant % now => error: time.luau:93: attempt to perform arithmetic (mod) on instant
-now ^ an instant => error: time.luau:94: attempt to perform arithmetic (pow) on instant
-an instant ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on instant
-now .. an instant => error: time.luau:95: attempt to concatenate instant with instant
-an instant .. now => error: time.luau:95: attempt to concatenate instant with instant
+now * an instant => error: time.luau:94: attempt to perform arithmetic (mul) on instant
+an instant * now => error: time.luau:94: attempt to perform arithmetic (mul) on instant
+now / an instant => error: time.luau:95: attempt to perform arithmetic (div) on instant
+an instant / now => error: time.luau:95: attempt to perform arithmetic (div) on instant
+now // an instant => error: time.luau:96: attempt to perform arithmetic (idiv) on instant
+an instant // now => error: time.luau:96: attempt to perform arithmetic (idiv) on instant
+now % an instant => error: time.luau:97: attempt to perform arithmetic (mod) on instant
+an instant % now => error: time.luau:97: attempt to perform arithmetic (mod) on instant
+now ^ an instant => error: time.luau:98: attempt to perform arithmetic (pow) on instant
+an instant ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on instant
+now .. an instant => error: time.luau:99: attempt to concatenate instant with instant
+an instant .. now => error: time.luau:99: attempt to concatenate instant with instant
 now == an instant => true
 an instant == now => true
 now < an instant => false
@@ -663,50 +729,50 @@ create(1, md5) => error: invalid argument #2 to 'create' (number expected, got u
 since(md5) => error: invalid argument #1 to 'since' (instant expected, got userdata)
 elapsed(md5) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got userdata)
 toSeconds(md5) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got userdata)
-3 s + md5 => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
-md5 + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
-now + md5 => error: time.luau:88: attempt to perform arithmetic (add) on instant and userdata
-md5 + now => error: time.luau:88: attempt to perform arithmetic (add) on userdata and instant
-3 s - md5 => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
-md5 - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
-now - md5 => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
-md5 - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
-3 s * md5 => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
-md5 * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got userdata)
-now * md5 => error: time.luau:90: attempt to perform arithmetic (mul) on instant and userdata
-md5 * now => error: time.luau:90: attempt to perform arithmetic (mul) on userdata and instant
-3 s / md5 => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got userdata)
-md5 / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
-now / md5 => error: time.luau:91: attempt to perform arithmetic (div) on instant and userdata
-md5 / now => error: time.luau:91: attempt to perform arithmetic (div) on userdata and instant
-3 s // md5 => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and userdata
-md5 // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and duration
-now // md5 => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and userdata
-md5 // now => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and instant
-3 s % md5 => error: time.luau:93: attempt to perform arithmetic (mod) on duration and userdata
-md5 % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and duration
-now % md5 => error: time.luau:93: attempt to perform arithmetic (mod) on instant and userdata
-md5 % now => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and instant
-3 s ^ md5 => error: time.luau:94: attempt to perform arithmetic (pow) on duration and userdata
-md5 ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and duration
-now ^ md5 => error: time.luau:94: attempt to perform arithmetic (pow) on instant and userdata
-md5 ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and instant
-3 s .. md5 => error: time.luau:95: attempt to concatenate duration with userdata
-md5 .. 3 s => error: time.luau:95: attempt to concatenate userdata with duration
-now .. md5 => error: time.luau:95: attempt to concatenate instant with userdata
-md5 .. now => error: time.luau:95: attempt to concatenate userdata with instant
+3 s + md5 => error: time.luau:92: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
+md5 + 3 s => error: time.luau:92: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
+now + md5 => error: time.luau:92: attempt to perform arithmetic (add) on instant and userdata
+md5 + now => error: time.luau:92: attempt to perform arithmetic (add) on userdata and instant
+3 s - md5 => error: time.luau:93: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
+md5 - 3 s => error: time.luau:93: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
+now - md5 => error: time.luau:93: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
+md5 - now => error: time.luau:93: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
+3 s * md5 => error: time.luau:94: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
+md5 * 3 s => error: time.luau:94: invalid argument #1 to 'Duration__mul' (duration expected, got userdata)
+now * md5 => error: time.luau:94: attempt to perform arithmetic (mul) on instant and userdata
+md5 * now => error: time.luau:94: attempt to perform arithmetic (mul) on userdata and instant
+3 s / md5 => error: time.luau:95: invalid argument #2 to 'Duration__div' (number expected, got userdata)
+md5 / 3 s => error: time.luau:95: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
+now / md5 => error: time.luau:95: attempt to perform arithmetic (div) on instant and userdata
+md5 / now => error: time.luau:95: attempt to perform arithmetic (div) on userdata and instant
+3 s // md5 => error: time.luau:96: attempt to perform arithmetic (idiv) on duration and userdata
+md5 // 3 s => error: time.luau:96: attempt to perform arithmetic (idiv) on userdata and duration
+now // md5 => error: time.luau:96: attempt to perform arithmetic (idiv) on instant and userdata
+md5 // now => error: time.luau:96: attempt to perform arithmetic (idiv) on userdata and instant
+3 s % md5 => error: time.luau:97: attempt to perform arithmetic (mod) on duration and userdata
+md5 % 3 s => error: time.luau:97: attempt to perform arithmetic (mod) on userdata and duration
+now % md5 => error: time.luau:97: attempt to perform arithmetic (mod) on instant and userdata
+md5 % now => error: time.luau:97: attempt to perform arithmetic (mod) on userdata and instant
+3 s ^ md5 => error: time.luau:98: attempt to perform arithmetic (pow) on duration and userdata
+md5 ^ 3 s => error: time.luau:98: attempt to perform arithmetic (pow) on userdata and duration
+now ^ md5 => error: time.luau:98: attempt to perform arithmetic (pow) on instant and userdata
+md5 ^ now => error: time.luau:98: attempt to perform arithmetic (pow) on userdata and instant
+3 s .. md5 => error: time.luau:99: attempt to concatenate duration with userdata
+md5 .. 3 s => error: time.luau:99: attempt to concatenate userdata with duration
+now .. md5 => error: time.luau:99: attempt to concatenate instant with userdata
+md5 .. now => error: time.luau:99: attempt to concatenate userdata with instant
 3 s == md5 => false
 md5 == 3 s => false
 now == md5 => false
 md5 == now => false
-3 s < md5 => error: time.luau:97: attempt to compare duration < userdata
-md5 < 3 s => error: time.luau:97: attempt to compare userdata < duration
-now < md5 => error: time.luau:97: attempt to compare instant < userdata
-md5 < now => error: time.luau:97: attempt to compare userdata < instant
-3 s <= md5 => error: time.luau:98: attempt to compare duration <= userdata
-md5 <= 3 s => error: time.luau:98: attempt to compare userdata <= duration
-now <= md5 => error: time.luau:98: attempt to compare instant <= userdata
-md5 <= now => error: time.luau:98: attempt to compare userdata <= instant
+3 s < md5 => error: time.luau:101: attempt to compare duration < userdata
+md5 < 3 s => error: time.luau:101: attempt to compare userdata < duration
+now < md5 => error: time.luau:101: attempt to compare instant < userdata
+md5 < now => error: time.luau:101: attempt to compare userdata < instant
+3 s <= md5 => error: time.luau:102: attempt to compare duration <= userdata
+md5 <= 3 s => error: time.luau:102: attempt to compare userdata <= duration
+now <= md5 => error: time.luau:102: attempt to compare instant <= userdata
+md5 <= now => error: time.luau:102: attempt to compare userdata <= instant
 task.delay(md5, print) => error: invalid type userdata passed into task.delay
 digest(md5, md5) => error: invalid argument #2 to 'digest' (string or buffer expected, got userdata)
 digest(md5, 'text') => buffer
@@ -740,11 +806,11 @@ typeof(now) => instant, userdata
 getmetatable(1 s) => The metatable is locked
 getmetatable(now) => The metatable is locked
 (1 s).other => nil
-(1 s).other = 1 => error: time.luau:145: attempt to index duration with 'other'
-now.other = 1 => error: time.luau:146: attempt to index instant with 'other'
-#(1 s) => error: time.luau:147: attempt to get length of a duration value
--(1 s) => error: time.luau:148: attempt to perform arithmetic (unm) on duration
-(1 s)() => error: time.luau:149: attempt to call a duration value
+(1 s).other = 1 => error: time.luau:149: attempt to index duration with 'other'
+now.other = 1 => error: time.luau:150: attempt to index instant with 'other'
+#(1 s) => error: time.luau:151: attempt to get length of a duration value
+-(1 s) => error: time.luau:152: attempt to perform arithmetic (unm) on duration
+(1 s)() => error: time.luau:153: attempt to call a duration value
 1 s as a key => nil
 table.isfrozen(time) => true, false
 0 s + 0 s => duration 0.000000000, 0 ns
@@ -1284,6 +1350,25 @@ table.isfrozen(time) => true, false
 1 s / 9223372036.8549 => duration 0.000000000, 0 ns
 9223372036 s * 1 => duration 9223372036.000000000, 0 ns
 9223372037 s * 1 => duration 0.000000000, 0 ns
+wrapped => duration -8446744073.-709551616, -709551616 ns
+(wrapped):toNanoseconds() => -8.4467440737095516e+18
+(wrapped):toMicroseconds() => -8446744073709551
+(wrapped):toMilliseconds() => -8446744073709
+(wrapped):toSeconds() => -8446744073.7095518
+(wrapped):toMinutes() => -140779067.89515918
+(wrapped):toHours() => -2346317.7982526533
+(wrapped):toDays() => -97763
+(wrapped):toWeeks() => -13966
+(wrapped):subsecnanos() => -709551616
+(wrapped):subsecmicros() => -709551
+(wrapped):subsecmillis() => -709
+wrapped - whole => duration 0.000000000, 0 ns
+whole - wrapped => duration 8446744073.1709551616, 1709551616 ns
+wrapped + whole => duration -8446744073.290448384, 290448384 ns
+whole - wrapped + whole => duration 8446744073.-1585415680, -1585415680 ns
+whole - wrapped - wrapped => duration 16893488145.000000000, 0 ns
+whole + whole => duration 1.1000000000, 1000000000 ns
+wrapped * -1e-9 => duration 0.000000000, 0 ns
 chain 1: *0.55462 = 50.851575954; -1.8402 = 49.011375954; /1.56858 = 31.245697353; +42.746 = 73.991697353; +72.23 = 146.221697353; /0.6626000000000001 = 220.678686014; -4.4649 = 216.213786014; /0.23468 = 921.313218058; *1.0211 = 940.752926959; *0.23418 = 220.305520435; *1.9683199999999998 = 433.631761982; /0.74496 = 582.087309361; -8.3734 = 573.713909361; *0.8281000000000001 = 475.092488341; +22.316 = 497.408488340; -6.9504 = 490.458088340; +98.355 = 588.813088340; *0.71288 = 419.753074415; /1.20316 = 348.875523134; *0.45358 = 158.242959783; /0.07996 = 1979.026510542; *0.7930200000000001 = 1569.407603390; +58.74 = 1628.147603390; -8.3708 = 1619.776803391; *0.21789999999999998 = 352.949365458; -3.1115 = 349.837865458; /0.6790600000000001 = 515.179609251; -6.5087 = 508.670909251; *1.6391399999999998 = 833.782834189; *1.67056 = 1392.884251482;
 chain 2: -4.0514 = 93.016914610; +79.398 = 172.414914609; *0.40152 = 69.228036513; *0.49722 = 34.421564314; *1.8849799999999999 = 64.883960300; *0.8675400000000001 = 56.289430918; +13.08 = 69.369430918; /1.1833799999999999 = 58.619742532; -8.2976 = 50.322142532; -4.4284 = 45.893742532; -4.893800000000001 = 40.999942532; -6.0679 = 34.932042532; -0.5006999999999999 = 34.431342532; /1.2102 = 28.450952348; *1.65726 = 47.150625288; *0.26532 = 12.510003901; /0.28528 = 43.851668189; -0.3036 = 43.548068189; -2.1762 = 41.371868189; +10.42 = 51.791868188; +30.74 = 82.531868187; /1.46468 = 56.348054310; *0.79484 = 44.787687487; -6.5937 = 38.193987487; -0.9803000000000001 = 37.213687487; -5.772399999999999 = 31.441287487; *0.49229999999999996 = 15.478545829; -4.5748 = 10.903745829; *1.3996199999999999 = 15.261100737; /0.273 = 55.901467901;
 chain 3: *0.58806 = 2.760462092; *0.28116 = 0.776131521; -2.6079999999999997 = 0.168131521; -2.0697 = 0.098431522; +36.514 = 36.612431522; *1.2771 = 46.757736296; +92.358 = 139.115736296; /1.8625399999999999 = 74.691408665; *1.9386400000000001 = 144.799752494; -3.1584 = 141.641352494; *0.6393800000000001 = 90.562647957; *0.2072 = 18.764580656; -4.8624 = 13.902180656; *0.78582 = 10.924611603; +19.144 = 30.068611602; /1.8264799999999999 = 16.462601069; -1.0105 = 15.452101069; *1.11376 = 17.209932086; *0.64756 = 11.144463621; +74.003 = 85.147463621; *1.8668 = 158.953285087; *0.70858 = 112.631118746; *1.64018 = 184.735308344; -9.7194 = 175.015908344; /0.71406 = 245.099723194; +34.983 = 280.082723193; +71.899 = 351.981723193; -6.0737000000000005 = 345.908023193; -5.7763 = 340.131723193; *0.6203799999999999 = 211.010918434;

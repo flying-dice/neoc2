@@ -222,7 +222,7 @@ impl<'call> State<'call> {
     /// What Rust has put in a userdata with this tag. Nothing if it is something else.
     ///
     /// # Safety
-    /// Only [`return_userdata`](Self::return_userdata) with a `T` may make those with this tag.
+    /// Only [`return_kept_userdata`](Self::return_kept_userdata) with a `T` may make those with this tag.
     pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
         check_index(argument);
         // SAFETY: as in `number`, and as above.
@@ -242,11 +242,11 @@ impl<'call> State<'call> {
         unsafe { object::content(self.0, argument) }
     }
 
-    /// Nothing if it is something else. The tag must be the one of durations or of instants.
-    pub(crate) fn timespec(&self, tag: c_int, argument: c_int) -> Option<Timespec> {
+    /// Nothing if it is something else.
+    pub(crate) fn timespec(&self, kind: time::Kind, argument: c_int) -> Option<Timespec> {
         check_index(argument);
         // SAFETY: as in `number`.
-        unsafe { time::read(self.0, argument, tag) }
+        unsafe { time::read(self.0, argument, kind) }
     }
 
     /// Nothing if it is no object.
@@ -305,13 +305,23 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// A new userdata with this tag and without a metatable, for [`userdata`](Self::userdata).
-    pub(crate) fn return_userdata<T: Copy>(self, tag: c_int, value: T) -> Returned<'call> {
+    /// The one userdata with this tag that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// metatable, and gets this value when it is first asked for.
+    pub(crate) fn return_kept_userdata<T: Copy>(
+        self,
+        tag: c_int,
+        key: &CStr,
+        value: T,
+    ) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
         unsafe {
-            lua_newuserdatatagged(self.0, size_of::<T>(), tag)
-                .cast::<T>()
-                .write(value);
+            if lua_getfield(self.0, LUA_REGISTRYINDEX, key.as_ptr()) == LUA_TNIL {
+                lua_newuserdatatagged(self.0, size_of::<T>(), tag)
+                    .cast::<T>()
+                    .write(value);
+                lua_pushvalue(self.0, -1);
+                lua_setfield(self.0, LUA_REGISTRYINDEX, key.as_ptr());
+            }
         }
         Returned(1, PhantomData)
     }
@@ -374,10 +384,9 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The tag must be the one of durations or of instants.
-    pub(crate) fn return_timespec(self, tag: c_int, value: Timespec) -> Returned<'call> {
+    pub(crate) fn return_timespec(self, kind: time::Kind, value: Timespec) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values.
-        unsafe { time::push(self.0, tag, value) };
+        unsafe { time::push(self.0, kind, value) };
         Returned(1, PhantomData)
     }
 

@@ -827,15 +827,11 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
     }
 }
 
-/// 30 years is as good as for ever, and still a time that every system has.
+/// Whole milliseconds, as in Lute. NaN and what is below 0 are none. 30 years are as good as for ever, and still a time that every system has.
 fn clamped_duration(seconds: f64) -> Duration {
-    const LONGEST: f64 = 1e9;
-    // NaN is not more than 0 either.
-    if seconds > 0.0 {
-        Duration::from_secs_f64(seconds.min(LONGEST))
-    } else {
-        Duration::ZERO
-    }
+    const LONGEST: u64 = 1_000_000_000_000;
+
+    Duration::from_millis(((seconds * 1000.0) as u64).min(LONGEST))
 }
 
 /// Replaces a function as this argument by a new coroutine for it. Raises `expected` if it is something else.

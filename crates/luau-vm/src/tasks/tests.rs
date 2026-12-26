@@ -536,7 +536,23 @@ fn odd_times_are_no_time_or_a_very_long_one() {
     assert_eq!(notes(source), "suspended");
 }
 
-/// In Lute too, a hash function is a light userdata, which is no time but no error for `wait` either.
+/// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.
+#[test]
+fn a_time_has_whole_milliseconds() {
+    let milliseconds = |seconds| super::clamped_duration(seconds).as_micros() as f64 / 1000.0;
+    for (seconds, expected) in [
+        (0.000_999, 0.0),
+        (0.001, 1.0),
+        (0.001_999, 1.0),
+        (-1.0, 0.0),
+        (f64::NAN, 0.0),
+        (f64::INFINITY, 1e12),
+    ] {
+        assert_eq!(milliseconds(seconds), expected, "{seconds}");
+    }
+}
+
+/// In Lute a hash function is a light userdata, which `wait` takes for no time. Ours is no light one, and does the same.
 #[test]
 fn a_duration_is_a_time_and_other_userdata_is_not() {
     let source = "
@@ -545,6 +561,8 @@ fn a_duration_is_a_time_and_other_userdata_is_not() {
         local md5 = crypto.hash_of_name('md5')
         assert(task.wait(md5) < 10 and crypto.name_of_hash(md5) == 'md5')
         assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
+        assert(crypto.hash_of_name() == nil and crypto.hash_of_name(nil) == nil and crypto.hash_of_name(false) == nil)
+        assert(crypto.hash_of_name('md5') == md5)
         local function why(...) note((select(2, pcall(...)))) end
         why(task.delay, md5, print)
         why(task.wait, time.now())

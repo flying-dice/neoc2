@@ -12,7 +12,8 @@ Feature: Run my Lute project
 
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. A test compares it with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line.
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line, with a
+  [list of the differences](../../crates/neoc-cli/tests/lute-1.0.0/time-differences.txt).
 
   `system.cpus` of `@lute/system` only works on Linux so far. Elsewhere it is an error with the code `unsupported`.
 
@@ -145,7 +146,7 @@ Feature: Run my Lute project
       print(duration.milliseconds(1000.3):subsecnanos(), duration.milliseconds(1e10 + 0.3):subsecnanos())
       print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
       print(tostring(duration.seconds(1) * 0.7), tostring(duration.seconds(3) / 2.5))
-      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1), tostring(duration.seconds(1) / -0))
+      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1))
       print(duration.microseconds(999999):subsecnanos(), duration.microseconds(1000000):subsecnanos(), duration.microseconds(1000001):subsecnanos())
       print(duration.create(8639999, 999999999):toDays())
       """
@@ -157,7 +158,7 @@ Feature: Run my Lute project
       300000	300000
       10000000.000000000	1099511627776.000000000
       0.700000000	1.200000000
-      0.500000000	0.000000000	0.000000000
+      0.500000000	0.000000000
       999999000	1000000000	1000
       99
       """
