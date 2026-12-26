@@ -41,7 +41,7 @@ as much code, and its reviews found no end.
 - As in Lute, a script can start as many VMs as there is memory for, `create` holds up all tasks until the module is loaded, and lines that two VMs print at the same time can mix.
 - `exit` does not wait for the other VMs. It is how a script ends although one goes on.
 - An error that nothing in another VM catches is told, and changes nothing about the status of the script.
-- As in Lute, a call runs also if its caller was closed, and the script waits for it.
+- As in Lute, a call runs also if its caller was closed, and the script waits for it. An error of that call is still told, but its values go nowhere.
 - An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
