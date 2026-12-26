@@ -27,7 +27,7 @@ pub trait ErrorCode: Display {
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, and whole numbers of up to \
             64 bits",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, a text or that, or a `Result` of one of these and an error with a \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, `String`, `&str` or `neoc_module::Data`, or a `Result` of one of these and an error with a \
             `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]

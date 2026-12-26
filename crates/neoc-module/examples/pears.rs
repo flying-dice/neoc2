@@ -21,8 +21,11 @@ impl ErrorCode for SoldOut {
     }
 }
 
+/// The names and sizes.
+const PEARS: [(&str, f64); 2] = [("Conference", 3.0), ("Williams", 5.0)];
+
 fn first_word(text: &str) -> &str {
-    text.split(' ').next().unwrap_or_default()
+    text.split_whitespace().next().unwrap_or_default()
 }
 
 fn sell(count: u32) -> Result<u32, SoldOut> {
@@ -32,8 +35,7 @@ fn sell(count: u32) -> Result<u32, SoldOut> {
 /// The name and the size of each pear that is large enough.
 fn list(options: Data) -> Data {
     let smallest = options.get("smallest").as_number().unwrap_or(0.0);
-    let pears = [("Conference", 3.0), ("Williams", 5.0)];
-    let pears = pears.into_iter().filter(|(_, size)| *size >= smallest);
+    let pears = PEARS.into_iter().filter(|(_, size)| *size >= smallest);
     let row = |(name, size): (&str, f64)| {
         Data::Map(
             [
@@ -48,11 +50,12 @@ fn list(options: Data) -> Data {
 
 /// Without a second word there is none.
 fn second_word(text: &str) -> Option<&str> {
-    text.split(' ').nth(1)
+    text.split_whitespace().nth(1)
 }
 
 fn size_of(name: &str) -> Option<f64> {
-    (name == "Conference").then_some(3.0)
+    let mut pears = PEARS.into_iter();
+    pears.find_map(|(known, size)| (known == name).then_some(size))
 }
 
 /// How often anyone has called this, from whichever VM.

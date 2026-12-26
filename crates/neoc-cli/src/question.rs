@@ -35,7 +35,7 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
-/// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
+/// How many characters are shown of the line of a script, and of the path to it. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
@@ -133,7 +133,8 @@ impl Question<'_> {
         let mut text = format!("A script wants to load {}\n", visible(self.name));
         // `rows_to_see` counts on it being the second line.
         if let Some(origin) = self.origin {
-            text += &format!("  from {}\n", visible_end(origin));
+            // All of it, also if that is long: the start says whose package it is.
+            text += &format!("  from {}\n", visible(origin));
         }
         if !self.place.is_empty() {
             text += &format!("  at {}", visible_end(self.place));
@@ -237,6 +238,19 @@ mod tests {
         question.origin = None;
         assert_eq!(question.rows_to_see(80), 1);
         assert_eq!(question.rows_to_see(35), 2);
+    }
+
+    #[test]
+    fn a_long_origin_is_shown_with_its_start() {
+        let origin = format!("example/{0}@v1.2.0/{0}/native.luau", "p".repeat(100));
+        let question = Question {
+            name: "pears",
+            origin: Some(&origin),
+            place: "",
+            line: None,
+        };
+        assert!(question.text().contains(&origin));
+        assert_eq!(question.rows_to_see(80), 4);
     }
 
     #[test]

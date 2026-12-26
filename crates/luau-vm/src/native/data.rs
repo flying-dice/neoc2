@@ -24,13 +24,21 @@ const MOST_VALUES: usize = if cfg!(test) { 1 << 15 } else { 1 << 22 };
 const MOST_TEXT: usize = if cfg!(test) { 1 << 20 } else { 1 << 28 };
 
 /// How much there is in a value, with everything as often as it is there. Counting comes before copying, in both directions.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Totals {
     values: usize,
     text_bytes: usize,
 }
 
 impl Totals {
+    /// Counts the outermost value itself. Each table then counts what is in it.
+    fn of_outermost() -> Self {
+        Self {
+            values: 1,
+            text_bytes: 0,
+        }
+    }
+
     /// Returns what there is too much of.
     fn add(&mut self, values: usize, text_bytes: usize) -> Result<(), String> {
         self.values = self.values.saturating_add(values);
@@ -67,7 +75,7 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
     let mut reader = Reader {
         l,
         kept,
-        totals: Totals::default(),
+        totals: Totals::of_outermost(),
         deepest: 0,
         tables: HashMap::new(),
     };
@@ -91,7 +99,7 @@ pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state:
     unsafe {
         state.return_pushed(|l| {
             reserve_stack(l);
-            push(l, data, 0, &mut Totals::default());
+            push(l, data, 0, &mut Totals::of_outermost());
             1
         })
     }
@@ -105,7 +113,7 @@ pub unsafe fn give_texts<'call>(state: State<'call>, texts: &[Text]) -> state::R
     // SAFETY: the call is running, with room for a few values, and as above.
     unsafe {
         state.return_pushed(|l| {
-            let mut totals = Totals::default();
+            let mut totals = Totals::of_outermost();
             lua_createtable(l, table_size_or_raise(l, texts, &mut totals), 0);
             for (place, text) in (1..).zip(texts) {
                 push_counted_text(l, text, &mut totals);
@@ -124,7 +132,7 @@ pub unsafe fn add_fields(l: *mut lua_State, fields: &[NamedData]) {
     // SAFETY: as above.
     unsafe {
         reserve_stack(l);
-        let mut totals = Totals::default();
+        let mut totals = Totals::of_outermost();
         totals.add_or_raise(l, fields.len(), 0);
         set_fields(l, fields, 0, &mut totals);
     }
@@ -173,7 +181,6 @@ impl Reader<'_> {
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
     /// stack.
     unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
-        self.totals.add(1, 0)?;
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -260,6 +267,7 @@ impl Reader<'_> {
             while lua_next(l, table) != 0 {
                 let value = lua_gettop(l);
                 let key = value - 1;
+                self.totals.add(1, 0)?;
                 match lua_type(l, key) {
                     LUA_TNUMBER => {
                         let place = number_at(l, key);
