@@ -20,6 +20,7 @@ use crate::{
     place::stack_lines,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
+    time::seconds_of_duration,
     vm::{Error, Offer, protect},
 };
 
@@ -98,7 +99,9 @@ impl<T: ?Sized> KeptText<T> {
     }
 }
 
-/// The functions of Lute's `task`, except that times are only numbers of seconds. For a [`Module`](crate::Module).
+/// The functions of Lute's `task`. For a [`Module`](crate::Module).
+///
+/// A time is a number of seconds, or a duration of [`time_functions`](crate::time_functions).
 ///
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
@@ -651,11 +654,11 @@ unsafe extern "C-unwind" fn finish_defer_self(_: *mut lua_State, _: c_int) -> c_
 unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
-        if lua_type(l, 1) != LUA_TNUMBER {
+        let Some(seconds) = seconds_in_first_argument(l) else {
             let name = CStr::from_ptr(luaL_typename(l, 1)).to_string_lossy();
             raise(l, &format!("invalid type {name} passed into task.delay"));
-        }
-        let duration = clamped_duration(luaL_checknumber(l, 1));
+        };
+        let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
         let expected = "can only pass threads or functions to task.spawn";
         let (coroutine, anchor) = prepare_to_schedule(l, 2, expected);
@@ -669,11 +672,7 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         // As in Lute, anything else is no time.
-        let duration = clamped_duration(if lua_type(l, 1) == LUA_TNUMBER {
-            luaL_checknumber(l, 1)
-        } else {
-            0.0
-        });
+        let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         let anchor = prepare_to_wait(l);
         let now = Instant::now();
         let start = with_tasks(l, |tasks| {
@@ -718,15 +717,29 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// 30 years is as good as for ever, and still a time that every system has.
-fn clamped_duration(seconds: f64) -> Duration {
-    const LONGEST: f64 = 1e9;
-    // NaN is not more than 0 either.
-    if seconds > 0.0 {
-        Duration::from_secs_f64(seconds.min(LONGEST))
-    } else {
-        Duration::ZERO
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
+    // SAFETY: as above. Luau copies the text.
+    unsafe {
+        match lua_type(l, 1) {
+            LUA_TNUMBER => Some(luaL_checknumber(l, 1)),
+            LUA_TUSERDATA => Some(
+                seconds_of_duration(l, 1)
+                    .unwrap_or_else(|| luaL_typeerrorL(l, 1, c"duration".as_ptr())),
+            ),
+            _ => None,
+        }
     }
+}
+
+/// Whole milliseconds, as in Lute. NaN and what is below 0 are none. 30 years are as good as for ever, and still a time that every system has.
+fn clamped_duration(seconds: f64) -> Duration {
+    const LONGEST: u64 = 1_000_000_000_000;
+
+    Duration::from_millis(((seconds * 1000.0) as u64).min(LONGEST))
 }
 
 /// Replaces a function as this argument by a new coroutine for it. Raises `expected` if it is something else.

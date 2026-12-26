@@ -1,0 +1,55 @@
+# Where neoc gives something else than Lute 1.0.0.
+#
+# In each of these, a number has no room in the integer that Lute puts it in. C++ defines no result for that, so what Lute gives is what the
+# processor makes of it: on x86-64 `1 s / 0` is 0 s, and other processors make something else of it. neoc has an error.
+nanoseconds(-inf) => error: duration is too large
+nanoseconds(nan) => error: duration is too large
+nanoseconds(2147483648) => error: duration is too large
+microseconds(nan) => error: duration is too large
+microseconds(9.2233720368547758e+24) => error: duration is too large
+milliseconds(nan) => error: duration is too large
+milliseconds(18446744073710) => error: duration is too large
+seconds(nan) => error: duration is too large
+seconds(9.2233720368547758e+18) => error: duration is too large
+minutes(nan) => error: duration is too large
+minutes(1.5372286728091293e+17) => error: duration is too large
+hours(nan) => error: duration is too large
+days(nan) => error: duration is too large
+weeks(nan) => error: duration is too large
+(seconds(9223372037)):toNanoseconds() => error: time.luau:39: duration is too large
+(seconds(185542587100800)):toNanoseconds() => error: time.luau:39: duration is too large
+(seconds(185542587187200)):toNanoseconds() => error: time.luau:39: duration is too large
+(seconds(185542587187200)):toDays() => error: time.luau:39: duration is too large
+(seconds(1298798109705600)):toNanoseconds() => error: time.luau:39: duration is too large
+(seconds(1298798109705600)):toDays() => error: time.luau:39: duration is too large
+(seconds(1298798110310400)):toNanoseconds() => error: time.luau:39: duration is too large
+(seconds(1298798110310400)):toDays() => error: time.luau:39: duration is too large
+(seconds(1298798110310400)):toWeeks() => error: time.luau:39: duration is too large
+create(2147483648, 0) => error: duration is too large
+create(0, 2147483648) => error: duration is too large
+2^62 s + 2^62 s => error: time.luau:88: duration is too large
+0 s / 0 => error: time.luau:91: duration is too large
+0 s / -0 => error: time.luau:91: duration is too large
+1 ns / 0 => error: time.luau:91: duration is too large
+1 ns / -0 => error: time.luau:91: duration is too large
+1 ns * -1e+300 => error: time.luau:90: duration is too large
+999999999 ns / 0 => error: time.luau:91: duration is too large
+999999999 ns / -0 => error: time.luau:91: duration is too large
+999999999 ns * -1e+300 => error: time.luau:90: duration is too large
+1000000 us / 0 => error: time.luau:91: duration is too large
+1000000 us / -0 => error: time.luau:91: duration is too large
+1000000 us * -1e+300 => error: time.luau:90: duration is too large
+1 s / 0 => error: time.luau:91: duration is too large
+1 s / -0 => error: time.luau:91: duration is too large
+1 s * -1e+300 => error: time.luau:90: duration is too large
+2.5 s / 0 => error: time.luau:91: duration is too large
+2.5 s / -0 => error: time.luau:91: duration is too large
+2.5 s * -1e+300 => error: time.luau:90: duration is too large
+1 s * inf => error: time.luau:90: duration is too large
+1 s * -inf => error: time.luau:90: duration is too large
+1 s * nan => error: time.luau:90: duration is too large
+1 s / nan => error: time.luau:91: duration is too large
+1 s * 9223372036.8549 => error: time.luau:90: duration is too large
+9223372037 s * 1 => error: time.luau:90: duration is too large
+whole - wrapped + whole => error: time.luau:188: duration is too large
+whole - wrapped - wrapped => error: time.luau:189: duration is too large
