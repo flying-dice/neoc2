@@ -124,12 +124,26 @@ fn a_program_takes_every_variable_that_is_listed() {
 }
 
 #[test]
-fn a_program_gets_no_wrong_variable() {
-    for variables in [&["A=B", "3"][..], &["A", "3\0"], &["A", "3", "B"]] {
-        let variables: Vec<_> = variables.iter().map(|text| text.as_bytes()).collect();
-        let refused = set_variables(&mut Command::new("no such program"), &variables).unwrap_err();
-        assert_eq!(refused.kind(), ErrorKind::InvalidInput, "{variables:?}");
-    }
+fn a_program_gets_no_name_without_a_value() {
+    let variables: [&[u8]; 3] = [b"A", b"3", b"B"];
+    let refused = set_variables(&mut Command::new("no such program"), &variables).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+}
+
+#[test]
+fn a_zero_byte_starts_no_program() {
+    let variables: Vec<&[u8]> = vec![b"A", b"3\0"];
+    let refused = wait_for(run(b"no such program", vec![], None, variables, "none"));
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidInput);
+}
+
+#[test]
+fn an_error_of_the_system_has_the_words_of_lute() {
+    let refused = wait_for(run(b"no such program", vec![], None, vec![], "none")).unwrap_err();
+    let text = refused.to_string();
+    let reason = text.strip_prefix("Failed to spawn process: ").unwrap();
+    assert!(reason.starts_with(|first: char| first.is_ascii_lowercase()));
+    assert!(!reason.contains("os error"), "{reason}");
 }
 
 #[test]

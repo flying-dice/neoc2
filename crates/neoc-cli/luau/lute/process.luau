@@ -1,8 +1,8 @@
 --!strict
 -- `@lute/process`, as in Lute 1.0.0 but for these points:
 --
--- - A text with a zero byte is an error where the system takes none. Lute cuts it off there.
 -- - A program that reads its standard input gets none, and so goes on. With `default` in Lute it waits for ever.
+-- - `env` of `run` and `system` can have numbers as names. In Lute, a loop over them fails.
 -- - What the system or the crate refuses is an error with a code, see `requirements/features/013-run-my-lute-project.feature`.
 local lute = require("@rust/lute")
 local program = require("@neoc/program")
@@ -42,19 +42,21 @@ end
 local TOP_OF_STACK = -1
 local BELOW_TOP_OF_STACK = -2
 
--- A number counts as its text.
+-- A number counts as its text. As in Lute, which has texts of C here, a text ends before its first zero byte.
 local function to_text(value: unknown, caller: string, place: number): string
 	if type(value) == "number" then
 		return tostring(value)
 	elseif type(value) ~= "string" then
 		refuse(`invalid argument #{place} to '{caller}' (string expected, got {typeof(value)})`)
 	end
-	return value
+	local zero = string.find(value, "\0", 1, true)
+	return if zero then string.sub(value, 1, zero - 1) else value
 end
 
 -- As in Lute, an empty text is none.
 local function to_optional_text(value: unknown, caller: string): string?
-	return if value == nil or value == "" then nil else to_text(value, caller, TOP_OF_STACK)
+	local text = if value == nil then "" else to_text(value, caller, TOP_OF_STACK)
+	return if text == "" then nil else text
 end
 
 type NormalizedOptions = { cwd: string?, shell: string?, stdio: string, variables: { string } }

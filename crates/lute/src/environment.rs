@@ -137,7 +137,7 @@ impl Changes {
 }
 
 /// Any other name would be read as another variable, or as none, or is longer than all variables together can be.
-pub(crate) fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
+fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
     let is_too_long = name.len() > MAX_SIZE_OF_CHANGES;
     if name.is_empty() || is_too_long || name.contains(&b'=') || name.contains(&0) {
         return Err(Error::VariableName(shown(name)));
@@ -145,7 +145,7 @@ pub(crate) fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
     os_text::from_bytes(name)
 }
 
-pub(crate) fn checked_value<'a>(name: &OsStr, value: &'a [u8]) -> Result<&'a OsStr, Error> {
+fn checked_value<'a>(name: &OsStr, value: &'a [u8]) -> Result<&'a OsStr, Error> {
     if value.contains(&0) {
         return Err(Error::VariableValue(shown(name.as_encoded_bytes())));
     }

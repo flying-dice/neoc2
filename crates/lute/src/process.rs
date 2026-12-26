@@ -10,8 +10,7 @@ use std::{
 use output::output_of;
 
 use crate::{
-    MAX_TEXT_SIZE,
-    environment::{self, checked_name, checked_value},
+    MAX_TEXT_SIZE, environment,
     error::{Error, shown, utf8_path},
     os_text,
 };
@@ -158,8 +157,8 @@ fn set_variables(command: &mut Command, variables: &[&[u8]]) -> Result<(), Error
     }
     command.env_clear();
     for [name, value] in variables {
-        let name = checked_name(name)?;
-        command.env(name, checked_value(name, value)?);
+        // As in Lute, any name goes to the program as it is.
+        command.env(os_text::from_bytes(name)?, os_text::from_bytes(value)?);
     }
     Ok(())
 }

@@ -186,6 +186,23 @@ Feature: Run my Lute project
     When I run `neoc --allow @lute/process,@lute/system main.luau`
     Then stdout is "/pears	/plums"
 
+  Scenario: A text for the system ends before its first zero byte, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      process.env.PEARS = "3\0 kg"
+      print(process.env["PEARS\0"], process.system("exit 5\0 or not").exitcode)
+      print(select(2, pcall(process.run, { "\0neoc" })))
+      print(select(2, pcall(function() process.env["A=B"] = "1" end)).message)
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      3	5
+      process.run requires a non-empty command as the first argument
+      Failed to set environment variable: invalid argument
+      """
+
   Scenario: An empty option is none, and a number counts as its text, as in Lute
     Given a file `main.luau` containing:
       """

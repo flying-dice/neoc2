@@ -112,10 +112,20 @@ impl fmt::Display for Error {
             Self::CannotSealBox => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
-                write!(f, "failed to get current working directory: {error}")
+                write!(
+                    f,
+                    "failed to get current working directory: {}",
+                    in_words_of_lute(error)
+                )
             }
             Self::EndOfInput => f.write_str("end of file"),
-            Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
+            Self::ExecutablePath(error) => {
+                write!(
+                    f,
+                    "failed to get executable path: {}",
+                    in_words_of_lute(error)
+                )
+            }
             Self::ExpensivePasswordHash => write!(
                 f,
                 "the password hash needs more than {} MiB of memory, or more work than {PASSWORD_ROUNDS} rounds with that much",
@@ -149,7 +159,9 @@ impl fmt::Display for Error {
             }
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {error}"),
-            Self::Spawning(error) => write!(f, "Failed to spawn process: {error}"),
+            Self::Spawning(error) => {
+                write!(f, "Failed to spawn process: {}", in_words_of_lute(error))
+            }
             Self::Stdin(error) => write!(f, "Error reading input: {error}"),
             Self::Stdout(error) => write!(f, "Error writing output: {error}"),
             Self::SystemInformation { what, error } => {
@@ -164,8 +176,8 @@ impl fmt::Display for Error {
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
-            Self::VariableName(name) => {
-                write!(f, "not a name of an environment variable: {name:?}")
+            Self::VariableName(_) => {
+                f.write_str("Failed to set environment variable: invalid argument")
             }
             Self::VariableValue(name) => {
                 write!(f, "the environment variable {name} cannot hold a zero byte")
@@ -184,6 +196,15 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// What the system says, as Lute's libuv writes it: with a small letter in front, and no number behind.
+fn in_words_of_lute(error: &io::Error) -> String {
+    let text = error.to_string();
+    let words = text.split(" (os error").next().unwrap_or_default();
+    let mut letters = words.chars();
+    let first = letters.next().map(|first| first.to_ascii_lowercase());
+    first.into_iter().chain(letters).collect()
+}
 
 /// Refuses any other path, because one with other characters in it could lead to another file.
 pub(crate) fn utf8_path(path: &Path) -> Result<String, Error> {
