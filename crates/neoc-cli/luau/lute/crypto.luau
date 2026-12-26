@@ -99,6 +99,8 @@ return table.freeze({
 				nonce = buffer.fromstring(nonce),
 				key = key,
 			})
+			-- The type of Lute's `definitions/crypto.luau`, unchanged, so that a script checks here if it does there. It allows a `nil`
+			-- for the key, which is an error at run time in Lute 1.0.0 too.
 		end :: (message: string | buffer, key: buffer?) -> SecretBox,
 		open = function(...: any): buffer
 			local count = select("#", ...)
