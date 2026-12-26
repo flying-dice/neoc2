@@ -236,9 +236,12 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The one userdata with this tag that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// The one userdata that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
     /// metatable, and gets this value when it is first asked for.
-    pub(crate) fn return_kept_userdata<T: Copy>(
+    ///
+    /// # Safety
+    /// Only this may make userdata with this tag, always with the same `T`, and the tag may have no destructor.
+    pub(crate) unsafe fn return_kept_userdata<T: Copy>(
         self,
         tag: c_int,
         key: &CStr,

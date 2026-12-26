@@ -144,3 +144,16 @@ fn a_salt_that_is_too_short_is_refused_with_the_text() {
         assert!(read_hash(&with_salt(salt)).is_none(), "{salt}");
     }
 }
+
+/// Whether such a hash can be calculated depends on the memory of the computer, so this only reads it.
+#[test]
+fn the_highest_costs_are_costs() {
+    let read = |memory: &str| {
+        let text = format!(
+            "$argon2id$v=19$m={memory},t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE"
+        );
+        read_hash(&text).map(|(argon2, ..)| argon2.params().m_cost())
+    };
+    assert_eq!(read("4294967295"), Some(u32::MAX));
+    assert_eq!(read("4294967296"), None);
+}

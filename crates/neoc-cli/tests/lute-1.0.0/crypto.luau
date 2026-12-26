@@ -73,7 +73,7 @@ for _, name in HASHES do
 		show(`digest({name}, a buffer of {size} bytes)`, digest, hash[name], buffer.fromstring(message))
 	end
 	show(`digest({name}, 1.50)`, digest, hash[name], 1.50)
-	show(`{name} == {name}`, function() return hash[name] == hash[name], hash[name] == hash.sha1 end)
+	show(`{name} == {name}, {name} == sha1`, function() return hash[name] == hash[name], hash[name] == hash.sha1 end)
 	show(`{name} as a time`, function() return task.wait(hash[name]) < 10 end)
 	show(`task.delay({name}, print)`, task.delay, hash[name], print)
 	show(`getmetatable({name})`, getmetatable, hash[name])
@@ -293,7 +293,6 @@ local HASHES_OF_PASSWORDS = {
 	"$argon2id$v=19$m=64,t=0,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
 	"$argon2id$v=19$m=64,t=1,p=0$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
 	"$argon2id$v=19$m=64,t=1,p=9$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
-	"$argon2id$v=19$m=4294967295,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
 	"$argon2id$v=19$m=4294967296,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
 	"$argon2id$v=19$m=99999999999999999999999,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE",
 	"$argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETEx",
@@ -356,10 +355,10 @@ end
 local behind = buffer.fromstring(HASHES_OF_PASSWORDS[1] .. "\0pears")
 show("verify with bytes behind the 0", password.verify, behind, "pears")
 
--- The table with the hash functions can be changed. Nothing but it refers to the values here, and they stay.
+-- The table with the hash functions can be changed. Nothing but it refers to `sha256` here, and it stays.
 setmetatable(hash, { __mode = "v" })
 for _ = 1, 50 do
 	local garbage = {}
 	for place = 1, 1000 do garbage[place] = {} end
 end
-show("md5 after collecting garbage", function() return type(hash.md5), digest(hash.md5, "pears") end)
+show("sha256 after collecting garbage", function() return type(hash.sha256), digest(hash.sha256, "pears") end)
