@@ -4,7 +4,7 @@
 //! too, `child.luau`, which waits for requests as any script waits for something.
 //!
 //! A call goes through these states. "Stops" is when the coroutine of the caller is closed, or its script or VM ends. "Dies" is when the other VM ends, for
-//! any reason, also a panic: its [`Parent`] is dropped then, which closes the queue.
+//! any reason. The queue closes when its script ends, or after a panic when its [`Parent`] is dropped. Calls that are running get their error once Luau lets go of them, at the latest as the VM closes.
 //!
 //! | The call is | and belongs to | If the caller stops | If the other VM dies |
 //! |---|---|---|---|
