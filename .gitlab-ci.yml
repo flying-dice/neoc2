@@ -1,12 +1,12 @@
 include:
-  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.10.0
+  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.11.0
     inputs:
       profile: claude-codex
       claude-model: claude-opus-5-6
       claude-effort: high
       codex-model: gpt-6.3-astra
       codex-effort: high
-      # After this many blocked rounds, both reviewers look for the cause, and then reconsider the approach.
+      # After this many blocked rounds, both reviewers look for the cause, and then reconsider the approach. Then the count starts again.
       minor-review-threshold: 6
       major-review-threshold: 12
 
