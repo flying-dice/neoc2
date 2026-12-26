@@ -263,7 +263,8 @@ impl RunEnd {
         self.0.has_told_script.load(Ordering::Relaxed)
     }
 
-    /// For an error that the script gets because the run is over. There are only two: from a wait that the end cut short, and that of [`raise_end`].
+    /// For an error that the script gets because the run is over. There are only two: from a wait that the end cut short, and that of
+    /// [`raise_at_end`].
     fn tell_script(&self) {
         self.0.has_told_script.store(true, Ordering::Relaxed);
     }
@@ -527,7 +528,6 @@ mod tests {
                 .poll(&mut Context::from_waker(&waker))
                 .is_pending()
         );
-        // The one between them is gone, so nothing above the last one knows of it.
         assert!(!look.below.is_over());
         end.end();
         assert!(look.was_over.load(Ordering::Relaxed));

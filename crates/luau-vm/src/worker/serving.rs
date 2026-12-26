@@ -147,17 +147,24 @@ impl Serving {
         self.outcome.worker_failed(failure.into());
     }
 
-    /// The worker is ready. If its end came before that, it is not: [`Self::fail`] then tells why.
-    fn started(&self, names: Reply) {
-        if !self.end.is_over() {
+    /// The worker is ready. If something has stopped it before that, it is not: [`Self::fail`] then tells why. `is_stopped` is for a limit, as in
+    /// [`Self::answer`].
+    fn started(&self, names: Reply, is_stopped: bool) {
+        if !is_stopped && !self.end.is_over() {
             self.report_start(|| names);
         }
     }
 
-    /// Gives a caller its answer. After the end of the worker, the call stays open, so that its caller only goes on once [`Self::fail`] has told of that.
-    fn answer(&self, call: &PendingCall, result: Reply) {
-        if !self.end.is_over() {
-            answer_call(call, result);
+    /// Gives a caller its answer, if it has none. This is the only way to do that. After the end of the worker, the call stays open, so that its caller
+    /// only goes on once [`Self::fail`] has told of that. The same goes if a limit has stopped the worker, for which `is_stopped` is: without memory,
+    /// its run only ends a moment later.
+    fn answer(&self, call: &PendingCall, result: Reply, is_stopped: bool) {
+        if is_stopped || self.end.is_over() {
+            return;
+        }
+        if let Some(call) = call.take() {
+            // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
+            let _ = call.reply.send(result);
         }
     }
 
@@ -188,7 +195,7 @@ impl Serving {
         if is_stopped || self.end.is_over() {
             self.unanswered.borrow_mut().push(call);
         } else {
-            self.answer(&call, Err(Failure::Fixed("the call was cancelled")));
+            self.answer(&call, Err(Failure::Fixed("the call was cancelled")), false);
         }
     }
 
@@ -255,14 +262,6 @@ unsafe fn push_call(
     }
 }
 
-/// Does nothing if the call has its answer.
-fn answer_call(call: &PendingCall, result: Reply) {
-    if let Some(call) = call.take() {
-        // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
-        let _ = call.reply.send(result);
-    }
-}
-
 /// The call that is the first argument.
 ///
 /// # Safety
@@ -284,7 +283,7 @@ unsafe fn reply(l: *mut lua_State, result: Reply) {
     // SAFETY: as above.
     if let Some(call) = unsafe { call_argument(l) } {
         // SAFETY: as above.
-        unsafe { serving(l) }.answer(call, result);
+        unsafe { serving(l).answer(call, result, is_stopped(l)) };
     }
 }
 
@@ -365,11 +364,20 @@ unsafe fn serving(l: *mut lua_State) -> Rc<Serving> {
     abort_on_panic(|| serving.expect("only workers have the functions that ask for this"))
 }
 
+/// Whether a limit has stopped the script of the worker.
+///
+/// # Safety
+/// `l` must be running a script of a worker.
+unsafe fn is_stopped(l: *mut lua_State) -> bool {
+    // SAFETY: as above.
+    unsafe { with_tasks(l, |tasks| tasks.limiter.was_stopped()) }
+}
+
 unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
         let names = Copied::read(l, 1, &copy_budget(l));
-        serving(l).started(names);
+        serving(l).started(names, is_stopped(l));
     }
     0
 }
@@ -492,7 +500,7 @@ mod tests {
         let end = RunEnd::new();
         let (serving, mut answer) = serving(&end);
         end.end_for(Reason::Limit);
-        serving.started(Err(Failure::Fixed("ready")));
+        serving.started(Err(Failure::Fixed("ready")), false);
         assert!(answer.try_recv().is_err());
         serving.fail(&"too late".into());
         let failure = answer.try_recv().unwrap().err().unwrap();
@@ -511,11 +519,11 @@ mod tests {
             (Cell::new(Some(OpenCall { reply, _open })), answer)
         };
         let (first, mut answer) = call();
-        serving.answer(&first, Err(Failure::Fixed("no")));
+        serving.answer(&first, Err(Failure::Fixed("no")), false);
         assert!(answer.try_recv().is_ok());
         let (second, mut answer) = call();
         end.end_for(Reason::Limit);
-        serving.answer(&second, Err(Failure::Fixed("no")));
+        serving.answer(&second, Err(Failure::Fixed("no")), false);
         assert_eq!(answer.try_recv().err(), Some(TryRecvError::Empty));
     }
 }

@@ -16,7 +16,7 @@ Feature: Use all cores
   that each VM has for time and memory.
 
   A worker ends with the script. Only one that is in something that takes long and that nothing can stop goes on until that is done: a function of
-  Rust, one of Luau's own such as `string.find` in a long text, or compiling its module. The script waits 5 seconds for all of these together, and
+  Rust, one of Luau's own such as `string.find` for plain text in a long one, or compiling its module. The script waits 5 seconds for all of these together, and
   then ends without them, but each counts until its thread has ended. The host can ask how many are left, and wait for them.
 
   Scenario: A worker calculates while the script goes on

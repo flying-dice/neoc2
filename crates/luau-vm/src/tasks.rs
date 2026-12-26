@@ -132,8 +132,8 @@ impl Tasks {
             .cloned()
     }
 
-    /// What to tell of this error.
-    fn reason_or(&self, error: Error) -> Error {
+    /// The error of a worker, if the script has got one for that, or else this one. See [`Self::failure_behind_error`].
+    fn worker_failure_or(&self, error: Error) -> Error {
         let failure = self.failure_behind_error();
         failure.map_or(error, |failure| failure.to_string())
     }
@@ -344,9 +344,12 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                 Ok(tasks.schedule.end_of_round())
             })
             .map_err(|error| cannot_wait(&error))?;
-            // What has its turn is stopped in it, so that the error of a limit names its line.
+            // What has its turn is stopped in it, so that the error of a limit names its line. `accept` also notes that the script hears of the end, for
+            // `worker_failure_or`.
             if end_of_round.is_none() && with_tasks(main, |tasks| tasks.end.accept(()).is_none()) {
-                return Err(with_tasks(main, |tasks| tasks.reason_or(MUST_END.into())));
+                return Err(with_tasks(main, |tasks| {
+                    tasks.worker_failure_or(MUST_END.into())
+                }));
             }
             while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end_of_round)) {
                 run_turn(main, turn)?;
@@ -367,7 +370,7 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
         if let Some(error) = with_tasks(main, |tasks| tasks.phase.error()) {
             return Err(end_with_error(main, error));
         }
-        result.map_err(|error| with_tasks(main, |tasks| tasks.reason_or(error)))?;
+        result.map_err(|error| with_tasks(main, |tasks| tasks.worker_failure_or(error)))?;
         // Such as while the text of an error was made. The limiter tells the reason.
         if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
             return Err("the script was stopped".into());
@@ -394,7 +397,7 @@ unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
         });
         let (text, finalizer) = shown;
         let error = result.err().unwrap_or(text);
-        let error = with_tasks(main, |tasks| tasks.reason_or(error));
+        let error = with_tasks(main, |tasks| tasks.worker_failure_or(error));
         if let Some(turn) = finalizer {
             // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
             // The error of the script is the one to tell of.

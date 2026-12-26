@@ -65,6 +65,14 @@ struct Names {
     refused: BTreeSet<String>,
 }
 
+/// What comes first for whoever waits to ask about a module.
+enum Next<'a> {
+    /// Nobody else asks until this is gone.
+    Ask(AsyncMutexGuard<'a, ()>),
+    /// Somebody else has got the answer.
+    Answered(Result<(), String>),
+}
+
 impl Grants {
     /// Fails for a name with an `@` that no module has, and for one that no native module can have.
     pub fn new(arguments: &Arguments, modules: &[Module]) -> Result<Self, String> {
@@ -108,16 +116,13 @@ impl Grants {
     }
 
     /// Waits for the turn to ask, or for an answer about this module to a question of another one.
-    async fn turn_or_answer(
-        &self,
-        module: &str,
-    ) -> Result<AsyncMutexGuard<'_, ()>, Result<(), String>> {
+    async fn turn_or_answer(&self, module: &str) -> Next<'_> {
         let mut turn = pin!(self.0.turn.lock());
         loop {
             // It also hears of an answer that comes between the look and the wait.
             let mut has_new_answer = pin!(self.0.has_new_answer.notified());
             if let Some(answer) = self.earlier_answer(module) {
-                return Err(answer);
+                return Next::Answered(answer);
             }
             let turn = poll_fn(|context| match turn.as_mut().poll(context) {
                 Poll::Ready(turn) => Poll::Ready(Some(turn)),
@@ -125,7 +130,8 @@ impl Grants {
             });
             if let Some(turn) = turn.await {
                 // Whoever had it may have got the answer just now.
-                return self.earlier_answer(module).map_or(Ok(turn), Err);
+                let answer = self.earlier_answer(module);
+                return answer.map_or(Next::Ask(turn), Next::Answered);
             }
         }
     }
@@ -215,8 +221,8 @@ impl Permissions for Grants {
     fn ask(&self, module: &str, place: &str, end: &RunEnd) -> Result<(), String> {
         let module = &*name_to_allow(module);
         let _turn = match end.wait(self.turn_or_answer(module)) {
-            Some(Ok(turn)) => turn,
-            Some(Err(answer)) => return answer,
+            Some(Next::Ask(turn)) => turn,
+            Some(Next::Answered(answer)) => return answer,
             None => return Err(refusal_for(module)),
         };
         if let Some(sources) = &self.0.sources_to_show {

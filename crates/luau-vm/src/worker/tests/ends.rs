@@ -338,21 +338,30 @@ fn a_worker_also_ends_with_what_its_own_vm_was_given() {
 
 /// Its caller could catch what it hears, and do something before the script ends.
 #[test]
-fn a_worker_whose_time_is_up_while_it_shows_an_error_tells_that_first() {
-    let mut vm = with_notes(worker_vm().unwrap());
-    vm.add_workers(WorkerLimits::default(), || {
+fn a_worker_that_a_limit_stops_while_it_shows_an_error_tells_that_first() {
+    fn vm_with_time_limit() -> Result<Vm, Error> {
         let mut vm = worker_vm()?;
         vm.limit(Limits {
             time: Some(Duration::from_millis(200)),
             memory: None,
         });
         Ok(vm)
-    });
-    for _ in 0..5 {
-        let source = "pcall(vm.create('./echo').fail_for_ever) note('goes on')";
-        let (notes, result) = run_in(&mut vm, source);
-        let error = result.unwrap_err();
-        assert!(error.contains("takes longer than its limit"), "{error}");
-        assert_eq!(notes, "");
     }
+    let mut vm = with_notes(worker_vm().unwrap());
+    let mut check = |new_vm: fn() -> Result<Vm, Error>, function, expected| {
+        vm.add_workers(WorkerLimits::default(), new_vm);
+        for _ in 0..5 {
+            let source = format!("pcall(vm.create('./echo').{function}) note('goes on')");
+            let (notes, result) = run_in(&mut vm, &source);
+            let error = result.unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert_eq!(notes, "");
+        }
+    };
+    check(
+        vm_with_time_limit,
+        "fail_for_ever",
+        "takes longer than its limit",
+    );
+    check(vm_with_memory_limit, "fail_too_large", "needs more memory");
 }
