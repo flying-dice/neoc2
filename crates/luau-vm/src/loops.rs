@@ -109,8 +109,9 @@ where
 {
     c_function(move |state: State<'_>| {
         let step = c_function(move |state: State<'_>| step::<T, F, R>(give, state));
-        start::<T>(state, step)
+        start::<T>(state, step.call)
     })
+    .call
 }
 
 fn start<T: 'static>(state: State<'_>, step: lua_CFunction) -> Returned<'_>

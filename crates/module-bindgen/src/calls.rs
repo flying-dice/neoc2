@@ -1122,7 +1122,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// As a signature has it.
+    /// The type for a signature: `luau` with its name in Rust, which is short if scripts hold a value in it.
     fn in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>, luau: LuauType) -> Type {
         let rust = if luau.held().is_empty() && luau.chosen().is_empty() {
             self.inferred_or_written(inferred, written).to_string()

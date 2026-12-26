@@ -3,24 +3,36 @@ Feature: Run my Lute project
   I want to run my project's scripts with neoc, without changing them
   So that I can switch runtimes and keep my code
 
-  The measure is Lute's own tests, at version 1.0.0. They run unchanged. A test file moves up from `@next` once it passes, and never back.
+  The measure is Lute's own tests, at version 1.0.0. They run unchanged, with every module
+  [allowed](017-decide-what-a-script-may-reach.feature). A test file moves up from `@next` once it passes, and never back.
 
   What is not built yet is never a function that does nothing. A module of `@lute` that is not built cannot be loaded, which is an error. If only a part
   of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
   loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
+
+  `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
+  none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
+  `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
+  `@lute/crypto` gives what it gives in Lute, except for some errors: a few have another text, and those of the native layer are a table with a code,
+  [as decided](../../decisions/2026-12-23-run-lutes-library-on-a-crate.md).
+
+  A test compares both, line by line, with [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files `time-differences.txt` and
+  `crypto-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  prints for it.
 
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
     Then it exits with status 0
     And it prints a line containing "Failed: 0"
 
-    Examples: Lute's libraries, with what they need of `@lute/process` and `@lute/system`
+    Examples: Lute's libraries, with what they need of `@lute/process`, `@lute/system` and `@lute/task`
       | file                                  |
       | batteries/base64.test.luau            |
       | batteries/cli.test.luau               |
       | batteries/collections/deque.test.luau |
       | batteries/difftext.test.luau          |
       | batteries/toml.test.luau              |
+      | lute/task.test.luau                   |
       | std/path/path.posix.test.luau         |
       | std/path/path.win32.test.luau         |
       | std/stringext.test.luau               |
@@ -38,11 +50,13 @@ Feature: Run my Lute project
       | std/process.test.luau |
       | std/test.test.luau    |
 
-    @next
-    Examples: `@lute/time` and `@lute/crypto`
+    Examples: `@lute/time`
+      | file               |
+      | std/time.test.luau |
+
+    Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
-      | std/time.test.luau    |
 
     @next
     Examples: `@lute/luau`. Three cases of the first need Luau's type checker
@@ -54,10 +68,9 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
 
     @next
-    Examples: `@lute/task`, `@lute/net`, `@lute/vm` and watching files, which wait for async and threads
+    Examples: `@lute/net`, `@lute/vm` and watching files
       | file                |
       | lute/net.test.luau  |
-      | lute/task.test.luau |
       | lute/vm.test.luau   |
       | std/fs.test.luau    |
       | std/net.test.luau   |
@@ -73,7 +86,7 @@ Feature: Run my Lute project
       fs.removeDirectory("shop", { recursive = true })
       print(fs.exists("shop"))
       """
-    When I run `neoc --allow=read,write main.luau`
+    When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
     Then stdout is:
       """
       true
@@ -88,24 +101,176 @@ Feature: Run my Lute project
       local ok, problem = pcall(require("@lute/fs").open, "no such file")
       print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	not_found	true"
 
-  Scenario Outline: Lute's functions for files need a permission
+  Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:
       """
-      require("@lute/fs").<call>
+      local duration = require("@lute/time").duration
+      local hour = duration.hours(1)
+      print(select(2, pcall(function() return hour / 0 end)))
+      print(select(2, pcall(function() return hour * math.huge end)))
+      print(select(2, pcall(function() return duration.weeks(1e300) end)))
+      print(select(2, pcall(function() return duration.create(0, 0) / 0 end)))
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "--allow=<permission>"
+    Then stdout is:
+      """
+      main.luau:3: duration is too large
+      main.luau:4: duration is too large
+      main.luau:5: duration is too large
+      main.luau:6: duration is too large
+      """
+
+  Scenario: A duration has the digits that it has in Lute
+    Given a file `main.luau` containing:
+      """
+      local duration = require("@lute/time").duration
+      print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
+      print(tostring(duration.seconds("1.5")), tostring(duration.minutes("0x10")))
+      print(duration.milliseconds(1000.3):subsecnanos(), duration.milliseconds(1e10 + 0.3):subsecnanos())
+      print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
+      print(tostring(duration.seconds(1) * 0.7), tostring(duration.seconds(3) / 2.5))
+      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1))
+      print(duration.microseconds(999999):subsecnanos(), duration.microseconds(1000000):subsecnanos(), duration.microseconds(1000001):subsecnanos())
+      print(duration.create(8639999, 999999999):toDays())
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      1.199999999	1.200000000
+      1.500000000	960.000000000
+      300000	300000
+      10000000.000000000	1099511627776.000000000
+      0.700000000	1.200000000
+      0.500000000	0.000000000
+      999999000	1000000000	1000
+      99
+      """
+
+  Scenario: The time between two instants is below 0 if the first one is earlier
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local before = time.now()
+      require("@lute/task").wait(0.01)
+      local after = time.now()
+      local ahead, back = after - before, before - after
+      print(ahead:toSeconds() >= 0.01, back:toSeconds() == -ahead:toSeconds(), back:subsecnanos() == -ahead:subsecnanos())
+      print(tostring(ahead + back), tostring(before - before))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true	true	true
+      0.000000000	0.000000000
+      """
+
+  Scenario: A script can neither change a duration or an instant nor make one from other values
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local second, now = time.duration.seconds(1), time.now()
+      local function why(...) print((select(2, pcall(...)))) end
+      print(typeof(second), typeof(now), getmetatable(now))
+      why(table.clone, now)
+      why(function() second.seconds = 2 end)
+      why(time.since, setmetatable({}, { __type = "instant" }))
+      why(time.since, newproxy())
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      duration	instant	The metatable is locked
+      invalid argument #1 to 'clone' (table expected, got instant)
+      main.luau:6: attempt to index duration with 'seconds'
+      invalid argument #1 to 'since' (instant expected, got table)
+      invalid argument #1 to 'since' (instant expected, got userdata)
+      """
+
+  Scenario: A task takes a hash function for no time, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local md5 = require("@lute/crypto").hash.md5
+      print(task.wait(md5) < 10)
+      print(pcall(task.delay, md5, print))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true
+      false	invalid type userdata passed into task.delay
+      """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its durations
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local second, now = time.duration.seconds(1), time.now()
+      local function why(...) print((select(2, pcall(...)))) end
+      why(function() return now - second end)
+      why(function() return second + 1 end)
+      why(function() return second < now end)
+      why(time.since, second)
+      why(second.toSeconds, now)
+      print(second == now)
+      why(time.duration.seconds)
+      why(time.duration.seconds, "soon")
+      why(time.duration.create, 1, nil)
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      main.luau:4: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+      main.luau:5: invalid argument #2 to 'Duration__add' (duration expected, got number)
+      main.luau:6: attempt to compare duration < instant
+      invalid argument #1 to 'since' (instant expected, got duration)
+      invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
+      false
+      missing argument #1 to 'seconds' (number expected)
+      invalid argument #1 to 'seconds' (number expected, got string)
+      invalid argument #2 to 'create' (number expected, got nil)
+      """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its secrets
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local function why(...) print((select(2, pcall(...)))) end
+      why(crypto.digest, crypto.hash.md5, "pears", "plums")
+      why(crypto.digest, "md5", "pears")
+      why(crypto.secretbox.seal, "pears", nil)
+      why(crypto.secretbox.open, {})
+      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
+      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      digest: expected 2 arguments, but got 3
+      invalid argument #1 to 'digest' (hash function expected, got string)
+      invalid argument #2 to 'seal' (buffer expected, got nil)
+      invalid argument #2 to 'open' (buffer expected, got nil)
+      open: nonce buffer should be 24 bytes
+      no key
+      """
+
+  Scenario Outline: A script can hash a text or a buffer
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local digest = crypto.digest(crypto.hash.md5, <message>)
+      print(buffer.len(digest), string.format("%08x", bit32.byteswap(buffer.readu32(digest, 0))))
+      """
+    When I run `neoc main.luau`
+    Then stdout is "16	209b673e"
 
     Examples:
-      | call               | permission |
-      | open("prices")     | read       |
-      | exists("prices")   | read       |
-      | open("prices","w") | write      |
-      | remove("prices")   | write      |
+      | message                    |
+      | "pears"                    |
+      | buffer.fromstring("pears") |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:
@@ -123,7 +288,7 @@ Feature: Run my Lute project
       print(table.concat(process.args, " "))
       print(string.sub(process.cwd(), -#"the shop") == "the shop")
       """
-    When I run `neoc main.luau pears 3` in the folder `the shop`
+    When I run `neoc --allow @lute/process main.luau pears 3` in the folder `the shop`
     Then stdout is:
       """
       main.luau pears 3
@@ -135,7 +300,7 @@ Feature: Run my Lute project
       """
       print(table.concat(require("@lute/process").args, " "))
       """
-    When I run `neoc --no-native main.luau --no-native`
+    When I run `neoc --allow @lute/process --no-native main.luau --no-native`
     Then stdout is "main.luau --no-native"
 
   @next
@@ -154,7 +319,7 @@ Feature: Run my Lute project
       require("@lute/process").exit(3)
       print("open")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/process main.luau`
     Then it exits with status 3
     And stdout is "closed"
 
@@ -163,7 +328,7 @@ Feature: Run my Lute project
       """
       print(pcall(require("@lute/process").exit, false) == false)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/process main.luau`
     Then stdout is "true"
 
   Scenario: One odd argument does not keep a script from the others
@@ -172,7 +337,7 @@ Feature: Run my Lute project
       local args = require("@lute/process").args
       print(#args .. " " .. args[3])
       """
-    When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
+    When I run `neoc --allow @lute/process main.luau` with an argument that is not UTF-8, and then `pears`
     Then stdout is "3 pears"
 
   # Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full path.
@@ -214,7 +379,7 @@ Feature: Run my Lute project
       print(type(require("@std/process").run))
       print(pcall(require("@std/process").run, { "ls" }) == false)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
     Then stdout is:
       """
       nil

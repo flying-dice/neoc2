@@ -22,14 +22,12 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
-    object::{ObjectType, prepare_methods, publish_methods},
-    permissions::{Permissions, push_denied},
-    state::{abort_on_panic, bytes_at, raise, set_function},
+    object::{ObjectType, push_loop, push_prepared_metatable, set_methods},
+    permissions::Permissions,
+    state::{abort_on_panic, bytes_at, raise, set_function, text_at},
+    tasks::retire,
     vm::{Offer, load_source},
 };
-
-/// Luau counts the upvalues of a function in one byte, and does not check it. Its API has no name for this limit.
-const MOST_UPVALUES: c_int = u8::MAX as c_int;
 
 /// Where [`Vm::add_require`](crate::Vm::add_require) finds the files that scripts `require`.
 ///
@@ -59,6 +57,10 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
+    /// Called for each module that is loaded from a file, with its [`Self::name`] and the source from [`Self::read`]. For
+    /// a host that shows where a script is. The default does nothing.
+    fn note_source(&self, _name: &Path, _source: &[u8]) {}
+
     /// The path behind an alias, which is in lower case and without its `@`: a folder, or a module without its
     /// suffix, such as `/shop/pears` for `/shop/pears.luau`. It comes before what a configuration says, `.luaurc`
     /// or `.config.luau`, unless nothing is there.
@@ -67,6 +69,19 @@ pub trait Files {
     /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
+
+    /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
+    /// from [`Self::real_path`]. For Luau files of the host itself.
+    /// Without one, which is the default, every script gets the file.
+    fn module_to_allow(&self, _file: &Path) -> Option<String> {
+        None
+    }
+
+    /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
+    /// installed package. `None` if there is no such limit.
+    fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Rust functions that scripts load together, as in `require("@rust/std")`.
@@ -82,7 +97,7 @@ pub trait Files {
 /// #     fn read(&self, _: &Path) -> std::io::Result<Vec<u8>> { unreachable!() }
 /// #     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> { None }
 /// # }
-/// use luau_vm::{Module, Offer, Permissions};
+/// use luau_vm::{Everything, Module, Offer};
 ///
 /// const NUMBERS: Module = Module {
 ///     name: c"@rust/numbers",
@@ -94,12 +109,7 @@ pub trait Files {
 ///
 /// let mut vm = luau_vm::Vm::new()?;
 /// # let files = NoFiles;
-/// let permissions = Permissions {
-///     allowed: vec![],
-///     needed_for: |function| (function == ["@rust/numbers", "double"]).then_some(&[]),
-///     how_to_allow: |missing| format!("Ask us for: {missing}"),
-/// };
-/// vm.add_require(files, &[NUMBERS], permissions)?;
+/// vm.add_require(files, &[NUMBERS], Everything)?;
 /// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
@@ -116,7 +126,7 @@ pub struct Module {
     /// `shop.Basket.count(basket)`, also for a value that it got elsewhere. If several modules are for one type, this
     /// goes for the one that was loaded last.
     pub methods_of: Option<ObjectType>,
-    /// Makes the modules inside this one, when `functions` makes its functions. At most 100 can be inside each
+    /// Makes the modules inside this one, when `functions` makes its functions, and for [`Self::names_to_allow`]. At most 100 can be inside each
     /// other, this one included: with more, `require` raises an error.
     pub modules: fn() -> Vec<Module>,
     /// What a script finds here in Rust, but cannot have. To read such a name is an error with the reason. A
@@ -126,6 +136,18 @@ pub struct Module {
     /// system has to correct each address in its data first. It must give the same each time, because it is called
     /// again for a name that is not there.
     pub refused: RefusedNames,
+}
+
+impl Module {
+    /// The names for [`Permissions`]: its own, and that of each module directly inside it, which brings all that is
+    /// inside that one. A script's use of `@rust/std/fs` is always asked about by that name. So if a person allows
+    /// `@rust/std` and that is to cover it, [`Permissions::is_allowed`] must say yes to both.
+    pub fn names_to_allow(&self) -> Vec<String> {
+        let inside = (self.modules)().into_iter();
+        let mut names = vec![self.name.to_string_lossy().into_owned()];
+        names.extend(inside.map(|inside| name_to_allow(self.name, inside.name)));
+        names
+    }
 }
 
 /// Luau keeps one as an address, so what reads that must have the same type as what wrote it.
@@ -410,8 +432,15 @@ unsafe extern "C-unwind" fn load(
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
         // The library found this module just before, and has gone nowhere since.
+        let module_and_permissions = |navigator: &mut Navigator| {
+            let module = navigator.module_to_allow();
+            module.map(|module| (module, navigator.permissions()))
+        };
+        if let Some((module, permissions)) = with_navigator(context, module_and_permissions) {
+            allow_or_raise(l, &*permissions, &module);
+        }
         match with_navigator(context, |navigator| navigator.source()) {
-            Ok(ModuleSource::Rust(layers, permissions)) => push_module(l, &layers, &permissions),
+            Ok(ModuleSource::Rust { name, layers }) => push_module(l, context, name, &layers),
             Ok(ModuleSource::File(source)) => {
                 abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
             }
@@ -444,9 +473,14 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
+                // Else the script could go on with one that has yielded.
+                lua_resetthread(state);
                 raise(l, &format!("{name}: {problem}"))
             };
-            match lua_resume(state, l, 0) {
+            let status = lua_resume(state, l, 0);
+            // Also if it has yielded: nothing goes on with it.
+            retire(l, state);
+            match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
                     lua_remove(l, -2);
@@ -477,6 +511,7 @@ struct Table {
     functions: Vec<Offer>,
     methods_of: Option<ObjectType>,
     inside: Vec<(&'static CStr, Table)>,
+    /// In the order of the modules.
     refused: Vec<RefusedNames>,
 }
 
@@ -489,10 +524,16 @@ impl Table {
         if depth > DEEPEST_MODULE {
             return Err("too many modules inside each other");
         }
+        // Two other names could look the same to the host that is asked about them.
+        if module.name.to_str().is_err() {
+            return Err("the name of a module is not UTF-8");
+        }
         let refused = (module.refused)();
         let is_not_refused = |name: &CStr| refusal(&refused, name.to_bytes()).is_none();
-        let (functions, modules) = ((module.functions)(), (module.modules)());
+        let (mut functions, modules) = ((module.functions)(), (module.modules)());
         let is_module = |name: &CStr| modules.iter().any(|module| module.name == name);
+        // Else a script would get the function for a module that it has to ask for.
+        functions.retain(|offer| !is_module(offer.name));
         let is_function = |name: &CStr| functions.iter().any(|offer| offer.name == name);
         self.functions
             .retain(|offer| is_not_refused(offer.name) && !is_module(offer.name));
@@ -517,32 +558,94 @@ impl Table {
     }
 }
 
-/// Pushes modules with the same name as one.
+/// The table that these modules with the same name are together.
 ///
 /// # Safety
 /// `l` must be running a protected call.
-unsafe fn push_module(l: *mut lua_State, layers: &[&'static Module], permissions: &Permissions) {
+unsafe fn table_of(l: *mut lua_State, layers: &[&'static Module]) -> Table {
     let mut table = Table::default();
     let added = abort_on_panic(|| layers.iter().try_for_each(|module| table.add(module, 1)));
-    // All layers have the same name.
-    let path = layers.first().map(|module| module.name);
-    // SAFETY: as above. Raising drops the table.
+    if let Err(problem) = added {
+        // SAFETY: as above. Raising drops the table.
+        unsafe { raise(l, problem) }
+    }
+    table
+}
+
+/// Raises an error if the script does not get the module, at the line that the running call comes from.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for two values.
+unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, module: &str) {
+    if abort_on_panic(|| permissions.is_allowed(module)) {
+        return;
+    }
+    // SAFETY: as above.
     unsafe {
-        match added {
-            Ok(()) => {
-                push_table(l, path.as_slice(), &table, permissions);
-                set_methods_of(l, &table);
-            }
-            Err(problem) => raise(l, problem),
+        luaL_where(l, 1);
+        let place = text_at(l, -1);
+        lua_settop(l, -2);
+        let place = place.strip_suffix(": ").unwrap_or(&place);
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, place)) {
+            raise(l, &denial);
         }
     }
 }
 
-/// `path` has the names by which a script finds the table, such as `@rust/std` and `fs`.
+/// The name by which people allow a module inside another one.
+fn name_to_allow(module: &CStr, inside: &CStr) -> String {
+    format!("{}/{}", module.to_string_lossy(), inside.to_string_lossy())
+}
+
+/// Pushes the modules with this name as one. What is inside it and not allowed yet, a script asks for by reading it.
 ///
 /// # Safety
-/// `l` must be running a protected call.
-unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissions: &Permissions) {
+/// `l` must be running a protected call, and `context` must come from `push_require`.
+unsafe fn push_module(
+    l: *mut lua_State,
+    context: *mut c_void,
+    name: &'static CStr,
+    layers: &[&'static Module],
+) {
+    // SAFETY: as above. The navigator is free while the host is asked.
+    unsafe {
+        let permissions = with_navigator(context, |navigator| navigator.permissions());
+        let mut table = table_of(l, layers);
+        if !table.functions.is_empty() {
+            allow_or_raise(l, &*permissions, &name.to_string_lossy());
+        }
+        let is_allowed = |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name));
+        let modules = mem::take(&mut table.inside).into_iter();
+        let (allowed, others) = abort_on_panic(|| {
+            modules.partition::<Vec<_>, _>(|(inside_name, _)| is_allowed(inside_name))
+        });
+        table.inside = allowed;
+        let not_allowed_yet = (!others.is_empty()).then_some(NotAllowedYet {
+            context,
+            module: name,
+            inside: others,
+        });
+        push_table(l, &table, not_allowed_yet.as_ref());
+        push_methods(l, &table);
+        publish_methods(l);
+    }
+}
+
+/// What is inside a module and not allowed yet.
+struct NotAllowedYet {
+    /// The one from `push_require`.
+    context: *mut c_void,
+    module: &'static CStr,
+    inside: Vec<(&'static CStr, Table)>,
+}
+
+/// Pushes the table for a script. What is in `not_allowed_yet` is there too, but reading that asks the host. The types get no
+/// methods from it: [`publish_methods`] does that once the script has the module.
+///
+/// # Safety
+/// `l` must be running a protected call. The context in `not_allowed_yet` must come from `push_require`, and so stay valid as
+/// long as the VM.
+unsafe fn push_table(l: *mut lua_State, table: &Table, not_allowed_yet: Option<&NotAllowedYet>) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
@@ -555,19 +658,13 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissio
         }
         lua_createtable(l, 0, table.functions.len().try_into().unwrap_or(0));
         for offer in &table.functions {
-            match abort_on_panic(|| permissions.denial(&[path, &[offer.name]].concat())) {
-                None => set_function(l, -2, offer.name, offer.function),
-                Some(denial) => {
-                    push_denied(l, &denial);
-                    lua_setfield(l, -2, offer.name.as_ptr());
-                }
-            }
+            set_function(l, -2, offer.name, offer.function);
         }
-        for (name, inside) in &table.inside {
-            push_table(l, &[path, &[name]].concat(), inside, permissions);
-            lua_setfield(l, -2, name.as_ptr());
-        }
-        if !table.refused.is_empty() {
+        set_modules(l, &table.inside);
+        if let Some(not_allowed_yet) = not_allowed_yet {
+            push_metatable_that_asks(l, not_allowed_yet, &table.refused);
+            lua_setmetatable(l, -2);
+        } else if !table.refused.is_empty() {
             push_metatable_of_refused(l, &table.refused);
             lua_setmetatable(l, -2);
         }
@@ -575,54 +672,194 @@ unsafe fn push_table(l: *mut lua_State, path: &[&CStr], table: &Table, permissio
     }
 }
 
-/// Gives the types their methods, from the table on top of the stack. It comes last in a module. What can fail here comes before
-/// the first type gets anything, so a module that fails leaves the types as they were.
+/// Adds the modules to the table on top of the stack.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a value.
+unsafe fn set_modules(l: *mut lua_State, modules: &[(&'static CStr, Table)]) {
+    for (name, table) in modules {
+        // SAFETY: as above.
+        unsafe {
+            push_table(l, table, None);
+            lua_setfield(l, -2, name.as_ptr());
+        }
+    }
+}
+
+/// Pushes a list for [`publish_methods`]. Each type in the module has three places there, one after the other: its metatable, the table with
+/// its functions, and what [`push_loop`] pushes. This does all that can fail, so a module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
-unsafe fn set_methods_of(l: *mut lua_State, table: &Table) {
+unsafe fn push_methods(l: *mut lua_State, table: &Table) {
     // SAFETY: as above.
     unsafe {
-        luaL_checkstack(l, room_for(table), c"modules inside modules".as_ptr());
-        prepare_methods_of(l, table);
-        publish_methods_of(l, table);
+        luaL_checkstack(l, LUA_MINSTACK, c"methods of types".as_ptr());
+        lua_createtable(l, 0, 0);
+        let list = lua_gettop(l);
+        lua_pushvalue(l, -2);
+        add_methods(l, list, table);
+        lua_settop(l, list);
     }
 }
 
-/// Room for a value of each level, and for a few more.
-fn room_for(table: &Table) -> c_int {
-    let inside = table.inside.iter().map(|(_, inside)| room_for(inside));
-    inside.max().map_or(LUA_MINSTACK, |room| room + 1)
-}
-
-/// # Safety
-/// `l` must be running a protected call, with room for a few values.
-unsafe fn prepare_methods_of(l: *mut lua_State, table: &Table) {
-    if let Some(of) = table.methods_of {
-        // SAFETY: as above.
-        unsafe { prepare_methods(l, of) };
-    }
-    for (_, inside) in &table.inside {
-        // SAFETY: as above.
-        unsafe { prepare_methods_of(l, inside) };
-    }
-}
-
-/// Raises no error.
+/// Adds the types in this table, which is also on top of the stack, to the list at that index.
 ///
 /// # Safety
-/// As for `set_methods_of`, after `prepare_methods_of` for the same table, and with [`room_for`] it.
-unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
-    // SAFETY: as above. Luau has the names already, as keys, so it needs no memory for them.
+/// As for `push_methods`. The index must count from the bottom of the stack, because more comes on top.
+unsafe fn add_methods(l: *mut lua_State, list_index: c_int, table: &Table) {
+    // SAFETY: as above.
     unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
         if let Some(of) = table.methods_of {
-            publish_methods(l, of);
+            let next = lua_objlen(l, list_index) + 1;
+            push_prepared_metatable(l, of);
+            lua_rawseti(l, list_index, next);
+            lua_pushvalue(l, -1);
+            lua_rawseti(l, list_index, next + 1);
+            push_loop(l, of);
+            lua_rawseti(l, list_index, next + 2);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
-            publish_methods_of(l, inside);
+            add_methods(l, list_index, inside);
             lua_settop(l, -2);
         }
+    }
+}
+
+/// Takes a list from [`push_methods`] off the stack, and gives the types their methods and loops. Raises no error.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values, and the list on top.
+unsafe fn publish_methods(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe {
+        for place in (1..=lua_objlen(l, -1)).step_by(3) {
+            lua_rawgeti(l, -1, place);
+            lua_rawgeti(l, -2, place + 1);
+            lua_rawgeti(l, -3, place + 2);
+            set_methods(l);
+            lua_settop(l, -2);
+        }
+        lua_settop(l, -2);
+    }
+}
+
+/// The upvalues of `find_or_ask`, in the order in which `push_metatable_that_asks` pushes them.
+const CONTEXT: c_int = FIRST_UPVALUE;
+const MODULE_NAME: c_int = FIRST_UPVALUE - 1;
+/// A table of the modules that need a question, which no script can reach.
+const TO_ASK_FOR: c_int = FIRST_UPVALUE - 2;
+/// The same for those that were allowed since.
+const ALLOWED_SINCE: c_int = FIRST_UPVALUE - 3;
+/// For each module that needs a question, the list from `push_methods`.
+const METHODS: c_int = FIRST_UPVALUE - 4;
+/// The table from `push_refused`.
+const REFUSED: c_int = FIRST_UPVALUE - 5;
+const UPVALUES: c_int = CONTEXT - REFUSED + 1;
+
+/// For a module that has some inside it which are not allowed yet.
+///
+/// # Safety
+/// `l` must be running a protected call, and the context must come from `push_require`.
+unsafe fn push_metatable_that_asks(
+    l: *mut lua_State,
+    not_allowed_yet: &NotAllowedYet,
+    refused: &[RefusedNames],
+) {
+    // SAFETY: as above. `find_or_ask` gets the upvalues that it needs, and the metatable is read-only for scripts.
+    unsafe {
+        luaL_checkstack(l, LUA_MINSTACK, c"modules to ask for".as_ptr());
+        lua_createtable(l, 0, 1);
+        lua_pushlightuserdatatagged(l, not_allowed_yet.context, 0);
+        lua_pushstring(l, not_allowed_yet.module.as_ptr());
+        lua_createtable(l, 0, 0);
+        let to_ask_for_index = lua_gettop(l);
+        lua_createtable(l, 0, 0); // For `ALLOWED_SINCE`.
+        lua_createtable(l, 0, 0);
+        let methods_index = lua_gettop(l);
+        for (name, table) in &not_allowed_yet.inside {
+            push_table(l, table, None);
+            push_methods(l, table);
+            lua_setfield(l, methods_index, name.as_ptr());
+            lua_setfield(l, to_ask_for_index, name.as_ptr());
+        }
+        push_refused(l, refused);
+        set_index(l, find_or_ask, UPVALUES);
+    }
+}
+
+/// Makes the function with these upvalues, which are on top of the stack, the `__index` of the metatable below them.
+///
+/// # Safety
+/// `l` must be running a protected call, and the function must expect these upvalues.
+unsafe fn set_index(l: *mut lua_State, function: lua_CFunction, upvalues: c_int) {
+    // SAFETY: as above. No script can change the metatable afterwards.
+    unsafe {
+        lua_pushcclosurek(l, Some(function), c"__index".as_ptr(), upvalues, None);
+        lua_setfield(l, -2, c"__index".as_ptr());
+        lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Gives the module inside this one with the name at index 2. Asks the host if it is not allowed yet, and raises the
+/// error if it stays so. For any other name it does the same as [`index_of_refused`].
+///
+/// # Safety
+/// Only for Luau, as the function from [`push_metatable_that_asks`]. A script can call it with any arguments.
+unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
+    abort_on_panic(|| {
+        // SAFETY: the call is running, with room for a few values. The upvalues are those of
+        // `push_metatable_that_asks`.
+        unsafe {
+            if lua_type(l, 2) != LUA_TSTRING {
+                return 0;
+            }
+            lua_pushvalue(l, 2);
+            if lua_rawget(l, ALLOWED_SINCE) != LUA_TNIL {
+                return 1;
+            }
+            lua_pushvalue(l, 2);
+            if lua_rawget(l, TO_ASK_FOR) == LUA_TNIL {
+                raise_if_name_refused(l, REFUSED, bytes_at(l, 2));
+                return 0;
+            }
+            let context = lua_touserdata(l, CONTEXT);
+            let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
+            let permissions = with_navigator(context, |navigator| navigator.permissions());
+            allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
+            lua_pushvalue(l, 2);
+            lua_pushvalue(l, -2);
+            lua_rawset(l, ALLOWED_SINCE);
+            // Last, because the script does not have the module if anything above fails.
+            lua_pushvalue(l, 2);
+            lua_rawget(l, METHODS);
+            publish_methods(l);
+            1
+        }
+    })
+}
+
+/// Raises the reason if one of the functions in this table refuses the name. Otherwise it does nothing.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for two values, and the table must come from [`push_refused`].
+unsafe fn raise_if_name_refused(l: *mut lua_State, table: c_int, name: &[u8]) {
+    let next = |place| {
+        // SAFETY: as above. Behind the last one Luau gives null, which is `None`.
+        unsafe {
+            lua_rawgeti(l, table, place);
+            let function = lua_touserdata(l, -1);
+            lua_settop(l, -2);
+            mem::transmute::<*mut c_void, Option<RefusedNames>>(function)
+        }
+    };
+    let mut layers = (1..).map_while(next);
+    if let Some(reason) = abort_on_panic(|| layers.find_map(|refused| refusal(&refused(), name))) {
+        let name = String::from_utf8_lossy(name);
+        // SAFETY: as above.
+        unsafe { raise(l, &format!("{name} is not available: {reason}")) }
     }
 }
 
@@ -631,20 +868,27 @@ unsafe fn publish_methods_of(l: *mut lua_State, table: &Table) {
 /// # Safety
 /// `l` must be running a protected call.
 unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) {
-    // SAFETY: as above. `raise_if_refused` gets the upvalues that it needs, and it is read-only for scripts.
+    // SAFETY: as above. `index_of_refused` gets the upvalue that it needs, and it is read-only for scripts.
     unsafe {
-        let count = c_int::try_from(layers.len()).unwrap_or(c_int::MAX);
-        if count > MOST_UPVALUES {
-            raise(l, "too many modules with the same name refuse something");
-        }
-        luaL_checkstack(l, LUA_MINSTACK + count, c"names that are refused".as_ptr());
         lua_createtable(l, 0, 1);
-        for &refused in layers.iter().rev() {
+        push_refused(l, layers);
+        set_index(l, index_of_refused, 1);
+    }
+}
+
+/// Pushes a table of these functions for [`raise_if_name_refused`].
+///
+/// # Safety
+/// `l` must be running a protected call, with room for two values.
+unsafe fn push_refused(l: *mut lua_State, layers: &[RefusedNames]) {
+    // SAFETY: as above.
+    unsafe {
+        lua_createtable(l, 0, 0);
+        // The reason of the last module counts.
+        for (place, &refused) in (1..).zip(layers.iter().rev()) {
             lua_pushlightuserdatatagged(l, refused as *mut c_void, 0);
+            lua_rawseti(l, -2, place);
         }
-        lua_pushcclosurek(l, Some(raise_if_refused), c"__index".as_ptr(), count, None);
-        lua_setfield(l, -2, c"__index".as_ptr());
-        lua_setreadonly(l, -1, 1);
     }
 }
 
@@ -652,21 +896,13 @@ unsafe fn push_metatable_of_refused(l: *mut lua_State, layers: &[RefusedNames]) 
 ///
 /// # Safety
 /// Only for Luau, as a function from [`push_metatable_of_refused`]. A script can call it with any arguments.
-unsafe extern "C-unwind" fn raise_if_refused(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn index_of_refused(l: *mut lua_State) -> c_int {
     abort_on_panic(|| {
-        // SAFETY: the call is running, with room for a few values. All upvalues are functions from
-        // `push_metatable_of_refused`, and after the last one, Luau gives null, which is `None`.
+        // SAFETY: the call is running, with room for a few values. The upvalue is the table from
+        // `push_refused`, which `push_metatable_of_refused` passes on.
         unsafe {
             if lua_type(l, 2) == LUA_TSTRING {
-                let name = bytes_at(l, 2);
-                let upvalues = (0..).map(|place| lua_touserdata(l, FIRST_UPVALUE - place));
-                let mut layers = upvalues.map_while(|refused| {
-                    mem::transmute::<*mut c_void, Option<RefusedNames>>(refused)
-                });
-                if let Some(reason) = layers.find_map(|refused| refusal(&refused(), name)) {
-                    let name = String::from_utf8_lossy(name);
-                    raise(l, &format!("{name} is not available: {reason}"));
-                }
+                raise_if_name_refused(l, FIRST_UPVALUE, bytes_at(l, 2));
             }
         }
         0

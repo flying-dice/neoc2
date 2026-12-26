@@ -6,6 +6,14 @@ pub mod userdata {
 
     /// A Rust value.
     pub const OBJECT: c_int = 1;
+    /// A call from another VM.
+    pub const CALL: c_int = 2;
+    /// The durations of Lute's `time`.
+    pub const DURATION: c_int = 3;
+    /// Its instants.
+    pub const INSTANT: c_int = 4;
+    /// The hash functions of its `crypto`.
+    pub const HASH: c_int = 5;
 }
 
 pub mod light {

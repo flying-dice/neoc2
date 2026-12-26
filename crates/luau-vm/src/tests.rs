@@ -19,7 +19,7 @@ use luau_sys::{
 };
 
 use crate::{
-    Anything, Coded, Either, ErrorCode, Item, Key, Limits, Object, Vm,
+    Anything, Coded, Copied, Either, ErrorCode, Item, Key, Limits, Object, Vm,
     limits::Limiter,
     state::{Returned, State},
     typed::Value,
@@ -52,7 +52,7 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
     let source = b"error(setmetatable({}, { __tostring = function() error({}) end }))";
     assert_eq!(
         vm.run(c"=test", source).unwrap_err(),
-        "error in error handling"
+        "an error that cannot be shown"
     );
     assert!(vm.run(c"=test", b"coroutine.yield()").is_err());
     vm.run(c"=test", b"").unwrap();
@@ -304,7 +304,7 @@ fn an_error_has_a_code_a_message_and_a_place() {
 }
 
 /// Panics when dropped, with another of its kind.
-struct PanicsWhenDropped;
+pub(crate) struct PanicsWhenDropped;
 
 impl Drop for PanicsWhenDropped {
     fn drop(&mut self) {
@@ -1438,6 +1438,8 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     // The number is too large for a script, which is an error of Luau while the other result waits.
     vm.offer(c"get_both", || (usize::MAX, Object::new(Bomb)))
         .unwrap();
+    vm.offer(c"get_copy_and_bomb", || (Copied(None), Object::new(Bomb)))
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
@@ -1447,7 +1449,9 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
         local _, message = pcall(drop_both, make(), make())
         assert(string.find(message, 'drop_both: no'), message)
         local _, message = pcall(get_both)
-        assert(string.find(message, '2^53', 1, true), message)",
+        assert(string.find(message, '2^53', 1, true), message)
+        local _, message = pcall(get_copy_and_bomb)
+        assert(message == 'not enough memory', message)",
     )
     .unwrap();
 }

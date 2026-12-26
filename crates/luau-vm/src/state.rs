@@ -15,6 +15,9 @@ use crate::{
     integer::{Integer, Kind},
     memory,
     object::{self, Owned, Stored},
+    schedule::{Call, Finish},
+    tasks::{finish_wait_for_call, wait_for_call},
+    time::{self, Timespec},
 };
 
 /// One call from a script to a Rust function.
@@ -56,6 +59,12 @@ impl<'call> State<'call> {
     pub(crate) unsafe fn end_time(&self) {
         // SAFETY: as above, and the call is running.
         unsafe { crate::limits::end_time(self.0) }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn collect(&self) {
+        // SAFETY: the call is running.
+        unsafe { crate::limits::collect(self.0) }
     }
 
     #[inline]
@@ -140,6 +149,21 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// What Rust has put in a userdata with this tag. Nothing if it is something else.
+    ///
+    /// # Safety
+    /// Only [`return_kept_userdata`](Self::return_kept_userdata) with a `T` may make those with this tag.
+    pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
+        check_index(argument);
+        // SAFETY: as in `number`, and as above.
+        unsafe {
+            lua_touserdatatagged(self.0, argument, tag)
+                .cast::<T>()
+                .as_ref()
+        }
+        .copied()
+    }
+
     /// Nothing if it is something else, an object of another type too.
     #[inline]
     pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call Owned<T>> {
@@ -154,6 +178,13 @@ impl<'call> State<'call> {
         // the call keeps the function.
         unsafe { object::owned(self.0, FIRST_UPVALUE - 1) }
             .expect("only `return_step` sets the function")
+    }
+
+    /// Nothing if it is something else.
+    pub(crate) fn timespec(&self, kind: time::Kind, argument: c_int) -> Option<Timespec> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { time::read(self.0, argument, kind) }
     }
 
     /// Nothing if it is no object.
@@ -191,6 +222,17 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    /// Returns what `push` leaves on the stack.
+    ///
+    /// # Safety
+    /// `push` must be sound for a running call, and return how many values it pushed.
+    pub(crate) unsafe fn return_pushed(
+        self,
+        push: impl FnOnce(*mut lua_State) -> c_int,
+    ) -> Returned<'call> {
+        Returned(push(self.0), PhantomData)
+    }
+
     /// The VM must know the types: see `integer::add_types`.
     #[inline]
     pub(crate) fn return_integer(self, integer: Integer) -> Returned<'call> {
@@ -198,6 +240,30 @@ impl<'call> State<'call> {
         let stored = ptr::without_provenance_mut(integer.stored() as usize);
         // SAFETY: as in `return_number`. Luau never follows this pointer.
         unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
+        Returned(1, PhantomData)
+    }
+
+    /// The one userdata that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// metatable, and gets this value when it is first asked for.
+    ///
+    /// # Safety
+    /// Only this may make userdata with this tag, always with the same `T`, and the tag may have no destructor.
+    pub(crate) unsafe fn return_kept_userdata<T: Copy>(
+        self,
+        tag: c_int,
+        key: &CStr,
+        value: T,
+    ) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
+        unsafe {
+            if lua_getfield(self.0, LUA_REGISTRYINDEX, key.as_ptr()) == LUA_TNIL {
+                lua_newuserdatatagged(self.0, size_of::<T>(), tag)
+                    .cast::<T>()
+                    .write(value);
+                lua_pushvalue(self.0, -1);
+                lua_setfield(self.0, LUA_REGISTRYINDEX, key.as_ptr());
+            }
+        }
         Returned(1, PhantomData)
     }
 
@@ -272,6 +338,12 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    pub(crate) fn return_timespec(self, kind: time::Kind, value: Timespec) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values.
+        unsafe { time::push(self.0, kind, value) };
+        Returned(1, PhantomData)
+    }
+
     #[inline]
     pub(crate) fn return_nothing(self) -> Returned<'call> {
         Returned(0, PhantomData)
@@ -334,13 +406,6 @@ impl<'call> State<'call> {
     /// Raises a table with the code and the message, which shows as the message at the line of the
     /// call.
     pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
-        /// The `__tostring` of the error. Its text is its first upvalue.
-        unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
-            // SAFETY: the call is running, and has room for this one value.
-            unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
-            1
-        }
-
         let l = self.0;
         // SAFETY: the call is running, and has room for the few values pushed here. Each index is
         // of a table made here.
@@ -354,7 +419,7 @@ impl<'call> State<'call> {
             // Each error has its own metatable, so there is none that scripts could change for all.
             lua_createtable(l, 0, 1);
             push_with_place(l, message);
-            lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+            lua_pushcclosurek(l, Some(show_coded_error), c"__tostring".as_ptr(), 1, None);
             lua_setfield(l, -2, c"__tostring".as_ptr());
             lua_setmetatable(l, -2);
             lua_error(l)
@@ -368,12 +433,55 @@ impl<'call> State<'call> {
     }
 }
 
+/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue. [`text_of_coded_error`] knows
+/// these errors by it, so nothing else may use it.
+unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
+    // SAFETY: the call is running, and has room for this one value.
+    unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+    1
+}
+
+/// How an error from [`State::raise_with_code`] shows itself. `None` for any other value.
+///
+/// # Safety
+/// `l` must be running a call with a value at this index, and with room for three more.
+pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
+    // SAFETY: as above. Nothing but `raise_with_code` uses that function, which gives it a text.
+    unsafe {
+        let top = lua_gettop(l);
+        let mut text = None;
+        if lua_getmetatable(l, index) != 0 {
+            lua_rawgetfield(l, -1, c"__tostring".as_ptr());
+            if lua_tocfunction(l, -1).is_some_and(|function| {
+                ptr::fn_addr_eq(function, show_coded_error as lua_CFunction)
+            }) {
+                lua_getupvalue(l, -1, 1);
+                text = Some(bytes_at(l, -1).to_vec());
+            }
+        }
+        lua_settop(l, top);
+        text
+    }
+}
+
 /// # Safety
 /// `l` must be running a call, with room for this one value.
 #[inline]
-unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+pub(crate) unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
     // SAFETY: as above. Luau copies the text.
     unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
+}
+
+/// Raises an error with just this text, such as one that has a line already.
+///
+/// # Safety
+/// `l` must be running a call, with room for one value.
+pub(crate) unsafe fn raise_text(l: *mut lua_State, text: &[u8]) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        push_text(l, text);
+        lua_error(l)
+    }
 }
 
 /// Raises an error at the line of the script that made the running call.
@@ -425,13 +533,42 @@ fn check_index(argument: c_int) {
     );
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct NativeFunction {
+    /// Runs when a script calls the function.
+    pub call: lua_CFunction,
+    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never does.
+    pub resume: Option<lua_Continuation>,
+}
+
 /// Makes a Rust function one that Luau can call. It must be set with [`set_function`].
 ///
 /// It cannot capture anything, so that a call to it goes straight to its code.
-pub(crate) const fn c_function<F>(function: F) -> lua_CFunction
+pub(crate) const fn c_function<F>(function: F) -> NativeFunction
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
+    forget_function(function);
+    NativeFunction {
+        call: call::<F>,
+        resume: None,
+    }
+}
+
+/// Like [`c_function`], for one that only starts what the script then waits for.
+pub(crate) fn async_c_function<F>(function: F) -> NativeFunction
+where
+    F: Fn(&State<'_>) -> Call + 'static,
+{
+    forget_function(function);
+    NativeFunction {
+        call: start::<F>,
+        resume: Some(finish_wait_for_call),
+    }
+}
+
+/// [`forgotten`] finds the function again.
+const fn forget_function<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,
@@ -442,9 +579,14 @@ where
             "what a registered function captures would never be dropped"
         );
     };
-    // `call` finds its `F` forgotten here.
     mem::forget(function);
-    call::<F>
+}
+
+/// # Safety
+/// `F` must have no size, and a value of it must have been forgotten.
+unsafe fn forgotten<F: 'static>() -> &'static F {
+    // SAFETY: the forgotten value has no size, so it is at every aligned address.
+    unsafe { NonNull::<F>::dangling().as_ref() }
 }
 
 /// Sets a function in a table. The function keeps its name as its first upvalue, for
@@ -459,13 +601,13 @@ pub(crate) unsafe fn set_function(
     l: *mut lua_State,
     table: c_int,
     name: &CStr,
-    function: lua_CFunction,
+    function: NativeFunction,
 ) {
     // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
     // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
     unsafe {
         lua_pushstring(l, name.as_ptr());
-        lua_pushcclosurek(l, Some(function), name.as_ptr(), 1, None);
+        lua_pushcclosurek(l, Some(function.call), name.as_ptr(), 1, function.resume);
         lua_setfield(l, table, name.as_ptr());
     }
 }
@@ -476,11 +618,31 @@ pub(crate) unsafe fn set_function(
 /// `F` must have no size, and a value of it must have been forgotten.
 unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
 where
-    F: for<'call> Fn(State<'call>) -> Returned<'call>,
+    F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
-    // SAFETY: the forgotten value has no size, so it is at every aligned address.
-    let function = unsafe { NonNull::<F>::dangling().as_ref() };
+    // SAFETY: as above.
+    let function = unsafe { forgotten::<F>() };
     abort_on_panic(|| function(State(l, PhantomData)).0)
+}
+
+/// What Luau calls for an async `F`.
+///
+/// # Safety
+/// As for [`call`].
+unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut lua_State) -> c_int {
+    // SAFETY: as above, and `l` is running this call.
+    unsafe {
+        let call = abort_on_panic(|| forgotten::<F>()(&State(l, PhantomData)));
+        wait_for_call(l, call)
+    }
+}
+
+/// Runs what is left to do when the call of an async function has finished.
+///
+/// # Safety
+/// `l` must be running a call, with an empty stack.
+pub(crate) unsafe fn finish_call(l: *mut lua_State, finish: Finish) -> c_int {
+    abort_on_panic(|| finish(State(l, PhantomData)).0)
 }
 
 /// Runs Rust that Luau called. A Luau error may unwind from it into Luau, but a panic must not.

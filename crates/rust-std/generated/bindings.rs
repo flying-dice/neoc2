@@ -51,7 +51,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"any",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"type_name_of_val", |a0: &str| ::std::borrow::ToOwned::to_owned(::std::any::type_name_of_val(a0))),
+                ::luau_vm::Offer::new(c"type_name_of_val", |a0: &str| ::luau_vm::copied(::std::any::type_name_of_val(a0))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -342,8 +342,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"cmp",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"max", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::cmp::max(a0, a1))),
-                ::luau_vm::Offer::new(c"min", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::cmp::min(a0, a1))),
+                ::luau_vm::Offer::new(c"max", |a0: &str, a1: &str| ::luau_vm::copied(::std::cmp::max(a0, a1))),
+                ::luau_vm::Offer::new(c"min", |a0: &str, a1: &str| ::luau_vm::copied(::std::cmp::min(a0, a1))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -686,7 +686,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"convert",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"identity", ::luau_vm::Either(|a0: f64| -> f64 { ::std::convert::identity(a0) }, |a0: &str| ::std::borrow::ToOwned::to_owned(::std::convert::identity(a0)))),
+                ::luau_vm::Offer::new(c"identity", ::luau_vm::Either(|a0: f64| -> f64 { ::std::convert::identity(a0) }, |a0: &str| ::luau_vm::copied(::std::convert::identity(a0)))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -1091,9 +1091,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"hint",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"black_box", ::luau_vm::Either(|a0: f64| -> f64 { ::std::hint::black_box(a0) }, |a0: &str| ::std::borrow::ToOwned::to_owned(::std::hint::black_box(a0)))),
+                ::luau_vm::Offer::new(c"black_box", ::luau_vm::Either(|a0: f64| -> f64 { ::std::hint::black_box(a0) }, |a0: &str| ::luau_vm::copied(::std::hint::black_box(a0)))),
                 ::luau_vm::Offer::new(c"cold_path", ::std::hint::cold_path),
-                ::luau_vm::Offer::new(c"select_unpredictable", ::luau_vm::Either(|a0: bool, a1: f64, a2: f64| -> f64 { ::std::hint::select_unpredictable(a0, a1, a2) }, |a0: bool, a1: &str, a2: &str| ::std::borrow::ToOwned::to_owned(::std::hint::select_unpredictable(a0, a1, a2)))),
+                ::luau_vm::Offer::new(c"select_unpredictable", ::luau_vm::Either(|a0: bool, a1: f64, a2: f64| -> f64 { ::std::hint::select_unpredictable(a0, a1, a2) }, |a0: bool, a1: &str, a2: &str| ::luau_vm::copied(::std::hint::select_unpredictable(a0, a1, a2)))),
                 ::luau_vm::Offer::new(c"spin_loop", ::std::hint::spin_loop),
             ],
             methods_of: ::std::option::Option::None,
@@ -1122,7 +1122,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"BufReader",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"buffer", |a0: &::std::io::BufReader<::luau_vm::Item>| ::std::borrow::ToOwned::to_owned(::std::io::BufReader::buffer(a0))),
+                        ::luau_vm::Offer::new(c"buffer", |a0: &::std::io::BufReader<::luau_vm::Item>| ::luau_vm::copied(::std::io::BufReader::buffer(a0))),
                         ::luau_vm::Offer::new(c"capacity", |a0: &::std::io::BufReader<::luau_vm::Item>| -> usize { ::std::io::BufReader::capacity(a0) }),
                         ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::BufReader<::luau_vm::Item>| ::std::clone::Clone::clone(::std::io::BufReader::get_ref(a0))),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::BufReader<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::BufReader::into_inner(a0.into_inner()) }),
@@ -1765,7 +1765,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Option",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Some", ::luau_vm::Either(|a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }, |a0: &str| ::std::option::Option::map(::std::option::Option::Some(a0), ::std::borrow::ToOwned::to_owned))),
+                        ::luau_vm::Offer::new(c"Some", ::luau_vm::Either(|a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }, |a0: &str| ::std::option::Option::map(::std::option::Option::Some(a0), ::luau_vm::copied))),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -2120,7 +2120,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"bool",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"then_some", ::luau_vm::Either(|a0: bool, a1: f64| -> ::std::option::Option<f64> { ::std::primitive::bool::then_some(a0, a1) }, |a0: bool, a1: &str| ::std::option::Option::map(::std::primitive::bool::then_some(a0, a1), ::std::borrow::ToOwned::to_owned))),
+                        ::luau_vm::Offer::new(c"then_some", ::luau_vm::Either(|a0: bool, a1: f64| -> ::std::option::Option<f64> { ::std::primitive::bool::then_some(a0, a1) }, |a0: bool, a1: &str| ::std::option::Option::map(::std::primitive::bool::then_some(a0, a1), ::luau_vm::copied))),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -2889,7 +2889,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"eq_ignore_ascii_case", ::std::primitive::str::eq_ignore_ascii_case),
                         ::luau_vm::Offer::new(c"find", |a0: &str, a1: &str| -> ::std::option::Option<usize> { ::std::primitive::str::find(a0, a1) }),
                         ::luau_vm::Offer::new(c"floor_char_boundary", ::std::primitive::str::floor_char_boundary),
-                        ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::primitive::str::from_utf8(a0), ::std::borrow::ToOwned::to_owned), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
+                        ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::primitive::str::from_utf8(a0), ::luau_vm::copied), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
                         ::luau_vm::Offer::new(c"is_ascii", ::std::primitive::str::is_ascii),
                         ::luau_vm::Offer::new(c"is_char_boundary", ::std::primitive::str::is_char_boundary),
                         ::luau_vm::Offer::new(c"is_empty", ::std::primitive::str::is_empty),
@@ -2898,14 +2898,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"replace", |a0: &str, a1: &str, a2: &str| -> ::std::string::String { ::std::primitive::str::replace(a0, a1, a2) }),
                         ::luau_vm::Offer::new(c"replacen", |a0: &str, a1: &str, a2: &str, a3: usize| -> ::std::string::String { ::std::primitive::str::replacen(a0, a1, a2, a3) }),
                         ::luau_vm::Offer::new(c"rfind", |a0: &str, a1: &str| -> ::std::option::Option<usize> { ::std::primitive::str::rfind(a0, a1) }),
-                        ::luau_vm::Offer::new(c"rsplit_once", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::rsplit_once(a0, a1), |result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) })),
+                        ::luau_vm::Offer::new(c"rsplit_once", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::rsplit_once(a0, a1), |result| { let (one, other) = result; (::luau_vm::copied(one), ::luau_vm::copied(other)) })),
                         ::luau_vm::Offer::new(c"split_at", ::std::primitive::str::split_at),
                         ::luau_vm::Offer::new(c"split_at_checked", ::std::primitive::str::split_at_checked),
-                        ::luau_vm::Offer::new(c"split_once", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::split_once(a0, a1), |result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) })),
+                        ::luau_vm::Offer::new(c"split_once", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::split_once(a0, a1), |result| { let (one, other) = result; (::luau_vm::copied(one), ::luau_vm::copied(other)) })),
                         ::luau_vm::Offer::new(c"starts_with", |a0: &str, a1: &str| -> bool { ::std::primitive::str::starts_with(a0, a1) }),
-                        ::luau_vm::Offer::new(c"strip_circumfix", |a0: &str, a1: &str, a2: &str| ::std::option::Option::map(::std::primitive::str::strip_circumfix(a0, a1, a2), ::std::borrow::ToOwned::to_owned)),
-                        ::luau_vm::Offer::new(c"strip_prefix", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::strip_prefix(a0, a1), ::std::borrow::ToOwned::to_owned)),
-                        ::luau_vm::Offer::new(c"strip_suffix", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::strip_suffix(a0, a1), ::std::borrow::ToOwned::to_owned)),
+                        ::luau_vm::Offer::new(c"strip_circumfix", |a0: &str, a1: &str, a2: &str| ::std::option::Option::map(::std::primitive::str::strip_circumfix(a0, a1, a2), ::luau_vm::copied)),
+                        ::luau_vm::Offer::new(c"strip_prefix", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::strip_prefix(a0, a1), ::luau_vm::copied)),
+                        ::luau_vm::Offer::new(c"strip_suffix", |a0: &str, a1: &str| ::std::option::Option::map(::std::primitive::str::strip_suffix(a0, a1), ::luau_vm::copied)),
                         ::luau_vm::Offer::new(c"to_ascii_lowercase", ::std::primitive::str::to_ascii_lowercase),
                         ::luau_vm::Offer::new(c"to_ascii_uppercase", ::std::primitive::str::to_ascii_uppercase),
                         ::luau_vm::Offer::new(c"to_lowercase", ::std::primitive::str::to_lowercase),
@@ -2915,15 +2915,15 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"trim_ascii_end", ::std::primitive::str::trim_ascii_end),
                         ::luau_vm::Offer::new(c"trim_ascii_start", ::std::primitive::str::trim_ascii_start),
                         ::luau_vm::Offer::new(c"trim_end", ::std::primitive::str::trim_end),
-                        ::luau_vm::Offer::new(c"trim_end_matches", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_end_matches(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_end_matches", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_end_matches(a0, a1))),
                         ::luau_vm::Offer::new(c"trim_left", ::std::primitive::str::trim_left),
-                        ::luau_vm::Offer::new(c"trim_left_matches", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_left_matches(a0, a1))),
-                        ::luau_vm::Offer::new(c"trim_prefix", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_prefix(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_left_matches", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_left_matches(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_prefix", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_prefix(a0, a1))),
                         ::luau_vm::Offer::new(c"trim_right", ::std::primitive::str::trim_right),
-                        ::luau_vm::Offer::new(c"trim_right_matches", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_right_matches(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_right_matches", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_right_matches(a0, a1))),
                         ::luau_vm::Offer::new(c"trim_start", ::std::primitive::str::trim_start),
-                        ::luau_vm::Offer::new(c"trim_start_matches", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_start_matches(a0, a1))),
-                        ::luau_vm::Offer::new(c"trim_suffix", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::std::primitive::str::trim_suffix(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_start_matches", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_start_matches(a0, a1))),
+                        ::luau_vm::Offer::new(c"trim_suffix", |a0: &str, a1: &str| ::luau_vm::copied(::std::primitive::str::trim_suffix(a0, a1))),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -3924,7 +3924,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"str",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::str::from_utf8(a0), ::std::borrow::ToOwned::to_owned), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
+                ::luau_vm::Offer::new(c"from_utf8", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::std::str::from_utf8(a0), ::luau_vm::copied), |error| ::luau_vm::Coded::new(&error, "utf8_error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

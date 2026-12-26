@@ -6,7 +6,7 @@ use std::{
     slice,
 };
 
-use crate::{Files, Module, Object, ObjectType, Offer, Permissions, Vm};
+use crate::{Everything, Files, Module, Object, ObjectType, Offer, Permissions, Vm};
 
 struct NoFiles;
 
@@ -119,7 +119,7 @@ const SIZES: Module = Module {
 
 fn run(source: &str) {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(NoFiles, &[LISTS, SIZES], Permissions::everything())
+    vm.add_require(NoFiles, &[LISTS, SIZES], Everything)
         .unwrap();
     let start = "local lists = require('@rust/lists')
         local function list(...)
@@ -282,8 +282,7 @@ fn a_run_does_not_get_the_loops_of_one_before() {
     let mut vm = Vm::new().unwrap();
     vm.offer(c"found", || Object::new(List(Vec::new())))
         .unwrap();
-    vm.add_require(NoFiles, &[LISTS], Permissions::everything())
-        .unwrap();
+    vm.add_require(NoFiles, &[LISTS], Everything).unwrap();
     for _ in 0..2 {
         let source = b"local all = found()
             assert(not pcall(function() for _ in all do end end))
@@ -291,4 +290,42 @@ fn a_run_does_not_get_the_loops_of_one_before() {
             for _ in all do end";
         vm.run(c"@test", source).unwrap();
     }
+}
+
+#[test]
+fn a_type_has_no_loops_before_the_script_has_its_module() {
+    /// Allows a module inside another one once the script reads it.
+    struct WhenAsked;
+    impl Permissions for WhenAsked {
+        fn is_allowed(&self, module: &str) -> bool {
+            module == "@rust/shop"
+        }
+
+        fn ask(&self, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    const SHOP: Module = Module {
+        name: c"@rust/shop",
+        functions: Vec::new,
+        methods_of: None,
+        modules: || {
+            vec![Module {
+                name: c"lists",
+                ..LISTS
+            }]
+        },
+        refused: Vec::new,
+    };
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"found", || Object::new(List(Vec::new())))
+        .unwrap();
+    vm.add_require(NoFiles, &[SHOP], WhenAsked).unwrap();
+    let source = b"local all = found()
+        local shop = require('@rust/shop')
+        assert(not pcall(function() for _ in all do end end))
+        local _ = shop.lists
+        for _ in all do end";
+    vm.run(c"@test", source).unwrap();
 }
