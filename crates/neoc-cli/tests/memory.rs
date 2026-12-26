@@ -5,7 +5,8 @@ use std::{fs, process::Command};
 
 use tempfile::TempDir;
 
-/// Once no more texts of this size fit, a copy of one cannot fit either.
+/// Once no more texts of this size fit, a copy of one cannot fit either. Each has a length of its own, because Luau keeps equal texts
+/// only once.
 const SCRIPT: &str = r#"
 local str = require("@rust/std").primitive.str
 local texts = {}
@@ -32,5 +33,5 @@ fn a_text_that_cannot_be_copied_is_an_error_in_the_script() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{}: {stderr}", output.status);
-    assert_eq!(stdout, "true\tfalse\tstrip_prefix: not enough memory\n");
+    assert_eq!(stdout, "true\tfalse\tnot enough memory\n");
 }

@@ -93,8 +93,9 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
   error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
-  If the function gives an `Option`, a script gets what is inside or `nil`, and for a pair it gets two results. For an `Option` of a pair it gets
-  two results or, for `None`, a single `nil`: with two variables for them, it finds `nil` in both, and the first one says whether there is any.
+  If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
+  and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
+  `nil` after a `None`, and the first one says whether there is any.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
@@ -103,6 +104,7 @@ A line of the report says one of these:
     - an `Option` of `()`, or of a pair that starts with `()` or an `Option`: a script could not tell `None` from what is inside.
     - `(Option<(u32, bool)>, u32)`: with `None`, the last number would come second.
     - a pair with `()` in it: there is no result that could have its place.
+    - `(u32, u32, u32)`: only pairs are for scripts, so `((u32, u32), u32)` gives three results.
   - "it gives more than 8 results": as with pairs of pairs of pairs of pairs.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
