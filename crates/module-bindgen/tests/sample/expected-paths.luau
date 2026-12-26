@@ -150,7 +150,7 @@ return (nil :: any) :: {
             --- // evaluated eagerly.
             --- assert_eq!(a, 2);
             --- ```
-            then_some: (self: boolean, t: number) -> number?,
+            then_some: ((self: boolean, t: number) -> number?) & ((self: boolean, t: string) -> string?),
         },
     },
     reachable: () -> (),

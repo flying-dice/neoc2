@@ -1,13 +1,17 @@
+//! The program that runs, and others that it starts. Those that wait for one need tokio around them.
+
 use std::{
     env,
     ffi::OsStr,
+    panic::resume_unwind,
     process::{Command, ExitStatus, Stdio},
 };
 
-use output::{Outputs, run_outside_tokio};
+use output::output_of;
 
 use crate::{
-    MAX_TEXT_SIZE, environment,
+    MAX_TEXT_SIZE,
+    environment::{checked_name, checked_value},
     error::{Error, shown, utf8_path},
     os_text,
 };
@@ -32,53 +36,49 @@ pub fn executable_path() -> Result<String, Error> {
 /// How a program ended: its status, or the signal that ended it, then what it wrote to stdout and to stderr.
 pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
 
-/// Runs a program and waits until it has ended.
+/// Runs a program, and finishes when that has ended. Others that it has started can go on.
 ///
-/// It runs in `directory`, or else where this program does. `extra_variables` has names of variables, each with its
-/// value behind it. Later ones win: those of this program, then what a script has changed with
-/// [`environment::set`], and then these.
+/// It runs in `directory`, or else where this program does. `variables` is its whole environment: the name of each, and its value
+/// behind it. Of two with one name, the later one counts.
 ///
 /// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`,
 /// and its stdin is empty.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` all three
 /// lead nowhere.
-pub fn run(
+///
+/// As in Lute, the program goes on if nobody waits for this any more. The end of tokio's runtime ends it.
+pub async fn run(
     program: &[u8],
     arguments: Vec<&[u8]>,
     directory: Option<&[u8]>,
-    extra_variables: Vec<&[u8]>,
+    variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
-    refuse_too_long(&[
-        &[program],
-        &*arguments,
-        directory.as_slice(),
-        &extra_variables,
-    ])?;
+    refuse_too_long(&[&[program], &*arguments, directory.as_slice(), &variables])?;
     let mut command = Command::new(os_text::from_bytes(program)?);
     for argument in arguments {
         command.arg(os_text::from_bytes(argument)?);
     }
-    finish(command, directory, &extra_variables, stdio)
+    finish(command, directory, &variables, stdio).await
 }
 
-/// As [`run`], but has a shell run the command: `shell`, or else the one that the environment names.
-pub fn run_in_shell(
+/// As [`run`], but has a shell run the command: `shell`, or else the one that every such system has.
+pub async fn run_in_shell(
     command: &[u8],
     shell: Option<&[u8]>,
     directory: Option<&[u8]>,
-    extra_variables: Vec<&[u8]>,
+    variables: Vec<&[u8]>,
     stdio: &str,
 ) -> Result<Finished, Error> {
     refuse_too_long(&[
         shell.as_slice(),
         &[command],
         directory.as_slice(),
-        &extra_variables,
+        &variables,
     ])?;
     let shell = shell.map(os_text::from_bytes).transpose()?;
     let command = with_shell(os_text::from_bytes(command)?, shell);
-    finish(command, directory, &extra_variables, stdio)
+    finish(command, directory, &variables, stdio).await
 }
 
 /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
@@ -101,8 +101,6 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
 
 #[cfg(not(windows))]
 fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    let of_user = environment::value(OsStr::new("SHELL"));
-    let shell = shell.or(of_user.as_deref());
     let mut shell_command = Command::new(shell.unwrap_or(OsStr::new("/bin/sh")));
     shell_command.arg("-c").arg(command);
     shell_command
@@ -112,8 +110,6 @@ fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
 fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
     use std::{os::windows::process::CommandExt, path::Path};
 
-    let of_system = environment::value(OsStr::new("COMSPEC"));
-    let shell = shell.or(of_system.as_deref());
     let shell = shell.unwrap_or(OsStr::new("cmd.exe"));
     let mut shell_command = Command::new(shell);
     let name = Path::new(shell).file_stem().unwrap_or_default();
@@ -128,26 +124,44 @@ fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
     shell_command
 }
 
-fn finish(
+async fn finish(
     mut command: Command,
     directory: Option<&[u8]>,
-    extra_variables: &[&[u8]],
+    variables: &[&[u8]],
     stdio: &str,
 ) -> Result<Finished, Error> {
     if let Some(directory) = directory {
         command.current_dir(os_text::from_bytes(directory)?);
     }
-    environment::give_to(&mut command, extra_variables)?;
-    match stdio {
-        "default" => run_outside_tokio(|| finish_with_output(command)).map_err(Error::Spawning)?,
-        "inherit" => finish_without_output(command, Stdio::inherit),
-        "none" => finish_without_output(command, Stdio::null),
-        _ => Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
-    }
+    set_variables(&mut command, variables)?;
+    let mut command = tokio::process::Command::from(command);
+    command.kill_on_drop(true);
+    let work = match stdio {
+        "default" => tokio::spawn(finish_with_output(command)),
+        "inherit" => tokio::spawn(finish_without_output(command, Stdio::inherit)),
+        "none" => tokio::spawn(finish_without_output(command, Stdio::null)),
+        _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
+    };
+    // Nobody cancels it but the runtime at its end, and then nobody waits here either.
+    work.await
+        .unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
-fn finish_without_output(
-    mut command: Command,
+fn set_variables(command: &mut Command, variables: &[&[u8]]) -> Result<(), Error> {
+    let (variables, rest) = variables.as_chunks();
+    if let [name] = rest {
+        return Err(Error::VariableWithoutValue(shown(name)));
+    }
+    command.env_clear();
+    for [name, value] in variables {
+        let name = checked_name(name)?;
+        command.env(name, checked_value(name, value)?);
+    }
+    Ok(())
+}
+
+async fn finish_without_output(
+    mut command: tokio::process::Command,
     kind_of_stdio: fn() -> Stdio,
 ) -> Result<Finished, Error> {
     command
@@ -155,24 +169,19 @@ fn finish_without_output(
         .stdout(kind_of_stdio())
         .stderr(kind_of_stdio());
     let mut program = command.spawn().map_err(Error::Spawning)?;
-    let status = program.wait().map_err(Error::Waiting)?;
+    let status = program.wait().await.map_err(Error::Waiting)?;
     Ok((status.code(), signal(status), Vec::new(), Vec::new()))
 }
 
 /// The program finds nothing in its stdin.
-fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
-    command.stdin(Stdio::null());
-    let outputs = Outputs::of(&mut command).map_err(Error::Spawning)?;
-    let mut program = command.spawn().map_err(Error::Spawning)?;
-    // It would keep the pipes open.
-    drop(command);
-    let output = outputs.read(MAX_TEXT_SIZE, &mut program);
-    if output.is_err() {
-        // If it has ended already, that is just as good.
-        let _ = program.kill();
-    }
-    let status = program.wait().map_err(Error::Waiting)?;
-    let [stdout, stderr] = output.map_err(Error::ProgramOutput)?.map(with_unix_lines);
+async fn finish_with_output(mut command: tokio::process::Command) -> Result<Finished, Error> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let program = command.spawn().map_err(Error::Spawning)?;
+    let (status, output) = output_of(program, MAX_TEXT_SIZE).await?;
+    let [stdout, stderr] = output.map(with_unix_lines);
     Ok((status.code(), signal(status), stdout, stderr))
 }
 

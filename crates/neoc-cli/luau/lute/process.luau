@@ -42,11 +42,11 @@ local function to_optional_text(value: unknown, caller: string): string?
 	return if value == nil then nil else to_text(value, caller)
 end
 
-type NormalizedOptions = { cwd: string?, stdio: string, extra_variables: { string } }
+type NormalizedOptions = { cwd: string?, stdio: string, variables: { string } }
 
--- As Rust takes it: each name, and behind it the value.
+-- All variables of the new program, as they are now: each name, and behind it the value. Of two with one name, the later one counts.
 local function read_environment(env: unknown, caller: string): { string }
-	local names_and_values = {}
+	local names_and_values = environment.all()
 	if type(env) == "table" then
 		for name, value in env :: { [unknown]: unknown } do
 			table.insert(names_and_values, to_text(name, caller))
@@ -66,7 +66,7 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 	local given = (options or {}) :: { [string]: unknown }
 	local cwd = to_optional_text(given.cwd, caller)
 	local stdio = to_optional_text(given.stdio, caller)
-	return { cwd = cwd, stdio = stdio or "default", extra_variables = read_environment(given.env, caller) }
+	return { cwd = cwd, stdio = stdio or "default", variables = read_environment(given.env, caller) }
 end
 
 local function to_process_result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
@@ -80,7 +80,7 @@ local function to_process_result(status: number?, signal: number?, stdout: strin
 	}
 end
 
--- What a script changes here holds for that script and the programs that it starts. A loop goes over the variables as they are
+-- What a script changes here holds for all scripts of this program and the programs that they start. A loop goes over the variables as they are
 -- when it begins.
 local env = setmetatable({}, {
 	__index = function(_, name: string): string?
@@ -126,7 +126,7 @@ return table.freeze({
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return to_process_result(process.run(name, arguments, settings.cwd, settings.extra_variables, settings.stdio))
+		return to_process_result(process.run(name, arguments, settings.cwd, settings.variables, settings.stdio))
 	end,
 	system = function(command: string, options: ProcessSystemOptions?): ProcessResult
 		if type(command) ~= "string" then
@@ -136,7 +136,10 @@ return table.freeze({
 		end
 		local settings = read_options(options, "system")
 		local shell = if options then to_optional_text(options.system, "system") else nil
+		if shell == nil then
+			shell = environment.shell()
+		end
 		program.flush_output()
-		return to_process_result(process.run_in_shell(command, shell, settings.cwd, settings.extra_variables, settings.stdio))
+		return to_process_result(process.run_in_shell(command, shell, settings.cwd, settings.variables, settings.stdio))
 	end,
 })

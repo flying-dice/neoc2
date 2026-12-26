@@ -39,8 +39,8 @@ pub(crate) struct Limiter {
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
-    /// The state of the script whose memory is limited. Null if no script runs, or without such a limit.
-    memory_limited_script: Cell<*mut lua_State>,
+    /// The coroutine that runs, or the script between two turns. Null if no script runs, or without a limit of the memory.
+    memory_limited_coroutine: Cell<*mut lua_State>,
     deadline: Cell<Option<Instant>>,
     /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
     /// Luau asks for some during a collection too, and can do without.
@@ -62,7 +62,7 @@ impl Limiter {
             used: Cell::new(0),
             collect_above: Cell::new(usize::MAX),
             main: Cell::new(ptr::null_mut()),
-            memory_limited_script: Cell::new(ptr::null_mut()),
+            memory_limited_coroutine: Cell::new(ptr::null_mut()),
             pending_refusal: Cell::new(false),
             deadline: Cell::new(None),
             stopped: RefCell::default(),
@@ -150,7 +150,7 @@ impl Limiter {
             // SAFETY: nothing runs yet.
             unsafe { self.collect(script) };
         }
-        self.memory_limited_script.set(script);
+        self.memory_limited_coroutine.set(script);
         if self.used.get() > limit {
             // SAFETY: `script` is that state.
             unsafe { self.stop_for_memory(limit) };
@@ -175,11 +175,27 @@ impl Limiter {
     /// # Safety
     /// A main state must be [attached](Self::attach).
     pub unsafe fn end_script(&self) {
-        self.memory_limited_script.set(ptr::null_mut());
+        self.memory_limited_coroutine.set(ptr::null_mut());
         if self.is_too_late() {
             // SAFETY: as above.
             unsafe { self.record_time_stop(self.main.get()) };
         }
+    }
+
+    /// Names the line of this coroutine from here on if it needs too much memory. Returns what [`Self::restore_memory_attribution`] takes.
+    ///
+    /// # Safety
+    /// The coroutine must be alive until then.
+    pub unsafe fn attribute_memory_to(&self, coroutine: *mut lua_State) -> *mut lua_State {
+        let before = self.memory_limited_coroutine.get();
+        if !before.is_null() {
+            self.memory_limited_coroutine.set(coroutine);
+        }
+        before
+    }
+
+    pub fn restore_memory_attribution(&self, before: *mut lua_State) {
+        self.memory_limited_coroutine.set(before);
     }
 
     #[cfg(test)]
@@ -207,9 +223,9 @@ impl Limiter {
     /// catch. The one from [`interrupt`] comes again until the script has ended.
     ///
     /// # Safety
-    /// `memory_limited_script` must be alive.
+    /// `memory_limited_coroutine` must be alive.
     unsafe fn stop_for_memory(&self, limit: usize) {
-        let script = self.memory_limited_script.get();
+        let coroutine = self.memory_limited_coroutine.get();
         let limit = size_text(limit);
         let reason = format!("the script needs more memory than its limit of {limit}");
         if !self.was_stopped() {
@@ -217,8 +233,8 @@ impl Limiter {
         }
         // SAFETY: as above.
         unsafe {
-            self.record_stop(script, reason);
-            start_interrupting(script);
+            self.record_stop(coroutine, reason);
+            start_interrupting(coroutine);
         }
     }
 
@@ -233,7 +249,12 @@ impl Limiter {
         unsafe { self.record_stop(l, reason) };
     }
 
-    fn is_too_late(&self) -> bool {
+    /// When the time of the script is up, if that is limited.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline.get()
+    }
+
+    pub fn is_too_late(&self) -> bool {
         self.deadline
             .get()
             .is_some_and(|deadline| deadline <= Instant::now())
@@ -342,7 +363,7 @@ unsafe extern "C-unwind" fn allocate(
         if new_size > old_size && used > limiter.collect_above.get() {
             if let Some(limit) = limiter.limits.get().memory
                 && used > limit
-                && !limiter.memory_limited_script.get().is_null()
+                && !limiter.memory_limited_coroutine.get().is_null()
             {
                 limiter.stop_for_memory(limit);
                 return ptr::null_mut();

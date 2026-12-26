@@ -68,10 +68,10 @@ And this prints its bindings, for a file `bindings.rs` of the package:
 The package passes them to `luau-vm`, and then `require("@rust/shop")` works in its scripts. This gives every script of the VM
 every function, so it is for scripts that you trust:
 
-    vm.add_require(files, &[bindings::MODULE], luau_vm::Permissions::everything())?;
+    vm.add_require(files, &[bindings::MODULE], luau_vm::Everything)?;
 
-For scripts that are not to get every function, the package says instead [what each one
-needs](../decisions/2026-12-25-refuse-what-a-script-was-not-allowed.md).
+For scripts that are not to get every module, the package passes a value of its own instead of `Everything`. Its type implements the
+trait `luau_vm::Permissions`, which says which modules they get. [Why it is by module](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
 
 All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
@@ -93,6 +93,7 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
   its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+  An `async fn` is offered with what it gives in the end: the script waits for that, and its other tasks go on meanwhile.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
@@ -106,6 +107,7 @@ A line of the report says one of these:
     still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
+  - "it is async, and its caller chooses types": a function around it that has chosen them can be offered.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.

@@ -11711,7 +11711,7 @@ return (nil :: any) :: {
         --- The `Option` type. See [the module level documentation](self) for more.
         Option: {
             --- Some value of type `T`.
-            Some: (number) -> number?,
+            Some: ((number) -> number?) & ((string) -> string?),
             --- Returns the contained [`Some`] value or a provided default.
             ---
             --- Arguments passed to `unwrap_or` are eagerly evaluated; if you are passing
@@ -12487,7 +12487,7 @@ return (nil :: any) :: {
             --- // evaluated eagerly.
             --- assert_eq!(a, 2);
             --- ```
-            then_some: (self: boolean, t: number) -> number?,
+            then_some: ((self: boolean, t: number) -> number?) & ((self: boolean, t: string) -> string?),
         },
         f64: {
             --- Computes the absolute value of `self`.
@@ -22466,6 +22466,78 @@ return (nil :: any) :: {
             --- assert!(bananas.starts_with(&['a', 'b', 'c', 'd']));
             --- ```
             starts_with: (self: string, pat: string) -> boolean,
+            --- Returns a string slice with the prefix and suffix removed.
+            ---
+            --- If the string starts with the pattern `prefix` and ends with
+            --- the pattern `suffix`, and the prefix and suffix don't overlap, returns
+            --- the substring after the prefix and before the suffix, wrapped in `Some`.
+            --- Unlike [`trim_start_matches`] and [`trim_end_matches`], this method removes both the prefix
+            --- and suffix exactly once.
+            ---
+            --- If the string does not start with `prefix`, does not end with `suffix`,
+            --- or the prefix and suffix overlap in the string, returns `None`.
+            ---
+            --- Each [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            --- [`trim_start_matches`]: Self::trim_start_matches
+            --- [`trim_end_matches`]: Self::trim_end_matches
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("bar:hello:foo".strip_circumfix("bar:", ":foo"), Some("hello"));
+            --- assert_eq!("bar:foo".strip_circumfix("foo", "foo"), None);
+            --- assert_eq!("foo:bar;".strip_circumfix("foo:", ';'), Some("bar"));
+            --- assert_eq!("foo:bar:baz".strip_circumfix("foo:bar:", ":bar:baz"), None);
+            --- ```
+            strip_circumfix: (self: string, prefix: string, suffix: string) -> string?,
+            --- Returns a string slice with the prefix removed.
+            ---
+            --- If the string starts with the pattern `prefix`, returns the substring after the prefix,
+            --- wrapped in `Some`. Unlike [`trim_start_matches`], this method removes the prefix exactly once.
+            ---
+            --- If the string does not start with `prefix`, returns `None`.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            --- [`trim_start_matches`]: Self::trim_start_matches
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("foo:bar".strip_prefix("foo:"), Some("bar"));
+            --- assert_eq!("foo:bar".strip_prefix("bar"), None);
+            --- assert_eq!("foofoo".strip_prefix("foo"), Some("foo"));
+            --- ```
+            strip_prefix: (self: string, prefix: string) -> string?,
+            --- Returns a string slice with the suffix removed.
+            ---
+            --- If the string ends with the pattern `suffix`, returns the substring before the suffix,
+            --- wrapped in `Some`.  Unlike [`trim_end_matches`], this method removes the suffix exactly once.
+            ---
+            --- If the string does not end with `suffix`, returns `None`.
+            ---
+            --- The [pattern] can be a `&str`, [`char`], a slice of [`char`]s, or a
+            --- function or closure that determines if a character matches.
+            ---
+            --- [`char`]: prim@char
+            --- [pattern]: self::pattern
+            --- [`trim_end_matches`]: Self::trim_end_matches
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("bar:foo".strip_suffix(":foo"), Some("bar"));
+            --- assert_eq!("bar:foo".strip_suffix("bar"), None);
+            --- assert_eq!("foofoo".strip_suffix("foo"), Some("foo"));
+            --- ```
+            strip_suffix: (self: string, suffix: string) -> string?,
             --- Returns a copy of this string where each character is mapped to its
             --- ASCII lower case equivalent.
             ---

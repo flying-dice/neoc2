@@ -36,7 +36,7 @@ Feature: Use Rust's standard library
       local std = require("@rust/std")
       print(std.fs.read_to_string("pears.txt"))
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @rust/std/fs main.luau`
     Then it prints a line containing "3 pears"
 
   Scenario: A failure in Rust is an error that says why
@@ -47,7 +47,7 @@ Feature: Use Rust's standard library
       print("it says", problem.code)
       std.fs.read_to_string("missing.txt")
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @rust/std/fs main.luau`
     Then it prints a line containing "not_found"
     And it exits with status 1
     And stderr contains "main.luau:4: "
@@ -132,7 +132,7 @@ Feature: Use Rust's standard library
         if type(message) == "string" then print(message) end
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/os main.luau`
     Then it prints a line containing " is not available: scripts only get it on "
 
   Scenario: A script that ends itself loses nothing that it has printed
@@ -141,7 +141,7 @@ Feature: Use Rust's standard library
       print("before")
       require("@rust/std").process.exit(3)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/process main.luau`
     Then it exits with status 3
     And stdout is "before"
 
@@ -150,7 +150,7 @@ Feature: Use Rust's standard library
       """
       require("@rust/std").<module>.<name>()
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std main.luau`
     Then it exits with status 1
     And stderr contains "<name> is not available: <reason>"
 
@@ -169,7 +169,7 @@ Feature: Use Rust's standard library
       local pause = std.time.Duration.from_millis(1500)
       print(pause:as_secs(), pause:subsec_millis())
       """
-    When I run `neoc --allow=all main.luau`
+    When I run `neoc --allow @rust/std/time main.luau`
     Then stdout is:
       """
       1	500

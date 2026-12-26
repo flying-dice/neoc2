@@ -11,10 +11,14 @@ path = "src/main.rs"
 [dependencies]
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
+neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", default-features = false, features = ["process"] }
+rustix = { version = "1", default-features = false, features = ["event", "fs", "process", "pty", "std", "termios"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 cucumber = "0.23"

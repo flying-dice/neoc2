@@ -55,6 +55,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"all", || ::std::result::Result::map_err(::lute::environment::all(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"get", |a0: &[u8]| ::std::result::Result::map_err(::lute::environment::get(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"set", |a0: &[u8], a1: Option<&[u8]>| ::std::result::Result::map_err(::lute::environment::set(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"shell", || ::std::result::Result::map_err(::lute::environment::shell(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -91,7 +92,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"io",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"read", || ::std::result::Result::map_err(::lute::io::read(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"read", async || ::std::result::Result::map_err(::lute::io::read().await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"write", |a0: Vec<&[u8]>| ::std::result::Result::map_err(::lute::io::write(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
@@ -106,8 +107,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"run", |a0: &[u8], a1: Vec<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"run_in_shell", |a0: &[u8], a1: Option<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run_in_shell(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"run", async |a0: &[u8], a1: Vec<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run(a0, a1, a2, a3, a4).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"run_in_shell", async |a0: &[u8], a1: Option<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run_in_shell(a0, a1, a2, a3, a4).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

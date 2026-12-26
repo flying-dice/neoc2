@@ -9,7 +9,7 @@ Feature: Offer ordinary Rust functions
 
   A text of a script is bytes. A function that takes `&str` only gets UTF-8, and one that takes `&[u8]` gets any bytes. Any function can give a `String`, or a `Vec<u8>` for bytes that may be no UTF-8, and a `&str` or `&[u8]` from its arguments.
 
-  A `Vec` of texts is a table: `Vec<&str>` and `Vec<&[u8]>` as arguments, `Vec<String>` and `Vec<Vec<u8>>` as results. Where a function takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too, and `None` as a result is `nil`. An `Option` holds a single value, and not `()`. A tuple of two to eight single values is several results, as Luau's own functions give them. No argument is a tuple.
+  A `Vec` of texts is a table: `Vec<&str>` and `Vec<&[u8]>` as arguments, `Vec<String>` and `Vec<Vec<u8>>` as results. Where a function takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too, and `None` as a result is `nil`. A tuple of two to eight single values is several results, as Luau's own functions give them. No argument is a tuple.
 
   Whole numbers follow two more, "Give 64-bit integers types of their own" and "Calculate with 64-bit integers exactly or not at all". A function that takes or gives one of 128 bits does not compile.
 

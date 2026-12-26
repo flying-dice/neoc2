@@ -967,7 +967,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Option",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Some", |a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }),
+                        ::luau_vm::Offer::new(c"Some", ::luau_vm::Either(|a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }, |a0: &str| { let value = ::std::option::Option::Some(a0); ::std::option::Option::map(value, |value| ::std::borrow::ToOwned::to_owned(value)) })),
                         ::luau_vm::Offer::new(c"unwrap_or", ::luau_vm::Either(|a0: Option<f64>, a1: f64| -> f64 { ::std::option::Option::unwrap_or(a0, a1) }, |a0: Option<&str>, a1: &str| ::std::borrow::ToOwned::to_owned(::std::option::Option::unwrap_or(a0, a1)))),
                     ],
                     methods_of: ::std::option::Option::None,
@@ -1321,7 +1321,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"bool",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"then_some", |a0: bool, a1: f64| -> ::std::option::Option<f64> { ::std::primitive::bool::then_some(a0, a1) }),
+                        ::luau_vm::Offer::new(c"then_some", ::luau_vm::Either(|a0: bool, a1: f64| -> ::std::option::Option<f64> { ::std::primitive::bool::then_some(a0, a1) }, |a0: bool, a1: &str| { let value = ::std::primitive::bool::then_some(a0, a1); ::std::option::Option::map(value, |value| ::std::borrow::ToOwned::to_owned(value)) })),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -2101,6 +2101,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"rfind", |a0: &str, a1: &str| -> ::std::option::Option<usize> { ::std::primitive::str::rfind(a0, a1) }),
                         ::luau_vm::Offer::new(c"split_at", ::std::primitive::str::split_at),
                         ::luau_vm::Offer::new(c"starts_with", |a0: &str, a1: &str| -> bool { ::std::primitive::str::starts_with(a0, a1) }),
+                        ::luau_vm::Offer::new(c"strip_circumfix", |a0: &str, a1: &str, a2: &str| { let value = ::std::primitive::str::strip_circumfix(a0, a1, a2); ::std::option::Option::map(value, |value| ::std::borrow::ToOwned::to_owned(value)) }),
+                        ::luau_vm::Offer::new(c"strip_prefix", |a0: &str, a1: &str| { let value = ::std::primitive::str::strip_prefix(a0, a1); ::std::option::Option::map(value, |value| ::std::borrow::ToOwned::to_owned(value)) }),
+                        ::luau_vm::Offer::new(c"strip_suffix", |a0: &str, a1: &str| { let value = ::std::primitive::str::strip_suffix(a0, a1); ::std::option::Option::map(value, |value| ::std::borrow::ToOwned::to_owned(value)) }),
                         ::luau_vm::Offer::new(c"to_ascii_lowercase", ::std::primitive::str::to_ascii_lowercase),
                         ::luau_vm::Offer::new(c"to_ascii_uppercase", ::std::primitive::str::to_ascii_uppercase),
                         ::luau_vm::Offer::new(c"to_lowercase", ::std::primitive::str::to_lowercase),
@@ -2161,18 +2164,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "none of these holds: `f64: Pattern`, `for<'a> <&str as Pattern>::Searcher<'a>: DoubleEndedSearcher<'a>`", names: "trim_matches" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: SliceIndex<str>`, `&str: SliceIndex<str>`", names: "get get_mut" },
                         ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `F`", names: "parse" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:903:64: 903:115}` as it is", names: "strip_prefix" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:904:64: 904:115}` as it is", names: "strip_suffix" },
-                        #[cfg(all(target_os = "windows", target_arch = "aarch64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:905:64: 905:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:906:64: 906:115}` as it is", names: "strip_prefix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:907:64: 907:115}` as it is", names: "strip_suffix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "aarch64"), all(target_os = "macos", target_arch = "aarch64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:908:64: 908:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:909:64: 909:115}` as it is", names: "strip_prefix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:910:64: 910:115}` as it is", names: "strip_suffix" },
-                        #[cfg(all(target_os = "windows", target_arch = "x86_64"))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:911:64: 911:125}` as it is", names: "strip_circumfix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:912:64: 912:115}` as it is", names: "strip_prefix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:913:64: 913:115}` as it is", names: "strip_suffix" },
-                        #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "x86_64")))] ::luau_vm::Refused { reason: "rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:914:64: 914:125}` as it is", names: "strip_circumfix" },
                     ],
                 },
                 ::luau_vm::Module {

@@ -53,12 +53,12 @@ pub const LUA_GCRESTART: c_int = 1;
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCCOUNT: c_int = 3;
 pub const LUA_GCSTEP: c_int = 6;
+pub const LUA_REGISTRYINDEX: c_int = -10000;
 pub const LUA_GLOBALSINDEX: c_int = -10002;
 /// `lua_upvalueindex(1)`.
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
-pub const LUA_REGISTRYINDEX: c_int = -10000;
 /// There is no value at this index.
 pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
@@ -67,14 +67,31 @@ pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
+pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
+pub const LUA_BREAK: c_int = 6;
+pub const LUA_MULTRET: c_int = -1;
+pub const LUA_CORUN: c_int = 0;
+pub const LUA_COSUS: c_int = 1;
 pub const LUA_CONOR: c_int = 2;
+pub const LUA_COFIN: c_int = 3;
+pub const LUA_COERR: c_int = 4;
 
 mod require;
 pub use require::*;
 
 unsafe extern "C-unwind" {
+    /// From `finalizers.cpp`: moves the finalizers of the coroutine `from`, which has ended, to the new coroutine `to`. Resume `to` with as many
+    /// arguments as this returns, and it runs them. That is 0 if the results of `from` are too many. Then `to` raises an error when it is
+    /// resumed. Nothing is left on `from`.
+    ///
+    /// # Safety
+    /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
+    pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
+
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
+    pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
+    pub fn lua_clonetable(l: *mut lua_State, index: c_int);
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_costatus(l: *mut lua_State, coroutine: *mut lua_State) -> c_int;
@@ -83,6 +100,7 @@ unsafe extern "C-unwind" {
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
     pub fn lua_getallocf(l: *mut lua_State, data: *mut *mut c_void) -> Option<lua_Alloc>;
+    pub fn lua_getfield(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn lua_getinfo(
         l: *mut lua_State,
         level: c_int,
@@ -92,6 +110,10 @@ unsafe extern "C-unwind" {
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
+    pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;
+    pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
+    pub fn lua_insert(l: *mut lua_State, index: c_int);
+    pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
@@ -112,8 +134,10 @@ unsafe extern "C-unwind" {
     pub fn lua_pushnil(l: *mut lua_State);
     pub fn lua_pushnumber(l: *mut lua_State, number: f64);
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
+    pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
+    pub fn lua_rawget(l: *mut lua_State, table_index: c_int) -> c_int;
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawgetptagged(
@@ -122,9 +146,13 @@ unsafe extern "C-unwind" {
         key: *mut c_void,
         tag: c_int,
     ) -> c_int;
+    pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
+    pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_remove(l: *mut lua_State, index: c_int);
+    pub fn lua_replace(l: *mut lua_State, index: c_int);
+    pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
@@ -133,18 +161,23 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
+    pub fn lua_xpush(from: *mut lua_State, to: *mut lua_State, index: c_int);
+    pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
 
     pub fn luaL_checkany(l: *mut lua_State, index: c_int);
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);
+    pub fn luaL_callmeta(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
     pub fn luaL_openlibs(l: *mut lua_State);
     pub fn luaL_sandbox(l: *mut lua_State);
@@ -175,6 +208,11 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
+    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
+    ///
+    /// # Safety
+    /// `l` must be alive, and the index one that it allows.
+    pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;

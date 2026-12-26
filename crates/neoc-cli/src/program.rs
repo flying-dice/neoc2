@@ -23,6 +23,12 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
+/// The same for `@lute/io`, which needs another permission.
+pub const OUTPUT: Module = Module {
+    functions: || vec![Offer::new(c"flush", flush_output)],
+    ..nothing_in(c"@neoc/output")
+};
+
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one

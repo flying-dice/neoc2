@@ -52,7 +52,7 @@ fn an_error_that_cannot_be_shown_is_still_an_error() {
     let source = b"error(setmetatable({}, { __tostring = function() error({}) end }))";
     assert_eq!(
         vm.run(c"=test", source).unwrap_err(),
-        "error in error handling"
+        "an error that cannot be shown"
     );
     assert!(vm.run(c"=test", b"coroutine.yield()").is_err());
     vm.run(c"=test", b"").unwrap();
@@ -304,7 +304,7 @@ fn an_error_has_a_code_a_message_and_a_place() {
 }
 
 /// Panics when dropped, with another of its kind.
-struct PanicsWhenDropped;
+pub(crate) struct PanicsWhenDropped;
 
 impl Drop for PanicsWhenDropped {
     fn drop(&mut self) {

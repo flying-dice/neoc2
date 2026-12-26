@@ -1,7 +1,7 @@
 - method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
-- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>`
+- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
-- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
+- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>` or `(bool, &str) -> Option<&str>`
 - method `std::primitive::f64::sin_cos`: offered as `(f64) -> (f64, f64)`
 - method `std::primitive::i16::checked_abs`: offered as `(i16) -> Option<i16>`
 - method `std::primitive::i16::checked_add`: offered as `(i16, i16) -> Option<i16>`
@@ -176,6 +176,9 @@
 - method `std::primitive::str::find`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::rfind`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::split_at`: offered as `(&str, usize) -> (&str, &str)`
+- method `std::primitive::str::strip_circumfix`: offered as `(&str, &str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_prefix`: offered as `(&str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_suffix`: offered as `(&str, &str) -> Option<&str>`
 - method `std::primitive::u16::borrowing_sub`: offered as `(u16, u16, bool) -> (u16, bool)`
 - method `std::primitive::u16::carrying_add`: offered as `(u16, u16, bool) -> (u16, bool)`
 - method `std::primitive::u16::carrying_mul`: offered as `(u16, u16, u16) -> (u16, u16)`

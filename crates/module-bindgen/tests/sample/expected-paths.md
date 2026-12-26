@@ -99,7 +99,7 @@
 - method `paths::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `paths::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `paths::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `paths::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
+- method `paths::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>` or `(bool, &str) -> Option<&str>`
 - method `paths::primitive::bool::toggle`: not available: it takes `&mut bool`
 - module `paths::private_loop`: a table
 - function `paths::reachable`: offered as `() -> ()`

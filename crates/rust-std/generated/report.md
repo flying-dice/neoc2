@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2258 | 29361 |
+| all | 2261 | 29349 |
 | associated constant | 0 | 350 |
 | associated function | 117 | 2531 |
 | associated type | 0 | 74 |
@@ -15,7 +15,7 @@
 | foreign type | 0 | 1 |
 | function | 79 | 16656 |
 | macro | 0 | 80 |
-| method | 1360 | 7605 |
+| method | 1363 | 7593 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -21789,7 +21789,7 @@
 - variant `std::ops::OneSidedRangeBound::EndInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - variant `std::ops::OneSidedRangeBound::StartInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - struct `std::ops::Range`: a table
-- method `std::ops::Range::contains`: not available: `str: Sized` does not hold
+- method `std::ops::Range::contains`: not available: it takes `&std::ops::Range<Idx>`
 - field `std::ops::Range::end`: not available: scripts only get functions
 - method `std::ops::Range::is_empty`: not available: it takes `&std::ops::Range<Idx>`
 - field `std::ops::Range::start`: not available: scripts only get functions
@@ -21799,21 +21799,21 @@
 - method `std::ops::RangeBounds::is_empty`: not available: it is not in stable Rust (`range_bounds_is_empty`)
 - method `std::ops::RangeBounds::start_bound`: not available: it belongs to a trait
 - struct `std::ops::RangeFrom`: a table
-- method `std::ops::RangeFrom::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeFrom::contains`: not available: it takes `&std::ops::RangeFrom<Idx>`
 - field `std::ops::RangeFrom::start`: not available: scripts only get functions
 - struct `std::ops::RangeFull`: a table
 - struct `std::ops::RangeInclusive`: a table
-- method `std::ops::RangeInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeInclusive::contains`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::end`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::into_inner`: not available: it takes `std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::is_empty`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - associated function `std::ops::RangeInclusive::new`: not available: it gives `std::ops::RangeInclusive<f64>`
 - method `std::ops::RangeInclusive::start`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - struct `std::ops::RangeTo`: a table
-- method `std::ops::RangeTo::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeTo::contains`: not available: it takes `&RangeTo<Idx>`
 - field `std::ops::RangeTo::end`: not available: scripts only get functions
 - struct `std::ops::RangeToInclusive`: a table
-- method `std::ops::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeToInclusive::contains`: not available: it takes `&std::ops::RangeToInclusive<Idx>`
 - field `std::ops::RangeToInclusive::end`: not available: scripts only get functions
 - trait `std::ops::Receiver`: not available: it is not in stable Rust (`arbitrary_self_types`)
 - associated type `std::ops::Receiver::Target`: not available: it is not in stable Rust (`arbitrary_self_types`)
@@ -21852,7 +21852,7 @@
 - struct `std::option::IterMut`: a table
 - enum `std::option::Option`: a table
 - variant `std::option::Option::None`: not available: scripts only get functions
-- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>`
+- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - field `std::option::Option::Some::0`: not available: scripts only get functions
 - method `std::option::Option::and`: not available: it takes `Option<T>`
 - method `std::option::Option::and_then`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
@@ -22630,7 +22630,7 @@
 - method `std::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `std::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>`
+- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>` or `(bool, &str) -> Option<&str>`
 - method `std::primitive::bool::toggle`: not available: it takes `&mut bool`
 - primitive type `std::primitive::char`: a table
 - associated constant `std::primitive::char::MAX`: not available: scripts only get functions
@@ -23898,18 +23898,9 @@
 - method `std::primitive::str::split_whitespace`: not available: it gives `SplitWhitespace<'_>`
 - method `std::primitive::str::splitn`: not available: it gives `std::str::SplitN<'_, &str>`
 - method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:905:64: 905:125}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:908:64: 908:125}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:911:64: 911:125}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_circumfix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:914:64: 914:125}` as it is (only on linux with x86_64 and macos with x86_64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:903:64: 903:115}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:906:64: 906:115}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:909:64: 909:115}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_prefix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:912:64: 912:115}` as it is (only on linux with x86_64 and macos with x86_64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:904:64: 904:115}` as it is (only on windows with aarch64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:907:64: 907:115}` as it is (only on linux with aarch64 and macos with aarch64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:910:64: 910:115}` as it is (only on windows with x86_64)
-- method `std::primitive::str::strip_suffix`: not available: rustc refuses it: scripts cannot call `{closure@<the bindgen's source>:913:64: 913:115}` as it is (only on linux with x86_64 and macos with x86_64)
+- method `std::primitive::str::strip_circumfix`: offered as `(&str, &str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_prefix`: offered as `(&str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_suffix`: offered as `(&str, &str) -> Option<&str>`
 - method `std::primitive::str::substr_range`: not available: it gives `Option<std::range::Range<usize>>`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
@@ -25076,19 +25067,19 @@
 - function `std::random::random`: not available: it is not in stable Rust (`random`)
 - module `std::range`: a table
 - struct `std::range::Range`: a table
-- method `std::range::Range::contains`: not available: `str: Sized` does not hold
+- method `std::range::Range::contains`: not available: it takes `&std::range::Range<Idx>`
 - field `std::range::Range::end`: not available: scripts only get functions
 - method `std::range::Range::is_empty`: not available: it takes `&std::range::Range<Idx>`
 - method `std::range::Range::iter`: not available: it takes `&std::range::Range<Idx>`
 - field `std::range::Range::start`: not available: scripts only get functions
 - struct `std::range::RangeFrom`: a table
-- method `std::range::RangeFrom::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeFrom::contains`: not available: it takes `&std::range::RangeFrom<Idx>`
 - method `std::range::RangeFrom::iter`: not available: it takes `&std::range::RangeFrom<Idx>`
 - field `std::range::RangeFrom::start`: not available: scripts only get functions
 - struct `std::range::RangeFromIter`: a table
 - method `std::range::RangeFromIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeInclusive`: a table
-- method `std::range::RangeInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeInclusive::contains`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - method `std::range::RangeInclusive::is_empty`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - method `std::range::RangeInclusive::iter`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - field `std::range::RangeInclusive::last`: not available: scripts only get functions
@@ -25098,7 +25089,7 @@
 - struct `std::range::RangeIter`: a table
 - method `std::range::RangeIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeToInclusive`: a table
-- method `std::range::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeToInclusive::contains`: not available: it takes `&std::range::RangeToInclusive<Idx>`
 - field `std::range::RangeToInclusive::last`: not available: scripts only get functions
 - module `std::range::legacy`: a table
 - module `std::rc`: a table

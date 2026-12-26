@@ -48,7 +48,7 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
 /// How many units a duration has, if a second has `units_per_second`, without a part of a unit. No number for what is no
 /// duration.
 pub fn count(seconds: f64, nanoseconds: f64, units_per_second: u32) -> f64 {
-    let in_units = |number| Some(whole(number)?.checked_mul(units_per_second.into())?);
+    let in_units = |number| whole(number)?.checked_mul(units_per_second.into());
     let units = in_units(seconds).zip(in_units(nanoseconds));
     let units = units.and_then(|(units, more)| units.checked_add(more / NANOSECONDS_PER_SECOND));
     units.map_or(f64::NAN, |units| units as f64)
