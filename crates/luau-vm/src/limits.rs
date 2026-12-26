@@ -498,8 +498,8 @@ impl StopSwitch {
         self.lock().was_used
     }
 
-    /// Whether a script ended with this error because a switch has stopped it. One that ended by itself can be stopped too, but later.
-    pub fn is_reason(error: &Error) -> bool {
+    /// Whether a script ended with this error because a switch has stopped it. [`was_used`](Self::was_used) does not tell: a script can fail by itself just before the switch is used.
+    pub fn has_caused(error: &Error) -> bool {
         error.ends_with(STOPPED_BY_SWITCH)
     }
 

@@ -418,7 +418,7 @@ impl Vm {
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
             match result {
-                Err(error) if !StopSwitch::is_reason(&error) => {
+                Err(error) if !StopSwitch::has_caused(&error) => {
                     abort_on_panic(|| ((*self.tasks).report)(&error));
                     Err(error)
                 }
