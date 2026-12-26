@@ -104,8 +104,11 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"time",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"count", ::lute::time::count),
                 ::luau_vm::Offer::new(c"divide", ::lute::time::divide),
+                ::luau_vm::Offer::new(c"from_microseconds", ::lute::time::from_microseconds),
+                ::luau_vm::Offer::new(c"from_milliseconds", ::lute::time::from_milliseconds),
+                ::luau_vm::Offer::new(c"from_nanoseconds", ::lute::time::from_nanoseconds),
+                ::luau_vm::Offer::new(c"from_seconds", ::lute::time::from_seconds),
                 ::luau_vm::Offer::new(c"multiply", ::lute::time::multiply),
                 ::luau_vm::Offer::new(c"now", ::lute::time::now),
             ],

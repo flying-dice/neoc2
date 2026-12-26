@@ -150,6 +150,10 @@ return (nil :: any) :: {
         number: (value: number) -> number,
         one_of_each: (number, string) -> (),
         optional: ((value: number?) -> boolean) & ((value: string?) -> boolean),
+        --- Only a number fits.
+        optional_number: (value: number?) -> number?,
+        --- The other argument is never nil.
+        optional_or: ((value: number?, default: number) -> number) & ((value: string?, default: string) -> string),
         text: (string) -> (),
         --- Only `str` fits behind the reference.
         text_behind_a_reference: (text: string) -> number,

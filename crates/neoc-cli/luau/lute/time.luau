@@ -1,28 +1,37 @@
 --!strict
--- `@lute/time`. A duration or an instant is a frozen table with whole seconds, and the nanoseconds on top of them.
+-- `@lute/time`, with the results of Lute 1.0.0. It differs in these points:
 --
--- The constructors give the same numbers as in Lute 1.0.0: `seconds(1.2)` is 1.199999999 in both. What Lute makes a wrong
--- duration of, such as a division by 0, is an error here.
+-- - A duration or an instant is a frozen table with whole seconds, and the nanoseconds on top of them. So `typeof` gives `table`.
+-- - What Lute has no result for, or one that is no duration, is an error. That is so for a division by 0, and for more than 292 years
+--   in nanoseconds. But numbers above 2^31 are taken as they are where Lute only has room for an `int`.
+-- - The time between two instants is exact. Lute rounds it to 7 digits.
 local time = require("@rust/lute").time
 
 local NANOSECONDS_PER_SECOND = 1_000_000_000
+local NANOSECONDS_PER_MICROSECOND = 1_000
+local NANOSECONDS_PER_MILLISECOND = 1_000_000
 local MICROSECONDS_PER_SECOND = 1_000_000
 local MILLISECONDS_PER_SECOND = 1_000
 local SECONDS_PER_MINUTE = 60
 local SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE
 local SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
--- From here on, a number does not hold every whole number any more.
-local EXACT_INTEGER_LIMIT = 2 ^ 53
 
 type Span = { read seconds: number, read nanoseconds: number }
-
-local duration_methods = {}
-local duration_metatable = { __index = duration_methods }
-local instant_methods = {}
-local instant_metatable = { __index = instant_methods }
 export type Duration = setmetatable<Span, {
-	read __index: typeof(duration_methods),
+	read __index: {
+		read toNanoseconds: (self: Duration) -> number,
+		read toMicroseconds: (self: Duration) -> number,
+		read toMilliseconds: (self: Duration) -> number,
+		read toSeconds: (self: Duration) -> number,
+		read toMinutes: (self: Duration) -> number,
+		read toHours: (self: Duration) -> number,
+		read toDays: (self: Duration) -> number,
+		read toWeeks: (self: Duration) -> number,
+		read subsecnanos: (self: Duration) -> number,
+		read subsecmicros: (self: Duration) -> number,
+		read subsecmillis: (self: Duration) -> number,
+	},
 	read __add: (Duration, Duration) -> Duration,
 	read __sub: (Duration, Duration) -> Duration,
 	read __mul: (Duration, number) -> Duration,
@@ -33,93 +42,17 @@ export type Duration = setmetatable<Span, {
 	read __tostring: (Duration) -> string,
 }>
 export type Instant = setmetatable<Span, {
-	read __index: typeof(instant_methods),
+	read __index: { read elapsed: (self: Instant) -> number },
 	read __sub: (Instant, Instant) -> Duration,
 	read __eq: (Instant, Instant) -> boolean,
 	read __lt: (Instant, Instant) -> boolean,
 	read __le: (Instant, Instant) -> boolean,
 }>
 
--- How often `unit` is in `count` as a whole, and what is left. From 2^53 on, `//` and `%` can be off by one.
-local function split(count: number, unit: number): (number, number)
-	local rest = math.fmod(count, unit)
-	if rest < 0 then
-		rest += unit
-	end
-	if count < EXACT_INTEGER_LIMIT then
-		return count // unit, rest
-	end
-	local quotient = time.divide(count, 0, unit)
-	return quotient, rest
-end
-
--- For a function that a script calls: errors are at its line. The nanoseconds are whole, and can be a second or more, or
--- less than 0. A result below 0 becomes 0, as in Lute. From 2^53 seconds on, 285 million years, a number does not hold
--- every second any more, so that is an error, and so is a division by 0.
-local function from_parts(seconds: number, nanoseconds: number): Duration
-	local more_seconds, rest = split(nanoseconds, NANOSECONDS_PER_SECOND)
-	seconds, nanoseconds = seconds + more_seconds, rest
-	if not (seconds > -math.huge and seconds < EXACT_INTEGER_LIMIT) then
-		error("duration is too large", 3)
-	end
-	if seconds < 0 then
-		seconds, nanoseconds = 0, 0
-	end
-	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
-end
-
--- For a constructor that a script calls: the error is at its line.
-local function check_argument(is_right: boolean, message: string)
-	if not is_right then
-		error(message, 3)
-	end
-end
-
--- Makes durations from a number of this unit, which is at least a second long.
-local function constructor_for_unit(seconds_per_unit: number): (count: number) -> Duration
-	return function(count)
-		check_argument(count >= 0, "duration cannot be negative")
-		local seconds = count * seconds_per_unit
-		return from_parts(seconds // 1, seconds % 1 * NANOSECONDS_PER_SECOND // 1)
-	end
-end
-
-local function constructor_for_part_of_second(parts_per_second: number): (count: number) -> Duration
-	local nanoseconds_per_part = NANOSECONDS_PER_SECOND / parts_per_second
-	return function(count)
-		check_argument(count >= 0, "duration cannot be negative")
-		local seconds, rest = split(count, parts_per_second)
-		return from_parts(seconds, rest * nanoseconds_per_part // 1)
-	end
-end
-
--- Unlike with the others, Lute makes nanoseconds of the whole count first, and that rounds in another way.
-local function milliseconds(count: number): Duration
-	check_argument(count >= 0, "duration cannot be negative")
-	local nanoseconds = count * (NANOSECONDS_PER_SECOND / MILLISECONDS_PER_SECOND)
-	if nanoseconds < EXACT_INTEGER_LIMIT then
-		return from_parts(0, nanoseconds // 1)
-	end
-	local seconds, rest = split(count, MILLISECONDS_PER_SECOND)
-	return from_parts(seconds, rest * (NANOSECONDS_PER_SECOND / MILLISECONDS_PER_SECOND) // 1)
-end
-
-local duration = table.freeze({
-	create = function(seconds: number, subsecnanos: number): Duration
-		check_argument(seconds >= 0 and subsecnanos >= 0, "duration components cannot be negative")
-		return from_parts(seconds // 1, subsecnanos // 1)
-	end,
-	nanoseconds = constructor_for_part_of_second(NANOSECONDS_PER_SECOND),
-	microseconds = constructor_for_part_of_second(MICROSECONDS_PER_SECOND),
-	milliseconds = milliseconds,
-	seconds = constructor_for_unit(1),
-	minutes = constructor_for_unit(SECONDS_PER_MINUTE),
-	hours = constructor_for_unit(SECONDS_PER_HOUR),
-	days = constructor_for_unit(SECONDS_PER_DAY),
-	weeks = constructor_for_unit(SECONDS_PER_WEEK),
-})
-
 -- Both kinds are tables with the same fields, and only their metatables tell them apart.
+local duration_metatable: { [string]: any } = {}
+local instant_metatable: { [string]: any } = {}
+
 local function type_of(value: unknown): string
 	local metatable = if type(value) == "table" then getmetatable(value :: any) else nil
 	if metatable == duration_metatable then
@@ -128,73 +61,137 @@ local function type_of(value: unknown): string
 	return if metatable == instant_metatable then "instant" else typeof(value)
 end
 
--- For a function that a script calls: the error is at its line, and says what Lute says.
-local function check_type(expected: string, value: unknown, place: number, caller: string)
-	local found = type_of(value)
-	if found ~= expected then
-		error(`invalid argument #{place} to '{caller}' ({expected} expected, got {found})`, 3)
+-- These check an argument of a function that a script calls: the error is at its line, and says what Lute says. They take that argument
+-- and all behind it, because Lute tells `nil` from none.
+
+local function refuse(expected: string, place: number, caller: string, ...: unknown): never
+	if select("#", ...) == 0 then
+		error(`missing argument #{place} to '{caller}' ({expected} expected)`, 4)
 	end
+	error(`invalid argument #{place} to '{caller}' ({expected} expected, got {type_of((...))})`, 4)
 end
+
+local function check_span(expected: "duration" | "instant", place: number, caller: string, ...: unknown): Span
+	local value: any = ...
+	if type_of(value) ~= expected then
+		refuse(expected, place, caller, ...)
+	end
+	return value
+end
+
+-- Like Luau's own library, it takes a text for its number.
+local function check_number(place: number, caller: string, ...: unknown): number
+	local value: any = ...
+	local number = if type(value) == "number" or type(value) == "string" then tonumber(value) else nil
+	if not number then
+		refuse("number", place, caller, ...)
+	end
+	return number :: number
+end
+
+-- For a function that a script calls: errors are at its line. The seconds are no number if there is no such duration.
+local function new_duration(seconds: number, nanoseconds: number): Duration
+	-- What Lute has room for. From 2^53 seconds on, 285 million years, a sum is rounded.
+	if not (seconds < 2 ^ 63) then
+		error("duration is too large", 3)
+	end
+	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, duration_metatable)) :: any
+end
+
+local function constructor(name: string, from_count: (count: number) -> (number, number)): (count: number) -> Duration
+	return function(...: any)
+		local count = check_number(1, name, ...)
+		if count < 0 then
+			error("duration cannot be negative", 2)
+		end
+		return new_duration(from_count(count))
+	end :: any
+end
+
+local function constructor_for_unit(name: string, seconds_per_unit: number): (count: number) -> Duration
+	return constructor(name, function(count)
+		return time.from_seconds(count * seconds_per_unit)
+	end)
+end
+
+-- Where Lute takes a whole number, it leaves out the fraction before it looks at the sign.
+local function without_fraction(number: number): number
+	return if number < 0 then math.ceil(number) else math.floor(number)
+end
+
+-- Not frozen, as in Lute.
+local duration = {
+	create = function(...: any): Duration
+		local seconds = without_fraction(check_number(1, "create", ...))
+		local nanoseconds = without_fraction(check_number(2, "create", select(2, ...)))
+		if seconds < 0 or nanoseconds < 0 then
+			error("duration components cannot be negative", 2)
+		end
+		local more_seconds, rest = time.from_nanoseconds(nanoseconds)
+		return new_duration(seconds + more_seconds, rest)
+	end :: (seconds: number, subsecnanos: number) -> Duration,
+	nanoseconds = function(...: any): Duration
+		local nanoseconds = without_fraction(check_number(1, "nanoseconds", ...))
+		if nanoseconds < 0 then
+			error("duration cannot be negative", 2)
+		end
+		return new_duration(time.from_nanoseconds(nanoseconds))
+	end :: (count: number) -> Duration,
+	microseconds = constructor("microseconds", time.from_microseconds),
+	milliseconds = constructor("milliseconds", time.from_milliseconds),
+	seconds = constructor("seconds", time.from_seconds),
+	minutes = constructor_for_unit("minutes", SECONDS_PER_MINUTE),
+	hours = constructor_for_unit("hours", SECONDS_PER_HOUR),
+	days = constructor_for_unit("days", SECONDS_PER_DAY),
+	weeks = constructor_for_unit("weeks", SECONDS_PER_WEEK),
+}
 
 local function in_seconds(span: Span): number
 	return span.seconds + span.nanoseconds / NANOSECONDS_PER_SECOND
 end
 
-function duration_methods.toNanoseconds(self: Duration): number
-	check_type("duration", self, 1, "Duration__toNanoseconds")
-	return time.count(self.seconds, self.nanoseconds, NANOSECONDS_PER_SECOND)
+local duration_methods = {}
+
+local function add_duration_method(name: string, result_for: (span: Span) -> number)
+	local caller = `Duration__{name}`
+	duration_methods[name] = function(...: any): number
+		return result_for((check_span("duration", 1, caller, ...)))
+	end
 end
 
-function duration_methods.toMicroseconds(self: Duration): number
-	check_type("duration", self, 1, "Duration__toMicroseconds")
-	return time.count(self.seconds, self.nanoseconds, MICROSECONDS_PER_SECOND)
-end
-
-function duration_methods.toMilliseconds(self: Duration): number
-	check_type("duration", self, 1, "Duration__toMilliseconds")
-	return time.count(self.seconds, self.nanoseconds, MILLISECONDS_PER_SECOND)
-end
-
-function duration_methods.toSeconds(self: Duration): number
-	check_type("duration", self, 1, "Duration__toSeconds")
-	return in_seconds(self)
-end
-
-function duration_methods.toMinutes(self: Duration): number
-	check_type("duration", self, 1, "Duration__toMinutes")
-	return in_seconds(self) / SECONDS_PER_MINUTE
-end
-
-function duration_methods.toHours(self: Duration): number
-	check_type("duration", self, 1, "Duration__toHours")
-	return in_seconds(self) / SECONDS_PER_HOUR
-end
-
+add_duration_method("toNanoseconds", function(span)
+	return span.seconds * NANOSECONDS_PER_SECOND + span.nanoseconds
+end)
+add_duration_method("toMicroseconds", function(span)
+	return span.seconds * MICROSECONDS_PER_SECOND + span.nanoseconds // NANOSECONDS_PER_MICROSECOND
+end)
+add_duration_method("toMilliseconds", function(span)
+	return span.seconds * MILLISECONDS_PER_SECOND + span.nanoseconds // NANOSECONDS_PER_MILLISECOND
+end)
+add_duration_method("toSeconds", in_seconds)
+add_duration_method("toMinutes", function(span)
+	return in_seconds(span) / SECONDS_PER_MINUTE
+end)
+add_duration_method("toHours", function(span)
+	return in_seconds(span) / SECONDS_PER_HOUR
+end)
 -- Lute has only whole days and weeks.
-function duration_methods.toDays(self: Duration): number
-	check_type("duration", self, 1, "Duration__toDays")
-	return self.seconds // SECONDS_PER_DAY
-end
-
-function duration_methods.toWeeks(self: Duration): number
-	check_type("duration", self, 1, "Duration__toWeeks")
-	return self.seconds // SECONDS_PER_WEEK
-end
-
-function duration_methods.subsecnanos(self: Duration): number
-	check_type("duration", self, 1, "Duration__subsecnanos")
-	return self.nanoseconds
-end
-
-function duration_methods.subsecmicros(self: Duration): number
-	check_type("duration", self, 1, "Duration__subsecmicros")
-	return self.nanoseconds // (NANOSECONDS_PER_SECOND / MICROSECONDS_PER_SECOND)
-end
-
-function duration_methods.subsecmillis(self: Duration): number
-	check_type("duration", self, 1, "Duration__subsecmillis")
-	return self.nanoseconds // (NANOSECONDS_PER_SECOND / MILLISECONDS_PER_SECOND)
-end
+add_duration_method("toDays", function(span)
+	return in_seconds(span) // SECONDS_PER_DAY
+end)
+add_duration_method("toWeeks", function(span)
+	return in_seconds(span) // SECONDS_PER_WEEK
+end)
+add_duration_method("subsecnanos", function(span)
+	return span.nanoseconds
+end)
+add_duration_method("subsecmicros", function(span)
+	return span.nanoseconds // NANOSECONDS_PER_MICROSECOND
+end)
+add_duration_method("subsecmillis", function(span)
+	return span.nanoseconds // NANOSECONDS_PER_MILLISECOND
+end)
+duration_metatable.__index = duration_methods
 
 local function is_less(left: Span, right: Span): boolean
 	return left.seconds < right.seconds or (left.seconds == right.seconds and left.nanoseconds < right.nanoseconds)
@@ -202,74 +199,96 @@ end
 
 -- Luau only compares two values with one function for both. That these use `kind` gives each kind its own ones, so a duration
 -- is no instant.
-local function add_comparisons(metatable: { [string]: unknown }, kind: string, name: string)
-	local function check_types(left: Span, right: Span, caller: string)
-		check_type(kind, left, 1, name .. caller)
-		check_type(kind, right, 2, name .. caller)
-	end
+local function add_comparisons(metatable: { [string]: any }, kind: "duration" | "instant", name: string)
 	function metatable.__eq(left: Span, right: Span): boolean
-		check_types(left, right, "__eq")
+		check_span(kind, 1, name .. "__eq", left)
+		check_span(kind, 2, name .. "__eq", right)
 		return left.seconds == right.seconds and left.nanoseconds == right.nanoseconds
 	end
 	function metatable.__lt(left: Span, right: Span): boolean
-		check_types(left, right, "__lt")
+		check_span(kind, 1, name .. "__lt", left)
+		check_span(kind, 2, name .. "__lt", right)
 		return is_less(left, right)
 	end
 	function metatable.__le(left: Span, right: Span): boolean
-		check_types(left, right, "__le")
+		check_span(kind, 1, name .. "__le", left)
+		check_span(kind, 2, name .. "__le", right)
 		return not is_less(right, left)
 	end
 end
+add_comparisons(duration_metatable, "duration", "Duration")
+add_comparisons(instant_metatable, "instant", "Instant")
+
+function duration_metatable.__add(left: Span, right: Span): Duration
+	check_span("duration", 1, "Duration__add", left)
+	check_span("duration", 2, "Duration__add", right)
+	local more_seconds, nanoseconds = time.from_nanoseconds(left.nanoseconds + right.nanoseconds)
+	return new_duration(left.seconds + right.seconds + more_seconds, nanoseconds)
+end
+
+-- How much later `left` is, as whole seconds that can be below 0, and nanoseconds that cannot.
+local function difference(left: Span, right: Span): (number, number)
+	local seconds, nanoseconds = left.seconds - right.seconds, left.nanoseconds - right.nanoseconds
+	if nanoseconds < 0 then
+		return seconds - 1, nanoseconds + NANOSECONDS_PER_SECOND
+	end
+	return seconds, nanoseconds
+end
+
+-- As in Lute, a result below 0 only loses its seconds: 1 s - 2.5 s is 0.5 s.
+function duration_metatable.__sub(left: Span, right: Span): Duration
+	check_span("duration", 1, "Duration__sub", left)
+	check_span("duration", 2, "Duration__sub", right)
+	local seconds, nanoseconds = difference(left, right)
+	return new_duration(math.max(seconds, 0), nanoseconds)
+end
+
+function duration_metatable.__mul(left: Span, factor: number): Duration
+	check_span("duration", 1, "Duration__mul", left)
+	factor = check_number(2, "Duration__mul", factor)
+	return new_duration(time.multiply(left.seconds, left.nanoseconds, factor))
+end
+
+function duration_metatable.__div(left: Span, divisor: number): Duration
+	check_span("duration", 1, "Duration__div", left)
+	divisor = check_number(2, "Duration__div", divisor)
+	return new_duration(time.divide(left.seconds, left.nanoseconds, divisor))
+end
+
+function duration_metatable.__tostring(self: Span): string
+	return string.format("%d.%09d", self.seconds, self.nanoseconds)
+end
+
+-- `wait` and `delay` of `@lute/task` call it to get the seconds of a duration.
+duration_metatable.__seconds = in_seconds
 
 local function now(): Instant
-	local seconds, nanoseconds = split(time.now(), NANOSECONDS_PER_SECOND)
+	local seconds, nanoseconds = time.from_nanoseconds(time.now())
 	return table.freeze(setmetatable({ seconds = seconds, nanoseconds = nanoseconds }, instant_metatable)) :: any
 end
 
 local function seconds_since(instant: Span): number
-	local present = now()
-	return present.seconds - instant.seconds + (present.nanoseconds - instant.nanoseconds) / NANOSECONDS_PER_SECOND
+	local seconds, nanoseconds = difference(now(), instant)
+	return seconds + nanoseconds / NANOSECONDS_PER_SECOND
 end
 
-function instant_methods.elapsed(self: Instant): number
-	check_type("instant", self, 1, "Instant__elapsed")
-	return seconds_since(self)
-end
+local instant_methods = {
+	elapsed = function(...: any): number
+		return seconds_since((check_span("instant", 1, "Instant__elapsed", ...)))
+	end,
+}
+instant_metatable.__index = instant_methods
 
--- In the metatables only now, because they need functions that make a duration with one of them.
-function duration_metatable.__add(left: Span, right: Span): Duration
-	check_type("duration", left, 1, "Duration__add")
-	check_type("duration", right, 2, "Duration__add")
-	return from_parts(left.seconds + right.seconds, left.nanoseconds + right.nanoseconds)
-end
-function duration_metatable.__sub(left: Span, right: Span): Duration
-	check_type("duration", left, 1, "Duration__sub")
-	check_type("duration", right, 2, "Duration__sub")
-	return from_parts(left.seconds - right.seconds, left.nanoseconds - right.nanoseconds)
-end
-function duration_metatable.__mul(left: Span, factor: number): Duration
-	check_type("duration", left, 1, "Duration__mul")
-	check_type("number", tonumber(factor) or factor, 2, "Duration__mul")
-	return from_parts(time.multiply(left.seconds, left.nanoseconds, factor))
-end
-function duration_metatable.__div(left: Span, divisor: number): Duration
-	check_type("duration", left, 1, "Duration__div")
-	check_type("number", tonumber(divisor) or divisor, 2, "Duration__div")
-	return from_parts(time.divide(left.seconds, left.nanoseconds, divisor))
-end
-function duration_metatable.__tostring(self: Span): string
-	return string.format("%d.%09d", self.seconds, self.nanoseconds)
-end
+-- Nothing if `left` is the earlier one.
 function instant_metatable.__sub(left: Span, right: Span): Duration
-	check_type("instant", left, 1, "Instant__sub")
-	check_type("instant", right, 2, "Instant__sub")
-	return from_parts(left.seconds - right.seconds, left.nanoseconds - right.nanoseconds)
+	check_span("instant", 1, "Instant__sub", left)
+	check_span("instant", 2, "Instant__sub", right)
+	local seconds, nanoseconds = difference(left, right)
+	if seconds < 0 then
+		return new_duration(0, 0)
+	end
+	return new_duration(seconds, nanoseconds)
 end
-add_comparisons(duration_metatable :: any, "duration", "Duration")
-add_comparisons(instant_metatable :: any, "instant", "Instant")
-
--- `wait` and `delay` of `@lute/task` call it to get the seconds of a duration.
-duration_metatable.__seconds = duration_methods.toSeconds
 
 for _, shared in { duration_methods, duration_metatable, instant_methods, instant_metatable } :: { any } do
 	table.freeze(shared)
@@ -277,9 +296,8 @@ end
 
 return table.freeze({
 	now = now,
-	since = function(instant: Instant): number
-		check_type("instant", instant, 1, "since")
-		return seconds_since(instant)
-	end,
+	since = function(...: any): number
+		return seconds_since((check_span("instant", 1, "since", ...)))
+	end :: (instant: Instant) -> number,
 	duration = duration,
 })

@@ -113,13 +113,13 @@ Feature: Run my Lute project
       true
       """
 
-  Scenario: A duration that is too large, or no number, is an error at the line of the script
+  Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:
       """
       local duration = require("@lute/time").duration
       local hour = duration.hours(1)
       print(select(2, pcall(function() return hour / 0 end)))
-      print(select(2, pcall(function() return hour / -0 end)))
+      print(tostring(select(2, pcall(function() return hour / -0 end))))
       print(select(2, pcall(function() return hour * math.huge end)))
       print(select(2, pcall(function() return duration.weeks(1e300) end)))
       print(select(2, pcall(function() return duration.create(0, 0) / 0 end)))
@@ -128,38 +128,34 @@ Feature: Run my Lute project
     Then stdout is:
       """
       main.luau:3: duration is too large
-      main.luau:4: duration is too large
+      0.000000000
       main.luau:5: duration is too large
       main.luau:6: duration is too large
       main.luau:7: duration is too large
       """
 
-  Scenario: A duration has the digits that it has in Lute, and loses no nanosecond after that
+  Scenario: A duration has the digits that it has in Lute
     Given a file `main.luau` containing:
       """
       local duration = require("@lute/time").duration
       print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
-      print(duration.milliseconds(1000.3):subsecnanos())
+      print(tostring(duration.seconds("1.5")), tostring(duration.minutes("0x10")))
+      print(duration.milliseconds(1000.3):subsecnanos(), duration.milliseconds(1e10 + 0.3):subsecnanos())
       print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
-      print(tostring(duration.create(4, 2) / 3))
-      print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
-      print(duration.create(18143999, 999999999):toDays())
-      print(tostring(duration.nanoseconds(2 ^ 33 * 1e9 + 999999488))) -- `//` gives a second too many
-      print(tostring(duration.milliseconds(2 ^ 62 + 25600))) -- the same
-      print(tostring(duration.seconds(2 ^ 47 + 2 ^ 45) * (0.5 + 2 ^ -53))) -- more than 128 bits on the way
+      print(tostring(duration.seconds(1) * 0.7), tostring(duration.seconds(3) / 2.5))
+      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1))
+      print(duration.create(8639999, 999999999):toDays())
       """
     When I run `neoc main.luau`
     Then stdout is:
       """
       1.199999999	1.200000000
-      300000
-      10000000.000000001	1099511627776.000000000
-      1.333333334
-      1.200000000	1.200000000
-      209
-      8589934592.999999488
-      4611686018427413.504000000
-      87960930222080.019531250
+      1.500000000	960.000000000
+      300000	300000
+      10000000.000000000	1099511627776.000000000
+      0.700000000	1.200000000
+      0.500000000	0.000000000
+      99
       """
 
   Scenario: A script gets Lute's errors for wrong arguments of its durations and secrets
@@ -179,6 +175,10 @@ Feature: Run my Lute project
       why(crypto.digest, "md5", "pears")
       why(crypto.secretbox.seal, "pears", nil)
       why(crypto.secretbox.open, {})
+      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
+      why(time.duration.seconds)
+      why(time.duration.seconds, "soon")
+      why(time.duration.create, 1, nil)
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -193,6 +193,10 @@ Feature: Run my Lute project
       invalid argument #1 to 'digest' (hash function expected, got string)
       invalid argument #2 to 'seal' (buffer expected, got nil)
       invalid argument #2 to 'open' (buffer expected, got nil)
+      open: nonce buffer should be 24 bytes
+      missing argument #1 to 'seconds' (number expected)
+      invalid argument #1 to 'seconds' (number expected, got string)
+      invalid argument #2 to 'create' (number expected, got nil)
       """
 
   Scenario Outline: A script can hash a text or a buffer
@@ -231,9 +235,9 @@ Feature: Run my Lute project
       local system = require("@lute/system")
       local works, cpus = pcall(system.cpus)
       if string.lower(system.os) == "linux" then
-        print(type(cpus[1].model) == "string" and type(cpus[1].times.idle) == "number")
+        print(works and type(cpus[1].model) == "string" and type(cpus[1].times.idle) == "number")
       else
-        print(cpus.code == "unsupported")
+        print(not works and cpus.code == "unsupported")
       end
       """
     When I run `neoc --allow @lute/system main.luau`

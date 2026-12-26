@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 138 | 108 |
+| all | 140 | 109 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 62 | 52 |
+| function | 64 | 53 |
 | method | 12 | 8 |
 | module | 11 | 0 |
 | static | 0 | 3 |
@@ -61,6 +61,9 @@
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
 - function `signatures::chosen::optional`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
+- function `signatures::chosen::optional_number`: offered as `(Option<f64>) -> Option<f64>`
+- function `signatures::chosen::optional_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
+- function `signatures::chosen::optional_or_default`: not available: a script can pass nil, which does not say the type of the result
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
