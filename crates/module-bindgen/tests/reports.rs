@@ -149,7 +149,12 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         }
         _ if let LuauType::Optional(of) = luau => {
             let rust = inside(rust, "Option<", ">").unwrap();
-            return format!("{}?", in_luau(&rust, of, false));
+            let inside = in_luau(&rust, of, is_parameter);
+            return if inside.contains('|') {
+                format!("({inside})?")
+            } else {
+                format!("{inside}?")
+            };
         }
         _ if let LuauType::Several(all) = luau => {
             let optional = inside(rust, "Option<", ">");
@@ -169,7 +174,7 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         ("()", false) => "()",
         ("bool", _) => "boolean",
         ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
-        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+        ("Vec<String>" | "Vec<Vec<u8>>", false) | ("Vec<&str>" | "Vec<&[u8]>", true) => "{string}",
         ("u64", true) => "number | u64",
         ("i64", true) => "number | i64",
         ("u64", false) => "u64",
