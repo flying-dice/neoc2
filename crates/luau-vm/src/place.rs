@@ -30,13 +30,18 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
 /// # Safety
 /// `l` must be alive.
 unsafe fn line_of(l: *mut lua_State) -> Option<String> {
-    (0..)
+    let line = |function| match function {
+        Function::Luau { line } => Some(line),
+        Function::C => None,
+    };
+    // SAFETY: as above.
+    let at = |level| unsafe { function_at(l, level) };
+    if at(0).is_none() {
+        // It has not started, or has ended. The first has its function below the arguments.
         // SAFETY: as above.
-        .map_while(|level| unsafe { function_at(l, level) })
-        .find_map(|function| match function {
-            Function::Luau { line } => Some(line),
-            Function::C => None,
-        })
+        return at(-unsafe { lua_gettop(l) }).and_then(line);
+    }
+    (0..).map_while(at).find_map(line)
 }
 
 /// The coroutine or module that `l` runs at the moment, if any. Luau does not say, but the function that
@@ -65,7 +70,7 @@ enum Function {
     C,
 }
 
-/// A function that `l` is in, from the one that runs at level 0 to the first one.
+/// A function that `l` is in, from the one that runs at level 0 to the first one. Or, for a negative level, the one so far from the top of its stack.
 ///
 /// # Safety
 /// `l` must be alive.

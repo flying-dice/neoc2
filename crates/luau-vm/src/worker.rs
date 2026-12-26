@@ -55,8 +55,8 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 ///
 /// [`WorkerLimits`] say how many workers there can be, and how much memory the copies can have. What goes beyond is an error for the script too.
 ///
-/// A worker ends with the script that started it, whatever it is doing. Only a function of Rust that blocks cannot be stopped: the script waits
-/// 5 seconds for all of these together, and then ends without them. Each still counts until its thread has ended: see
+/// A worker ends with the script that started it, whatever it is doing. Only a function of Rust, or one of Luau that takes long, cannot be stopped.
+/// The script waits 5 seconds for all of these together, and then ends without them. Each still counts until its thread has ended: see
 /// [`Vm::count_workers`](Vm::count_workers). If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
 /// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends. What ends a worker that has
@@ -186,11 +186,8 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(WorkerHandle, Copied), Fail
 fn clean_up_refused(scope: &Scope, end: &RunEnd, of_worker: &RunEnd, failure: Failure) -> Failure {
     of_worker.end();
     // If the run is over, the end of the script waits for all of its workers together.
-    let all_ended = scope.wait_for_all_within(of_worker);
-    match end.wait_until(of_worker.end_of_cleanup(), all_ended) {
-        Err(NotDone::RunIsOver) => Failure::Fixed(MUST_END),
-        Ok(()) | Err(NotDone::TimeIsUp) => failure,
-    }
+    scope.wait_for_cleanup(of_worker, Some(end));
+    end.accept(failure).unwrap_or(Failure::Fixed(MUST_END))
 }
 
 /// # Safety

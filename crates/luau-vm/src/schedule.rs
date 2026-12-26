@@ -263,12 +263,15 @@ impl Schedule {
     }
 
     /// Starts new calls, lets all go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, or for
-    /// the end of the run.
+    /// the end of the run. Does nothing if that is over.
     #[expect(
         clippy::disallowed_methods,
         reason = "the script's own loop, which ends with the run"
     )]
     pub fn wait_for_turns(&mut self, end: &RunEnd) -> io::Result<()> {
+        if end.is_over() {
+            return Ok(());
+        }
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {

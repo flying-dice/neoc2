@@ -4,6 +4,9 @@
 //! at once and without looking at a clock. What such a wait brings can only be used if the run is not over. How the run went is not said here, but
 //! in [`Outcome`](crate::worker::Outcome).
 //!
+//! Luau looks for the end at each call, return and turn of a loop. It does not when it resumes a coroutine, whose first or next step can be a
+//! function of Rust. So [`raise_if_over`] is in front of all that the loop, a task or a cleanup resumes.
+//!
 //! `clippy.toml` refuses the ways of the standard library to wait. These can hold up a script too, and no lint sees them:
 //! - A function of Rust that blocks. Nothing ends it. The end of a run waits for [`LONGEST_CLEANUP`] for the threads of its workers.
 //! - `print`, while a question is open. It waits for a lock of C, which the question holds. That ends with its run.
@@ -17,7 +20,8 @@
 //!
 //! Each run has one lock, over its state and the runs below it. A wait looks whether the run is over and signs up in one go under that
 //! lock, and so does a new run below. So no wait misses the end, and neither does a run. Nothing blocks while it holds the lock, and
-//! nothing holds two of them: a run that ends lets go of its own before it wakes anybody and ends those below.
+//! nothing holds two of them: a run that ends lets go of its own before it ends those below. Only when all of them are over, it wakes who waits,
+//! because what that wakes can belong to a host.
 
 use std::{
     ffi::c_int,
@@ -34,11 +38,11 @@ use std::{
 };
 
 use luau_sys::*;
-use tokio::sync::Notify;
+use tokio::{sync::Notify, task::unconstrained};
 
 use crate::{
     limits::{self, interrupt_of},
-    state::raise,
+    state::{abort_on_panic, raise},
     tasks::with_tasks,
     watchdog::Alarm,
 };
@@ -105,8 +109,8 @@ pub(crate) enum NotDone {
 /// At most an error handler of the script sees it, before the end stops that too. Its host gets the reason.
 pub(crate) const MUST_END: &str = "the script must end";
 
-/// How long to wait for the workers of a run after its end. Luau code ends at once. But nothing can stop a function of Rust that blocks, such as one that
-/// sleeps or reads. The thread of that ends when it returns, or with the program.
+/// How long to wait for the workers of a run after its end. Luau code ends at once. But nothing can stop what is listed at the top, such as a function
+/// of Rust that sleeps or reads. The thread of that ends when it returns, or with the program.
 const LONGEST_CLEANUP: Duration = Duration::from_secs(5);
 
 impl RunEnd {
@@ -120,15 +124,20 @@ impl RunEnd {
             parent: Some(self.clone()),
             ..Node::default()
         }));
+        self.end_with_this(&new);
+        new
+    }
+
+    /// From now on, that one is over when this is, at the latest. It can have a parent of its own, to which it still belongs.
+    pub(crate) fn end_with_this(&self, other: &Self) {
         let mut state = self.lock();
         if state.end.is_some() {
             drop(state);
-            new.end();
+            other.end();
         } else {
             state.below.retain(|node| node.strong_count() > 0);
-            state.below.push(Arc::downgrade(&new.0));
+            state.below.push(Arc::downgrade(&other.0));
         }
-        new
     }
 
     /// Whether this is that one, or below it.
@@ -156,19 +165,27 @@ impl RunEnd {
     /// Does nothing if there is a reason already.
     pub(crate) fn end_for(&self, reason: Reason) {
         let now = Instant::now();
-        let mut below = self.end_this(reason, now);
+        let Some(mut below) = self.end_this(reason, now) else {
+            return;
+        };
+        let mut ended_below = Vec::new();
         while let Some(node) = below.pop() {
-            if let Some(node) = node.upgrade() {
-                below.append(&mut Self(node).end_this(Reason::Stopped, now));
+            if let Some(node) = node.upgrade().map(Self)
+                && let Some(mut more) = node.end_this(Reason::Stopped, now)
+            {
+                below.append(&mut more);
+                ended_below.push(node);
             }
         }
+        self.wake_all();
+        ended_below.iter().for_each(Self::wake_all);
     }
 
-    /// Returns those below, which have to end too.
-    fn end_this(&self, reason: Reason, now: Instant) -> Vec<Weak<Node>> {
+    /// Returns those below, which have to end too, or nothing if this is over already. It wakes nobody.
+    fn end_this(&self, reason: Reason, now: Instant) -> Option<Vec<Weak<Node>>> {
         let mut state = self.lock();
         if state.end.is_some() {
-            return Vec::new();
+            return None;
         }
         state.end = Some((reason, now));
         if reason != Reason::Finished
@@ -176,11 +193,13 @@ impl RunEnd {
         {
             interrupt.store(RAISE_END, Ordering::Release);
         }
-        let below = mem::take(&mut state.below);
-        // What this wakes can belong to a host, and may look at this again at once.
-        drop(state);
-        self.0.has_ended.notify_waiters();
-        below
+        Some(mem::take(&mut state.below))
+    }
+
+    /// The only place that wakes who waits for an end. That can be a waker of a host, which may look at this again at once. If it panics, others
+    /// would wait for ever, so that ends the process, as a panic in other functions that a host gives us.
+    fn wake_all(&self) {
+        abort_on_panic(|| self.0.has_ended.notify_waiters());
     }
 
     /// Whether the run is over, so that nobody needs what is done for it.
@@ -204,7 +223,8 @@ impl RunEnd {
         self.lock().end.map(|(reason, _)| reason)
     }
 
-    /// Ends the run at this time, unless what this returns is dropped before. Only the first call counts.
+    /// Limits the run to this time. Only the first call counts. The watchdog ends it then, unless what this returns is dropped before. Whoever looks
+    /// whether the run is over still finds that the time is up.
     pub(crate) fn end_at(&self, time: Instant) -> io::Result<Alarm> {
         let time = *self.0.deadline.get_or_init(|| time);
         Alarm::new(time, self.clone())
@@ -218,11 +238,6 @@ impl RunEnd {
     /// Until when to wait for what the run has left. `None` before its end.
     pub(crate) fn end_of_cleanup(&self) -> Option<Instant> {
         self.lock().end.map(|(_, at)| at + LONGEST_CLEANUP)
-    }
-
-    pub(crate) fn is_cleanup_over(&self) -> bool {
-        self.end_of_cleanup()
-            .is_some_and(|last| last <= Instant::now())
     }
 
     /// Lets the end of the run stop the script of a VM, wherever that is and whatever it catches.
@@ -258,7 +273,7 @@ impl RunEnd {
         self.0.has_told_script.store(false, Ordering::Relaxed);
     }
 
-    /// Waits for the end.
+    /// Waits for the end. A panic in what wakes this ends the process.
     pub async fn over(&self) {
         let has_ended = {
             let state = self.lock_after_deadline();
@@ -278,7 +293,9 @@ impl RunEnd {
             if over.as_mut().poll(context).is_ready() {
                 return Poll::Ready(None);
             }
-            result.as_mut().poll(context).map(Some)
+            let result = result.as_mut().poll(context);
+            // It can have ended the run itself, or taken long.
+            result.map(|result| (!self.is_over()).then_some(result))
         })
         .await
     }
@@ -310,40 +327,47 @@ impl RunEnd {
         let result = block_on(last, self.unless_over(result)).ok_or(NotDone::TimeIsUp)?;
         self.accept(result).flatten().ok_or(NotDone::RunIsOver)
     }
-
-    /// Holds up this thread until this has a result, for what a run that is over has left. All waits for that end at the same time.
-    pub(crate) fn wait_for_cleanup(&self, result: impl Future<Output = ()>) {
-        block_on(self.end_of_cleanup(), result);
-    }
 }
 
 /// Holds up this thread until this has a result, or until this time. For a script, use [`RunEnd::wait`].
 #[expect(clippy::disallowed_methods, reason = "all others wait with this")]
 pub(crate) fn block_on<T>(last: Option<Instant>, result: impl Future<Output = T>) -> Option<T> {
-    struct Unpark(Thread);
+    struct Unpark {
+        thread: Thread,
+        /// Anything else on this thread can take the one permit of `park`, so that does not tell.
+        is_woken: AtomicBool,
+    }
 
     impl Wake for Unpark {
         fn wake(self: Arc<Self>) {
-            self.0.unpark();
+            self.is_woken.store(true, Ordering::Release);
+            self.thread.unpark();
         }
     }
 
-    let waker = Arc::new(Unpark(thread::current())).into();
+    let unpark = Arc::new(Unpark {
+        thread: thread::current(),
+        is_woken: AtomicBool::new(false),
+    });
+    let waker = unpark.clone().into();
     let mut context = Context::from_waker(&waker);
-    let mut result = pin!(result);
+    // In a task of tokio, its channels stop giving results after a while, until the task lets others run. This never does.
+    let mut result = pin!(unconstrained(result));
     loop {
         if let Poll::Ready(result) = result.as_mut().poll(&mut context) {
             return Some(result);
         }
-        let Some(last) = last else {
-            thread::park();
-            continue;
-        };
-        let time_left = last.saturating_duration_since(Instant::now());
-        if time_left.is_zero() {
-            return None;
+        while !unpark.is_woken.swap(false, Ordering::Acquire) {
+            let Some(last) = last else {
+                thread::park();
+                continue;
+            };
+            let time_left = last.saturating_duration_since(Instant::now());
+            if time_left.is_zero() {
+                return None;
+            }
+            thread::park_timeout(time_left);
         }
-        thread::park_timeout(time_left);
     }
 }
 
@@ -352,20 +376,42 @@ const RAISE_END: *mut () = raise_end as *mut ();
 
 /// Once this is set, Luau raises an error wherever the script is, and again if it catches that. `phase` is as for the one in `limits.rs`.
 unsafe extern "C-unwind" fn raise_end(l: *mut lua_State, phase: c_int) {
-    // Luau has read this without an order. With this, the reason is visible here too.
-    fence(Ordering::Acquire);
     // SAFETY: Luau calls this in a call of the script, or in a step of a collection, where an error must not come.
     unsafe {
         if phase >= 0 {
             limits::at_collection_step(l, phase);
             return;
         }
+        raise_at_end(l, l);
+    }
+}
+
+/// Raises the same error if the run is over. Call it before Rust has a coroutine go on, which gets its line named if a limit ended the run.
+///
+/// # Safety
+/// `l` must be running a call in a VM with tasks, and the coroutine must be alive.
+pub(crate) unsafe fn raise_if_over(l: *mut lua_State, coroutine: *mut lua_State) {
+    // SAFETY: as above. This only looks at one field, because it is in front of each turn.
+    unsafe {
+        if interrupt_of(l).load(Ordering::Relaxed) == RAISE_END {
+            raise_at_end(l, coroutine);
+        }
+    }
+}
+
+/// # Safety
+/// As for [`raise_if_over`], and the run must be over.
+unsafe fn raise_at_end(l: *mut lua_State, coroutine: *mut lua_State) -> ! {
+    // Who called this has read the field without an order. With this, the reason is visible here too.
+    fence(Ordering::Acquire);
+    // SAFETY: as above.
+    unsafe {
         let is_limit = with_tasks(l, |tasks| {
             tasks.end.tell_script();
             tasks.end.reason() == Some(Reason::Limit)
         });
         if is_limit {
-            limits::raise_for_limit(l);
+            limits::raise_for_limit(l, coroutine);
         }
         lua_rawcheckstack(l, 2);
         raise(l, MUST_END)
@@ -442,22 +488,88 @@ mod tests {
         }
     }
 
-    /// The end of a run waits like this for its workers.
+    /// It has a parent, and ends with another one too, which can be over already.
     #[test]
-    fn a_wait_after_the_end_is_not_cut_short() {
+    fn a_run_can_end_with_two_others() {
+        let (parent, other) = (RunEnd::new(), RunEnd::new());
+        let below = parent.below();
+        other.end_with_this(&below);
+        other.end();
+        assert!(below.is_over() && !parent.is_over());
+        let late = parent.below();
+        other.end_with_this(&late);
+        assert!(late.is_over() && late.is_within(&parent));
+    }
+
+    /// A waker of a host can do anything, so it must not come before the rest of the end.
+    #[test]
+    fn all_below_are_over_before_anybody_is_woken() {
+        struct Look {
+            below: RunEnd,
+            was_over: AtomicBool,
+        }
+
+        impl Wake for Look {
+            fn wake(self: Arc<Self>) {
+                self.was_over.store(self.below.is_over(), Ordering::Relaxed);
+            }
+        }
+
         let end = RunEnd::new();
-        end.end();
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        let start = Instant::now();
-        thread::scope(|scope| {
-            scope.spawn(move || {
-                thread::sleep(Duration::from_millis(10));
-                sender.send(()).unwrap();
-            });
-            end.wait_for_cleanup(async { receiver.await.unwrap() });
+        let look = Arc::new(Look {
+            below: end.below().below(),
+            was_over: AtomicBool::new(false),
         });
-        assert!(start.elapsed() >= Duration::from_millis(10));
-        assert!(!end.is_cleanup_over());
+        let mut over = pin!(end.over());
+        let waker = look.clone().into();
+        assert!(
+            over.as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        // The one between them is gone, so nothing above the last one knows of it.
+        assert!(!look.below.is_over());
+        end.end();
+        assert!(look.was_over.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_result_that_ends_the_run_does_not_count() {
+        let end = RunEnd::new();
+        let result = end.unless_over(async {
+            end.end();
+            1
+        });
+        assert_eq!(block_on(None, result), Some(None));
+    }
+
+    /// Otherwise this would wait for ever.
+    #[test]
+    fn a_wait_hears_of_the_end_whatever_else_parks_its_thread() {
+        let end = RunEnd::new();
+        let result = end.wait(poll_fn(|_| {
+            end.end();
+            thread::park_timeout(Duration::ZERO);
+            Poll::<()>::Pending
+        }));
+        assert_eq!(result, None);
+    }
+
+    /// Tokio gives a task 128 results of channels before it has to let others run.
+    #[test]
+    fn a_task_of_tokio_can_wait_as_often_as_it_likes() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let end = RunEnd::new();
+        let soon = || Some(Instant::now() + Duration::from_secs(5));
+        runtime.block_on(async {
+            for number in 0..300 {
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                sender.send(number).unwrap();
+                assert_eq!(end.wait_until(soon(), receiver), Ok(Ok(number)));
+            }
+        });
     }
 
     #[test]

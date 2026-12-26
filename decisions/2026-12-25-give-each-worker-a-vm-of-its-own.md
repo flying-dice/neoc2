@@ -30,14 +30,15 @@ another thread, and gives the script its functions.
   them says how much memory the process needs: a native library allocates what it likes.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or why no other answer can come: the worker cancelled it, forgot it or has ended.
 - **Each run has one owner of its end**, `RunEnd`. It only says when to stop: when nothing is left to run, for a limit, or because something else ended it, and the first of these counts. Those of a script and
-  its workers form a tree, so the end of one reaches all below it at once, and a host can put its own above them, as `neoc` does for `exit`. Whatever holds up a script waits with it: for a worker to be ready or to end, for room, for
-  the next event, for a permission. What such a wait brings after the end is not used. A lint refuses the other ways to wait. What no lint can see is listed in `run_end.rs`, with what ends it. Reviews had found one wait after the
+  its workers form a tree, so the end of one reaches all below it at once, and a host can put its own above them, as `neoc` does for `exit`. Whatever holds up a script waits with it: for a worker to be ready or to end, for a free worker slot, for
+  the next event, for a permission. What such a wait brings after the end is not used.
+  Luau itself looks for the end at each call and turn of a loop, and one function looks for it before Rust has any part of a script go on. A lint refuses the other ways to wait. What no lint can see is listed in `run_end.rs`, with what ends it. Reviews had found one wait after the
   other that did not hear of an end.
 - **How the run went is said in one other place**, `Outcome`, which a script shares with all of its workers: the first error that ended one, and whether a task has failed. A worker that fails notes that there, and then ends the run
   of the script. Of several errors the host gets the first of these: that of a limit, that of the script, that of a worker, and that a task has failed.
 - **An error of the script is not the end yet.** What it has left for its end still runs, and the time limit goes on for that.
-- **The end of a script stops all of its workers**, whatever they are doing, and waits for them, 5 seconds at most for all together. Only one that blocks in
-  Rust takes longer. Nobody takes its results any more, but it stays a worker until its thread has ended: `Vm::count_workers` counts it, and
+- **The end of a script stops all of its workers**, whatever they are doing, and waits for them, 5 seconds at most for all together. Only one in
+  something that nothing can stop takes longer: a function of Rust, one of Luau's own that takes long, or compiling its module. Nobody takes its results any more, but it stays a worker until its thread has ended: `Vm::count_workers` counts it, and
   `Vm::wait_for_workers` waits for it.
 - **In `neoc`, workers have the permissions of their script**, and share the answers that people give at the terminal. While neoc asks there, all other
   threads wait before they print, so that none can write over the question.

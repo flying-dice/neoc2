@@ -178,8 +178,7 @@ impl Limiter {
         self.memory_limited_coroutine.set(ptr::null_mut());
         // Looks at the clock a last time: the workers of the script can have taken a while.
         if end.reason() == Some(Reason::Limit) || end.is_past_deadline() {
-            // Does nothing if a limit has stopped the script. Otherwise that has ended by itself or while it waited, but too late, so there is
-            // no line to name.
+            // If no limit has stopped the script, it has ended by itself or while it waited, but too late, so there is no line to name.
             // SAFETY: as above.
             unsafe { self.record_time_stop(self.main.get()) };
         }
@@ -241,9 +240,14 @@ impl Limiter {
         }
     }
 
+    /// Does nothing if a limit has stopped the script before, such as that of memory.
+    ///
     /// # Safety
     /// `l` must be alive.
     unsafe fn record_time_stop(&self, l: *mut lua_State) {
+        if self.was_stopped() {
+            return;
+        }
         let limit = self.limits.get().time.unwrap_or_default();
         let reason = format!("the script takes longer than its limit of {limit:?}");
         // SAFETY: as above.
@@ -400,20 +404,19 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
             // Only now, because Luau can do without what it was refused during a collection. What a step or `collect` has not excused by here, the
             // script had asked for.
             with_tasks(l, |tasks| tasks.end.end_for(Reason::Limit));
-            raise_for_limit(l);
+            raise_for_limit(l, l);
         }
     }
 }
 
-/// Raises an error at the line that the script is at, and notes that for the host. The first line counts.
+/// Raises an error, and notes the line that this coroutine is at for the host. The first line counts.
 ///
 /// # Safety
-/// `l` must be running a script of a [`Vm`](crate::Vm) that a limit has stopped.
-pub(crate) unsafe fn raise_for_limit(l: *mut lua_State) -> ! {
+/// `l` must be running a script of a [`Vm`](crate::Vm) that a limit has stopped, and the coroutine must be alive.
+pub(crate) unsafe fn raise_for_limit(l: *mut lua_State, coroutine: *mut lua_State) -> ! {
     // SAFETY: as above.
     unsafe {
-        // Does nothing if memory was refused, because the first reason counts.
-        limiter_of(l).record_time_stop(l);
+        limiter_of(l).record_time_stop(coroutine);
         lua_rawcheckstack(l, 1);
         // The reason goes to the host. Only an error handler of the script could see this value.
         lua_pushnil(l);

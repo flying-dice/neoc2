@@ -117,6 +117,7 @@ const FILES: [(&str, &str); 25] = [
             end,
             ask = function(name) require(name) end,
             break_later = function() task.delay(0, error, 'broken') end,
+            fail_for_ever = function() error(setmetatable({}, { __tostring = function() while true do end end })) end,
             not_a_function = 1,
         }",
     ),

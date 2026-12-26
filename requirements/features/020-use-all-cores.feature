@@ -15,8 +15,9 @@ Feature: Use all cores
   memory the copies can have that are on their way. `neoc` allows 256 workers and 1 GiB. A program that hosts the VM sets its own, apart from the limits
   that each VM has for time and memory.
 
-  A worker ends with the script. Only one that is in a function of Rust cannot be stopped before that returns. The script waits 5 seconds for all
-  of these together, and then ends without them, but each counts until its thread has ended. The host can ask how many are left, and wait for them.
+  A worker ends with the script. Only one that is in something that takes long and that nothing can stop goes on until that is done: a function of
+  Rust, one of Luau's own such as `string.find` in a long text, or compiling its module. The script waits 5 seconds for all of these together, and
+  then ends without them, but each counts until its thread has ended. The host can ask how many are left, and wait for them.
 
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:

@@ -16,7 +16,7 @@ use crate::{
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
-    run_end::RunEnd,
+    run_end::{MUST_END, RunEnd},
     state::{
         NativeFunction, PRINT, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
@@ -386,7 +386,7 @@ impl Vm {
     }
 
     /// Ends every script that runs from now on when `end` is over, wherever it is. A script that starts later fails at once. The same `end` can be for
-    /// several VMs.
+    /// several VMs. A worker ends with its script, and also with what its own VM got here.
     pub fn end_with(&mut self, end: &RunEnd) {
         self.end_above = Some(end.clone());
     }
@@ -447,14 +447,22 @@ impl Vm {
         }
         let end_above = self.end_above.clone();
         let tasks = self.tasks();
-        // A worker has those that it got from whoever started it.
-        if tasks.serving.is_none() {
+        if tasks.serving.is_some() {
+            // A worker has those that it got from whoever started it, and ends with what its own VM was given too.
+            if let Some(above) = end_above {
+                above.end_with_this(&tasks.end);
+            }
+        } else {
             let new_end = end_above.map_or_else(RunEnd::new, |above| above.below());
             // Not those before, which a worker that has outlived its script can still have.
             tasks.outcome = Arc::new(Outcome::new(new_end.clone()));
             tasks.end = new_end;
         }
         let end = tasks.end.clone();
+        if end.is_over() {
+            // Before it compiles anything, which nothing can stop.
+            return Err(MUST_END.into());
+        }
         // SAFETY: the VM is open, and `&mut self` means it is idle. `run_script` has Luau catch all errors. `add_globals` is as above.
         unsafe {
             self.limiter

@@ -23,7 +23,7 @@ use crate::{
     budget::Budget,
     copied::{Copied, Failure},
     limits::collect,
-    run_end::{Reason, RunEnd},
+    run_end::{MUST_END, Reason, RunEnd},
     schedule::{Coroutine, Finish},
     state::{NativeFunction, abort_on_panic, set_function},
     tags,
@@ -147,6 +147,20 @@ impl Serving {
         self.outcome.worker_failed(failure.into());
     }
 
+    /// The worker is ready. If its end came before that, it is not: [`Self::fail`] then tells why.
+    fn started(&self, names: Reply) {
+        if !self.end.is_over() {
+            self.report_start(|| names);
+        }
+    }
+
+    /// Gives a caller its answer. After the end of the worker, the call stays open, so that its caller only goes on once [`Self::fail`] has told of that.
+    fn answer(&self, call: &PendingCall, result: Reply) {
+        if !self.end.is_over() {
+            answer_call(call, result);
+        }
+    }
+
     /// For an error that a task of the worker did not catch. If the worker cannot start, only the error of `create` counts.
     pub fn task_failed(&self) {
         match &mut *self.loading.borrow_mut() {
@@ -174,7 +188,7 @@ impl Serving {
         if is_stopped || self.end.is_over() {
             self.unanswered.borrow_mut().push(call);
         } else {
-            answer_call(&call, Err(Failure::Fixed("the call was cancelled")));
+            self.answer(&call, Err(Failure::Fixed("the call was cancelled")));
         }
     }
 
@@ -269,13 +283,20 @@ unsafe fn call_argument<'call>(l: *mut lua_State) -> Option<&'call Rc<PendingCal
 unsafe fn reply(l: *mut lua_State, result: Reply) {
     // SAFETY: as above.
     if let Some(call) = unsafe { call_argument(l) } {
-        answer_call(call, result);
+        // SAFETY: as above.
+        unsafe { serving(l) }.answer(call, result);
     }
 }
 
 /// Runs a worker from its start to its end, on its own thread. An error goes to [`Serving::fail`].
 pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving, scope: Arc<Scope>) {
-    let mut vm = match new_vm() {
+    // The run can have ended while the thread started, and the function of a host can do anything.
+    let new = if serving.end.is_over() {
+        Err(MUST_END.into())
+    } else {
+        new_vm()
+    };
+    let mut vm = match new {
         Ok(vm) => vm,
         Err(error) => {
             // What it has of the budget is of no use any more.
@@ -348,7 +369,7 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
         let names = Copied::read(l, 1, &copy_budget(l));
-        serving(l).report_start(|| names);
+        serving(l).started(names);
     }
     0
 }
@@ -446,4 +467,55 @@ unsafe extern "C-unwind" fn fail_call(l: *mut lua_State) -> c_int {
         reply(l, Err(failure));
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    use super::*;
+
+    fn serving(end: &RunEnd) -> (Serving, oneshot::Receiver<Reply>) {
+        let (ready, answer) = oneshot::channel();
+        let outcome = Arc::new(Outcome::new(RunEnd::new()));
+        let queue = Arc::new(Queue::new());
+        let budget = Budget::new(1 << 20);
+        (
+            Serving::new(queue, ready, end.clone(), outcome, budget),
+            answer,
+        )
+    }
+
+    /// Its time can be up while the names of its functions are copied. That is an error of `create` then, and not the end of the script.
+    #[test]
+    fn a_worker_that_is_over_is_not_ready() {
+        let end = RunEnd::new();
+        let (serving, mut answer) = serving(&end);
+        end.end_for(Reason::Limit);
+        serving.started(Err(Failure::Fixed("ready")));
+        assert!(answer.try_recv().is_err());
+        serving.fail(&"too late".into());
+        let failure = answer.try_recv().unwrap().err().unwrap();
+        assert_eq!(failure.to_string(), "too late");
+        assert!(serving.outcome.worker_failure().is_none());
+    }
+
+    /// Its caller could go on before [`Serving::fail`] has ended the script.
+    #[test]
+    fn a_worker_that_is_over_answers_no_call() {
+        let end = RunEnd::new();
+        let (serving, _start) = serving(&end);
+        let call = || {
+            let (reply, answer) = oneshot::channel();
+            let _open = serving.open_calls.clone();
+            (Cell::new(Some(OpenCall { reply, _open })), answer)
+        };
+        let (first, mut answer) = call();
+        serving.answer(&first, Err(Failure::Fixed("no")));
+        assert!(answer.try_recv().is_ok());
+        let (second, mut answer) = call();
+        end.end_for(Reason::Limit);
+        serving.answer(&second, Err(Failure::Fixed("no")));
+        assert_eq!(answer.try_recv().err(), Some(TryRecvError::Empty));
+    }
 }

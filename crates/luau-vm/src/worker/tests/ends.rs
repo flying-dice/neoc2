@@ -1,6 +1,6 @@
 //! Each way in which a script can be held up, ended in each way that a run can end.
 
-use std::future::pending;
+use std::{cell::Cell, future::pending, sync::LazyLock};
 
 use super::*;
 use crate::{HeldOutput, Permissions, RunEnd};
@@ -221,5 +221,138 @@ fn a_worker_that_cannot_take_a_call_has_failed_before_the_caller_hears_of_it() {
         let source = "pcall(vm.create('./echo').echo, string.rep('x', 5000000))";
         let error = run_in(&mut vm, source).1.unwrap_err();
         assert!(error.contains("needs more memory"), "{error}");
+    }
+}
+
+thread_local! {
+    /// How often scripts of this thread have called `act` and `act_later`.
+    static ACTS: Cell<u32> = const { Cell::new(0) };
+    /// What `stop` ends.
+    static STOPPED: RefCell<RunEnd> = RefCell::default();
+}
+
+/// A VM whose scripts can call `stop`, which ends the run, and `act` and `act_later`, which are counted.
+fn stoppable_vm() -> Vm {
+    fn act() {
+        ACTS.set(ACTS.get() + 1);
+    }
+    let mut vm = worker_vm().unwrap();
+    let above = RunEnd::new();
+    vm.end_with(&above);
+    STOPPED.set(above);
+    vm.offer(c"stop", || STOPPED.with_borrow(RunEnd::end))
+        .unwrap();
+    vm.offer(c"act", act).unwrap();
+    vm.offer_async(c"act_later", async || act()).unwrap();
+    vm
+}
+
+/// Luau does not look for the end when it resumes a coroutine that begins with a function of Rust. So each way to do that has to be here: without the
+/// look in front of it, `act` runs.
+#[test]
+fn no_function_of_rust_runs_after_the_end() {
+    for source in [
+        // The next turn of the same round, and of the next one.
+        "task.defer(stop) task.defer(act)",
+        "task.defer(function() task.defer(act) end) task.defer(stop)",
+        // A time that is over.
+        "task.delay(0, act) task.defer(stop)",
+        // A call that has not started, with and without another turn.
+        "task.defer(function() task.spawn(act_later) end) task.defer(stop)",
+        "task.defer(function() task.spawn(act_later) task.defer(math.abs, 1) end) task.defer(stop)",
+        // What a coroutine, a task or the script has left for its end.
+        "local one = coroutine.create(stop) coroutine.finally(one, act) task.defer(one)",
+        "task.defer(coroutine.create(stop)) coroutine.finally(coroutine.running(), function() task.wait() end, act)",
+        "coroutine.finally(coroutine.running(), stop) task.defer(act)",
+        // From inside of the script.
+        "stop() task.spawn(act)",
+        "stop() coroutine.resume(coroutine.create(act))",
+        "stop() coroutine.wrap(act)()",
+        "stop() act()",
+        "pcall(stop) act()",
+    ] {
+        let result = run_in(&mut with_notes(stoppable_vm()), source).1;
+        assert_eq!(result, Err("the script must end".into()), "{source}");
+        assert_eq!(ACTS.get(), 0, "{source}");
+    }
+}
+
+/// Nothing is left that the end could stop, but the host has not let the script finish.
+#[test]
+fn a_script_that_is_stopped_in_its_last_function_has_not_succeeded() {
+    for (source, expected) in [
+        ("task.defer(stop)", "the script must end"),
+        (
+            "coroutine.finally(coroutine.running(), stop)",
+            "the script must end",
+        ),
+        (
+            "task.defer(error) task.defer(stop)",
+            "a task of the script failed",
+        ),
+        (
+            "coroutine.finally(coroutine.running(), stop) error('own')",
+            "main.luau:1: own",
+        ),
+    ] {
+        let result = run_in(&mut stoppable_vm(), source).1;
+        let error = result.unwrap_err();
+        assert!(error.ends_with(expected), "{source}: {error}");
+    }
+}
+
+#[test]
+fn what_is_over_before_its_start_is_not_even_compiled() {
+    let above = RunEnd::new();
+    above.end();
+    let mut vm = Vm::new().unwrap();
+    vm.end_with(&above);
+    let result = vm.run(c"=test", b"this is no Luau");
+    assert_eq!(result, Err("the script must end".into()));
+}
+
+/// The host can stop one worker by itself. The script goes on.
+#[test]
+fn a_worker_also_ends_with_what_its_own_vm_was_given() {
+    static OF_WORKERS: LazyLock<RunEnd> = LazyLock::new(RunEnd::new);
+
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.add_workers(WorkerLimits::default(), || {
+        let mut vm = worker_vm()?;
+        vm.end_with(&OF_WORKERS);
+        Ok(vm)
+    });
+    vm.offer(c"end_workers", || OF_WORKERS.end()).unwrap();
+    let source = "
+        local busy = vm.create('./busy')
+        task.delay(0.05, end_workers)
+        note(select(2, pcall(busy.spin)))
+        note(select(2, pcall(function() vm.create('./echo') end)))";
+    let (notes, result) = run_in(&mut vm, source);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        notes,
+        "nothing in the worker goes on with this call main.luau:5: the script must end"
+    );
+}
+
+/// Its caller could catch what it hears, and do something before the script ends.
+#[test]
+fn a_worker_whose_time_is_up_while_it_shows_an_error_tells_that_first() {
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.add_workers(WorkerLimits::default(), || {
+        let mut vm = worker_vm()?;
+        vm.limit(Limits {
+            time: Some(Duration::from_millis(200)),
+            memory: None,
+        });
+        Ok(vm)
+    });
+    for _ in 0..5 {
+        let source = "pcall(vm.create('./echo').fail_for_ever) note('goes on')";
+        let (notes, result) = run_in(&mut vm, source);
+        let error = result.unwrap_err();
+        assert!(error.contains("takes longer than its limit"), "{error}");
+        assert_eq!(notes, "");
     }
 }

@@ -333,6 +333,7 @@ fn a_worker_in_a_very_long_path_gets_no_file_of_another_folder() {
 END
         "$0" -A main.luau"#;
     let mut shell = Command::new("bash");
+    shell.env_remove("NEOC_ALLOW");
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
     let output = shell.current_dir(&dir).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);

@@ -113,16 +113,36 @@ impl Scope {
         self.lock().workers.len()
     }
 
-    /// Waits until all workers have ended whose run is this one or below it, except for those that somebody has waited for long enough.
-    pub async fn wait_for_all_within(&self, end: &RunEnd) {
-        self.wait_until(|registry| {
-            let mut workers = registry.workers.values();
-            workers.all(|worker| !worker.is_within(end) || worker.is_cleanup_over())
-        })
-        .await;
+    /// Waits until all workers have ended whose run is this one or below it. This one must be over. Each has the time for its cleanup from its own end
+    /// on. If this is for a script that goes on, the wait ends with that.
+    pub fn wait_for_cleanup(&self, end: &RunEnd, script: Option<&RunEnd>) {
+        loop {
+            // It also hears of a change that comes between the look and the wait.
+            let has_changed = self.has_changed.notified();
+            let Some(last) = self.last_cleanup_within(end) else {
+                return;
+            };
+            if let Some(script) = script {
+                if script.wait_until(Some(last), has_changed) == Err(NotDone::RunIsOver) {
+                    return;
+                }
+            } else {
+                block_on(Some(last), has_changed);
+            }
+        }
     }
 
-    /// Waits until there is room for another worker, or until this time is over. Returns whether there is.
+    /// Until when to wait for those that are still there. Nothing if there is no reason to wait.
+    fn last_cleanup_within(&self, end: &RunEnd) -> Option<Instant> {
+        let registry = self.lock();
+        let workers = registry.workers.values();
+        let within = workers.filter(|worker| worker.is_within(end));
+        // One below ends a moment later than what is above it.
+        let times = within.filter_map(|worker| worker.end_of_cleanup().or(end.end_of_cleanup()));
+        times.filter(|last| *last > Instant::now()).max()
+    }
+
+    /// Waits until there is room for another worker. Fails if there is none after this time, or if the run ends before.
     pub(super) fn wait_for_room(&self, end: &RunEnd, time: Duration) -> Result<(), NotDone> {
         let has_room = self.wait_until(|registry| registry.workers.len() < registry.max_workers);
         end.wait_until(Some(Instant::now() + time), has_room)
@@ -170,6 +190,8 @@ impl Drop for Slot {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     fn scope(workers: usize) -> Arc<Scope> {
@@ -228,11 +250,36 @@ mod tests {
         end.end();
         // The one below is still found without these.
         drop((slot, between));
-        let now = Some(Instant::now());
-        assert_eq!(block_on(now, scope.wait_for_all_within(&end)), None);
-        drop(below);
-        assert_eq!(block_on(now, scope.wait_for_all_within(&end)), Some(()));
+        assert_eq!(scope.last_cleanup_within(&end), end.end_of_cleanup());
+        let start = Instant::now();
+        thread::scope(|threads| {
+            threads.spawn(|| {
+                thread::sleep(Duration::from_millis(10));
+                drop(below);
+            });
+            // The end of what it waits for does not cut it short.
+            scope.wait_for_cleanup(&end, Some(&script));
+        });
+        assert!(start.elapsed() >= Duration::from_millis(10));
+        assert_eq!(scope.last_cleanup_within(&end), None);
         assert_eq!(scope.count(), 1);
+    }
+
+    /// Otherwise one that nothing can stop would hold up the end for longer than 5 seconds after its own.
+    #[test]
+    fn a_worker_that_ended_before_its_script_has_no_more_time_than_others() {
+        let scope = scope(4);
+        let script = RunEnd::new();
+        let first = scope.admit(&script).unwrap();
+        first.end.end();
+        thread::sleep(Duration::from_millis(2));
+        let second = scope.admit(&script).unwrap();
+        script.end();
+        assert_eq!(scope.last_cleanup_within(&script), script.end_of_cleanup());
+        drop(second);
+        let last = scope.last_cleanup_within(&script);
+        assert_eq!(last, first.end.end_of_cleanup());
+        assert!(last < script.end_of_cleanup());
     }
 
     #[test]

@@ -19,7 +19,7 @@ use luau_sys::*;
 use crate::{
     copied::Failure,
     limits::Limiter,
-    run_end::{MUST_END, Reason, RunEnd},
+    run_end::{MUST_END, Reason, RunEnd, raise_if_over},
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, push_failure_value, raise, text_at},
     vm::{Error, Offer, protect},
@@ -130,6 +130,12 @@ impl Tasks {
         failure
             .filter(|_| self.serving.is_none() && self.end.has_told_script())
             .cloned()
+    }
+
+    /// What to tell of this error.
+    fn reason_or(&self, error: Error) -> Error {
+        let failure = self.failure_behind_error();
+        failure.map_or(error, |failure| failure.to_string())
     }
 }
 
@@ -274,18 +280,25 @@ unsafe fn end_run(main: *mut lua_State, result: Result<(), Error>) -> Result<(),
         end.end_if_past_deadline();
         // The workers have nobody left to work for, whatever the result is.
         end.end_for(Reason::Finished);
-        let Some(serving) = serving else {
+        let result = if serving.is_some() {
+            // What the worker has started is for the script to wait for and to tell.
+            result
+        } else {
             if let Some(scope) = scope {
-                end.wait_for_cleanup(scope.wait_for_all_within(&end));
+                scope.wait_for_cleanup(&end, None);
             }
             let result = result.and_then(|()| outcome.result());
-            limiter.end_script(&end);
-            return limiter.limit_error_or(result);
+            // The last function that it called can have ended it, so that nothing was left to stop.
+            let was_stopped = end.reason() == Some(Reason::Stopped);
+            if was_stopped && result.is_ok() {
+                Err(MUST_END.into())
+            } else {
+                result
+            }
         };
-        // What the worker has started is for the script to wait for and to tell.
         limiter.end_script(&end);
         let result = limiter.limit_error_or(result);
-        if let Err(error) = &result {
+        if let (Some(serving), Err(error)) = (serving, &result) {
             // Before the calls without an answer go, whose callers look for the reason then.
             serving.fail(error);
         }
@@ -326,22 +339,16 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
-            let (end, has_turns) = with_tasks(main, |tasks| {
+            let end_of_round = with_tasks(main, |tasks| {
                 tasks.schedule.wait_for_turns(&tasks.end)?;
-                Ok((tasks.end.clone(), tasks.schedule.end_of_round().is_some()))
+                Ok(tasks.schedule.end_of_round())
             })
             .map_err(|error| cannot_wait(&error))?;
-            if end.is_over() {
-                let is_limit = end.reason() == Some(Reason::Limit);
-                // What has its turn is stopped in it, so that the error of a limit names its line.
-                if !(is_limit && has_turns) {
-                    let outcome = with_tasks(main, |tasks| tasks.outcome.clone());
-                    let failure = outcome.worker_failure();
-                    return Err(failure.map_or(MUST_END.into(), |failure| failure.to_string()));
-                }
+            // What has its turn is stopped in it, so that the error of a limit names its line.
+            if end_of_round.is_none() && with_tasks(main, |tasks| tasks.end.accept(()).is_none()) {
+                return Err(with_tasks(main, |tasks| tasks.reason_or(MUST_END.into())));
             }
-            let end = with_tasks(main, |tasks| tasks.schedule.end_of_round());
-            while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end)) {
+            while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end_of_round)) {
                 run_turn(main, turn)?;
             }
         }
@@ -355,10 +362,12 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
 unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     // SAFETY: as for `run`.
     unsafe {
-        protect_turn(main, turn)?;
+        let result = protect_turn(main, turn);
+        // Also if the end came before what the script has left for its own.
         if let Some(error) = with_tasks(main, |tasks| tasks.phase.error()) {
             return Err(end_with_error(main, error));
         }
+        result.map_err(|error| with_tasks(main, |tasks| tasks.reason_or(error)))?;
         // Such as while the text of an error was made. The limiter tells the reason.
         if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
             return Err("the script was stopped".into());
@@ -383,17 +392,15 @@ unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
             let finalizer = push_text_of_error(l);
             shown = (text_at(l, -1), finalizer);
         });
-        let reason = with_tasks(main, |tasks| tasks.failure_behind_error());
         let (text, finalizer) = shown;
+        let error = result.err().unwrap_or(text);
+        let error = with_tasks(main, |tasks| tasks.reason_or(error));
         if let Some(turn) = finalizer {
             // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
             // The error of the script is the one to tell of.
             let _ = protect_turn(main, turn);
         }
-        reason.map_or_else(
-            || result.err().unwrap_or(text),
-            |failure| failure.to_string(),
-        )
+        error
     }
 }
 
@@ -461,6 +468,19 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
     }
 }
 
+/// Has a coroutine go on. All that Rust resumes of a script goes through here, except for what shows an error. Once the run is over, this raises an
+/// error on `l` instead.
+///
+/// # Safety
+/// As for [`resume_within_limits`].
+unsafe fn resume_unless_over(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        raise_if_over(l, coroutine);
+        resume_within_limits(l, coroutine, arguments)
+    }
+}
+
 /// Resumes a coroutine until it waits or ends, and then runs what it left for its end.
 ///
 /// # Safety
@@ -468,7 +488,7 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
 unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) {
     // SAFETY: as above.
     unsafe {
-        let status = resume_within_limits(l, coroutine, arguments);
+        let status = resume_unless_over(l, coroutine, arguments);
         settle(l, coroutine, status);
     }
 }
@@ -518,7 +538,7 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
                 }
                 return;
             }
-            status = resume_within_limits(l, coroutine, arguments);
+            status = resume_unless_over(l, coroutine, arguments);
         }
         if status == LUA_YIELD {
             // Nobody wants what it yields. What a function left there while it waits is below that.
@@ -537,7 +557,7 @@ unsafe fn resume_script(l: *mut lua_State, script: Coroutine) -> c_int {
     unsafe {
         let arguments = lua_gettop(l) - 1;
         move_arguments(l, script, arguments);
-        let status = resume_within_limits(l, script, arguments);
+        let status = resume_unless_over(l, script, arguments);
         let has_failed = status != LUA_OK && status != LUA_YIELD && status != LUA_BREAK;
         let count = if has_failed { 1 } else { lua_gettop(script) };
         let has_room = lua_checkstack(l, count + LUA_MINSTACK) != 0;
@@ -674,7 +694,8 @@ unsafe fn push_text_of_error(l: *mut lua_State) -> Option<Turn> {
         lua_pushvalue(l, -3);
         lua_xmove(l, formatter, 2);
         // Unlike a protected call, this counts on from `l`: what shows an error can fail with an error that shows itself, and so on. It
-        // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text.
+        // cannot wait, because `luaL_tolstring` calls the script. If it fails, there is the error of that instead, which need not be a text. This does
+        // not look for the end, because an error of Rust can be shown after that too. Luau stops what the script has a part in.
         resume_within_limits(l, formatter, 1);
         if lua_type(formatter, -1) == LUA_TSTRING {
             lua_xpush(formatter, l, -1);

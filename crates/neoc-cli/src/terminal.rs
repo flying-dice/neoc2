@@ -58,6 +58,10 @@ impl Terminal {
 
     /// What was typed until Enter, or until people sent it without that. `None` if the run is over before that.
     pub fn read_line(&self, end: &RunEnd) -> io::Result<Option<String>> {
+        if end.is_over() {
+            // On Windows, a read that has begun would keep the next question from being asked.
+            return Ok(None);
+        }
         self.input.read_line(end)
     }
 }
@@ -85,7 +89,8 @@ fn drop_until_quiet(
     let start = Instant::now();
     while start.elapsed() < longest && !end.is_over() {
         drop_all()?;
-        if !comes_more()? {
+        // The run can have ended while this waited.
+        if !comes_more()? && !end.is_over() {
             return Ok(());
         }
     }
@@ -572,5 +577,15 @@ mod tests {
         assert_eq!(dropped.get(), 3);
         let too_long = drop_until_quiet(Duration::ZERO, &RunEnd::new(), || Ok(()), || Ok(true));
         assert!(too_long.is_err());
+    }
+
+    #[test]
+    fn input_that_stops_as_the_run_ends_is_for_no_question() {
+        let end = RunEnd::new();
+        let comes_more = || {
+            end.end();
+            Ok(false)
+        };
+        assert!(drop_until_quiet(Duration::MAX, &end, || Ok(()), comes_more).is_err());
     }
 }

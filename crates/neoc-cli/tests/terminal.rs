@@ -328,6 +328,36 @@ fn a_no_counts_at_once_while_a_worker_asks() {
     assert!(shown.ends_with("main.luau:7: at once\r\n"), "{shown}");
 }
 
+/// The second worker waits for its turn before the third one does, and nobody ever answers its question.
+#[test]
+fn an_answer_counts_at_once_for_a_worker_behind_another_question() {
+    let dir = shop(&format!(
+        "local task, vm = require('@lute/task'), require('@lute/vm')
+        local first, second, third = vm.create('./loads'), vm.create('./loads'), vm.create('./loads')
+        task.spawn(first.load, '@lute/system')
+        {WAIT_FOR_QUESTION}
+        task.spawn(second.load, '@lute/fs')
+        task.wait(0.1)
+        third.load('@lute/system')
+        error('loaded')"
+    ));
+    let worker = "return { load = function(name) require(name) end }";
+    fs::write(dir.path().join("shop/loads.luau"), worker).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let mut is_answered = false;
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        tell_of_question(dir.path(), shown, |_| true);
+        if !is_answered && shown.ends_with(b"> ") {
+            is_answered = true;
+            // If the others are not waiting by then, this tries nothing, but it does not fail.
+            thread::sleep(Duration::from_secs(1));
+            controller.write_all(b"o\n").unwrap();
+        }
+    });
+    assert!(shown.ends_with("main.luau:8: loaded\r\n"), "{shown}");
+}
+
 /// The other one can read an answer after neoc has seen that there is one.
 #[test]
 fn a_question_ends_with_the_run_if_another_program_takes_the_answers() {

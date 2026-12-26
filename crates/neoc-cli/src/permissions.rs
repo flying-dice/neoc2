@@ -6,10 +6,14 @@ use std::{
     cell::LazyCell,
     collections::BTreeSet,
     env,
+    future::poll_fn,
+    pin::pin,
     sync::{Arc, Mutex, MutexGuard},
+    task::Poll,
 };
 
 use luau_vm::{Module, Permissions, RunEnd};
+use tokio::sync::{MutexGuard as AsyncMutexGuard, Notify};
 
 use crate::{
     arguments::{Arguments, names_in},
@@ -51,6 +55,8 @@ struct Shared {
     names: Mutex<Names>,
     /// Whoever asks at the terminal holds this, so that there is one question at a time.
     turn: tokio::sync::Mutex<()>,
+    /// Told of each new answer, for those that wait for their turn.
+    has_new_answer: Notify,
 }
 
 struct Names {
@@ -83,6 +89,7 @@ impl Grants {
                 refused: BTreeSet::new(),
             }),
             turn: tokio::sync::Mutex::default(),
+            has_new_answer: Notify::new(),
         })))
     }
 
@@ -98,6 +105,34 @@ impl Grants {
         }
         let is_refused = names.refused.contains(module);
         is_refused.then(|| Err(refusal_for(module)))
+    }
+
+    /// Waits for the turn to ask, or for an answer about this module to a question of another one.
+    async fn turn_or_answer(
+        &self,
+        module: &str,
+    ) -> Result<AsyncMutexGuard<'_, ()>, Result<(), String>> {
+        let mut turn = pin!(self.0.turn.lock());
+        loop {
+            // It also hears of an answer that comes between the look and the wait.
+            let mut has_new_answer = pin!(self.0.has_new_answer.notified());
+            if let Some(answer) = self.earlier_answer(module) {
+                return Err(answer);
+            }
+            let turn = poll_fn(|context| match turn.as_mut().poll(context) {
+                Poll::Ready(turn) => Poll::Ready(Some(turn)),
+                Poll::Pending => has_new_answer.as_mut().poll(context).map(|()| None),
+            });
+            if let Some(turn) = turn.await {
+                // Whoever had it may have got the answer just now.
+                return self.earlier_answer(module).map_or(Ok(turn), Err);
+            }
+        }
+    }
+
+    fn note_answer(&self, module: &str, answer: impl FnOnce(&mut Names) -> &mut BTreeSet<String>) {
+        answer(&mut self.names()).insert(module.to_owned());
+        self.0.has_new_answer.notify_waiters();
     }
 
     /// Where to add what is loaded, if a question can show it.
@@ -179,17 +214,11 @@ impl Permissions for Grants {
 
     fn ask(&self, module: &str, place: &str, end: &RunEnd) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        // Without waiting for a question about another module.
-        if let Some(answer) = self.earlier_answer(module) {
-            return answer;
-        }
-        let Some(_turn) = end.wait(self.0.turn.lock()) else {
-            return Err(refusal_for(module));
+        let _turn = match end.wait(self.turn_or_answer(module)) {
+            Some(Ok(turn)) => turn,
+            Some(Err(answer)) => return answer,
+            None => return Err(refusal_for(module)),
         };
-        // A worker, or the script, may have got the answer just now.
-        if let Some(answer) = self.earlier_answer(module) {
-            return answer;
-        }
         if let Some(sources) = &self.0.sources_to_show {
             let line = sources.line_at(place);
             let question = Question {
@@ -199,11 +228,11 @@ impl Permissions for Grants {
             };
             match question.ask(end) {
                 Answer::Allow => {
-                    self.names().allowed.insert(module.to_owned());
+                    self.note_answer(module, |names| &mut names.allowed);
                     return Ok(());
                 }
                 Answer::Deny => {
-                    self.names().refused.insert(module.to_owned());
+                    self.note_answer(module, |names| &mut names.refused);
                 }
                 Answer::Cancelled => {}
             }

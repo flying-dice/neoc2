@@ -58,6 +58,7 @@ fn whatever_holds_up_a_script_does_not_hold_up_an_exit() {
         fs::write(dir.path().join("main.luau"), script).unwrap();
         let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
         neoc.args(["-A", "main.luau"]).current_dir(&dir);
+        neoc.env_remove("NEOC_ALLOW");
         let start = Instant::now();
         let output = neoc.output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
