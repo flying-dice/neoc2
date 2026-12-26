@@ -354,7 +354,8 @@ fn stderr_contains(world: &mut World, text: String) {
 #[then("stderr says what the system has against it")]
 fn stderr_has_a_reason(world: &mut World) {
     let stderr = world.stderr();
-    let (_, reason) = stderr.split_once("native.luau': ").expect(&stderr);
+    let library = format!("/native{DLL_SUFFIX}': ");
+    let (_, reason) = stderr.split_once(&library).expect(&stderr);
     // Without a reason, only the name of the system's function would be there, as in `dlopen failed`.
     assert!(!reason.trim_end().ends_with("failed"), "{reason}");
 }

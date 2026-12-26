@@ -310,8 +310,8 @@ fn plain_data_gets_through() {
         local holes = native.holes()
         assert(holes[1] == 1 and holes[2] == nil and holes[3] == 3)
 
-        local function nested(depth)
-            local data = nil
+        local function nested(depth, inner)
+            local data = inner
             for _ = 1, depth do data = { data } end
             return data
         end
@@ -348,6 +348,16 @@ fn plain_data_gets_through() {
             assert(message(native.same, data):find(expected, 1, true), message(native.same, data))
         end
         assert(message(native.same, itself):find("in each other", 1, true))
+        -- One that is there twice counts with what is in it, wherever it is.
+        local half = nested(50)
+        native.same({ half, nested(49, half) })
+        assert(message(native.same, { half, nested(50, half) }):find("in each other", 1, true))
+        -- Without values, so it would count for nothing, and take long if each place read it again.
+        local emptied = table.create(1000000, true)
+        for index = 1, #emptied do emptied[index] = nil end
+        local places = { emptied }
+        for _ = 1, 98 do places = { places, emptied } end
+        native.same(places)
         "#,
     )
     .unwrap();
@@ -450,7 +460,7 @@ fn modules_are_only_so_deep_in_each_other() {
         let module = (1..depth).fold(innermost, |module, _| {
             neoc_module::Module::new().module("inner", module)
         });
-        module.into_library()
+        *keep(module.into_library())
     };
     let script = "for _ = 2, 100 do native = native.inner end assert(native.f() == 3)";
     run(nested(100), script).unwrap();

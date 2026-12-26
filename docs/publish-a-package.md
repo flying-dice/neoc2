@@ -71,7 +71,7 @@ neoc_module::export!(|| Module::new().function("copies", copies));
 ```
 
 A function that takes a table, or an argument that can be left out, takes a `neoc_module::Data`, and one that returns a table returns that. An
-`Option` of a text, a number, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+`Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`.
 
 Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:

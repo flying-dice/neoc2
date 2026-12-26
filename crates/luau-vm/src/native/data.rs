@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::{CStr, c_int, c_void},
+    mem,
 };
 
 use luau_sys::*;
@@ -34,6 +35,7 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
         kept,
         values: 0,
         text: 0,
+        deepest: 0,
         tables: HashMap::new(),
     };
     // SAFETY: the call is running, and the argument stays where it is, or there is none.
@@ -89,13 +91,17 @@ struct Reader<'a> {
     values: usize,
     /// How many bytes the texts have up to now.
     text: usize,
-    /// Each table that has been read, by its address and by how many are around it. One that is there again is not read again: a large one
-    /// without values would take long, and count for nothing.
-    tables: HashMap<(*const c_void, usize), ReadTable>,
+    /// How many tables were around the innermost one up to now, with itself.
+    deepest: usize,
+    /// Each table by its address, and `None` while it is being read. One that is there again is not read again: a large one without
+    /// values would take long, and count for nothing.
+    tables: HashMap<*const c_void, Option<ReadTable>>,
 }
 
 struct ReadTable {
     data: interface::Data,
+    /// How many tables are in each other inside of it.
+    height: usize,
     /// With all that is in it, as in [`Reader`].
     values: usize,
     text: usize,
@@ -147,9 +153,6 @@ impl Reader<'_> {
                     let text = self.copy(bytes)?;
                     (kind, Payload { text })
                 }
-                LUA_TTABLE if depth == DEEPEST_DATA => {
-                    return Err(format!("more than {DEEPEST_DATA} tables in each other"));
-                }
                 LUA_TTABLE => return self.read_table_once(index, depth + 1),
                 _ => {
                     let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
@@ -168,21 +171,37 @@ impl Reader<'_> {
         depth: usize,
     ) -> Result<interface::Data, String> {
         // SAFETY: as above. Luau frees nothing while this reads, so no other table gets the same address.
-        let key = (unsafe { lua_topointer(self.l, table) }, depth);
-        if let Some(read) = self.tables.get(&key) {
-            let ReadTable { data, values, text } = *read;
+        let address = unsafe { lua_topointer(self.l, table) };
+        let height = match self.tables.get(&address) {
+            Some(Some(read)) => read.height,
+            // It is inside of itself, so there is no end to it.
+            Some(None) => DEEPEST_DATA,
+            None => 0,
+        };
+        if depth + height > DEEPEST_DATA {
+            return Err(format!("more than {DEEPEST_DATA} tables in each other"));
+        }
+        if let Some(Some(read)) = self.tables.get(&address) {
+            let ReadTable {
+                data, values, text, ..
+            } = *read;
+            self.deepest = self.deepest.max(depth + height);
             self.count(values, text)?;
             return Ok(data);
         }
+        self.tables.insert(address, None);
         let (values, text) = (self.values, self.text);
+        let deepest = mem::replace(&mut self.deepest, depth);
         // SAFETY: as above.
         let data = unsafe { self.read_table(table, depth) }?;
         let read = ReadTable {
             data,
+            height: self.deepest - depth,
             values: self.values - values,
             text: self.text - text,
         };
-        self.tables.insert(key, read);
+        self.deepest = self.deepest.max(deepest);
+        self.tables.insert(address, Some(read));
         Ok(data)
     }
 

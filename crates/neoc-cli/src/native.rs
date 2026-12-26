@@ -20,28 +20,38 @@ use crate::start_directory::StartDirectory;
 /// Which native module each name means, for all VMs of this run. People allow a module by its name, so no other one may have that
 /// too.
 #[derive(Clone, Default)]
-pub struct NativeModules(Arc<Mutex<BTreeMap<String, String>>>);
+pub struct NativeModules(Arc<Mutex<BTreeMap<String, Origin>>>);
+
+struct Origin {
+    /// Tells modules from each other: the folder without links, for a package without its version.
+    place: PathBuf,
+    /// The file with the types, as people get to see it.
+    shown: String,
+}
 
 impl NativeModules {
     /// Fails if the name means a module from somewhere else already, whether or not scripts were allowed that one.
-    fn add(&self, name: &str, origin: String) -> Result<(), String> {
+    fn add(&self, name: &str, origin: Origin) -> Result<(), String> {
         let mut origins = self.origins();
-        let known = origins.entry(name.to_owned()).or_insert(origin.clone());
-        if *known == origin {
+        let Some(known) = origins.get(name) else {
+            origins.insert(name.to_owned(), origin);
+            return Ok(());
+        };
+        if known.place == origin.place {
             return Ok(());
         }
         Err(format!(
-            "this one is from {origin}, but there is a native module `{name}` from {known} already, and a permission is \
-             for one of them only"
+            "there is another native module `{name}` already, from {}, and a permission is for one of them only",
+            known.shown
         ))
     }
 
-    /// Where the module with this name comes from, such as `github.com/example/pears`. `None` if no script has asked for one.
+    /// The file by which scripts load the module with this name. `None` if no script has tried to.
     pub fn origin_of(&self, name: &str) -> Option<String> {
-        self.origins().get(name).cloned()
+        self.origins().get(name).map(|origin| origin.shown.clone())
     }
 
-    fn origins(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+    fn origins(&self) -> MutexGuard<'_, BTreeMap<String, Origin>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -73,13 +83,17 @@ pub fn find_next_to(
         }
         Err(error) => return Err(error.to_string()),
     }
-    let folder = types.parent();
-    let name = folder.and_then(Path::file_name).unwrap_or_default();
+    let folder = types.parent().unwrap_or(types);
+    let name = folder.file_name().unwrap_or_default();
     let name = name.to_string_lossy().into_owned();
-    let repository = folder
-        .and_then(Path::parent)
-        .and_then(neoc_packages::repository_of);
-    let origin = repository.unwrap_or_else(|| shown.display().to_string());
+    // The files of a package are in a folder inside the one with its version.
+    let package = folder
+        .parent()
+        .and_then(neoc_packages::path_without_version);
+    let origin = Origin {
+        place: package.unwrap_or_else(|| folder.to_owned()),
+        shown: shown.display().to_string(),
+    };
     modules.add(&name, origin)?;
     Ok(Some(NativeLibrary {
         path,
@@ -87,12 +101,14 @@ pub fn find_next_to(
     }))
 }
 
+/// `file` must be a full path: for a name alone, the system would look in folders of its own.
+///
 /// Limit: unlike other files, a library is not found by a path that is too long for the system, or through a folder that the user may
 /// not search. The error says so.
 pub fn load(file: &Path) -> Result<NativeModule, String> {
     // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {
-        let library = ManuallyDrop::new(open(&with_folder(file)).map_err(|error| reason(&error))?);
+        let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
         let entry = library.get::<Entry>(ENTRY).map_err(|_| {
             format!(
                 "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"
@@ -100,12 +116,6 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
         })?;
         NativeModule::new(entry())
     }
-}
-
-/// `file` is only a name if the current directory is not known. A system would look for that in folders of its own, but not with
-/// `.` before it.
-fn with_folder(file: &Path) -> PathBuf {
-    Path::new(".").join(file)
 }
 
 /// What the system says, if it says something. The error itself only says that a library was not opened.
@@ -127,17 +137,4 @@ unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
 unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
     // SAFETY: as in `load`.
     unsafe { Library::new(file) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_library_is_never_a_name_alone() {
-        let library = with_folder(Path::new("native.so"));
-        assert!(library.starts_with("."));
-        let absolute = std::env::current_dir().unwrap().join("native.so");
-        assert_eq!(with_folder(&absolute), absolute);
-    }
 }

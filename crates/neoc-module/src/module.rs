@@ -20,7 +20,7 @@ impl Module {
     /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
     /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
     /// `Option` of `f64`, `bool`, a text or `Data`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). A script that passes something else gets an error, as it does for an `Err`, and for a
+    /// [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A script that passes something else gets an error, as it does for an `Err`, and for a
     /// panic.
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:

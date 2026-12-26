@@ -20,13 +20,11 @@ pub fn path_from_packages(release: &str) -> String {
     format!("{HOST}/{release}")
 }
 
-/// The repository that the package in this folder comes from, such as `github.com/example/pears`. `None` if [`is_package`] says that it
-/// is none, or if a name is not UTF-8.
-pub fn repository_of(folder: &Path) -> Option<String> {
-    let mut names = is_package(folder).then(|| folder.iter().rev())?;
-    let (package, owner) = (names.next()?.to_str()?, names.next()?.to_str()?);
-    let (name, _version) = package.split_once('@')?;
-    Some(format!("{HOST}/{owner}/{name}"))
+/// The same path for each version of a package, from the path of its folder. No folder has it. `None` if [`is_package`] says that it is no package.
+pub fn path_without_version(folder: &Path) -> Option<PathBuf> {
+    let name = is_package(folder).then(|| folder.file_name()?.to_str())??;
+    let (name, _version) = name.split_once('@')?;
+    Some(folder.with_file_name(name))
 }
 
 /// Whether this path is one of [`folder_of`], as `neoc_packages/github.com/example/pears@v1.2.0`. In upper and lower case, because some
@@ -81,10 +79,9 @@ mod tests {
             assert!(is_package(&Path::new("/shop").join(&folder)), "{release}");
             assert_eq!(folder.iter().count(), DEPTH + 1);
             let (repository, _) = release.split_once('@').unwrap();
-            let expected = format!("github.com/{repository}");
-            assert_eq!(repository_of(&folder), Some(expected));
+            assert_eq!(path_without_version(&folder), Some(folder_of(repository)));
         }
-        assert_eq!(repository_of(Path::new("/shop/pears")), None);
+        assert_eq!(path_without_version(Path::new("/shop/pears")), None);
         assert!(is_package(Path::new("Neoc_Packages/GitHub.com/a/b@v1.2.0")));
     }
 

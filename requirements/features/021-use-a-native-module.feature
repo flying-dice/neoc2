@@ -88,7 +88,7 @@ Feature: Use a native module
     And the library `plums/native` is <library>
     When I run `neoc --allow plums main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:1: could not load the native module of 'plums/native.luau'"
+    And stderr contains "main.luau:1: could not load the native module 'plums/native."
     And stderr contains "<error>"
 
     Examples:
@@ -151,7 +151,7 @@ Feature: Use a native module
         | folder                                                 | arguments                   | name       | origin                      | how to allow it                       |
         | pears                                                  | --no-native                 | pears      | pears/native.luau           | --allow pears                         |
         | pears                                                  | --allow @lute/fs,@rust/std  | pears      | pears/native.luau           | --allow pears                         |
-        | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | github.com/example/pears    | --allow pears                         |
+        | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | neoc_packages/github.com/example/pears@v1.2.0/pears/native.luau | --allow pears                         |
         | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
 
     Scenario Outline: One name does not allow two modules
@@ -163,13 +163,25 @@ Feature: Use a native module
         """
       When I run `neoc <arguments> main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:2: could not load the native module of 'other/pears/native.luau': this one is from other/pears/native.luau"
-      And stderr contains "`pears` from pears/native.luau"
+      And stderr contains "main.luau:2: could not load the native module 'other/pears/native.luau': there is another native module `pears` already, from pears/native.luau"
 
       Examples:
         | arguments     |
         | --allow pears |
         | -A            |
+
+    Scenario: Only one folder has the packages of a project
+      Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
+      And the folder `plums/neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./neoc_packages/github.com/example/pears@v1.2.0/pears/native")
+        require("./plums/neoc_packages/github.com/example/pears@v1.2.0/pears/native")
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: "
+      And stderr contains "there is another native module `pears` already"
 
     Scenario: Another VM cannot bring in a second module by the same name
       Given the folder `other/pears` has the native module
@@ -180,7 +192,7 @@ Feature: Use a native module
         """
       When I run `neoc --allow pears main.luau`
       Then it exits with status 1
-      And stderr contains "`pears` from pears/native.luau"
+      And stderr contains "there is another native module `pears` already, from pears/native.luau"
 
     Scenario: Two versions of a package are one module
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
