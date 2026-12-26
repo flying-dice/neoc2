@@ -1,7 +1,7 @@
 -- What a VM from `vm.create` runs: it loads the module, and then runs each call in a coroutine of its own.
 
 -- Set by `child.rs`. The module could change or use them, so they do not stay there.
-local path, ready, refuse, next_call, text_of, spawn = path, ready, refuse, next_call, text_of, spawn
+local path, ready, refuse, next_call, run_call, text_of, spawn = path, ready, refuse, next_call, run_call, text_of, spawn
 local pcall, require, type, next, table = pcall, require, type, next, table
 table.clear(globals)
 
@@ -25,10 +25,10 @@ end
 
 -- Until nothing can call this any more, which is at once if it was refused. What still runs then goes on to its end.
 while true do
-	local run, place = next_call()
-	if run then
-		spawn(run, functions[place])
-	elseif run == false then
+	local call, place = next_call()
+	if call then
+		spawn(run_call, call, functions[place])
+	elseif call == false then
 		break
 	end
 end

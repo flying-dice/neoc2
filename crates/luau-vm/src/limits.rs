@@ -39,7 +39,7 @@ pub(crate) struct Limiter {
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
-    /// The coroutine that runs, or the script between two turns. Null if no script runs, or without a limit of the memory.
+    /// The coroutine that runs, or the main state between two turns. Null if no script runs, or without a limit of the memory.
     memory_limited_coroutine: Cell<*mut lua_State>,
     deadline: Cell<Option<Instant>>,
     /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
@@ -141,23 +141,23 @@ impl Limiter {
         Err(format!("{prefix}{reason}"))
     }
 
-    /// Limits the memory from here on, and names the line of `script` if it needs more.
+    /// Limits the memory from here on, and names the line of the coroutine that runs if it needs more.
     ///
     /// # Safety
-    /// `script` must be a new state that is about to run, and alive until [`end_script`](Self::end_script).
-    /// Nothing else may run in the VM.
-    pub unsafe fn start_script(&self, script: *mut lua_State) {
+    /// An idle main state must be [attached](Self::attach).
+    pub unsafe fn start_script(&self) {
+        let main = self.main.get();
         let Some(limit) = self.limits.get().memory else {
             return;
         };
         // Nearly all of it is what an earlier script has left.
         if self.used.get() > least_between_collections(limit) {
             // SAFETY: nothing runs yet.
-            unsafe { self.collect(script) };
+            unsafe { self.collect(main) };
         }
-        self.memory_limited_coroutine.set(script);
+        self.memory_limited_coroutine.set(main);
         if self.used.get() > limit {
-            // SAFETY: `script` is that state.
+            // SAFETY: the main state is alive.
             unsafe { self.stop_for_memory(limit) };
         }
     }

@@ -127,6 +127,12 @@ unsafe extern "C-unwind" {
     ) -> *mut c_void;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
+    pub fn lua_pcallyieldable(
+        l: *mut lua_State,
+        argument_count: c_int,
+        result_count: c_int,
+        error_function: c_int,
+    ) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
         l: *mut lua_State,
@@ -170,6 +176,8 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_stackdepth(l: *mut lua_State) -> c_int;
+    pub fn lua_status(l: *mut lua_State) -> c_int;
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;

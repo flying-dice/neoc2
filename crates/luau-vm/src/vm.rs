@@ -360,6 +360,7 @@ impl Vm {
     ///
     /// An error that nothing catches ends its coroutine, and all others go on. If that was the main one and nothing is left to do then, its error is the result. Any other goes to
     /// what [`report_failed_tasks`](Self::report_failed_tasks) got, and the result is [`TASK_FAILED`](crate::TASK_FAILED).
+    /// One in a VM that the script has created is not in the result: see [`EndingVms::have_failed`].
     ///
     /// On a thread of tokio, a script fails when an `async` function that it called is to start, or when all
     /// that is left of it waits for a time, because tokio cannot wait inside itself.
@@ -392,7 +393,7 @@ impl Vm {
 
     /// Closes this VM, as dropping it does, but does not wait for the VMs that its scripts have created. One of them can be waiting for something that the host has
     /// kept for a script, such as the end of a pipe. So let go of that before you drop the result, which waits.
-    /// It also [tells](EndingVms::have_failed) whether something failed in one of them.
+    /// The result also [tells](EndingVms::have_failed), after waiting for them, whether something failed in one of them.
     pub fn close(mut self) -> EndingVms {
         self.close_once()
     }
@@ -461,7 +462,7 @@ impl Vm {
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
-        // SAFETY: as above. `reference` keeps the script alive, which is new. `protect` gets an idle state each time.
+        // SAFETY: as above. `reference` keeps the script alive, which is new, until that ends. `protect` gets an idle state each time.
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
@@ -470,11 +471,16 @@ impl Vm {
                 script = lua_newthread(main);
                 reference = lua_ref(main, -1);
             })?;
-            self.limiter.start_script(script);
-            let result = load_script(self.main, script, name, source, &self.limiter, set_globals)
-                .and_then(|()| tasks::run(self.main, script));
+            self.limiter.start_script();
+            let loaded = load_script(self.main, script, name, source, &self.limiter, set_globals);
+            let result = match loaded {
+                Ok(()) => tasks::run(self.main, script, reference),
+                Err(error) => {
+                    lua_unref(self.main, reference);
+                    Err(error)
+                }
+            };
             self.limiter.end_script();
-            lua_unref(self.main, reference);
             if self.limiter.was_stopped() {
                 // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;

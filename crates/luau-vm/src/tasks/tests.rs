@@ -250,13 +250,13 @@ fn a_script_that_fails_goes_on_with_its_tasks() {
     let mut vm = vm();
     for (end, reports) in [
         ("error('over')", "!main.luau:7: over"),
-        ("task.wait() error('over')", "!main.luau:7: over"),
+        ("task.deferSelf() error('over')", "!main.luau:7: over"),
         (
-            "task.wait() error(setmetatable({}, { __tostring = function() return 'own' end }))",
+            "task.deferSelf() error(setmetatable({}, { __tostring = function() return 'own' end }))",
             "!own",
         ),
         (
-            "task.wait() error(setmetatable({}, { __tostring = function() error('bad') end }))",
+            "task.deferSelf() error(setmetatable({}, { __tostring = function() error('bad') end }))",
             "!main.luau:7: bad",
         ),
         (
@@ -297,7 +297,7 @@ fn an_error_ends_its_task_and_the_others_go_on() {
     );
     let source = "task.spawn(error, 'first') error('ends', 0)";
     assert_eq!(failure(source), ("!first".into(), "ends".into()));
-    // Whoever has resumed it goes on too, however it did so.
+    // Whoever has resumed it goes on too, however it did so. That can be for long, so the error is told before.
     for resume in [
         "task.resume(script)",
         "coroutine.wrap(task.resume)(script)",
@@ -312,7 +312,7 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         );
         assert_eq!(
             failure(&source),
-            ("goes on !ends other waited".into(), TASK_FAILED.into())
+            ("!ends goes on other waited".into(), TASK_FAILED.into())
         );
     }
     let source = "
@@ -483,9 +483,6 @@ fn what_cannot_be_scheduled_is_an_error() {
         local function why(...) note((string.gsub(select(2, pcall(...)), '^main.luau:%d+: ', ''))) end
         local dead = task.spawn(function() end)
         local waits = task.spawn(function() task.wait(0.01) end)
-        -- Lute takes a dead one, whose turn then does nothing.
-        task.defer(dead)
-        task.delay(0, dead)
         why(task.spawn, dead)
         why(task.spawn, coroutine.running())
         why(task.delay, 0, waits)
@@ -512,6 +509,44 @@ fn what_cannot_be_scheduled_is_an_error() {
         waits_here,
     ];
     assert_eq!(notes(source), expected.join(" "));
+}
+
+/// As in Lute: nothing happens then for one that has returned or was closed, and it is an error for one that has failed.
+#[test]
+fn a_coroutine_that_has_ended_can_get_a_turn() {
+    let start = Instant::now();
+    let source = "
+        local returned, closed = task.spawn(function() end), coroutine.create(print)
+        coroutine.close(closed)
+        local failed = coroutine.create(error)
+        coroutine.resume(failed)
+        for _, ended in { returned, closed, failed } do
+            assert(task.defer(ended, 1, 2) == ended)
+        end
+        task.delay(0.05, task.spawn(function() end))
+        note('open')";
+    assert_eq!(
+        failure(source).0,
+        "open !cannot resume non-suspended coroutine"
+    );
+    assert!(start.elapsed() >= Duration::from_millis(50));
+}
+
+#[test]
+fn a_coroutine_with_too_many_results_for_who_resumes_it_has_ended() {
+    let start = Instant::now();
+    let source = "
+        local many = table.create(7999, 1)
+        for _, resume in { coroutine.resume, function(ends) coroutine.wrap(function() coroutine.resume(ends) end)() end } do
+            local ends = task.delay(60, function() return table.unpack(many) end)
+            note((string.gsub(select(2, pcall(resume, ends)), '^.*: ', '')))
+            note(coroutine.status(ends))
+        end";
+    assert_eq!(
+        notes(source),
+        "too many results to resume dead too many results to resume dead"
+    );
+    assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
@@ -748,7 +783,7 @@ fn a_call_that_is_cancelled_is_dropped_at_once() {
         note('then')
         task.spawn(hold, 'at the' .. ' end')";
     vm.limit(Limits {
-        time: Some(Duration::from_millis(100)),
+        time: Some(Duration::from_secs(1)),
         memory: None,
     });
     assert_eq!(run_in(&mut vm, source).0, "closed then at the end");

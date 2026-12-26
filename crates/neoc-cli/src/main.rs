@@ -136,14 +136,14 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
-    // Now, because other VMs can go on for long. What failed in a task was shown when it did.
+    let ending = vm.close();
+    ::lute::fs::close_all();
+    // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one. What failed in a task was shown when it did.
     if let Err(error) = &result
         && error != TASK_FAILED
     {
         show_error(error);
     }
-    let ending = vm.close();
-    ::lute::fs::close_all();
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     let have_others_failed = ending.have_failed();
     Ok(if result.is_err() || have_others_failed {

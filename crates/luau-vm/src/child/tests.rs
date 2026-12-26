@@ -55,6 +55,7 @@ return {
     end,
     missing = function() return missing end,
     forget = function()
+        KEPT = debug.info(2, 'f')
         task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)
         coroutine.yield()
@@ -73,6 +74,7 @@ return {
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
     fail_later = function() task.delay(0.01, error) end,
     fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
+    call_what_is_below = function() return 42, pcall(debug.info(2, 'f'), 1) end,
     trace = function() return debug.traceback() end,
 }";
 
@@ -296,7 +298,10 @@ fn a_host_learns_whether_something_failed_in_another_vm() {
     for (source, expected) in [
         ("create('./shop').same()", false),
         ("pcall(create('./shop').fail)", false),
-        ("pcall(create, './broken')", false),
+        (
+            "assert(not pcall(function() create('./broken') end))",
+            false,
+        ),
         ("create('./shop').fail_later()", true),
         ("create('./shop').fail_later_in_another()", true),
         (
@@ -308,6 +313,35 @@ fn a_host_learns_whether_something_failed_in_another_vm() {
         run(&mut vm, source).unwrap();
         assert_eq!(vm.close().have_failed(), expected, "{source}");
     }
+}
+
+#[test]
+fn a_function_can_do_no_harm_with_what_calls_it() {
+    run(
+        &mut vm_with_children(),
+        "local result, is_ok, problem = create('./shop').call_what_is_below()
+        assert(result == 42 and not is_ok and problem == 'a call expected', problem)",
+    )
+    .unwrap();
+}
+
+/// Its tasks can go on for long.
+#[test]
+fn nothing_keeps_what_a_failed_script_had() {
+    static IS_GONE: AtomicBool = AtomicBool::new(false);
+    let mut vm = vm();
+    vm.report_failed_tasks(|_| ());
+    vm.offer(c"tell", |is_gone: bool| {
+        IS_GONE.store(is_gone, Ordering::Relaxed);
+    })
+    .unwrap();
+    let source = "local weak = setmetatable({}, { __mode = 'v' })
+        task.defer(function() collect() tell(weak[1] == nil) end)
+        local held = {}
+        weak[1] = held
+        error('own', 0)";
+    assert!(run(&mut vm, source).is_err());
+    assert!(IS_GONE.load(Ordering::Relaxed));
 }
 
 #[test]

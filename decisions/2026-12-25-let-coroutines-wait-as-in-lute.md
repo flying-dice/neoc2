@@ -25,7 +25,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 - **Lute 1.0.0 is the reference.** We follow Lute's main branch only where that corrects something that is wrong in 1.0.0.
 - **A script ends when nothing is left to do**, as in Lute, also if a coroutine still waits for something that can never happen.
 - **The main part of a script is a task as any other.** If it fails, its tasks go on to their end, and so does what it left for its own.
-- **A failed task ends alone.** Its error is reported at once, with the lines of its stack, on stderr unless the host wants it elsewhere.
+- **A failed task ends alone.** Its error is reported at once, on stderr unless the host wants it elsewhere. `neoc` shows the lines of its stack too, and another host can.
 
 In two things we differ from Lute on purpose:
 

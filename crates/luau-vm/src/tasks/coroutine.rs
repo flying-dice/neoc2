@@ -80,8 +80,16 @@ struct RetireIfEnded {
 
 impl Drop for RetireIfEnded {
     fn drop(&mut self) {
-        // SAFETY: as the type requires. Neither of the two raises an error.
+        // SAFETY: as the type requires. None of these raises an error.
         unsafe {
+            let has_results = lua_costatus(self.l, self.coroutine) == LUA_COSUS
+                && lua_status(self.coroutine) == LUA_OK
+                && lua_gettop(self.coroutine) > 1;
+            if has_results {
+                // More than there was room for, so Luau has raised an error. With them it would count as suspended. One that has not started
+                // has only its function.
+                lua_settop(self.coroutine, 0);
+            }
             if has_ended(self.l, self.coroutine) {
                 retire(self.l, self.coroutine);
             }
@@ -140,14 +148,14 @@ unsafe extern "C-unwind" fn wrap(l: *mut lua_State) -> c_int {
 /// # Safety
 /// `l` must be running a call of a function with this upvalue, which must be a C function. That finds the
 /// upvalues of the running one in the place of its own, so those that it uses must be the same. Others can follow. If it can yield, the running one needs a continuation with [`continue_in_place`].
-pub(crate) unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
+unsafe fn call_in_place(l: *mut lua_State, upvalue: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { lua_tocfunction(l, upvalue).map_or(0, |function| function(l)) }
 }
 
 /// # Safety
 /// Only in the continuation of a function that called [`call_in_place`] with this upvalue.
-pub(crate) unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
+unsafe fn continue_in_place(l: *mut lua_State, upvalue: c_int, status: c_int) -> c_int {
     // SAFETY: as above.
     unsafe { continuation_at(l, upvalue).map_or(0, |go_on| go_on(l, status)) }
 }

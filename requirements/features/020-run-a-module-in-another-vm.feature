@@ -15,6 +15,7 @@ Feature: Run a module in another VM
 
   Once nothing can call the other VM any more, it ends as a script does: when nothing that it has started is left to do. Nothing can call it when Luau has collected
   the functions, or when the script has ended. neoc waits for all of them before it exits, so a loop without an end in one keeps neoc running, as in Lute.
+  An error that nothing in it catches is told at once, and neoc then exits with status 1. In Lute it does not change the status.
 
   neoc sets no limit to how many VMs there are. A program that hosts the VM and limits its scripts cannot offer this to them.
 
@@ -67,8 +68,9 @@ Feature: Run a module in another VM
   Scenario Outline: What the other VM has started goes on to its end
     Given a file `main.luau` containing:
       """
-      require("@lute/vm").create("./shop").close()
+      local shop = require("@lute/vm").create("./shop")
       print("open")
+      shop.close()
       <end>
       """
     When I run `neoc main.luau`

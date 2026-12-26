@@ -25,17 +25,15 @@ use crate::{
 
 mod coroutine;
 
-pub(crate) use self::coroutine::{call_in_place, continue_in_place};
-
 pub(crate) struct Tasks {
     pub limiter: Rc<Limiter>,
     schedule: Schedule,
     /// What the coroutine that is about to go on was waiting for.
     finish: Option<Finish>,
-    /// The main part of the script that runs. It is a task as any other, but for its error: see `error`.
-    script: Option<Coroutine>,
+    /// The main part of the script, until it has ended. It is a task as any other, but for its error: see `script_error`.
+    script: Option<Script>,
     /// What the script did not catch, until its turn has ended. If nothing is left to do then, it is the result, and otherwise it is reported as that of a task.
-    error: Option<String>,
+    script_error: Option<String>,
     /// Whether an error was reported. The others go on, but the script has failed when it ends.
     has_failed_task: bool,
     /// Tells of that error, when it happens.
@@ -52,6 +50,13 @@ pub(crate) struct Tasks {
     pub parent: Option<Rc<Parent>>,
 }
 
+#[derive(Clone, Copy)]
+struct Script {
+    coroutine: Coroutine,
+    /// Keeps it alive.
+    reference: c_int,
+}
+
 impl Tasks {
     pub fn new(limiter: Rc<Limiter>) -> Self {
         Self {
@@ -59,7 +64,7 @@ impl Tasks {
             schedule: Schedule::default(),
             finish: None,
             script: None,
-            error: None,
+            script_error: None,
             has_failed_task: false,
             // If nobody can read it, the result of the script still says that there was one.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
@@ -161,19 +166,26 @@ pub const TASK_FAILED: &str = "a task of the script failed";
 ///
 /// # Safety
 /// `main` must be the idle main state of a VM with [`install`]ed tasks. The script must be a new state of it with a function
-/// on top, and must stay alive.
-pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), Error> {
+/// on top, and the reference one to it, which this releases.
+pub(crate) unsafe fn run(
+    main: *mut lua_State,
+    coroutine: Coroutine,
+    reference: c_int,
+) -> Result<(), Error> {
     // SAFETY: as above. `protect` gets an idle state each time, and room for a few values.
     unsafe {
-        let result = protect(main, |l| {
-            lua_pushthread(script);
-            lua_xmove(script, l, 1);
-            let anchor = anchor_with_arguments(l, 1);
-            with_tasks(l, |tasks| {
-                tasks.schedule.add(script, anchor);
-                tasks.script = Some(script);
-                tasks.has_failed_task = false;
+        with_tasks(main, |tasks| {
+            tasks.script = Some(Script {
+                coroutine,
+                reference,
             });
+            tasks.has_failed_task = false;
+        });
+        let result = protect(main, |l| {
+            lua_pushthread(coroutine);
+            lua_xmove(coroutine, l, 1);
+            let anchor = anchor_with_arguments(l, 1);
+            with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
         })
         .and_then(|()| run_turns(main));
         let result = result.and_then(|()| {
@@ -196,27 +208,27 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 unsafe fn release_all(main: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        let anchors = with_tasks(main, |tasks| {
+        let script = with_tasks(main, |tasks| {
             tasks.children.release();
             if let Some(parent) = &tasks.parent {
                 parent.refuse_calls();
             }
             tasks.finish = None;
-            tasks.script = None;
-            tasks.error = None;
-            tasks.schedule.end()
+            tasks.script_error = None;
+            tasks.script.take()
         });
-        for anchor in anchors {
-            release(main, anchor);
+        if let Some(script) = script {
+            lua_unref(main, script.reference);
         }
+        drop_turns(main);
     }
 }
 
-/// Takes away all turns, so that the script ends once the running coroutine does.
+/// Takes away all turns, so that the script ends once the running coroutine does, if there is one. Raises nothing.
 ///
 /// # Safety
-/// `l` must be running a call.
-pub(crate) unsafe fn drop_other_turns(l: *mut lua_State) {
+/// `l` must be running a call, or be the idle main state.
+pub(crate) unsafe fn drop_turns(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         for anchor in with_tasks(l, |tasks| tasks.schedule.end()) {
@@ -264,7 +276,7 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
         if with_tasks(main, |tasks| tasks.limiter.was_stopped()) {
             return Err("the script was stopped".into());
         }
-        let Some(error) = with_tasks(main, |tasks| tasks.error.take()) else {
+        let Some(error) = with_tasks(main, |tasks| tasks.script_error.take()) else {
             return Ok(());
         };
         if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
@@ -324,11 +336,10 @@ unsafe fn take_turn(l: *mut lua_State, turn: Turn) {
     // SAFETY: as above. The coroutine is alive because of its anchor, and then because of what is on the stack.
     unsafe {
         let count = push_anchored(l, anchor);
-        debug_assert_eq!(
-            lua_costatus(l, coroutine),
-            LUA_COSUS,
-            "a coroutine that has ended still has a turn"
-        );
+        if lua_costatus(l, coroutine) == LUA_COFIN {
+            // As in Lute. For one that has failed, resuming it says that this cannot be done.
+            return;
+        }
         move_arguments(l, coroutine, count);
         lua_settop(l, 1);
         with_tasks(l, |tasks| tasks.finish = finish);
@@ -377,6 +388,8 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
         while status != LUA_YIELD && status != LUA_BREAK {
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
+            // Before it is retired. If another task has resumed it, that can go on for long, so the error is told at once.
+            let is_result = lua_mainthread(l) == l && is_script(l, coroutine);
             if has_ended {
                 retire(l, coroutine);
             }
@@ -393,7 +406,6 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
                     lua_xmove(l, coroutine, 1);
                 }
             }
-            let is_script = with_tasks(l, |tasks| tasks.script == Some(coroutine));
             let mut arguments = 0;
             if has_finalizers {
                 (coroutine, arguments) = make_finalizer(l, coroutine);
@@ -401,7 +413,7 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             }
             if status != LUA_OK {
                 // Only now, because telling of it can run a part of the script. And not later, because the finalizers may never finish.
-                record_failure(l, is_script, &stack);
+                record_failure(l, is_result, &stack);
                 lua_settop(l, -2);
             }
             if !has_finalizers {
@@ -433,11 +445,12 @@ unsafe fn make_finalizer(l: *mut lua_State, coroutine: Coroutine) -> (Coroutine,
     }
 }
 
-/// For the error on top of the stack, which a coroutine did not catch. `stack` follows its text.
+/// For the error on top of the stack, which a coroutine did not catch. `stack` follows its text. `is_result` is for that of the script,
+/// which is reported only if something is left to do after its turn.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
-unsafe fn record_failure(l: *mut lua_State, is_script: bool, stack: &str) {
+unsafe fn record_failure(l: *mut lua_State, is_result: bool, stack: &str) {
     // SAFETY: as above.
     unsafe {
         // What a limit stops can be any coroutine, and it ends all. The limiter tells the reason.
@@ -453,8 +466,8 @@ unsafe fn record_failure(l: *mut lua_State, is_script: bool, stack: &str) {
             // If it ran at once, an error of it that leaves something again when it is shown, and so on, would fill the stack of the thread.
             with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
         }
-        if is_script {
-            with_tasks(l, |tasks| tasks.error = Some(text));
+        if is_result {
+            with_tasks(l, |tasks| tasks.script_error = Some(text));
         } else {
             report(l, &text);
         }
@@ -610,9 +623,8 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let expected = "task.defer: Expected a thread or function as the first argument.";
-        if let Some((coroutine, anchor)) = prepare_to_schedule(l, 1, expected) {
-            with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
-        }
+        let (coroutine, anchor) = prepare_to_schedule(l, 1, expected);
+        with_tasks(l, |tasks| tasks.schedule.add(coroutine, anchor));
     }
     1
 }
@@ -643,10 +655,9 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         let duration = clamped_duration(luaL_checknumber(l, 1));
         // Lute's words, which name the wrong function.
         let expected = "can only pass threads or functions to task.spawn";
-        if let Some((coroutine, anchor)) = prepare_to_schedule(l, 2, expected) {
-            let time = Instant::now() + duration;
-            with_tasks(l, |tasks| tasks.schedule.add_at(time, coroutine, anchor));
-        }
+        let (coroutine, anchor) = prepare_to_schedule(l, 2, expected);
+        let time = Instant::now() + duration;
+        with_tasks(l, |tasks| tasks.schedule.add_at(time, coroutine, anchor));
     }
     1
 }
@@ -738,7 +749,7 @@ unsafe fn coroutine_to_schedule(l: *mut lua_State, argument: c_int, expected: &s
 }
 
 /// Anchors the function or coroutine that is this argument, with those behind it as its own. Leaves the coroutine on top.
-/// Refuses one that is scheduled already, because two reasons to resume it would each take the other's turn. As in Lute, nothing happens for one that has ended.
+/// Refuses one that is scheduled already, because two reasons to resume it would each take the other's turn. As in Lute, one that has ended is not: [`take_turn`] sees to it.
 ///
 /// # Safety
 /// `l` must be running a call.
@@ -746,18 +757,14 @@ unsafe fn prepare_to_schedule(
     l: *mut lua_State,
     argument: c_int,
     expected: &str,
-) -> Option<(Coroutine, Anchor)> {
+) -> (Coroutine, Anchor) {
     // SAFETY: as above.
     unsafe {
         let coroutine = coroutine_to_schedule(l, argument, expected);
         if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
             raise(l, "this coroutine is already waiting or deferred");
         }
-        if has_ended(l, coroutine) {
-            lua_settop(l, argument);
-            return None;
-        }
-        Some((coroutine, anchor_with_arguments(l, argument)))
+        (coroutine, anchor_with_arguments(l, argument))
     }
 }
 
@@ -815,6 +822,25 @@ pub(crate) unsafe fn retire(l: *mut lua_State, coroutine: Coroutine) {
     unsafe {
         unschedule(l, coroutine);
         set_waiting(coroutine, false);
+        if is_script(l, coroutine)
+            && let Some(script) = with_tasks(l, |tasks| tasks.script.take())
+        {
+            // Its tasks can go on for long, and what it had is not needed for that.
+            lua_unref(l, script.reference);
+        }
+    }
+}
+
+/// # Safety
+/// As for [`with_tasks`].
+unsafe fn is_script(l: *mut lua_State, coroutine: Coroutine) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        with_tasks(l, |tasks| {
+            tasks
+                .script
+                .is_some_and(|script| script.coroutine == coroutine)
+        })
     }
 }
 

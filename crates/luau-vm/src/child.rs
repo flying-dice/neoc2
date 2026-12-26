@@ -51,10 +51,7 @@ use crate::{
         text_of_coded_error,
     },
     tags::userdata::CALL,
-    tasks::{
-        call_in_place, check_can_wait, continue_in_place, drop_other_turns, finish_wait_for_call,
-        spawn, wait_for_call, with_tasks,
-    },
+    tasks::{check_can_wait, drop_turns, finish_wait_for_call, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
     vm::{Error, Offer, Vm},
 };
@@ -127,19 +124,17 @@ impl Child {
 #[derive(Default)]
 pub(crate) struct Children {
     created: Vec<Rc<Child>>,
-    /// Of those that are gone already.
-    ended: EndingVms,
+    /// Whether something failed in one that is gone already.
+    has_failed: bool,
 }
 
 impl Children {
     fn add(&mut self, child: Rc<Child>) {
         let ended = self.created.extract_if(.., |other| other.has_ended());
-        let threads = ended.filter_map(|other| other.0.take());
-        self.ended
-            .threads
-            .extend(threads.map(|running| running.thread));
-        // Does not take long, because they are.
-        self.ended.join();
+        for running in ended.filter_map(|other| other.0.take()) {
+            // Does not wait, because this thread has finished.
+            self.has_failed |= has_failed(running.thread);
+        }
         self.created.push(child);
     }
 
@@ -150,10 +145,11 @@ impl Children {
 
     pub fn into_ending(self) -> EndingVms {
         self.release();
-        let Self { created, mut ended } = self;
-        let running = created.iter().filter_map(|child| child.0.take());
-        ended.threads.extend(running.map(|running| running.thread));
-        ended
+        let running = self.created.iter().filter_map(|child| child.0.take());
+        EndingVms {
+            threads: running.map(|running| running.thread).collect(),
+            has_failed: self.has_failed,
+        }
     }
 }
 
@@ -177,8 +173,7 @@ impl EndingVms {
 
     fn join(&mut self) {
         for thread in self.threads.drain(..) {
-            // Rust has shown the panic, if there was one.
-            self.has_failed |= thread.join().unwrap_or(true);
+            self.has_failed |= has_failed(thread);
         }
     }
 }
@@ -187,6 +182,12 @@ impl Drop for EndingVms {
     fn drop(&mut self) {
         self.join();
     }
+}
+
+/// Waits for the thread of another VM.
+fn has_failed(thread: JoinHandle<bool>) -> bool {
+    // Rust has shown the panic, if there was one.
+    thread.join().unwrap_or(true)
 }
 
 /// The other side of [`Child`], in its VM.
@@ -449,6 +450,10 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
         call: next_call,
         resume: Some(finish_wait_for_call),
     };
+    let run_call = NativeFunction {
+        call: run_call,
+        resume: Some(finish_call),
+    };
     // SAFETY: as above, and there is room for a few values.
     unsafe {
         push_text(l, path);
@@ -459,6 +464,7 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
             (c"ready", function(ready)),
             (c"refuse", function(refuse)),
             (c"next_call", next_call),
+            (c"run_call", run_call),
             (c"text_of", function(text_of)),
             (c"spawn", function(spawn)),
         ] {
@@ -495,13 +501,14 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
         let problem = text_argument(l, 1);
-        drop_other_turns(l);
+        drop_turns(l);
         let _ = parent_of(l).ready.send(Err(problem));
         0
     })
 }
 
-/// A call, in an upvalue of [`run_call`]. Luau drops it if nothing goes on with it, and then the caller gets an error.
+/// A call, as a userdata that only `child.luau` and the stack of [`run_call`] have. So Luau drops it if nothing goes on with the coroutine that runs it, and
+/// then the caller gets an error.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
@@ -524,7 +531,7 @@ impl AcceptedCall {
     }
 }
 
-/// `next_call()` waits until there is a call, and returns what runs the first one, and the place of its function, which that takes. Returns nothing if there is none any more
+/// `next_call()` waits until there is a call, and returns the first one for [`run_call`], and the place of its function. Returns nothing if there is none any more
 /// when it has its turn, and `false` if none can come any more.
 unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
@@ -568,35 +575,32 @@ unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
     const { assert!(align_of::<AcceptedCall>() <= 8, "Luau aligns to 8 bytes") };
     // SAFETY: as above, with room for a few values. Nothing comes between getting the memory and writing it.
     unsafe {
-        lua_getfield(l, LUA_GLOBALSINDEX, c"pcall".as_ptr());
         let memory = lua_newuserdatatagged(l, size_of::<AcceptedCall>(), CALL);
         memory.cast::<AcceptedCall>().write(AcceptedCall {
             arguments: Cell::new(Some(request.arguments)),
             answer: Cell::new(Some(request.answer)),
         });
-        let name = c"call from another VM".as_ptr();
-        lua_pushcclosurek(l, Some(run_call), name, 2, Some(finish_call));
         lua_pushnumber(l, request.function as f64);
     }
     2
 }
 
-/// The upvalues of what [`push_request`] makes.
-const PCALL: c_int = FIRST_UPVALUE;
-const ACCEPTED: c_int = FIRST_UPVALUE - 1;
+/// The places on the stack of [`run_call`].
+const ACCEPTED: c_int = 1;
+const FUNCTION: c_int = 2;
 
-/// Runs the function that is its argument with the arguments of the call, and answers it. This is in Rust, and calls Luau's `pcall` in its own place, so that
+/// `run_call(call, called)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
 /// the function finds nothing of `child.luau` below it: neither `debug.traceback` nor a line in an error shows more than in Lute.
 ///
-/// The function does not run if the caller has stopped waiting.
+/// The function does not run if the caller has stopped waiting. It can find this one with `debug.info`, but not the call.
 unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, with the upvalues from `push_request`.
+    // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        let call = &*lua_touserdatatagged(l, ACCEPTED, CALL).cast::<AcceptedCall>();
-        lua_settop(l, 1);
-        let is_needed = || call.is_wanted();
+        let call = accepted_call(l);
+        lua_settop(l, FUNCTION);
         let arguments = call.arguments.take();
-        let is_copied = arguments.is_some_and(|arguments| arguments.push(l, &is_needed).is_ok());
+        let is_copied =
+            arguments.is_some_and(|arguments| arguments.push(l, &|| call.is_wanted()).is_ok());
         // It can have stopped during the last value.
         if !call.is_wanted() {
             return 0;
@@ -605,38 +609,38 @@ unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
             call.answer(Err(CannotCopy::TEXT.into()));
             return 0;
         }
-        // `finish_call` answers, also if the function does not wait: Luau's `pcall` always goes on there.
-        call_in_place(l, PCALL)
+        // Luau always goes on in `finish_call`, also if the function does not wait.
+        lua_pcallyieldable(l, lua_gettop(l) - FUNCTION, LUA_MULTRET, 0)
     })
 }
 
 /// Goes on once the function has ended, and answers the call.
 unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_int {
-    // SAFETY: called by Luau, for `run_call`.
+    // SAFETY: called by Luau, for `run_call`. The results are in the place of the function. An error is the last value, and others can be below it.
     abort_on_panic(|| unsafe {
-        let count = continue_in_place(l, PCALL, status);
-        answer_with_results(l, count)
+        let call = accepted_call(l);
+        if !call.is_wanted() {
+            return 0;
+        }
+        call.answer(if status == LUA_OK {
+            let results = Values::read(l, FUNCTION, &|| call.is_wanted());
+            results.map_err(|_| CannotCopy::TEXT.into())
+        } else {
+            // Lute's words.
+            let text = text_of_error(l, lua_gettop(l));
+            Err(text.unwrap_or_else(|| "cross-VM call failed".into()))
+        });
+        0
     })
 }
 
 /// # Safety
-/// `l` must be running [`run_call`], and `pcall` must have returned this many values. They are the last ones on the stack, and others can be below them.
-unsafe fn answer_with_results(l: *mut lua_State, count: c_int) -> c_int {
-    // SAFETY: as above.
+/// `l` must be running [`run_call`], and the result must not be used after that.
+unsafe fn accepted_call<'call>(l: *mut lua_State) -> &'call AcceptedCall {
+    // SAFETY: as above. Only `push_request` makes a userdata with this tag.
     unsafe {
-        let call = &*lua_touserdatatagged(l, ACCEPTED, CALL).cast::<AcceptedCall>();
-        if !call.is_wanted() {
-            return 0;
-        }
-        let is_ok = lua_gettop(l) - count + 1;
-        call.answer(if lua_toboolean(l, is_ok) != 0 {
-            let results = Values::read(l, is_ok + 1, &|| call.is_wanted());
-            results.map_err(|_| CannotCopy::TEXT.into())
-        } else {
-            // Lute's words.
-            Err(text_of_error(l, is_ok + 1).unwrap_or_else(|| "cross-VM call failed".into()))
-        });
-        0
+        let call = lua_touserdatatagged(l, ACCEPTED, CALL).cast::<AcceptedCall>();
+        call.as_ref().unwrap_or_else(|| raise(l, "a call expected"))
     }
 }
 

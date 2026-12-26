@@ -113,7 +113,7 @@ pub(crate) struct Turn {
     pub finish: Option<Finish>,
 }
 
-/// A coroutine is in here at most once, and not when it has ended: whatever resumes coroutines takes them out then.
+/// A coroutine is in here at most once. Whatever resumes coroutines takes out those that have ended, but a script can add one after that.
 #[derive(Default)]
 pub(crate) struct Schedule {
     entries: HashMap<Coroutine, Entry>,

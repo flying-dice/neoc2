@@ -165,3 +165,24 @@ fn a_file_handle_from_another_vm_is_no_other_file() {
     );
     assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
 }
+
+/// It is more than fits into the pipe of stderr, and who reads that waits first for the end of a file that the script has left open.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_error_of_a_script_comes_after_the_end_of_its_files() {
+    let dir = TempDir::new().unwrap();
+    let pipe = dir.path().join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let main = "KEPT = require('@lute/fs').open('pipe', 'w') error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    // Without a deadline, a mistake would hold up all tests.
+    let mut neoc = Command::new("timeout");
+    neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+    neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+    let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    assert_eq!(fs::read(&pipe).unwrap(), b"");
+    let output = neoc.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.len() > 200_000);
+}

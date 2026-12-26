@@ -1049,7 +1049,7 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
         assert!(before > TABLE_BYTES);
         // Far from the limit, so nothing is collected yet.
         limiter.set_limits(memory_limit(1 << 30));
-        limiter.start_script(main);
+        limiter.start_script();
         for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
             limiter.set_limits(memory_limit(before + room));
             // Steps as Luau takes them by itself, to the end of the collection that it is in, and
