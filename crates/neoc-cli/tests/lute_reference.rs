@@ -22,7 +22,7 @@ fn compare(name: &str) {
 
     let read = |file: String| fs::read_to_string(dir.join(file)).unwrap();
     let (in_lute, differences) = (
-        read(format!("{name}.txt")),
+        read(format!("{name}-expected.txt")),
         read(format!("{name}-differences.txt")),
     );
     let mut differences: HashMap<_, _> = (differences.lines())

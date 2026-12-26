@@ -1,6 +1,6 @@
--- Prints what `@lute/time` gives, a line for each expression. `time.txt` is what Lute 1.0.0 printed, `time-differences.txt` where neoc
--- differs, and `lute_reference.rs` compares. No line depends on the clock. To make `time.txt` again, with Lute 1.0.0 for Linux on x86-64:
---   lute time.luau >time.txt
+-- Prints what `@lute/time` gives, a line for each expression. `time-expected.txt` is what Lute 1.0.0 printed, `time-differences.txt` where neoc
+-- differs, and `lute_reference.rs` compares. No line depends on the clock. To make `time-expected.txt` again, with Lute 1.0.0 for Linux on x86-64:
+--   lute time.luau >time-expected.txt
 local task = require("@lute/task")
 local time = require("@lute/time")
 

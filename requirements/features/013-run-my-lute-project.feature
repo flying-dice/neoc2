@@ -12,7 +12,7 @@ Feature: Run my Lute project
 
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. A test compares it with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line, with a
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time-expected.txt), line by line, with a
   [list of the differences](../../crates/neoc-cli/tests/lute-1.0.0/time-differences.txt).
 
   Scenario Outline: Lute's own tests pass
