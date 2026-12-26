@@ -155,7 +155,9 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         wants_native_code: arguments.wants_native_code,
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
-    let result = vm.run(&name, &source);
+    let of_script = &arguments.of_script;
+    let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
+    let result = vm.run_with_arguments(&name, &source, &of_script);
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.

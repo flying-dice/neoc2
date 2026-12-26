@@ -374,11 +374,32 @@ impl Vm {
     ///
     /// Returns an error if the thread is panicking.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+        self.run_with_arguments(name, source, &[])
+    }
+
+    /// Like [`run`](Self::run), for a script that gets these texts as `...`. More than Luau has room for, which are about 8000, are an error.
+    ///
+    /// ```
+    /// # let mut vm = luau_vm::Vm::new()?;
+    /// vm.run_with_arguments(c"=example", b"assert(select(2, ...) == 'pears')", &[b"shop", b"pears"])?;
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn run_with_arguments(
+        &mut self,
+        name: &CStr,
+        source: &[u8],
+        arguments: &[&[u8]],
+    ) -> Result<(), Error> {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
+        let script = Script {
+            name,
+            source,
+            arguments,
+        };
         // SAFETY: the VM is open, and `&mut self` means it is idle.
-        unsafe { self.run_with_globals(name, source, |_| ()) }
+        unsafe { self.run_with_globals(&script, |_| ()) }
     }
 
     /// Gives every script that runs from now on what [`vm_functions`](crate::vm_functions) needs. `new_vm` makes the VM for each `create`, on a new
@@ -428,8 +449,12 @@ impl Vm {
         unsafe {
             (*self.tasks).parent = Some(Rc::new(parent));
             protect(self.main, |l| child::prepare(l))?;
-            let result =
-                self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
+            let script = Script {
+                name: script,
+                source: child::SOURCE,
+                arguments: &[],
+            };
+            let result = self.run_with_globals(&script, |l| child::set_globals(l, path));
             if let Err(error) = &result {
                 abort_on_panic(|| ((*self.tasks).report)(error));
             }
@@ -441,26 +466,21 @@ impl Vm {
     /// The VM must be open and idle. `set_globals` must be sound for a state that runs a protected call, and gets the one of the script.
     unsafe fn run_with_globals(
         &self,
-        name: &CStr,
-        source: &[u8],
+        script: &Script<'_>,
         set_globals: impl Fn(*mut lua_State),
     ) -> Result<(), Error> {
         // SAFETY: as above. `run_script` has Luau catch all errors.
-        unsafe {
-            self.limiter
-                .within(|| self.run_script(name, source, set_globals))
-        }
+        unsafe { self.limiter.within(|| self.run_script(script, set_globals)) }
     }
 
     /// # Safety
     /// As for [`run_with_globals`](Self::run_with_globals). Call this from within [`Limiter::within`].
     unsafe fn run_script(
         &self,
-        name: &CStr,
-        source: &[u8],
+        script: &Script<'_>,
         set_globals: impl Fn(*mut lua_State),
     ) -> Result<(), Error> {
-        let mut script = ptr::null_mut();
+        let mut coroutine = ptr::null_mut();
         let mut reference = 0;
         // SAFETY: as above. `reference` keeps the script alive, which is new, until that ends. `protect` gets an idle state each time.
         unsafe {
@@ -468,13 +488,14 @@ impl Vm {
                 // Modules are kept for the VM, and this script must not find what others did to them.
                 self.forget_modules(main);
                 // A script can replace the globals of the state it runs on, so none runs on `main`.
-                script = lua_newthread(main);
+                coroutine = lua_newthread(main);
                 reference = lua_ref(main, -1);
             })?;
             self.limiter.start_script();
-            let loaded = load_script(self.main, script, name, source, &self.limiter, set_globals);
+            let loaded = load_script(self.main, coroutine, script, &self.limiter, set_globals)
+                .and_then(|()| push_arguments(self.main, coroutine, script.arguments));
             let result = match loaded {
-                Ok(()) => tasks::run(self.main, script, reference),
+                Ok(count) => tasks::run(self.main, coroutine, reference, count),
                 Err(error) => {
                     lua_unref(self.main, reference);
                     Err(error)
@@ -609,34 +630,68 @@ pub(crate) unsafe fn protect<F: FnMut(*mut lua_State)>(
     }
 }
 
-/// Leaves the script on top of its state as a function.
+struct Script<'a> {
+    name: &'a CStr,
+    source: &'a [u8],
+    /// What it gets as `...`.
+    arguments: &'a [&'a [u8]],
+}
+
+/// Leaves the script on top of its coroutine as a function.
 ///
 /// # Safety
-/// `main` must be the idle main state of the VM, and `script` a new one. `set_globals` must be sound for that while it runs a protected call.
+/// `main` must be the idle main state of the VM, and `coroutine` a new one. `set_globals` must be sound for that while it runs a protected call.
 unsafe fn load_script(
     main: *mut lua_State,
-    script: *mut lua_State,
-    name: &CStr,
-    source: &[u8],
+    coroutine: *mut lua_State,
+    script: &Script<'_>,
     limiter: &Limiter,
     set_globals: impl Fn(*mut lua_State),
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function is on `main` for a moment, because a
     // protected call leaves nothing on its own state.
     unsafe {
-        protect(script, |l| {
+        protect(coroutine, |l| {
             luaL_sandboxthread(l);
             set_globals(l);
-            let is_loaded = load_source(l, name, source);
+            let is_loaded = load_source(l, script.name, script.source);
             limiter.stop_if_too_late(l);
             if !is_loaded {
                 lua_error(l);
             }
             lua_xmove(l, main, 1);
         })?;
-        lua_xmove(main, script, 1);
+        lua_xmove(main, coroutine, 1);
     }
     Ok(())
+}
+
+/// Puts the arguments behind the script on its coroutine, and returns how many there are.
+///
+/// # Safety
+/// As for [`load_script`], which must have loaded the script.
+unsafe fn push_arguments(
+    main: *mut lua_State,
+    coroutine: *mut lua_State,
+    arguments: &[&[u8]],
+) -> Result<c_int, Error> {
+    // As in Lute.
+    let too_many = || Error::from("Failed to pass arguments to Luau");
+    let count = c_int::try_from(arguments.len()).map_err(|_| too_many())?;
+    let mut has_room = true;
+    // SAFETY: as above. The coroutine is idle and has room. Each text is made on `main`, where Luau catches the error if there is not enough memory.
+    unsafe {
+        protect(main, |main| {
+            has_room = lua_checkstack(coroutine, count) != 0;
+            if has_room {
+                for argument in arguments {
+                    lua_pushlstring(main, argument.as_ptr().cast(), argument.len());
+                    lua_xmove(main, coroutine, 1);
+                }
+            }
+        })?;
+    }
+    has_room.then_some(count).ok_or_else(too_many)
 }
 
 /// Leaves the script on top as a function, or returns `false` and leaves what is wrong with it.

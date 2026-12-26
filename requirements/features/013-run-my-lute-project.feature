@@ -448,14 +448,13 @@ Feature: Run my Lute project
     When I run `neoc --allow @lute/process --no-native main.luau --no-native`
     Then stdout is "main.luau --no-native"
 
-  @next
   Scenario: A script gets its arguments as `...` too
     Given a file `the shop/main.luau` containing:
       """
       print(...)
       """
     When I run `neoc main.luau pears 3` in the folder `the shop`
-    Then it prints a line containing "pears"
+    Then stdout is "main.luau	pears	3"
 
   Scenario: A script ends the program with a status of its own
     Given a file `main.luau` containing:

@@ -112,12 +112,12 @@ fn exit(status: i32) {
     _exit(status)
 }
 
-/// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
-fn argument(place: u32) -> Result<String, Coded> {
+/// The argument at this place, of which 0 is the script. In WTF-8 on Windows, where it need not be proper UTF-16.
+fn argument(place: u32) -> Result<Vec<u8>, Coded> {
     let argument = Arguments::of_running_script().get(place as usize);
     let argument = argument.ok_or_else(|| {
         let error = io::Error::other(format!("there is no argument {place}"));
         Coded::new(&error, "no_argument")
     })?;
-    Ok(argument.to_string_lossy().into_owned())
+    Ok(argument.as_encoded_bytes().to_owned())
 }

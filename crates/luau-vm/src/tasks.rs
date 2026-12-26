@@ -135,11 +135,12 @@ pub(crate) unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Task
 ///
 /// # Safety
 /// `main` must be the idle main state of a VM with [`install`]ed tasks. The script must be a new state of it with a function
-/// on top, and the reference one to it, which this releases.
+/// and `count` arguments on top, and the reference one to it, which this releases.
 pub(crate) unsafe fn run(
     main: *mut lua_State,
     coroutine: Coroutine,
     reference: c_int,
+    count: c_int,
 ) -> Result<(), Error> {
     // SAFETY: as above.
     unsafe {
@@ -147,7 +148,7 @@ pub(crate) unsafe fn run(
             tasks.schedule.add(Turn {
                 coroutine,
                 reference,
-                resume_with: ResumeWith::Values(0),
+                resume_with: ResumeWith::Values(count),
             });
         });
         let result = run_turns(main);
