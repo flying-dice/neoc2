@@ -152,8 +152,8 @@ impl Files for FilesAndLibrary {
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
         let folder = PathBuf::from(format!("@{name}"));
-        // As in Lute, a script needs its own copy of the batteries.
-        let is_offered = name != "batteries" || has_library_prefix(from);
+        // As in Lute, a script needs its own copy of the batteries. `@internal` is no part of Lute.
+        let is_offered = !["batteries", "internal"].contains(&name) || has_library_prefix(from);
         (is_offered && self.is_directory(&folder)).then_some(folder)
     }
 
