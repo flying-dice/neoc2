@@ -39,6 +39,7 @@ const MODULES: &[Module] = &[
 const SHOP: &str = "
 local task = require('@neoc/task')
 local missing = 0
+local kept = {}
 return {
     same = function(...) return ... end,
     change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
@@ -74,7 +75,8 @@ return {
     done = done,
     block_later = function() task.defer(block) end,
     refuse_after = refuse_after,
-    keep_running = function() task.spawn(function() while not is_over() do task.wait(0.005) end end) end,
+    keep = function(count) for _ = 1, count do table.insert(kept, coroutine.create(print)) end end,
+    keep_running = function() task.spawn(function() while not is_over() do task.wait(0.05) end end) end,
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
     fail_deeply = function()
         local function fail(depth) if depth > 0 then fail(depth - 1) end error({}, 0) end
@@ -386,7 +388,7 @@ fn a_call_that_was_closed_runs_all_the_same() {
     assert_eq!(DONE.load(Ordering::Relaxed), 1);
 }
 
-/// Whatever step of the call that is, or else the caller would wait for ever, because the other VM still has something to do.
+/// Whatever step of the call that is, and at once. The other VM still has something to do, so it can take long until Luau collects a call there that nothing goes on with.
 #[test]
 fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     static IS_OVER: AtomicBool = AtomicBool::new(false);
@@ -415,9 +417,19 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
                 if not pcall(shop.same, value, value, 5) then refused += 1 end
             end
         end
+        -- Luau asks for memory for many small values at once. So what is refused here depends on how many there are, and is the coroutine of the call at times.
+        for count = 0, 60 do
+            local shop = create('./shop')
+            shop.keep_running()
+            shop.keep(count)
+            shop.refuse_after(0)
+            for _ = 1, 3 do pcall(shop.same) end
+        end
         end_all()
         assert(refused > 5, refused)";
+    let start = Instant::now();
     run(&mut vm, source).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 /// One holds what the other waits for, and Luau can collect them in any order.

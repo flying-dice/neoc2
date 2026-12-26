@@ -34,7 +34,7 @@ pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'ca
 /// A call of an async Rust function. It never panics: a script would wait for it for ever. `typed.rs` catches what the function does.
 pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
 
-/// A [`Turn`] keeps it valid.
+/// The `reference` beside it keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
 
 #[must_use = "Luau keeps what `reference` refers to until it is released"]
@@ -53,15 +53,15 @@ pub(crate) enum ResumeWith {
 }
 
 /// A coroutine whose wait is over, and which gets a [`Turn`] once it has what it waited for.
-#[must_use = "as for `Turn`"]
-pub(crate) struct Waited {
+#[must_use = "Luau keeps what `reference` refers to until it is released"]
+pub(crate) struct EndedWait {
     pub coroutine: Coroutine,
     /// In Luau's registry: the coroutine, or a table with it and what the call needs.
     pub reference: c_int,
-    pub result: Awaited,
+    pub result: WaitResult,
 }
 
-pub(crate) enum Awaited {
+pub(crate) enum WaitResult {
     /// Its time is up, and so many values are on top of its stack already.
     Values(c_int),
     /// Its time is up. It gets how many seconds that took.
@@ -70,7 +70,7 @@ pub(crate) enum Awaited {
     ResultOf(Finish),
 }
 
-impl Waited {
+impl EndedWait {
     /// For one that nobody takes. What a call has returned can panic when it is dropped.
     pub fn into_reference(self) -> c_int {
         drop_quietly(self.result);
@@ -127,7 +127,7 @@ impl StartedCall {
 pub(crate) struct Schedule {
     turns: VecDeque<Turn>,
     /// Of two for the same moment, the one that was scheduled first comes first.
-    timers: BTreeMap<(Instant, usize), Waited>,
+    timers: BTreeMap<(Instant, usize), EndedWait>,
     calls: BTreeMap<usize, WaitingCall>,
     /// Those of `calls` that have not started.
     new_calls: Vec<(usize, Call)>,
@@ -155,7 +155,7 @@ impl Schedule {
     }
 
     /// Resumes it at this time, or as soon after as it can.
-    pub fn add_at(&mut self, time: Instant, waited: Waited) {
+    pub fn add_at(&mut self, time: Instant, waited: EndedWait) {
         let number = self.next_number();
         self.timers.insert((time, number), waited);
     }
@@ -211,7 +211,7 @@ impl Schedule {
 
     /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
     /// the next of them, but not after `end`.
-    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<Waited>> {
+    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
         self.start_new_calls()?;
         let mut ready = self.take_due();
         if !self.turns.is_empty() || !ready.is_empty() {
@@ -245,16 +245,16 @@ impl Schedule {
         Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<Waited> {
+    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<EndedWait> {
         let waiting = self.calls.remove(&id)?;
-        Some(Waited {
+        Some(EndedWait {
             coroutine: waiting.coroutine,
             reference: waiting.reference,
-            result: Awaited::ResultOf(finish),
+            result: WaitResult::ResultOf(finish),
         })
     }
 
-    fn take_due(&mut self) -> Vec<Waited> {
+    fn take_due(&mut self) -> Vec<EndedWait> {
         let mut due = Vec::new();
         if self.timers.is_empty() {
             return due;
@@ -296,7 +296,7 @@ impl Schedule {
     pub fn end(&mut self) -> Vec<c_int> {
         let ended = mem::take(self);
         let turns = ended.turns.into_iter().map(|turn| turn.reference);
-        let timers = ended.timers.into_values().map(Waited::into_reference);
+        let timers = ended.timers.into_values().map(EndedWait::into_reference);
         let mut references: Vec<_> = turns.chain(timers).collect();
         for (_, call) in ended.new_calls {
             drop_quietly(call);
@@ -328,11 +328,11 @@ mod tests {
         }
     }
 
-    fn waited(reference: c_int) -> Waited {
-        Waited {
+    fn waited(reference: c_int) -> EndedWait {
+        EndedWait {
             coroutine: ptr::null_mut(),
             reference,
-            result: Awaited::Values(0),
+            result: WaitResult::Values(0),
         }
     }
 

@@ -20,7 +20,7 @@ use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
     place::stack_lines,
-    schedule::{Awaited, Coroutine, ResumeWith, Schedule, Turn, Waited},
+    schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
     state::{NativeFunction, abort_on_panic, raise, text_of_error},
     tags::userdata::HASH,
     time::seconds_of_duration,
@@ -175,7 +175,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             .map_err(|error| cannot_wait(&error))?;
             let has_open_timer = ready
                 .iter()
-                .any(|waited| !matches!(waited.result, Awaited::ResultOf(_)));
+                .any(|waited| !matches!(waited.result, WaitResult::ResultOf(_)));
             with_tasks(main, |tasks| tasks.has_open_timer = has_open_timer);
             let mut ready = ready.into_iter();
             while let Some(waited) = ready.next() {
@@ -203,9 +203,13 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     }
 }
 
-/// The limiter tells the reason.
-fn check_not_stopped(was_stopped: bool) -> Result<(), Error> {
-    if was_stopped {
+/// Fails if a limit has stopped the script. The limiter tells the reason.
+///
+/// # Safety
+/// As for [`with_tasks`].
+unsafe fn check_not_stopped(l: *mut lua_State) -> Result<(), Error> {
+    // SAFETY: as above.
+    if unsafe { with_tasks(l, |tasks| tasks.limiter.was_stopped()) } {
         return Err("the script was stopped".into());
     }
     Ok(())
@@ -231,10 +235,8 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
             lua_unref(main, turn.reference);
         }
         result?;
-        let (was_stopped, last_error) = with_tasks(main, |tasks| {
-            (tasks.limiter.was_stopped(), tasks.last_error.take())
-        });
-        check_not_stopped(was_stopped)?;
+        let last_error = with_tasks(main, |tasks| tasks.last_error.take());
+        check_not_stopped(main)?;
         last_error.map_or(Ok(()), Err)
     }
 }
@@ -267,6 +269,7 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
             }
             ResumeWith::Error => {
                 if is_there == 0 {
+                    // The error is what is on top, so there must be something.
                     make_room(l, coroutine, 1);
                     lua_pushnil(coroutine);
                 }
@@ -498,10 +501,10 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         // Lute's words, which name the wrong function.
         let expected = "can only pass threads or functions to task.spawn";
         let prepared = give_arguments(l, 2, expected);
-        let waited = Waited {
+        let waited = EndedWait {
             coroutine: prepared.coroutine,
             reference: lua_ref(l, prepared.place),
-            result: Awaited::Values(prepared.arguments),
+            result: WaitResult::Values(prepared.arguments),
         };
         let time = Instant::now() + duration;
         with_tasks(l, |tasks| tasks.schedule.add_at(time, waited));
@@ -518,10 +521,10 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
         let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         lua_settop(l, 0);
         let now = Instant::now();
-        let waited = Waited {
+        let waited = EndedWait {
             coroutine: l,
             reference: reference_to_running(l),
-            result: Awaited::SecondsSince(now),
+            result: WaitResult::SecondsSince(now),
         };
         with_tasks(l, |tasks| tasks.schedule.add_at(now + duration, waited));
         lua_yield(l, 0)
@@ -567,7 +570,6 @@ fn clamped_duration(seconds: f64) -> Duration {
 }
 
 /// What [`give_arguments`] has made ready.
-#[derive(Clone, Copy)]
 struct Prepared {
     coroutine: Coroutine,
     /// How many are on top of its stack.

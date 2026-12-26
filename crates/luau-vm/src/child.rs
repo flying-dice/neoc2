@@ -176,12 +176,17 @@ pub(crate) struct Parent {
     requests: Arc<Queue<Request>>,
     /// Gets the names of the functions, in a table, or why there are none. Nothing once it was told.
     ready: Cell<Option<mpsc::Sender<Result<Values, Failure>>>>,
+    /// The call that `next_call` has returned, until [`run_call`] has it. Nothing answers it if there is no memory for its coroutine, and Luau can take long to collect it.
+    not_started: Cell<Option<Rc<AcceptedCall>>>,
 }
 
 impl Parent {
-    /// For when the script has ended: nothing takes them any more, and the VM can take a while to close.
+    /// For when the script has ended or given up: nothing takes them any more, and the VM can take a while to close. All callers whose function has not started get an error.
     pub fn refuse_calls(&self) {
         self.requests.close();
+        if let Some(call) = self.not_started.take() {
+            drop(call.answer.take());
+        }
     }
 }
 
@@ -294,6 +299,7 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
         let parent = Parent {
             requests: requests_of_thread,
             ready: Cell::new(Some(ready.clone())),
+            not_started: Cell::new(None),
         };
         // After `create` nobody hears it, but then it was reported.
         let refuse = |error: Error| drop(ready.send(Err(error.into())));
@@ -482,7 +488,7 @@ unsafe extern "C-unwind" fn give_up(l: *mut lua_State) -> c_int {
     })
 }
 
-/// Tells `create` the names of the functions, or why there are none, unless it knows already. As in Lute, what the module has started does not go on then.
+/// Tells `create` the names of the functions, or why there are none, unless it knows already. If there are none, what the module has started does not go on, as in Lute.
 ///
 /// # Safety
 /// `l` must be running a call in a VM with a [`Parent`].
@@ -500,7 +506,7 @@ unsafe fn tell_creator(l: *mut lua_State, names: Result<Values, Failure>) {
 }
 
 /// A call, in a userdata that only `child.luau` and the stack of [`run_call`] have. So Luau drops it if nothing goes on with the coroutine that runs it, and
-/// then the caller gets an error.
+/// then the caller gets an error. It is in an `Rc` because [`answer_when_done`] still uses it when its place on the stack is gone.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
     /// Whether its function has raised an error.
@@ -580,7 +586,8 @@ unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
             has_failed: Cell::new(false),
             answer: Cell::new(Some(request.answer)),
         });
-        memory.cast::<Rc<AcceptedCall>>().write(call);
+        memory.cast::<Rc<AcceptedCall>>().write(call.clone());
+        parent_of(l).not_started.set(Some(call));
         lua_pushnumber(l, request.function as f64);
     }
     2
@@ -592,7 +599,7 @@ const ANSWER_CALL: c_int = 1;
 const ACCEPTED: c_int = 2;
 const FUNCTION: c_int = 3;
 const COPY_ARGUMENTS: c_int = 4;
-const ITS_ARGUMENT: c_int = 5;
+const CALL_TO_COPY: c_int = 5;
 
 /// `run_call(answer_call, call, called, copy_arguments, call)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
 /// the function finds nothing of `child.luau` below it: neither `debug.traceback` nor a line in an error shows more than in Lute.
@@ -602,8 +609,9 @@ unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau. What it calls is there, and an error of that is the only value that it leaves.
     abort_on_panic(|| unsafe {
         let call = accepted_call(l, ACCEPTED);
-        lua_settop(l, ITS_ARGUMENT);
-        let status = lua_pcall(l, ITS_ARGUMENT - COPY_ARGUMENTS, LUA_MULTRET, 0);
+        parent_of(l).not_started.take();
+        lua_settop(l, CALL_TO_COPY);
+        let status = lua_pcall(l, CALL_TO_COPY - COPY_ARGUMENTS, LUA_MULTRET, 0);
         // It can have stopped during the last value.
         if !call.is_wanted() {
             return 0;

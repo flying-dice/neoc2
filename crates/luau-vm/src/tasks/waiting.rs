@@ -11,7 +11,7 @@ use luau_sys::*;
 
 use super::{NO_ROOM, check_not_stopped, make_room, with_tasks};
 use crate::{
-    schedule::{Awaited, Call, Coroutine, Finish, ResumeWith, Turn, Waited},
+    schedule::{Call, Coroutine, EndedWait, Finish, ResumeWith, Turn, WaitResult},
     state::finish_call,
     typed::drop_quietly,
     vm::{Error, protect},
@@ -82,8 +82,8 @@ unsafe fn reference_with_arguments(l: *mut lua_State) -> c_int {
 ///
 /// # Safety
 /// As for [`run`](super::run).
-pub(super) unsafe fn give_turn(main: *mut lua_State, waited: Waited) -> Result<(), Error> {
-    let Waited {
+pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Result<(), Error> {
+    let EndedWait {
         coroutine,
         reference,
         result,
@@ -92,24 +92,27 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: Waited) -> Result<(
     unsafe {
         let was_closed = lua_isthreadreset(coroutine) != 0;
         let (given, reference) = match result {
-            Awaited::Values(count) => (Ok(ResumeWith::Values(count)), reference),
-            Awaited::SecondsSince(start) => (give_seconds(coroutine, start), reference),
-            Awaited::ResultOf(finish) => give_results(main, coroutine, reference, finish),
+            WaitResult::Values(count) => (Ok(ResumeWith::Values(count)), reference),
+            WaitResult::SecondsSince(start) => (give_seconds(coroutine, start), reference),
+            WaitResult::ResultOf(finish) => give_results(main, coroutine, reference, finish),
         };
         match given {
-            Ok(resume_with) if !(was_closed && matches!(resume_with, ResumeWith::Values(_))) => {
-                with_tasks(main, |tasks| {
-                    tasks.schedule.add(Turn {
-                        coroutine,
-                        reference,
-                        resume_with,
-                    });
-                });
+            Err(error) => {
+                lua_unref(main, reference);
+                Err(error)
+            }
+            Ok(ResumeWith::Values(_)) if was_closed => {
+                lua_unref(main, reference);
                 Ok(())
             }
-            other => {
-                lua_unref(main, reference);
-                other.map(drop)
+            Ok(resume_with) => {
+                let turn = Turn {
+                    coroutine,
+                    reference,
+                    resume_with,
+                };
+                with_tasks(main, |tasks| tasks.schedule.add(turn));
+                Ok(())
             }
         }
     }
@@ -130,7 +133,7 @@ unsafe fn give_seconds(coroutine: Coroutine, start: Instant) -> Result<ResumeWit
     Ok(ResumeWith::Values(1))
 }
 
-/// Gives what an async call has returned, or its error. The reference is that of [`reference_with_arguments`]. The result has one that must be released instead.
+/// Gives what an async call has returned, or its error. The reference is that of [`reference_with_arguments`]. Also returns the one that the caller must release: to the coroutine alone, so that nothing keeps the arguments, or still the given one if this failed before.
 ///
 /// # Safety
 /// As for [`run`](super::run). The coroutine must be the one of the reference.
@@ -166,8 +169,7 @@ unsafe fn give_results(
     };
     drop_quietly(finish);
     // SAFETY: as above.
-    let was_stopped = unsafe { with_tasks(main, |tasks| tasks.limiter.was_stopped()) };
-    let result = result.and_then(|()| check_not_stopped(was_stopped));
+    let result = result.and_then(|()| unsafe { check_not_stopped(main) });
     (result.map(|()| given), reference)
 }
 
