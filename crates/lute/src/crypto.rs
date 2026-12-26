@@ -116,7 +116,8 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
     let Ok(hash) = PasswordHash::new(text) else {
         return Ok(false);
     };
-    // The same as in libsodium, which only reads what it writes itself.
+    // The same as in libsodium, which only reads what it writes itself. `Params::try_from` does not check this: it takes the costs in any
+    // order, and has values of its own for those that are missing.
     let is_known = matches!(
         Algorithm::try_from(hash.algorithm.as_str()),
         Ok(Algorithm::Argon2i | Algorithm::Argon2id)

@@ -6,6 +6,10 @@ pub mod userdata {
 
     /// A Rust value.
     pub const OBJECT: c_int = 1;
+    /// The durations of Lute's `time`.
+    pub const DURATION: c_int = 2;
+    /// Its instants.
+    pub const INSTANT: c_int = 3;
 }
 
 pub mod light {

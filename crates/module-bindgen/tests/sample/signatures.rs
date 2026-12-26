@@ -565,12 +565,26 @@ pub mod chosen {
         value.unwrap_or_default()
     }
 
+    /// A script can pass nil and a number to both choices: for `f64`, and for `&str`.
+    pub fn optional_or_default_with<T: Default + Paired>(value: Option<T>, _: T::Other) -> T {
+        value.unwrap_or_default()
+    }
+    pub trait Paired {
+        type Other;
+    }
+    impl Paired for f64 {
+        type Other = f64;
+    }
+    impl Paired for &str {
+        type Other = Option<f64>;
+    }
+
     /// The other argument is never nil.
     pub fn optional_or<T>(value: Option<T>, default: T) -> T {
         value.unwrap_or(default)
     }
 
-    /// Only a number fits.
+    /// Of a number and a text, only a number fits, so nil says the type too.
     pub fn optional_number<T: Into<f64>>(value: Option<T>) -> Option<T> {
         value
     }

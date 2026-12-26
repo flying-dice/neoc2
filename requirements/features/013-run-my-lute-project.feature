@@ -119,7 +119,6 @@ Feature: Run my Lute project
       local duration = require("@lute/time").duration
       local hour = duration.hours(1)
       print(select(2, pcall(function() return hour / 0 end)))
-      print(tostring(select(2, pcall(function() return hour / -0 end))))
       print(select(2, pcall(function() return hour * math.huge end)))
       print(select(2, pcall(function() return duration.weeks(1e300) end)))
       print(select(2, pcall(function() return duration.create(0, 0) / 0 end)))
@@ -128,10 +127,9 @@ Feature: Run my Lute project
     Then stdout is:
       """
       main.luau:3: duration is too large
-      0.000000000
+      main.luau:4: duration is too large
       main.luau:5: duration is too large
       main.luau:6: duration is too large
-      main.luau:7: duration is too large
       """
 
   Scenario: A duration has the digits that it has in Lute
@@ -143,7 +141,8 @@ Feature: Run my Lute project
       print(duration.milliseconds(1000.3):subsecnanos(), duration.milliseconds(1e10 + 0.3):subsecnanos())
       print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
       print(tostring(duration.seconds(1) * 0.7), tostring(duration.seconds(3) / 2.5))
-      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1))
+      print(tostring(duration.seconds(1) - duration.seconds(2.5)), tostring(duration.seconds(1) * -1), tostring(duration.seconds(1) / -0))
+      print(duration.microseconds(999999):subsecnanos(), duration.microseconds(1000000):subsecnanos(), duration.microseconds(1000001):subsecnanos())
       print(duration.create(8639999, 999999999):toDays())
       """
     When I run `neoc main.luau`
@@ -154,8 +153,47 @@ Feature: Run my Lute project
       300000	300000
       10000000.000000000	1099511627776.000000000
       0.700000000	1.200000000
-      0.500000000	0.000000000
+      0.500000000	0.000000000	0.000000000
+      999999000	1000000000	1000
       99
+      """
+
+  Scenario: The time between two instants is below 0 if the first one is earlier
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local before = time.now()
+      require("@lute/task").wait(0.01)
+      local after = time.now()
+      local ahead, back = after - before, before - after
+      print(ahead:toSeconds() >= 0.01, back:toSeconds() == -ahead:toSeconds(), back:subsecnanos() == -ahead:subsecnanos())
+      print(tostring(ahead + back), tostring(before - before))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true	true	true
+      0.000000000	0.000000000
+      """
+
+  Scenario: A script cannot change a duration or an instant, or make one of its own
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local second, now = time.duration.seconds(1), time.now()
+      local function why(...) print((select(2, pcall(...)))) end
+      print(typeof(second), typeof(now), getmetatable(now))
+      why(table.clone, now)
+      why(function() second.seconds = 2 end)
+      why(time.since, setmetatable({}, { __type = "instant" }))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      duration	instant	The metatable is locked
+      invalid argument #1 to 'clone' (table expected, got instant)
+      main.luau:6: attempt to index duration with 'seconds'
+      invalid argument #1 to 'since' (instant expected, got table)
       """
 
   Scenario: A script gets Lute's errors for wrong arguments of its durations and secrets
@@ -176,6 +214,7 @@ Feature: Run my Lute project
       why(crypto.secretbox.seal, "pears", nil)
       why(crypto.secretbox.open, {})
       why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
+      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
       why(time.duration.seconds)
       why(time.duration.seconds, "soon")
       why(time.duration.create, 1, nil)
@@ -185,7 +224,7 @@ Feature: Run my Lute project
       """
       main.luau:5: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
       main.luau:6: invalid argument #2 to 'Duration__add' (duration expected, got number)
-      main.luau:7: attempt to compare table < table
+      main.luau:7: attempt to compare duration < instant
       invalid argument #1 to 'since' (instant expected, got duration)
       invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
       false
@@ -194,6 +233,7 @@ Feature: Run my Lute project
       invalid argument #2 to 'seal' (buffer expected, got nil)
       invalid argument #2 to 'open' (buffer expected, got nil)
       open: nonce buffer should be 24 bytes
+      no key
       missing argument #1 to 'seconds' (number expected)
       invalid argument #1 to 'seconds' (number expected, got string)
       invalid argument #2 to 'create' (number expected, got nil)

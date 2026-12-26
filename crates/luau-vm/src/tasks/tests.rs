@@ -13,7 +13,7 @@ use tokio::time::sleep;
 use crate::{
     Coded, Error, Everything, Files, Module, Vm,
     limits::Limits,
-    task_functions,
+    span_functions, task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
 };
 
@@ -59,13 +59,19 @@ async fn panics() {
     panic!("a bug")
 }
 
-const MODULES: &[Module] = &[Module {
+const TASK: Module = Module {
     name: c"@neoc/task",
     functions: task_functions,
     modules: Vec::new,
     refused: Vec::new,
     methods_of: None,
-}];
+};
+const TIME: Module = Module {
+    name: c"@neoc/time",
+    functions: span_functions,
+    ..TASK
+};
+const MODULES: &[Module] = &[TASK, TIME];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -488,8 +494,8 @@ fn what_cannot_be_scheduled_is_an_error() {
         why(task.delay, 1, 'soon')
         why(task.resume, print)
         why(task.delay, 'soon', print)
-        why(task.delay, setmetatable({}, { __seconds = function() return 'soon' end }), print)
-        why(task.wait, setmetatable({}, { __seconds = function() return task.wait() end }))
+        why(task.delay, {}, print)
+        why(task.wait, newproxy())
         why(task.deferSelf, 1)
         why(table.sort, { 2, 1 }, function() task.wait() end)
         why(function() return setmetatable({}, { __index = never }).x end)";
@@ -505,7 +511,7 @@ fn what_cannot_be_scheduled_is_an_error() {
         "Expected a thread as the first argument.",
         "invalid type string passed into task.delay",
         "invalid type table passed into task.delay",
-        waits_here,
+        "invalid argument #1 to 'wait' (duration expected, got userdata)",
         "task.deferSelf does not take any arguments",
         waits_here,
         waits_here,
@@ -522,6 +528,30 @@ fn odd_times_are_no_time_or_a_very_long_one() {
         note(coroutine.status(waits))
         coroutine.close(waits)";
     assert_eq!(notes(source), "suspended");
+}
+
+#[test]
+fn a_duration_is_a_time_and_nothing_else_is_one() {
+    let source = "
+        local time = require('@neoc/time')
+        local kind = table.freeze({ __type = 'span', __index = function(_, name) return name end })
+        local duration, instant = time.new_duration(kind, 1, -970000000), time.new_instant(kind, 2 ^ 60, 0)
+        assert(typeof(duration) == 'span' and duration.pears == 'pears')
+        assert(task.wait(duration) >= 0.03)
+        assert(not pcall(task.wait, instant))
+        assert(select('#', time.parts_of_duration(duration)) == 2)
+        local seconds, nanoseconds = time.parts_of_duration(duration)
+        assert(seconds == 1 and nanoseconds == -970000000)
+        assert(time.parts_of_instant(instant) == 2 ^ 60 and time.parts_of_instant(duration) == nil)
+        for _, other in { instant, newproxy(true), kind, 1 } :: { any } do
+            assert(time.parts_of_duration(other) == nil)
+        end
+        assert(time.parts_of_duration() == nil)
+        for _, wrong in { { 1, 1, 1 }, { kind, 'soon', 1 }, { kind, 1 } } :: { any } do
+            assert(not pcall(time.new_duration, table.unpack(wrong)))
+        end
+        note('done')";
+    assert_eq!(notes(source), "done");
 }
 
 #[test]

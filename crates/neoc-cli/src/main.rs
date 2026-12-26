@@ -20,7 +20,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions};
+use luau_vm::{CountingAllocator, Files, Module, Vm, span_functions, task_functions};
 
 use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
 
@@ -32,6 +32,7 @@ const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
     TASK,
+    TIME,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
@@ -42,6 +43,12 @@ const TASK: Module = Module {
     modules: Vec::new,
     refused: Vec::new,
     methods_of: None,
+};
+
+const TIME: Module = Module {
+    name: c"@neoc/time",
+    functions: span_functions,
+    ..TASK
 };
 
 const USAGE: &str = "\

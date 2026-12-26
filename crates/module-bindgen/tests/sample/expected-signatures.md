@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 140 | 109 |
+| all | 140 | 112 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
-| associated type | 0 | 6 |
+| associated type | 0 | 7 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 64 | 53 |
+| function | 64 | 54 |
 | method | 12 | 8 |
 | module | 11 | 0 |
 | static | 0 | 3 |
 | struct | 32 | 0 |
-| trait | 0 | 8 |
+| trait | 0 | 9 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
@@ -34,6 +34,8 @@
 - associated type `signatures::chosen::Maker::Made`: not available: scripts only get functions
 - struct `signatures::chosen::OfSize`: a table
 - associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
+- trait `signatures::chosen::Paired`: not available: scripts only get functions
+- associated type `signatures::chosen::Paired::Other`: not available: scripts only get functions
 - trait `signatures::chosen::Same`: not available: scripts only get functions
 - associated type `signatures::chosen::Same::Out`: not available: scripts only get functions
 - struct `signatures::chosen::Two`: a table
@@ -64,6 +66,7 @@
 - function `signatures::chosen::optional_number`: offered as `(Option<f64>) -> Option<f64>`
 - function `signatures::chosen::optional_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `signatures::chosen::optional_or_default`: not available: a script can pass nil, which does not say the type of the result
+- function `signatures::chosen::optional_or_default_with`: not available: a script can pass nil, which does not say the type of the result
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`

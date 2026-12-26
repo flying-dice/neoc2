@@ -18,6 +18,7 @@ use luau_sys::*;
 use crate::{
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
+    spans::seconds_of_duration,
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     vm::{Error, Offer, protect},
 };
@@ -128,7 +129,7 @@ impl<T: ?Sized> KeptText<T> {
 
 /// The functions of Lute's `task`. For a [`Module`](crate::Module).
 ///
-/// A time is a number of seconds, or a duration: a table whose metatable has a function `__seconds`, which gives them for it and must not wait.
+/// A time is a number of seconds, or a duration of [`span_functions`](crate::span_functions).
 ///
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
@@ -792,39 +793,22 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error.
 ///
 /// # Safety
 /// `l` must be running a call.
 unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
-    // SAFETY: as above. Luau gives each call room for a few values.
+    // SAFETY: as above. Luau copies the text.
     unsafe {
-        if lua_type(l, 1) == LUA_TNUMBER {
-            return Some(luaL_checknumber(l, 1));
-        }
-        if lua_type(l, 1) != LUA_TTABLE {
-            return None;
-        }
-        // `wait` can suspend its coroutine, and Luau would let what it calls itself do that too. It must not here, because of what follows. So this
-        // function has no continuation, the `None`: Luau refuses to suspend a coroutine below such a one.
-        lua_pushcclosurek(l, Some(call_seconds), c"__seconds".as_ptr(), 0, None);
-        lua_pushvalue(l, 1);
-        lua_call(l, 1, 1);
-        let seconds = (lua_type(l, -1) == LUA_TNUMBER).then(|| luaL_checknumber(l, -1));
-        lua_settop(l, -2);
-        seconds
-    }
-}
-
-/// Returns what `__seconds` in the metatable of its argument says, or `nil` without such a function.
-unsafe extern "C-unwind" fn call_seconds(l: *mut lua_State) -> c_int {
-    // SAFETY: Luau calls this with one argument.
-    unsafe {
-        if luaL_callmeta(l, 1, c"__seconds".as_ptr()) == 0 {
-            lua_pushnil(l);
+        match lua_type(l, 1) {
+            LUA_TNUMBER => Some(luaL_checknumber(l, 1)),
+            LUA_TUSERDATA => Some(
+                seconds_of_duration(l, 1)
+                    .unwrap_or_else(|| luaL_typeerrorL(l, 1, c"duration".as_ptr())),
+            ),
+            _ => None,
         }
     }
-    1
 }
 
 /// 30 years is as good as for ever, and still a time that every system has.
