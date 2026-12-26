@@ -153,10 +153,6 @@ fn with_functions(mut vm: Vm) -> Vm {
     })
     .unwrap();
     vm.offer(c"running", || RUNNING.get()).unwrap();
-    vm.offer(c"refuse_after", |allocations: u32| {
-        ALLOCATIONS_LEFT.set(Some(allocations));
-    })
-    .unwrap();
     vm.offer_async(c"echo", echo).unwrap();
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
@@ -590,6 +586,10 @@ fn a_result_over_the_limit_ends_the_script_at_once() {
 #[test]
 fn a_script_without_memory_leaves_nothing_behind() {
     let mut vm = vm();
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
     vm.offer(c"hold", || Object::new(Running::new())).unwrap();
     for allocations in 0..30 {
         NOTES.take();
@@ -1291,6 +1291,10 @@ fn a_script_that_ended_well_does_not_fail_when_it_is_resumed_again() {
 #[test]
 fn running_out_of_memory_leaves_the_vm_in_order() {
     let mut vm = with_functions(Vm::without_native_code().unwrap());
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
     let mut refused = 0;
     for allocations in 0..60 {
         let source = format!(
