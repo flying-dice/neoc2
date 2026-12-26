@@ -255,6 +255,7 @@
 - method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
+- method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `std::panic::panic_any`: offered as `(f64) -> ()`
 - method `std::path::PathBuf::add_extension`: offered as `(&mut PathBuf, &str) -> bool`
 - method `std::path::PathBuf::capacity`: offered as `(&PathBuf) -> usize`
