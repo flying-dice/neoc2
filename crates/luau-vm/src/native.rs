@@ -11,14 +11,15 @@ use neoc_module::{
     KeptData,
     interface::{
         DEEPEST_MODULE, Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, Text,
-        kind,
+        flag, kind,
     },
 };
 
 use crate::{
     integer::add_types,
-    state::{self, State, c_function, set_function_with_data},
-    typed::{Argument, Value},
+    schedule::{Call, Finish},
+    state::{self, State, async_c_function, c_function, set_function_with_data},
+    typed::{Argument, Value, catch_panic, raise_panic_message},
 };
 
 /// All kinds of values: what each is in Rust, and how a payload has it. Everything about
@@ -102,6 +103,8 @@ kinds! {
     }
 }
 
+const KNOWN_FLAGS: u32 = flag::ON_THREAD;
+
 /// The functions of a library that is loaded into this process.
 pub struct NativeModule(&'static Module);
 
@@ -153,7 +156,7 @@ unsafe fn check(module: &Module, depth: usize) -> Result<(), String> {
             }
             let is_known = parameters.iter().all(|kind| is_argument(*kind))
                 && is_result(function.result)
-                && function.flags == 0;
+                && function.flags & !KNOWN_FLAGS == 0;
             if !is_known {
                 return Err(format!("'{name}' needs a newer version of neoc"));
             }
@@ -192,7 +195,12 @@ unsafe fn push(l: *mut lua_State, module: &'static Module) {
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for function in functions {
             let data = (&raw const *function).cast();
-            set_function_with_data(l, -2, &c_text(&function.name), data, c_function(call));
+            let native = if function.flags & flag::ON_THREAD == 0 {
+                c_function(call)
+            } else {
+                async_c_function(call_on_thread)
+            };
+            set_function_with_data(l, -2, &c_text(&function.name), data, native);
         }
         for inner in module.modules.items() {
             push(l, inner);
@@ -209,40 +217,110 @@ unsafe fn c_text(name: &Text) -> CString {
     unsafe { CString::from_vec_unchecked(name.items().to_vec()) }
 }
 
-/// What every native function is in Luau.
+/// What native functions are in Luau, but for those of [`call_on_thread`].
 fn call(state: State<'_>) -> state::Returned<'_> {
-    /// Gives back what the module has made for its result, also when Luau raises an error meanwhile.
-    struct FreedLater(Returned);
+    let function = called_function(&state);
+    let answer = Arguments::read(&state, function).pass_to(function);
+    // SAFETY: the function has returned this, and it is there until `answer` is dropped.
+    unsafe { give_or_raise(state, function, &answer.returned) }
+}
 
-    impl Drop for FreedLater {
-        fn drop(&mut self) {
-            if let Some(free) = self.0.free {
-                // SAFETY: this is the only call, and the payload is not used after it.
-                unsafe { free(self.0.owner) };
+/// What native functions with [`flag::ON_THREAD`] are in Luau.
+fn call_on_thread(state: &State<'_>) -> Call {
+    let function = called_function(state);
+    let mut arguments = Arguments::read(state, function);
+    arguments.keep_texts(function);
+    Box::pin(async move {
+        // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
+        let result = catch_panic(async move {
+            tokio::task::spawn_blocking(move || arguments.pass_to(function)).await
+        });
+        let result = result.await;
+        let finish: Finish = Box::new(move |state| match result {
+            // SAFETY: as in `call`.
+            Ok(Ok(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
+            _ => raise_panic_message(&state, "the system gave no thread for this call"),
+        });
+        finish
+    })
+}
+
+fn called_function(state: &State<'_>) -> &'static Function {
+    // SAFETY: `push` gave the function this data, which has passed `check` and is there forever.
+    unsafe { &*state.data().cast() }
+}
+
+struct Arguments {
+    payloads: [Payload; MAX_PARAMETERS],
+    /// Has what the payloads point to, unless that is Luau's.
+    kept: KeptData,
+}
+
+// SAFETY: the pointers lead to what `kept` has, which moves with them. Of those that lead to Luau, `keep_texts` makes copies, and until then
+// nothing gives this to another thread.
+unsafe impl Send for Arguments {}
+
+impl Arguments {
+    /// Raises an error in the script if it passed something else than the function takes.
+    fn read(state: &State<'_>, function: &Function) -> Self {
+        let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+        let mut kept = KeptData::default();
+        for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
+            *payload = read(state, index, *kind, &mut kept);
+        }
+        Self { payloads, kept }
+    }
+
+    /// For a call that goes on after the script has gone on, when Luau may no longer have the texts.
+    fn keep_texts(&mut self, function: &Function) {
+        for (payload, kind) in self.payloads.iter_mut().zip(kinds_of(function)) {
+            if matches!(*kind, kind::TEXT | kind::BYTES) {
+                // SAFETY: the kind says that it is a text, and Luau still has it.
+                let text = unsafe { payload.text.items() };
+                payload.text = self.kept.text(text);
             }
         }
     }
 
-    // SAFETY: `push` gave the function this data, which has passed `check` and is there forever.
-    let function = unsafe { &*state.data().cast::<Function>() };
-    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-    // SAFETY: as above.
-    let parameters = unsafe { function.parameters.items() };
-    let mut kept = KeptData::default();
-    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, *kind, &mut kept);
+    /// Calls the function, which must be the one that these were read for.
+    fn pass_to(self, function: &Function) -> Answer {
+        let mut returned = Returned {
+            kind: kind::NOTHING,
+            payload: Payload { unsigned: 0 },
+            free: None,
+            owner: std::ptr::null_mut::<c_void>(),
+        };
+        // SAFETY: the arguments are of the kinds that the function asks for.
+        unsafe { (function.call)(self.payloads.as_ptr(), &mut returned) };
+        Answer {
+            returned,
+            _arguments: self,
+        }
     }
-    let mut result = FreedLater(Returned {
-        kind: kind::NOTHING,
-        payload: Payload { unsigned: 0 },
-        free: None,
-        owner: std::ptr::null_mut::<c_void>(),
-    });
-    // SAFETY: the arguments are of the kinds that the function asks for. Until this call ends, Luau keeps the
-    // arguments themselves, and `kept` has all of plain data.
-    unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
-    // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
-    unsafe { give_or_raise(state, function, &result.0) }
+}
+
+fn kinds_of(function: &Function) -> &'static [u32] {
+    // SAFETY: the function comes from a library that is never unloaded.
+    unsafe { function.parameters.items() }
+}
+
+/// What a function has returned. Gives it back when it is dropped, also when Luau raises an error meanwhile.
+struct Answer {
+    returned: Returned,
+    /// The result can point into these.
+    _arguments: Arguments,
+}
+
+// SAFETY: only what a function on another thread has returned gets to another one, and `flag::ON_THREAD` allows that.
+unsafe impl Send for Answer {}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        if let Some(free) = self.returned.free {
+            // SAFETY: this is the only call, and the payload is not used after it.
+            unsafe { free(self.returned.owner) };
+        }
+    }
 }
 
 /// # Safety

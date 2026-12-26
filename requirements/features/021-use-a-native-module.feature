@@ -12,7 +12,7 @@ Feature: Use a native module
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
 
-  A call holds up the whole script until it returns, and nothing can stop it meanwhile: no limit, and no end of another VM.
+  A call holds up the whole script until it returns, unless the module says that it can take long. Nothing can stop the function meanwhile: no limit, and no end of another VM.
 
   Background:
     Given the folder `pears` has the native module with these functions:
@@ -133,6 +133,112 @@ Feature: Use a native module
       """
     When I run `neoc --allow pears main.luau`
     Then stdout is "2"
+
+  Rule: A function that takes long does not hold up the script
+
+    The module says which functions these are. To the script they look like any other: the coroutine that calls one gets the result when it is there, and
+    the others go on. What the function does meanwhile, such as a search on all cores, stays inside of the module.
+
+    Up to 512 of them run at the same time for a VM, and more wait for their turn. What the script no longer waits for still runs to its end, and does
+    not keep `neoc` from ending.
+
+    Background:
+      Given these functions of the module can take long:
+        """
+        fn meet(name: &str) -> Option<&str>           // returns the name once two calls are in it, or `None` after 10 seconds
+        fn ripen(milliseconds: u32)                   // returns after this time
+        fn sell_later(count: u32) -> Result<u32, SoldOut>
+        fn broken_later()                             // panics with "a bug"
+        """
+
+    Scenario: Others have their turn meanwhile
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local pears = require("./pears/native")
+        local is_ripe = false
+        task.spawn(function()
+          pears.ripen(500)
+          is_ripe = true
+        end)
+        local turns = 0
+        while not is_ripe do
+          turns += 1
+          task.wait(0.01)
+        end
+        print(turns > 5)
+        """
+      When I run `neoc --allow pears main.luau`
+      Then stdout is "true"
+
+    Scenario: Several run at the same time
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local pears = require("./pears/native")
+        for _, name in { "Conference", "Williams" } do
+          task.spawn(function() print(pears.meet(name)) end)
+        end
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it prints a line containing "Conference"
+      And it prints a line containing "Williams"
+
+    Scenario Outline: A mistake is an error where the script calls the function
+      Given a file `main.luau` containing:
+        """
+        local pears = require("./pears/native")
+        pears.<call>
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it exits with status 1
+      And stderr contains "<error>"
+
+      Examples:
+        | call             | error                                                                                      |
+        | sell_later(4)    | main.luau:2: there are no pears                                                            |
+        | sell_later(-1)   | main.luau:2: invalid argument #1 to 'sell_later' (whole number from 0 to 4294967295 expected) |
+        | broken_later()   | main.luau:2: broken_later: a bug                                                           |
+
+    Scenario: Nobody waits for what was canceled
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local pears = require("./pears/native")
+        local waiting = coroutine.create(pears.ripen)
+        task.spawn(waiting, 60000)
+        task.wait(0.05)
+        coroutine.close(waiting)
+        print("done")
+        """
+      When I run `neoc --allow pears main.luau`
+      Then stdout is "done"
+      And it finishes within 5000 ms
+
+    Scenario: A search on several threads is a plain function to the script
+      Given the folder `glob` has the example `glob`, whose `find` searches a folder on several threads
+      And a file `shop/pears/green.luau` containing:
+        """
+        """
+      And a file `shop/plums.luau` containing:
+        """
+        """
+      And a file `shop/prices.txt` containing:
+        """
+        """
+      And a file `main.luau` containing:
+        """
+        local glob = require("./glob/native")
+        for _, path in glob.find("shop", "**/*.luau") do print(path) end
+        print(select(2, pcall(glob.find, "shop", "{")).code)
+        """
+      When I run `neoc --allow glob main.luau`
+      Then stdout is:
+        """
+        shop/pears/green.luau
+        shop/plums.luau
+        pattern
+        """
 
   Rule: A script loads only the native modules that I allow
 

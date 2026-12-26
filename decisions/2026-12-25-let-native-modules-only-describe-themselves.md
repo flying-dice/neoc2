@@ -34,6 +34,8 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
   are copied. An empty table is a list for the module, which takes it for an empty map where it wants one.
 - **An error or a panic is a result too.** An error is a map with a code, a message, and whatever else the module adds. Nothing unwinds from one side to the other.
 - **`neoc` may call on any thread, and on several at once,** and never unloads a library. The module has nothing for each VM.
+- **A function that can take long is an ordinary one with a flag,** and `neoc` calls it on another thread while the script's other coroutines go on, as the panel decided. It gets copies of its arguments. What it does on threads of its own is no matter of
+  the script: that sees a plain function. Async code needs a runtime that the library brings along, because each library has its own copy of a crate such as tokio.
 - **Only kinds of values and flags of functions are added.** `neoc` refuses a module with one that it does not know. Any other change gets a new symbol, and `neoc` keeps the old one.
 - **Rust authors use the crate `neoc-module`,** which takes ordinary functions as `Vm::offer` does. The interface is plain C, so other languages can follow it.
 - **`native.luau` stands for the library.** `require` finds it as any file, and Luau's checker reads its types. `neoc` loads the library next to it instead.
@@ -48,8 +50,11 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
 - `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind.
-- A function that waits blocks the whole script today, also its other coroutines, and nothing can stop it: a limit, or the end of its VM, only comes once it has returned. Functions
-  that let the script go on meanwhile come next, before a first release: they get a flag, which can also say that `call` is a C function of another type. A module without the flag stays as it is.
+- A function holds up the whole script until it returns, unless it has the flag for another thread. Nothing can stop either kind: a limit, or the end of its VM, only comes once a call without the flag has returned. One with the flag
+  goes on by itself, and nobody gets its result.
+- A call with the flag costs the copies of its texts, and a way to another thread and back.
+- Each call that waits holds a thread, and a VM has up to 512 of them. Whoever waits for thousands of things at once needs another flag, with which `call` only starts the work and gets a function to call when it is done. So do callbacks. A
+  stream is an object with a method that blocks until the next part is there.
 - `neoc` says for plain data only that it is some. What is missing or wrong in it, the module must say.
 - An error of `neoc-module` has only a code and a message yet. A module that is written against the interface itself can add more.
 - Each VM, such as one from `vm.create`, loads a module again, but the library is there once for the process. So a module cannot keep something for one VM. What it keeps is there for all of them, and it must be ready

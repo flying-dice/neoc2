@@ -419,7 +419,7 @@ fn a_flag_that_this_program_does_not_know_is_refused() {
         name: List::new(b"f"),
         parameters: List::new(&[]),
         result: kind::NOTHING,
-        flags: 1,
+        flags: 2,
         call: no_call,
     }]);
     let error = run(module_of(functions), "").unwrap_err();
@@ -451,6 +451,54 @@ fn a_module_that_this_program_does_not_understand_is_refused() {
 
     let many = refused(module_with(b"f", &[kind::F64; 9], kind::NOTHING, no_call));
     assert!(many.contains("'f' takes more than 8 arguments"), "{many}");
+}
+
+#[test]
+fn a_function_on_another_thread_works_as_any_other() {
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        fn first_word(text: &str) -> &str {
+            text.split(' ').next().unwrap_or_default()
+        }
+        fn broken() {
+            panic!("a bug");
+        }
+        fn first_byte(bytes: &[u8]) -> &[u8] {
+            &bytes[..1]
+        }
+        neoc_module::Module::new()
+            .function_on_thread("first_word", first_word)
+            .function_on_thread("first_byte", first_byte)
+            .function_on_thread("same", |data: Data| data)
+            .function_on_thread("add", |one: u64, other: u8| one + u64::from(other))
+            .function_on_thread("broken", broken)
+            .function_on_thread("is_here", || std::thread::current().name() == Some(HERE))
+            .function("is_here_at_once", || {
+                std::thread::current().name() == Some(HERE)
+            })
+            .into_library()
+    });
+    const HERE: &str = "the thread of the script";
+    let thread = std::thread::Builder::new().name(HERE.to_owned());
+    let run = || {
+        run(
+            module,
+            r#"
+            -- Only the call has these texts.
+            assert(native.first_word(string.rep("pears", 1000) .. " and more") == string.rep("pears", 1000))
+            assert(native.first_byte("\xff\0") == "\xff")
+            assert(native.same({ { size = 3 } })[1].size == 3)
+            assert(tostring(native.add(native.add(0, 255), 1)) == "256")
+            assert(native.is_here_at_once() and not native.is_here())
+            local _, problem = pcall(native.broken)
+            assert(problem == "broken: a bug", problem)
+            local _, problem = pcall(native.add, 0, 256)
+            assert(string.find(problem, "invalid argument #2 to 'add'", 1, true), problem)
+            "#,
+        )
+    };
+    let thread = thread.stack_size(Vm::STACK_SIZE);
+    std::thread::scope(|scope| thread.spawn_scoped(scope, run).unwrap().join().unwrap()).unwrap();
 }
 
 #[test]

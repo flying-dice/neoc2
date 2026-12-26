@@ -2,7 +2,12 @@
 
 use std::{
     fmt,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
+    thread,
+    time::Duration,
 };
 
 use neoc_module::{Data, ErrorCode, Module};
@@ -61,6 +66,22 @@ fn visit() -> u32 {
     VISITS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Returns once two calls are in it at the same time. The shop closes after 10 seconds.
+fn meet(name: &str) -> Option<&str> {
+    static HERE: Mutex<u32> = Mutex::new(0);
+    static SECOND_CAME: Condvar = Condvar::new();
+    let mut here = HERE.lock().unwrap();
+    *here += 1;
+    SECOND_CAME.notify_all();
+    let wait = SECOND_CAME.wait_timeout_while(here, Duration::from_secs(10), |here| *here < 2);
+    let is_over = wait.unwrap().1.timed_out();
+    (!is_over).then_some(name)
+}
+
+fn ripen(milliseconds: u32) {
+    thread::sleep(Duration::from_millis(milliseconds.into()));
+}
+
 fn broken() {
     panic!("a bug");
 }
@@ -79,5 +100,9 @@ neoc_module::export!(|| {
         .function("size_of", size_of)
         .function("visit", visit)
         .function("broken", broken)
+        .function_on_thread("meet", meet)
+        .function_on_thread("ripen", ripen)
+        .function_on_thread("sell_later", sell)
+        .function_on_thread("broken_later", broken)
         .module("numbers", numbers)
 });

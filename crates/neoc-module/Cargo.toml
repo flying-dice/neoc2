@@ -12,3 +12,11 @@ crate-type = ["cdylib"]
 [[example]]
 name = "no_module"
 crate-type = ["cdylib"]
+
+# As in docs/publish-a-package.md: it searches on several threads.
+[[example]]
+name = "glob"
+crate-type = ["cdylib"]
+
+[dev-dependencies]
+ignore = "0.4"
