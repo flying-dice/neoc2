@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Barrier, LazyLock, Mutex,
+        Barrier, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -392,11 +392,8 @@ fn a_call_that_was_closed_runs_all_the_same() {
 #[test]
 fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     static IS_OVER: AtomicBool = AtomicBool::new(false);
-    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
     let mut vm = vm();
-    vm.offer(c"seconds", || START.elapsed().as_secs_f64())
-        .unwrap();
     vm.offer(c"end_all", || IS_OVER.store(true, Ordering::Relaxed))
         .unwrap();
     vm.add_child_vms(|| {
@@ -427,9 +424,9 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
             shop.keep(count)
             shop.refuse_after(0)
             for _ = 1, 3 do
-                local start = seconds()
+                local start = os.clock()
                 pcall(shop.same)
-                slowest = math.max(slowest, seconds() - start)
+                slowest = math.max(slowest, os.clock() - start)
             end
         end
         end_all()

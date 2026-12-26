@@ -10,7 +10,7 @@
 //! |---|---|---|---|
 //! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue | the queue is closed, and drops it | the queue drops it, and so the caller gets an error |
-//! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | dropped with it, and so an error |
+//! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until the function starts, and so the caller gets an error |
 //! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | as above, also if only its coroutine is collected |
 //! | answered | the caller | dropped | nothing changes |
 //!
@@ -176,7 +176,7 @@ pub(crate) struct Parent {
     requests: Arc<Queue<Request>>,
     /// Gets the names of the functions, in a table, or why there are none. Nothing once it was told.
     ready: Cell<Option<mpsc::Sender<Result<Values, Failure>>>>,
-    /// The call that `next_call` has returned, until [`run_call`] has it. Nothing answers it if there is no memory for its coroutine, and Luau can take long to collect it.
+    /// The call that `next_call` has returned, until [`run_call`] has it. So `refuse_calls` can answer it if there is no memory for its coroutine: Luau could take long to collect it.
     not_started: Cell<Option<Rc<AcceptedCall>>>,
 }
 
@@ -505,7 +505,7 @@ unsafe fn tell_creator(l: *mut lua_State, names: Result<Values, Failure>) {
     }
 }
 
-/// A call, in a userdata that only `child.luau` and the stack of [`run_call`] have. So Luau drops it if nothing goes on with the coroutine that runs it, and
+/// A call, in a userdata that only `child.luau` and the stack of [`run_call`] have. [`Parent`] has the call too until its function starts. After that, Luau drops it if nothing goes on with the coroutine that runs it, and
 /// then the caller gets an error. It is in an `Rc` because [`answer_when_done`] still uses it when its place on the stack is gone.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
