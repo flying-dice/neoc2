@@ -963,6 +963,7 @@ dependencies = [
  "heck",
  "luau-sys",
  "neoc-module",
+ "rustix",
  "tokio",
 ]
 

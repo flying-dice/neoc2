@@ -17,6 +17,7 @@ use crate::{
     object::{self, Content, Stored},
     schedule::{Call, Finish},
     tasks::{finish_wait_for_call, wait_for_call},
+    time::{self, Timespec},
 };
 
 /// One call from a script to a Rust function.
@@ -156,6 +157,13 @@ impl<'call> State<'call> {
         unsafe { object::content(self.0, argument) }
     }
 
+    /// Nothing if it is something else.
+    pub(crate) fn timespec(&self, kind: time::Kind, argument: c_int) -> Option<Timespec> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { time::read(self.0, argument, kind) }
+    }
+
     /// Nothing if it is no object.
     pub(crate) fn stored(&self, argument: c_int) -> Option<&'call Stored> {
         check_index(argument);
@@ -267,6 +275,12 @@ impl<'call> State<'call> {
     pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
         unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
+    pub(crate) fn return_timespec(self, kind: time::Kind, value: Timespec) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values.
+        unsafe { time::push(self.0, kind, value) };
         Returned(1, PhantomData)
     }
 

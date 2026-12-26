@@ -29,6 +29,7 @@ mod tags;
 mod tasks;
 #[cfg(test)]
 mod tests;
+mod time;
 mod typed;
 mod values;
 mod vm;
@@ -47,5 +48,6 @@ pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, NativeLibrary, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
+pub use time::time_functions;
 pub use typed::Either;
 pub use vm::{Error, Offer, Vm};

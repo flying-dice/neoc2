@@ -29,8 +29,9 @@ const VARIABLE: &str = "NEOC_ALLOW";
 /// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
 /// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
 /// shows the functions that a new Rust adds.
-const REACH_NOTHING: [&str; 10] = [
+const REACH_NOTHING: [&str; 11] = [
     "@lute/task",
+    "@lute/time",
     // What runs in the other VM needs the same permissions as the script.
     "@lute/vm",
     "@rust/std/any",
@@ -174,6 +175,7 @@ fn lute_module_for(module: &str) -> Option<String> {
     match module {
         "@neoc/program" => Some("@lute/process".to_owned()),
         "@neoc/task" => Some("@lute/task".to_owned()),
+        "@neoc/time" => Some("@lute/time".to_owned()),
         "@neoc/vm" => Some("@lute/vm".to_owned()),
         _ => Some(format!("@lute{}", module.strip_prefix("@rust/lute")?)),
     }

@@ -22,7 +22,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, time_functions, vm_functions};
 
 use crate::{
     arguments::Arguments,
@@ -40,6 +40,7 @@ const MODULES: &[Module] = &[
     program::MODULE,
     TASK,
     VM,
+    TIME,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
@@ -52,6 +53,11 @@ const TASK: Module = Module {
 const VM: Module = Module {
     functions: vm_functions,
     ..program::nothing_in(c"@neoc/vm")
+};
+
+const TIME: Module = Module {
+    functions: time_functions,
+    ..program::nothing_in(c"@neoc/time")
 };
 
 const USAGE: &str = "\

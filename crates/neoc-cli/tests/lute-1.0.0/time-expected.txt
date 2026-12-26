@@ -1,0 +1,1289 @@
+nanoseconds(0) => duration 0.000000000, 0 ns
+nanoseconds(-0) => duration 0.000000000, 0 ns
+nanoseconds(0.3) => duration 0.000000000, 0 ns
+nanoseconds(0.9999999) => duration 0.000000000, 0 ns
+nanoseconds(1) => duration 0.000000001, 1 ns
+nanoseconds(1.5) => duration 0.000000001, 1 ns
+nanoseconds(7.123456789) => duration 0.000000007, 7 ns
+nanoseconds(1234.5678) => duration 0.000001234, 1234 ns
+nanoseconds(-0.1) => duration 0.000000000, 0 ns
+nanoseconds(-1) => error: duration cannot be negative
+nanoseconds(-inf) => error: duration cannot be negative
+nanoseconds(nan) => error: duration cannot be negative
+nanoseconds(999999999) => duration 0.999999999, 999999999 ns
+nanoseconds(1000000000) => duration 1.000000000, 0 ns
+nanoseconds(1000000001) => duration 1.000000001, 1 ns
+nanoseconds(2147483646) => duration 2.147483646, 147483646 ns
+nanoseconds(2147483647) => duration 2.147483647, 147483647 ns
+nanoseconds(2147483648) => error: duration cannot be negative
+(nanoseconds(12345.678)):toNanoseconds() => 12345
+(nanoseconds(12345.678)):toMicroseconds() => 12
+(nanoseconds(12345.678)):toMilliseconds() => 0
+(nanoseconds(12345.678)):toSeconds() => 1.2345e-05
+(nanoseconds(12345.678)):toMinutes() => 2.0575e-07
+(nanoseconds(12345.678)):toHours() => 3.4291666666666664e-09
+(nanoseconds(12345.678)):toDays() => 0
+(nanoseconds(12345.678)):toWeeks() => 0
+(nanoseconds(12345.678)):subsecnanos() => 12345
+(nanoseconds(12345.678)):subsecmicros() => 12
+(nanoseconds(12345.678)):subsecmillis() => 0
+microseconds(0) => duration 0.000000000, 0 ns
+microseconds(-0) => duration 0.000000000, 0 ns
+microseconds(0.3) => duration 0.000000300, 300 ns
+microseconds(0.9999999) => duration 0.000000999, 999 ns
+microseconds(1) => duration 0.000001000, 1000 ns
+microseconds(1.5) => duration 0.000001500, 1500 ns
+microseconds(7.123456789) => duration 0.000007123, 7123 ns
+microseconds(1234.5678) => duration 0.001234567, 1234567 ns
+microseconds(-0.1) => error: duration cannot be negative
+microseconds(-1) => error: duration cannot be negative
+microseconds(-inf) => error: duration cannot be negative
+microseconds(nan) => duration 0.-2147483648, -2147483648 ns
+microseconds(999999) => duration 0.999999000, 999999000 ns
+microseconds(999999.99990000005) => duration 0.999999999, 999999999 ns
+microseconds(1000000) => duration 0.1000000000, 1000000000 ns
+microseconds(1000000.0000999999) => duration 1.000000000, 0 ns
+microseconds(1000001) => duration 1.000001000, 1000 ns
+microseconds(9.2233720368547747e+24) => duration 9223372036854774784.258176000, 258176000 ns
+microseconds(9.2233720368547758e+24) => duration -9223372036854775808.000000000, 0 ns
+(microseconds(12345.678)):toNanoseconds() => 12345678
+(microseconds(12345.678)):toMicroseconds() => 12345
+(microseconds(12345.678)):toMilliseconds() => 12
+(microseconds(12345.678)):toSeconds() => 0.012345678000000001
+(microseconds(12345.678)):toMinutes() => 0.00020576130000000002
+(microseconds(12345.678)):toHours() => 3.429355e-06
+(microseconds(12345.678)):toDays() => 0
+(microseconds(12345.678)):toWeeks() => 0
+(microseconds(12345.678)):subsecnanos() => 12345678
+(microseconds(12345.678)):subsecmicros() => 12345
+(microseconds(12345.678)):subsecmillis() => 12
+milliseconds(0) => duration 0.000000000, 0 ns
+milliseconds(-0) => duration 0.000000000, 0 ns
+milliseconds(0.3) => duration 0.000300000, 300000 ns
+milliseconds(0.9999999) => duration 0.000999999, 999999 ns
+milliseconds(1) => duration 0.001000000, 1000000 ns
+milliseconds(1.5) => duration 0.001500000, 1500000 ns
+milliseconds(7.123456789) => duration 0.007123456, 7123456 ns
+milliseconds(1234.5678) => duration 1.234567800, 234567800 ns
+milliseconds(-0.1) => error: duration cannot be negative
+milliseconds(-1) => error: duration cannot be negative
+milliseconds(-inf) => error: duration cannot be negative
+milliseconds(nan) => duration -9223372036.-854775808, -854775808 ns
+milliseconds(999) => duration 0.999000000, 999000000 ns
+milliseconds(999.999999) => duration 0.999999999, 999999999 ns
+milliseconds(1000) => duration 1.000000000, 0 ns
+milliseconds(1001) => duration 1.001000000, 1000000 ns
+milliseconds(9223372036854.6992) => duration 9223372036.854699008, 854699008 ns
+milliseconds(9223372036855) => duration -9223372036.-854552576, -854552576 ns
+milliseconds(18446744073709.5) => duration 0.-00051200, -51200 ns
+milliseconds(18446744073710) => duration -9223372036.-854775808, -854775808 ns
+(milliseconds(12345.678)):toNanoseconds() => 12345678000
+(milliseconds(12345.678)):toMicroseconds() => 12345678
+(milliseconds(12345.678)):toMilliseconds() => 12345
+(milliseconds(12345.678)):toSeconds() => 12.345677999999999
+(milliseconds(12345.678)):toMinutes() => 0.20576129999999998
+(milliseconds(12345.678)):toHours() => 0.0034293549999999998
+(milliseconds(12345.678)):toDays() => 0
+(milliseconds(12345.678)):toWeeks() => 0
+(milliseconds(12345.678)):subsecnanos() => 345678000
+(milliseconds(12345.678)):subsecmicros() => 345678
+(milliseconds(12345.678)):subsecmillis() => 345
+seconds(0) => duration 0.000000000, 0 ns
+seconds(-0) => duration 0.000000000, 0 ns
+seconds(0.3) => duration 0.300000000, 300000000 ns
+seconds(0.9999999) => duration 0.999999900, 999999900 ns
+seconds(1) => duration 1.000000000, 0 ns
+seconds(1.5) => duration 1.500000000, 500000000 ns
+seconds(7.123456789) => duration 7.123456788, 123456788 ns
+seconds(1234.5678) => duration 1234.567800000, 567800000 ns
+seconds(-0.1) => error: duration cannot be negative
+seconds(-1) => error: duration cannot be negative
+seconds(-inf) => error: duration cannot be negative
+seconds(nan) => duration -9223372036854775808.-2147483648, -2147483648 ns
+seconds(0.99999999900000003) => duration 0.999999999, 999999999 ns
+seconds(1.0000000010000001) => duration 1.000000001, 1 ns
+seconds(9007199254740991) => duration 9007199254740991.000000000, 0 ns
+seconds(9007199254740992) => duration 9007199254740992.000000000, 0 ns
+seconds(9007199254740994) => duration 9007199254740994.000000000, 0 ns
+seconds(9.2233720368547748e+18) => duration 9223372036854774784.000000000, 0 ns
+seconds(9.2233720368547758e+18) => duration -9223372036854775808.000000000, 0 ns
+(seconds(12345.678)):toNanoseconds() => 12345677999999
+(seconds(12345.678)):toMicroseconds() => 12345677999
+(seconds(12345.678)):toMilliseconds() => 12345677
+(seconds(12345.678)):toSeconds() => 12345.677999998999
+(seconds(12345.678)):toMinutes() => 205.76129999998332
+(seconds(12345.678)):toHours() => 3.4293549999997222
+(seconds(12345.678)):toDays() => 0
+(seconds(12345.678)):toWeeks() => 0
+(seconds(12345.678)):subsecnanos() => 677999999
+(seconds(12345.678)):subsecmicros() => 677999
+(seconds(12345.678)):subsecmillis() => 677
+minutes(0) => duration 0.000000000, 0 ns
+minutes(-0) => duration 0.000000000, 0 ns
+minutes(0.3) => duration 18.000000000, 0 ns
+minutes(0.9999999) => duration 59.999994000, 999994000 ns
+minutes(1) => duration 60.000000000, 0 ns
+minutes(1.5) => duration 90.000000000, 0 ns
+minutes(7.123456789) => duration 427.407407339, 407407339 ns
+minutes(1234.5678) => duration 74074.067999999, 67999999 ns
+minutes(-0.1) => error: duration cannot be negative
+minutes(-1) => error: duration cannot be negative
+minutes(-inf) => error: duration cannot be negative
+minutes(nan) => duration -9223372036854775808.-2147483648, -2147483648 ns
+minutes(0.016666666666666666) => duration 1.000000000, 0 ns
+minutes(1.537228672809129e+17) => duration 9223372036854773760.000000000, 0 ns
+minutes(1.5372286728091293e+17) => duration -9223372036854775808.000000000, 0 ns
+(minutes(12345.678)):toNanoseconds() => 740740679999999
+(minutes(12345.678)):toMicroseconds() => 740740679999
+(minutes(12345.678)):toMilliseconds() => 740740679
+(minutes(12345.678)):toSeconds() => 740740.679999999
+(minutes(12345.678)):toMinutes() => 12345.677999999984
+(minutes(12345.678)):toHours() => 205.76129999999972
+(minutes(12345.678)):toDays() => 8
+(minutes(12345.678)):toWeeks() => 1
+(minutes(12345.678)):subsecnanos() => 679999999
+(minutes(12345.678)):subsecmicros() => 679999
+(minutes(12345.678)):subsecmillis() => 679
+hours(0) => duration 0.000000000, 0 ns
+hours(-0) => duration 0.000000000, 0 ns
+hours(0.3) => duration 1080.000000000, 0 ns
+hours(0.9999999) => duration 3599.999639999, 999639999 ns
+hours(1) => duration 3600.000000000, 0 ns
+hours(1.5) => duration 5400.000000000, 0 ns
+hours(7.123456789) => duration 25644.444440399, 444440399 ns
+hours(1234.5678) => duration 4444444.080000000, 80000000 ns
+hours(-0.1) => error: duration cannot be negative
+hours(-1) => error: duration cannot be negative
+hours(-inf) => error: duration cannot be negative
+hours(nan) => duration -9223372036854775808.-2147483648, -2147483648 ns
+hours(0.00027777777777777778) => duration 1.000000000, 0 ns
+hours(2562047788015215) => duration 9223372036854773760.000000000, 0 ns
+hours(2562047788015216) => error: duration is too large
+(hours(12345.678)):toNanoseconds() => 44444440800000000
+(hours(12345.678)):toMicroseconds() => 44444440799999
+(hours(12345.678)):toMilliseconds() => 44444440799
+(hours(12345.678)):toSeconds() => 44444440.799999997
+(hours(12345.678)):toMinutes() => 740740.67999999993
+(hours(12345.678)):toHours() => 12345.678
+(hours(12345.678)):toDays() => 514
+(hours(12345.678)):toWeeks() => 73
+(hours(12345.678)):subsecnanos() => 799999997
+(hours(12345.678)):subsecmicros() => 799999
+(hours(12345.678)):subsecmillis() => 799
+days(0) => duration 0.000000000, 0 ns
+days(-0) => duration 0.000000000, 0 ns
+days(0.3) => duration 25920.000000000, 0 ns
+days(0.9999999) => duration 86399.991359999, 991359999 ns
+days(1) => duration 86400.000000000, 0 ns
+days(1.5) => duration 129600.000000000, 0 ns
+days(7.123456789) => duration 615466.666569599, 666569599 ns
+days(1234.5678) => duration 106666657.920000001, 920000001 ns
+days(-0.1) => error: duration cannot be negative
+days(-1) => error: duration cannot be negative
+days(-inf) => error: duration cannot be negative
+days(nan) => duration -9223372036854775808.-2147483648, -2147483648 ns
+days(1.1574074074074073e-05) => duration 1.000000000, 0 ns
+days(106751991167300) => duration 9223372036854720512.000000000, 0 ns
+days(106751991167301) => error: duration is too large
+(days(12345.678)):toNanoseconds() => 1.0666665792e+18
+(days(12345.678)):toMicroseconds() => 1066666579200000
+(days(12345.678)):toMilliseconds() => 1066666579200
+(days(12345.678)):toSeconds() => 1066666579.2
+(days(12345.678)):toMinutes() => 17777776.32
+(days(12345.678)):toHours() => 296296.272
+(days(12345.678)):toDays() => 12345
+(days(12345.678)):toWeeks() => 1763
+(days(12345.678)):subsecnanos() => 200000047
+(days(12345.678)):subsecmicros() => 200000
+(days(12345.678)):subsecmillis() => 200
+weeks(0) => duration 0.000000000, 0 ns
+weeks(-0) => duration 0.000000000, 0 ns
+weeks(0.3) => duration 181440.000000000, 0 ns
+weeks(0.9999999) => duration 604799.939520000, 939520000 ns
+weeks(1) => duration 604800.000000000, 0 ns
+weeks(1.5) => duration 907200.000000000, 0 ns
+weeks(7.123456789) => duration 4308266.665987200, 665987200 ns
+weeks(1234.5678) => duration 746666605.440000057, 440000057 ns
+weeks(-0.1) => error: duration cannot be negative
+weeks(-1) => error: duration cannot be negative
+weeks(-inf) => error: duration cannot be negative
+weeks(nan) => duration -9223372036854775808.-2147483648, -2147483648 ns
+weeks(1.6534391534391535e-06) => duration 1.000000000, 0 ns
+weeks(15250284452471) => duration 9223372036854460416.000000000, 0 ns
+weeks(15250284452472) => error: duration is too large
+(weeks(12345.678)):toNanoseconds() => 7.4666660544e+18
+(weeks(12345.678)):toMicroseconds() => 7466666054399999
+(weeks(12345.678)):toMilliseconds() => 7466666054399
+(weeks(12345.678)):toSeconds() => 7466666054.3999996
+(weeks(12345.678)):toMinutes() => 124444434.23999999
+(weeks(12345.678)):toHours() => 2074073.9039999999
+(weeks(12345.678)):toDays() => 86419
+(weeks(12345.678)):toWeeks() => 12345
+(weeks(12345.678)):subsecnanos() => 399999618
+(weeks(12345.678)):subsecmicros() => 399999
+(weeks(12345.678)):subsecmillis() => 399
+(seconds(9223372036)):toNanoseconds() => 9.223372036e+18
+(seconds(9223372036)):toMicroseconds() => 9223372036000000
+(seconds(9223372036)):toMilliseconds() => 9223372036000
+(seconds(9223372036)):toSeconds() => 9223372036
+(seconds(9223372036)):toMinutes() => 153722867.26666668
+(seconds(9223372036)):toHours() => 2562047.7877777778
+(seconds(9223372036)):toDays() => 106751
+(seconds(9223372036)):toWeeks() => 15250
+(seconds(9223372036)):subsecnanos() => 0
+(seconds(9223372036)):subsecmicros() => 0
+(seconds(9223372036)):subsecmillis() => 0
+(seconds(9223372037)):toNanoseconds() => -9.2233720367095521e+18
+(seconds(9223372037)):toMicroseconds() => 9223372037000000
+(seconds(9223372037)):toMilliseconds() => 9223372037000
+(seconds(9223372037)):toSeconds() => 9223372037
+(seconds(9223372037)):toMinutes() => 153722867.28333333
+(seconds(9223372037)):toHours() => 2562047.7880555554
+(seconds(9223372037)):toDays() => 106751
+(seconds(9223372037)):toWeeks() => 15250
+(seconds(9223372037)):subsecnanos() => 0
+(seconds(9223372037)):subsecmicros() => 0
+(seconds(9223372037)):subsecmillis() => 0
+(seconds(185542587100800)):toNanoseconds() => 5.2352074293298463e+18
+(seconds(185542587100800)):toMicroseconds() => 1.8554258710079999e+20
+(seconds(185542587100800)):toMilliseconds() => 1.855425871008e+17
+(seconds(185542587100800)):toSeconds() => 185542587100800
+(seconds(185542587100800)):toMinutes() => 3092376451680
+(seconds(185542587100800)):toHours() => 51539607528
+(seconds(185542587100800)):toDays() => 2147483647
+(seconds(185542587100800)):toWeeks() => 306783378
+(seconds(185542587100800)):subsecnanos() => 0
+(seconds(185542587100800)):subsecmicros() => 0
+(seconds(185542587100800)):subsecmillis() => 0
+(seconds(185542587187200)):toNanoseconds() => 5.2352938293298463e+18
+(seconds(185542587187200)):toMicroseconds() => 1.855425871872e+20
+(seconds(185542587187200)):toMilliseconds() => 1.855425871872e+17
+(seconds(185542587187200)):toSeconds() => 185542587187200
+(seconds(185542587187200)):toMinutes() => 3092376453120
+(seconds(185542587187200)):toHours() => 51539607552
+(seconds(185542587187200)):toDays() => -2147483648
+(seconds(185542587187200)):toWeeks() => 306783378
+(seconds(185542587187200)):subsecnanos() => 0
+(seconds(185542587187200)):subsecmicros() => 0
+(seconds(185542587187200)):subsecmillis() => 0
+(seconds(1298798109705600)):toNanoseconds() => -2.4703614211017933e+17
+(seconds(1298798109705600)):toMicroseconds() => 1.2987981097056e+21
+(seconds(1298798109705600)):toMilliseconds() => 1.2987981097056e+18
+(seconds(1298798109705600)):toSeconds() => 1298798109705600
+(seconds(1298798109705600)):toMinutes() => 21646635161760
+(seconds(1298798109705600)):toHours() => 360777252696
+(seconds(1298798109705600)):toDays() => -2147483648
+(seconds(1298798109705600)):toWeeks() => 2147483647
+(seconds(1298798109705600)):subsecnanos() => 0
+(seconds(1298798109705600)):subsecmicros() => 0
+(seconds(1298798109705600)):subsecmillis() => 0
+(seconds(1298798110310400)):toNanoseconds() => -2.4643134211017933e+17
+(seconds(1298798110310400)):toMicroseconds() => 1.2987981103104e+21
+(seconds(1298798110310400)):toMilliseconds() => 1.2987981103104e+18
+(seconds(1298798110310400)):toSeconds() => 1298798110310400
+(seconds(1298798110310400)):toMinutes() => 21646635171840
+(seconds(1298798110310400)):toHours() => 360777252864
+(seconds(1298798110310400)):toDays() => -2147483648
+(seconds(1298798110310400)):toWeeks() => -2147483648
+(seconds(1298798110310400)):subsecnanos() => 0
+(seconds(1298798110310400)):subsecmicros() => 0
+(seconds(1298798110310400)):subsecmillis() => 0
+create(0, 0) => duration 0.000000000, 0 ns
+create(0, 0.9) => duration 0.000000000, 0 ns
+create(0, 999999999) => duration 0.999999999, 999999999 ns
+create(0, 1000000000) => duration 1.000000000, 0 ns
+create(0, 2147483647) => duration 2.147483647, 147483647 ns
+create(0, -0.5) => duration 0.000000000, 0 ns
+create(0, -1) => error: duration components cannot be negative
+create(1.9, 0) => duration 1.000000000, 0 ns
+create(1.9, 0.9) => duration 1.000000000, 0 ns
+create(1.9, 999999999) => duration 1.999999999, 999999999 ns
+create(1.9, 1000000000) => duration 2.000000000, 0 ns
+create(1.9, 2147483647) => duration 3.147483647, 147483647 ns
+create(1.9, -0.5) => duration 1.000000000, 0 ns
+create(1.9, -1) => error: duration components cannot be negative
+create(2147483647, 0) => duration 2147483647.000000000, 0 ns
+create(2147483647, 0.9) => duration 2147483647.000000000, 0 ns
+create(2147483647, 999999999) => duration 2147483647.999999999, 999999999 ns
+create(2147483647, 1000000000) => duration 2147483648.000000000, 0 ns
+create(2147483647, 2147483647) => duration 2147483649.147483647, 147483647 ns
+create(2147483647, -0.5) => duration 2147483647.000000000, 0 ns
+create(2147483647, -1) => error: duration components cannot be negative
+create(-0.5, 0) => duration 0.000000000, 0 ns
+create(-0.5, 0.9) => duration 0.000000000, 0 ns
+create(-0.5, 999999999) => duration 0.999999999, 999999999 ns
+create(-0.5, 1000000000) => duration 1.000000000, 0 ns
+create(-0.5, 2147483647) => duration 2.147483647, 147483647 ns
+create(-0.5, -0.5) => duration 0.000000000, 0 ns
+create(-0.5, -1) => error: duration components cannot be negative
+create(-1, 0) => error: duration components cannot be negative
+create(-1, 0.9) => error: duration components cannot be negative
+create(-1, 999999999) => error: duration components cannot be negative
+create(-1, 1000000000) => error: duration components cannot be negative
+create(-1, 2147483647) => error: duration components cannot be negative
+create(-1, -0.5) => error: duration components cannot be negative
+create(-1, -1) => error: duration components cannot be negative
+create(2147483648, 0) => error: duration components cannot be negative
+create(0, 2147483648) => error: duration components cannot be negative
+nanoseconds(nil) => error: invalid argument #1 to 'nanoseconds' (number expected, got nil)
+microseconds(nil) => error: invalid argument #1 to 'microseconds' (number expected, got nil)
+milliseconds(nil) => error: invalid argument #1 to 'milliseconds' (number expected, got nil)
+seconds(nil) => error: invalid argument #1 to 'seconds' (number expected, got nil)
+minutes(nil) => error: invalid argument #1 to 'minutes' (number expected, got nil)
+hours(nil) => error: invalid argument #1 to 'hours' (number expected, got nil)
+days(nil) => error: invalid argument #1 to 'days' (number expected, got nil)
+weeks(nil) => error: invalid argument #1 to 'weeks' (number expected, got nil)
+create(nil, 1) => error: invalid argument #1 to 'create' (number expected, got nil)
+create(1, nil) => error: invalid argument #2 to 'create' (number expected, got nil)
+since(nil) => error: invalid argument #1 to 'since' (instant expected, got nil)
+elapsed(nil) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got nil)
+toSeconds(nil) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got nil)
+3 s + nil => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got nil)
+nil + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got nil)
+now + nil => error: time.luau:88: attempt to perform arithmetic (add) on instant and nil
+nil + now => error: time.luau:88: attempt to perform arithmetic (add) on nil and instant
+3 s - nil => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got nil)
+nil - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got nil)
+now - nil => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got nil)
+nil - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got nil)
+3 s * nil => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got nil)
+nil * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got nil)
+now * nil => error: time.luau:90: attempt to perform arithmetic (mul) on instant and nil
+nil * now => error: time.luau:90: attempt to perform arithmetic (mul) on nil and instant
+3 s / nil => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got nil)
+nil / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got nil)
+now / nil => error: time.luau:91: attempt to perform arithmetic (div) on instant and nil
+nil / now => error: time.luau:91: attempt to perform arithmetic (div) on nil and instant
+3 s // nil => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and nil
+nil // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on nil and duration
+now // nil => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and nil
+nil // now => error: time.luau:92: attempt to perform arithmetic (idiv) on nil and instant
+3 s % nil => error: time.luau:93: attempt to perform arithmetic (mod) on duration and nil
+nil % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on nil and duration
+now % nil => error: time.luau:93: attempt to perform arithmetic (mod) on instant and nil
+nil % now => error: time.luau:93: attempt to perform arithmetic (mod) on nil and instant
+3 s ^ nil => error: time.luau:94: attempt to perform arithmetic (pow) on duration and nil
+nil ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on nil and duration
+now ^ nil => error: time.luau:94: attempt to perform arithmetic (pow) on instant and nil
+nil ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on nil and instant
+3 s .. nil => error: time.luau:95: attempt to concatenate duration with nil
+nil .. 3 s => error: time.luau:95: attempt to concatenate nil with duration
+now .. nil => error: time.luau:95: attempt to concatenate instant with nil
+nil .. now => error: time.luau:95: attempt to concatenate nil with instant
+3 s == nil => false
+nil == 3 s => false
+now == nil => false
+nil == now => false
+3 s < nil => error: time.luau:97: attempt to compare duration < nil
+nil < 3 s => error: time.luau:97: attempt to compare nil < duration
+now < nil => error: time.luau:97: attempt to compare instant < nil
+nil < now => error: time.luau:97: attempt to compare nil < instant
+3 s <= nil => error: time.luau:98: attempt to compare duration <= nil
+nil <= 3 s => error: time.luau:98: attempt to compare nil <= duration
+now <= nil => error: time.luau:98: attempt to compare instant <= nil
+nil <= now => error: time.luau:98: attempt to compare nil <= instant
+nanoseconds('5') => duration 0.000000005, 5 ns
+microseconds('5') => duration 0.000005000, 5000 ns
+milliseconds('5') => duration 0.005000000, 5000000 ns
+seconds('5') => duration 5.000000000, 0 ns
+minutes('5') => duration 300.000000000, 0 ns
+hours('5') => duration 18000.000000000, 0 ns
+days('5') => duration 432000.000000000, 0 ns
+weeks('5') => duration 3024000.000000000, 0 ns
+create('5', 1) => duration 5.000000001, 1 ns
+create(1, '5') => duration 1.000000005, 5 ns
+since('5') => error: invalid argument #1 to 'since' (instant expected, got string)
+elapsed('5') => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got string)
+toSeconds('5') => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got string)
+3 s + '5' => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got string)
+'5' + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got string)
+now + '5' => error: time.luau:88: attempt to perform arithmetic (add) on instant and string
+'5' + now => error: time.luau:88: attempt to perform arithmetic (add) on string and instant
+3 s - '5' => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got string)
+'5' - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got string)
+now - '5' => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got string)
+'5' - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got string)
+3 s * '5' => duration 15.000000000, 0 ns
+'5' * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got string)
+now * '5' => error: time.luau:90: attempt to perform arithmetic (mul) on instant and string
+'5' * now => error: time.luau:90: attempt to perform arithmetic (mul) on string and instant
+3 s / '5' => duration 0.600000000, 600000000 ns
+'5' / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got string)
+now / '5' => error: time.luau:91: attempt to perform arithmetic (div) on instant and string
+'5' / now => error: time.luau:91: attempt to perform arithmetic (div) on string and instant
+3 s // '5' => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and string
+'5' // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on string and duration
+now // '5' => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and string
+'5' // now => error: time.luau:92: attempt to perform arithmetic (idiv) on string and instant
+3 s % '5' => error: time.luau:93: attempt to perform arithmetic (mod) on duration and string
+'5' % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on string and duration
+now % '5' => error: time.luau:93: attempt to perform arithmetic (mod) on instant and string
+'5' % now => error: time.luau:93: attempt to perform arithmetic (mod) on string and instant
+3 s ^ '5' => error: time.luau:94: attempt to perform arithmetic (pow) on duration and string
+'5' ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on string and duration
+now ^ '5' => error: time.luau:94: attempt to perform arithmetic (pow) on instant and string
+'5' ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on string and instant
+3 s .. '5' => error: time.luau:95: attempt to concatenate duration with string
+'5' .. 3 s => error: time.luau:95: attempt to concatenate string with duration
+now .. '5' => error: time.luau:95: attempt to concatenate instant with string
+'5' .. now => error: time.luau:95: attempt to concatenate string with instant
+3 s == '5' => false
+'5' == 3 s => false
+now == '5' => false
+'5' == now => false
+3 s < '5' => error: time.luau:97: attempt to compare duration < string
+'5' < 3 s => error: time.luau:97: attempt to compare string < duration
+now < '5' => error: time.luau:97: attempt to compare instant < string
+'5' < now => error: time.luau:97: attempt to compare string < instant
+3 s <= '5' => error: time.luau:98: attempt to compare duration <= string
+'5' <= 3 s => error: time.luau:98: attempt to compare string <= duration
+now <= '5' => error: time.luau:98: attempt to compare instant <= string
+'5' <= now => error: time.luau:98: attempt to compare string <= instant
+nanoseconds(2) => duration 0.000000002, 2 ns
+microseconds(2) => duration 0.000002000, 2000 ns
+milliseconds(2) => duration 0.002000000, 2000000 ns
+seconds(2) => duration 2.000000000, 0 ns
+minutes(2) => duration 120.000000000, 0 ns
+hours(2) => duration 7200.000000000, 0 ns
+days(2) => duration 172800.000000000, 0 ns
+weeks(2) => duration 1209600.000000000, 0 ns
+create(2, 1) => duration 2.000000001, 1 ns
+create(1, 2) => duration 1.000000002, 2 ns
+since(2) => error: invalid argument #1 to 'since' (instant expected, got number)
+elapsed(2) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got number)
+toSeconds(2) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got number)
+3 s + 2 => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got number)
+2 + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got number)
+now + 2 => error: time.luau:88: attempt to perform arithmetic (add) on instant and number
+2 + now => error: time.luau:88: attempt to perform arithmetic (add) on number and instant
+3 s - 2 => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got number)
+2 - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got number)
+now - 2 => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got number)
+2 - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got number)
+3 s * 2 => duration 6.000000000, 0 ns
+2 * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got number)
+now * 2 => error: time.luau:90: attempt to perform arithmetic (mul) on instant and number
+2 * now => error: time.luau:90: attempt to perform arithmetic (mul) on number and instant
+3 s / 2 => duration 1.500000000, 500000000 ns
+2 / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got number)
+now / 2 => error: time.luau:91: attempt to perform arithmetic (div) on instant and number
+2 / now => error: time.luau:91: attempt to perform arithmetic (div) on number and instant
+3 s // 2 => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and number
+2 // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on number and duration
+now // 2 => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and number
+2 // now => error: time.luau:92: attempt to perform arithmetic (idiv) on number and instant
+3 s % 2 => error: time.luau:93: attempt to perform arithmetic (mod) on duration and number
+2 % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on number and duration
+now % 2 => error: time.luau:93: attempt to perform arithmetic (mod) on instant and number
+2 % now => error: time.luau:93: attempt to perform arithmetic (mod) on number and instant
+3 s ^ 2 => error: time.luau:94: attempt to perform arithmetic (pow) on duration and number
+2 ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on number and duration
+now ^ 2 => error: time.luau:94: attempt to perform arithmetic (pow) on instant and number
+2 ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on number and instant
+3 s .. 2 => error: time.luau:95: attempt to concatenate duration with number
+2 .. 3 s => error: time.luau:95: attempt to concatenate number with duration
+now .. 2 => error: time.luau:95: attempt to concatenate instant with number
+2 .. now => error: time.luau:95: attempt to concatenate number with instant
+3 s == 2 => false
+2 == 3 s => false
+now == 2 => false
+2 == now => false
+3 s < 2 => error: time.luau:97: attempt to compare duration < number
+2 < 3 s => error: time.luau:97: attempt to compare number < duration
+now < 2 => error: time.luau:97: attempt to compare instant < number
+2 < now => error: time.luau:97: attempt to compare number < instant
+3 s <= 2 => error: time.luau:98: attempt to compare duration <= number
+2 <= 3 s => error: time.luau:98: attempt to compare number <= duration
+now <= 2 => error: time.luau:98: attempt to compare instant <= number
+2 <= now => error: time.luau:98: attempt to compare number <= instant
+nanoseconds({}) => error: invalid argument #1 to 'nanoseconds' (number expected, got table)
+microseconds({}) => error: invalid argument #1 to 'microseconds' (number expected, got table)
+milliseconds({}) => error: invalid argument #1 to 'milliseconds' (number expected, got table)
+seconds({}) => error: invalid argument #1 to 'seconds' (number expected, got table)
+minutes({}) => error: invalid argument #1 to 'minutes' (number expected, got table)
+hours({}) => error: invalid argument #1 to 'hours' (number expected, got table)
+days({}) => error: invalid argument #1 to 'days' (number expected, got table)
+weeks({}) => error: invalid argument #1 to 'weeks' (number expected, got table)
+create({}, 1) => error: invalid argument #1 to 'create' (number expected, got table)
+create(1, {}) => error: invalid argument #2 to 'create' (number expected, got table)
+since({}) => error: invalid argument #1 to 'since' (instant expected, got table)
+elapsed({}) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got table)
+toSeconds({}) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got table)
+3 s + {} => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got table)
+{} + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got table)
+now + {} => error: time.luau:88: attempt to perform arithmetic (add) on instant and table
+{} + now => error: time.luau:88: attempt to perform arithmetic (add) on table and instant
+3 s - {} => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got table)
+{} - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got table)
+now - {} => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got table)
+{} - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got table)
+3 s * {} => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got table)
+{} * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got table)
+now * {} => error: time.luau:90: attempt to perform arithmetic (mul) on instant and table
+{} * now => error: time.luau:90: attempt to perform arithmetic (mul) on table and instant
+3 s / {} => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got table)
+{} / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got table)
+now / {} => error: time.luau:91: attempt to perform arithmetic (div) on instant and table
+{} / now => error: time.luau:91: attempt to perform arithmetic (div) on table and instant
+3 s // {} => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and table
+{} // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on table and duration
+now // {} => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and table
+{} // now => error: time.luau:92: attempt to perform arithmetic (idiv) on table and instant
+3 s % {} => error: time.luau:93: attempt to perform arithmetic (mod) on duration and table
+{} % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on table and duration
+now % {} => error: time.luau:93: attempt to perform arithmetic (mod) on instant and table
+{} % now => error: time.luau:93: attempt to perform arithmetic (mod) on table and instant
+3 s ^ {} => error: time.luau:94: attempt to perform arithmetic (pow) on duration and table
+{} ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on table and duration
+now ^ {} => error: time.luau:94: attempt to perform arithmetic (pow) on instant and table
+{} ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on table and instant
+3 s .. {} => error: time.luau:95: attempt to concatenate duration with table
+{} .. 3 s => error: time.luau:95: attempt to concatenate table with duration
+now .. {} => error: time.luau:95: attempt to concatenate instant with table
+{} .. now => error: time.luau:95: attempt to concatenate table with instant
+3 s == {} => false
+{} == 3 s => false
+now == {} => false
+{} == now => false
+3 s < {} => error: time.luau:97: attempt to compare duration < table
+{} < 3 s => error: time.luau:97: attempt to compare table < duration
+now < {} => error: time.luau:97: attempt to compare instant < table
+{} < now => error: time.luau:97: attempt to compare table < instant
+3 s <= {} => error: time.luau:98: attempt to compare duration <= table
+{} <= 3 s => error: time.luau:98: attempt to compare table <= duration
+now <= {} => error: time.luau:98: attempt to compare instant <= table
+{} <= now => error: time.luau:98: attempt to compare table <= instant
+nanoseconds(newproxy(true)) => error: invalid argument #1 to 'nanoseconds' (number expected, got userdata)
+microseconds(newproxy(true)) => error: invalid argument #1 to 'microseconds' (number expected, got userdata)
+milliseconds(newproxy(true)) => error: invalid argument #1 to 'milliseconds' (number expected, got userdata)
+seconds(newproxy(true)) => error: invalid argument #1 to 'seconds' (number expected, got userdata)
+minutes(newproxy(true)) => error: invalid argument #1 to 'minutes' (number expected, got userdata)
+hours(newproxy(true)) => error: invalid argument #1 to 'hours' (number expected, got userdata)
+days(newproxy(true)) => error: invalid argument #1 to 'days' (number expected, got userdata)
+weeks(newproxy(true)) => error: invalid argument #1 to 'weeks' (number expected, got userdata)
+create(newproxy(true), 1) => error: invalid argument #1 to 'create' (number expected, got userdata)
+create(1, newproxy(true)) => error: invalid argument #2 to 'create' (number expected, got userdata)
+since(newproxy(true)) => error: invalid argument #1 to 'since' (instant expected, got userdata)
+elapsed(newproxy(true)) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got userdata)
+toSeconds(newproxy(true)) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got userdata)
+3 s + newproxy(true) => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
+newproxy(true) + 3 s => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
+now + newproxy(true) => error: time.luau:88: attempt to perform arithmetic (add) on instant and userdata
+newproxy(true) + now => error: time.luau:88: attempt to perform arithmetic (add) on userdata and instant
+3 s - newproxy(true) => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
+newproxy(true) - 3 s => error: time.luau:89: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
+now - newproxy(true) => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
+newproxy(true) - now => error: time.luau:89: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
+3 s * newproxy(true) => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
+newproxy(true) * 3 s => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got userdata)
+now * newproxy(true) => error: time.luau:90: attempt to perform arithmetic (mul) on instant and userdata
+newproxy(true) * now => error: time.luau:90: attempt to perform arithmetic (mul) on userdata and instant
+3 s / newproxy(true) => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got userdata)
+newproxy(true) / 3 s => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
+now / newproxy(true) => error: time.luau:91: attempt to perform arithmetic (div) on instant and userdata
+newproxy(true) / now => error: time.luau:91: attempt to perform arithmetic (div) on userdata and instant
+3 s // newproxy(true) => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and userdata
+newproxy(true) // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and duration
+now // newproxy(true) => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and userdata
+newproxy(true) // now => error: time.luau:92: attempt to perform arithmetic (idiv) on userdata and instant
+3 s % newproxy(true) => error: time.luau:93: attempt to perform arithmetic (mod) on duration and userdata
+newproxy(true) % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and duration
+now % newproxy(true) => error: time.luau:93: attempt to perform arithmetic (mod) on instant and userdata
+newproxy(true) % now => error: time.luau:93: attempt to perform arithmetic (mod) on userdata and instant
+3 s ^ newproxy(true) => error: time.luau:94: attempt to perform arithmetic (pow) on duration and userdata
+newproxy(true) ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and duration
+now ^ newproxy(true) => error: time.luau:94: attempt to perform arithmetic (pow) on instant and userdata
+newproxy(true) ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on userdata and instant
+3 s .. newproxy(true) => error: time.luau:95: attempt to concatenate duration with userdata
+newproxy(true) .. 3 s => error: time.luau:95: attempt to concatenate userdata with duration
+now .. newproxy(true) => error: time.luau:95: attempt to concatenate instant with userdata
+newproxy(true) .. now => error: time.luau:95: attempt to concatenate userdata with instant
+3 s == newproxy(true) => false
+newproxy(true) == 3 s => false
+now == newproxy(true) => false
+newproxy(true) == now => false
+3 s < newproxy(true) => error: time.luau:97: attempt to compare duration < userdata
+newproxy(true) < 3 s => error: time.luau:97: attempt to compare userdata < duration
+now < newproxy(true) => error: time.luau:97: attempt to compare instant < userdata
+newproxy(true) < now => error: time.luau:97: attempt to compare userdata < instant
+3 s <= newproxy(true) => error: time.luau:98: attempt to compare duration <= userdata
+newproxy(true) <= 3 s => error: time.luau:98: attempt to compare userdata <= duration
+now <= newproxy(true) => error: time.luau:98: attempt to compare instant <= userdata
+newproxy(true) <= now => error: time.luau:98: attempt to compare userdata <= instant
+task.delay(newproxy(true), print) => error: invalid argument #1 to 'delay' (duration expected, got userdata)
+nanoseconds(a duration) => error: invalid argument #1 to 'nanoseconds' (number expected, got duration)
+microseconds(a duration) => error: invalid argument #1 to 'microseconds' (number expected, got duration)
+milliseconds(a duration) => error: invalid argument #1 to 'milliseconds' (number expected, got duration)
+seconds(a duration) => error: invalid argument #1 to 'seconds' (number expected, got duration)
+minutes(a duration) => error: invalid argument #1 to 'minutes' (number expected, got duration)
+hours(a duration) => error: invalid argument #1 to 'hours' (number expected, got duration)
+days(a duration) => error: invalid argument #1 to 'days' (number expected, got duration)
+weeks(a duration) => error: invalid argument #1 to 'weeks' (number expected, got duration)
+create(a duration, 1) => error: invalid argument #1 to 'create' (number expected, got duration)
+create(1, a duration) => error: invalid argument #2 to 'create' (number expected, got duration)
+since(a duration) => error: invalid argument #1 to 'since' (instant expected, got duration)
+elapsed(a duration) => error: invalid argument #1 to 'Instant__elapsed' (instant expected, got duration)
+toSeconds(a duration) => 3
+3 s + a duration => duration 6.000000000, 0 ns
+a duration + 3 s => duration 6.000000000, 0 ns
+now + a duration => error: time.luau:88: invalid argument #1 to 'Duration__add' (duration expected, got instant)
+a duration + now => error: time.luau:88: invalid argument #2 to 'Duration__add' (duration expected, got instant)
+3 s - a duration => duration 0.000000000, 0 ns
+a duration - 3 s => duration 0.000000000, 0 ns
+now - a duration => error: time.luau:89: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+a duration - now => error: time.luau:89: invalid argument #2 to 'Duration__sub' (duration expected, got instant)
+3 s * a duration => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got duration)
+a duration * 3 s => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got duration)
+now * a duration => error: time.luau:90: invalid argument #1 to 'Duration__mul' (duration expected, got instant)
+a duration * now => error: time.luau:90: invalid argument #2 to 'Duration__mul' (number expected, got instant)
+3 s / a duration => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got duration)
+a duration / 3 s => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got duration)
+now / a duration => error: time.luau:91: invalid argument #1 to 'Duration__div' (duration expected, got instant)
+a duration / now => error: time.luau:91: invalid argument #2 to 'Duration__div' (number expected, got instant)
+3 s // a duration => error: time.luau:92: attempt to perform arithmetic (idiv) on duration
+a duration // 3 s => error: time.luau:92: attempt to perform arithmetic (idiv) on duration
+now // a duration => error: time.luau:92: attempt to perform arithmetic (idiv) on instant and duration
+a duration // now => error: time.luau:92: attempt to perform arithmetic (idiv) on duration and instant
+3 s % a duration => error: time.luau:93: attempt to perform arithmetic (mod) on duration
+a duration % 3 s => error: time.luau:93: attempt to perform arithmetic (mod) on duration
+now % a duration => error: time.luau:93: attempt to perform arithmetic (mod) on instant and duration
+a duration % now => error: time.luau:93: attempt to perform arithmetic (mod) on duration and instant
+3 s ^ a duration => error: time.luau:94: attempt to perform arithmetic (pow) on duration
+a duration ^ 3 s => error: time.luau:94: attempt to perform arithmetic (pow) on duration
+now ^ a duration => error: time.luau:94: attempt to perform arithmetic (pow) on instant and duration
+a duration ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on duration and instant
+3 s .. a duration => error: time.luau:95: attempt to concatenate duration with duration
+a duration .. 3 s => error: time.luau:95: attempt to concatenate duration with duration
+now .. a duration => error: time.luau:95: attempt to concatenate instant with duration
+a duration .. now => error: time.luau:95: attempt to concatenate duration with instant
+3 s == a duration => true
+a duration == 3 s => true
+now == a duration => false
+a duration == now => false
+3 s < a duration => false
+a duration < 3 s => false
+now < a duration => error: time.luau:97: attempt to compare instant < duration
+a duration < now => error: time.luau:97: attempt to compare duration < instant
+3 s <= a duration => true
+a duration <= 3 s => true
+now <= a duration => error: time.luau:98: attempt to compare instant <= duration
+a duration <= now => error: time.luau:98: attempt to compare duration <= instant
+nanoseconds(an instant) => error: invalid argument #1 to 'nanoseconds' (number expected, got instant)
+microseconds(an instant) => error: invalid argument #1 to 'microseconds' (number expected, got instant)
+milliseconds(an instant) => error: invalid argument #1 to 'milliseconds' (number expected, got instant)
+seconds(an instant) => error: invalid argument #1 to 'seconds' (number expected, got instant)
+minutes(an instant) => error: invalid argument #1 to 'minutes' (number expected, got instant)
+hours(an instant) => error: invalid argument #1 to 'hours' (number expected, got instant)
+days(an instant) => error: invalid argument #1 to 'days' (number expected, got instant)
+weeks(an instant) => error: invalid argument #1 to 'weeks' (number expected, got instant)
+create(an instant, 1) => error: invalid argument #1 to 'create' (number expected, got instant)
+create(1, an instant) => error: invalid argument #2 to 'create' (number expected, got instant)
+toSeconds(an instant) => error: invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
+now + an instant => error: time.luau:88: attempt to perform arithmetic (add) on instant
+an instant + now => error: time.luau:88: attempt to perform arithmetic (add) on instant
+now - an instant => duration 0.000000000, 0 ns
+an instant - now => duration 0.000000000, 0 ns
+now * an instant => error: time.luau:90: attempt to perform arithmetic (mul) on instant
+an instant * now => error: time.luau:90: attempt to perform arithmetic (mul) on instant
+now / an instant => error: time.luau:91: attempt to perform arithmetic (div) on instant
+an instant / now => error: time.luau:91: attempt to perform arithmetic (div) on instant
+now // an instant => error: time.luau:92: attempt to perform arithmetic (idiv) on instant
+an instant // now => error: time.luau:92: attempt to perform arithmetic (idiv) on instant
+now % an instant => error: time.luau:93: attempt to perform arithmetic (mod) on instant
+an instant % now => error: time.luau:93: attempt to perform arithmetic (mod) on instant
+now ^ an instant => error: time.luau:94: attempt to perform arithmetic (pow) on instant
+an instant ^ now => error: time.luau:94: attempt to perform arithmetic (pow) on instant
+now .. an instant => error: time.luau:95: attempt to concatenate instant with instant
+an instant .. now => error: time.luau:95: attempt to concatenate instant with instant
+now == an instant => true
+an instant == now => true
+now < an instant => false
+an instant < now => false
+now <= an instant => true
+an instant <= now => true
+task.delay(an instant, print) => error: invalid argument #1 to 'delay' (duration expected, got instant)
+nanoseconds() => error: missing argument #1 to 'nanoseconds' (number expected)
+microseconds() => error: missing argument #1 to 'microseconds' (number expected)
+milliseconds() => error: missing argument #1 to 'milliseconds' (number expected)
+seconds() => error: missing argument #1 to 'seconds' (number expected)
+minutes() => error: missing argument #1 to 'minutes' (number expected)
+hours() => error: missing argument #1 to 'hours' (number expected)
+days() => error: missing argument #1 to 'days' (number expected)
+weeks() => error: missing argument #1 to 'weeks' (number expected)
+create() => error: missing argument #1 to 'create' (number expected)
+create(1) => error: missing argument #2 to 'create' (number expected)
+since() => error: missing argument #1 to 'since' (instant expected)
+typeof(1 s) => duration, userdata
+typeof(now) => instant, userdata
+getmetatable(1 s) => The metatable is locked
+getmetatable(now) => The metatable is locked
+(1 s).other => nil
+(1 s).other = 1 => error: time.luau:139: attempt to index duration with 'other'
+now.other = 1 => error: time.luau:140: attempt to index instant with 'other'
+#(1 s) => error: time.luau:141: attempt to get length of a duration value
+-(1 s) => error: time.luau:142: attempt to perform arithmetic (unm) on duration
+(1 s)() => error: time.luau:143: attempt to call a duration value
+1 s as a key => nil
+table.isfrozen(time) => true, false
+0 s + 0 s => duration 0.000000000, 0 ns
+0 s - 0 s => duration 0.000000000, 0 ns
+0 s == 0 s => true
+0 s < 0 s => false
+0 s <= 0 s => true
+0 s + 1 ns => duration 0.000000001, 1 ns
+0 s - 1 ns => duration 0.999999999, 999999999 ns
+0 s == 1 ns => false
+0 s < 1 ns => true
+0 s <= 1 ns => true
+0 s + 999999999 ns => duration 0.999999999, 999999999 ns
+0 s - 999999999 ns => duration 0.000000001, 1 ns
+0 s == 999999999 ns => false
+0 s < 999999999 ns => true
+0 s <= 999999999 ns => true
+0 s + 1000000 us => duration 1.000000000, 0 ns
+0 s - 1000000 us => duration 0.000000000, 0 ns
+0 s == 1000000 us => false
+0 s < 1000000 us => true
+0 s <= 1000000 us => true
+0 s + 1 s => duration 1.000000000, 0 ns
+0 s - 1 s => duration 0.000000000, 0 ns
+0 s == 1 s => false
+0 s < 1 s => true
+0 s <= 1 s => true
+0 s + 2.5 s => duration 2.500000000, 500000000 ns
+0 s - 2.5 s => duration 0.500000000, 500000000 ns
+0 s == 2.5 s => false
+0 s < 2.5 s => true
+0 s <= 2.5 s => true
+0 s + 2^53 s => duration 9007199254740992.000000000, 0 ns
+0 s - 2^53 s => duration 0.000000000, 0 ns
+0 s == 2^53 s => false
+0 s < 2^53 s => true
+0 s <= 2^53 s => true
+0 s + 2^53 + 0.5 s => duration 9007199254740992.500000000, 500000000 ns
+0 s - 2^53 + 0.5 s => duration 0.500000000, 500000000 ns
+0 s == 2^53 + 0.5 s => false
+0 s < 2^53 + 0.5 s => true
+0 s <= 2^53 + 0.5 s => true
+0 s + 2^62 s => duration 4611686018427387904.000000000, 0 ns
+0 s - 2^62 s => duration 0.000000000, 0 ns
+0 s == 2^62 s => false
+0 s < 2^62 s => true
+0 s <= 2^62 s => true
+1 ns + 0 s => duration 0.000000001, 1 ns
+1 ns - 0 s => duration 0.000000001, 1 ns
+1 ns == 0 s => false
+1 ns < 0 s => false
+1 ns <= 0 s => false
+1 ns + 1 ns => duration 0.000000002, 2 ns
+1 ns - 1 ns => duration 0.000000000, 0 ns
+1 ns == 1 ns => true
+1 ns < 1 ns => false
+1 ns <= 1 ns => true
+1 ns + 999999999 ns => duration 1.000000000, 0 ns
+1 ns - 999999999 ns => duration 0.000000002, 2 ns
+1 ns == 999999999 ns => false
+1 ns < 999999999 ns => true
+1 ns <= 999999999 ns => true
+1 ns + 1000000 us => duration 1.000000001, 1 ns
+1 ns - 1000000 us => duration 0.000000001, 1 ns
+1 ns == 1000000 us => false
+1 ns < 1000000 us => true
+1 ns <= 1000000 us => true
+1 ns + 1 s => duration 1.000000001, 1 ns
+1 ns - 1 s => duration 0.000000001, 1 ns
+1 ns == 1 s => false
+1 ns < 1 s => true
+1 ns <= 1 s => true
+1 ns + 2.5 s => duration 2.500000001, 500000001 ns
+1 ns - 2.5 s => duration 0.500000001, 500000001 ns
+1 ns == 2.5 s => false
+1 ns < 2.5 s => true
+1 ns <= 2.5 s => true
+1 ns + 2^53 s => duration 9007199254740992.000000001, 1 ns
+1 ns - 2^53 s => duration 0.000000001, 1 ns
+1 ns == 2^53 s => false
+1 ns < 2^53 s => true
+1 ns <= 2^53 s => true
+1 ns + 2^53 + 0.5 s => duration 9007199254740992.500000001, 500000001 ns
+1 ns - 2^53 + 0.5 s => duration 0.500000001, 500000001 ns
+1 ns == 2^53 + 0.5 s => false
+1 ns < 2^53 + 0.5 s => true
+1 ns <= 2^53 + 0.5 s => true
+1 ns + 2^62 s => duration 4611686018427387904.000000001, 1 ns
+1 ns - 2^62 s => duration 0.000000001, 1 ns
+1 ns == 2^62 s => false
+1 ns < 2^62 s => true
+1 ns <= 2^62 s => true
+999999999 ns + 0 s => duration 0.999999999, 999999999 ns
+999999999 ns - 0 s => duration 0.999999999, 999999999 ns
+999999999 ns == 0 s => false
+999999999 ns < 0 s => false
+999999999 ns <= 0 s => false
+999999999 ns + 1 ns => duration 1.000000000, 0 ns
+999999999 ns - 1 ns => duration 0.999999998, 999999998 ns
+999999999 ns == 1 ns => false
+999999999 ns < 1 ns => false
+999999999 ns <= 1 ns => false
+999999999 ns + 999999999 ns => duration 1.999999998, 999999998 ns
+999999999 ns - 999999999 ns => duration 0.000000000, 0 ns
+999999999 ns == 999999999 ns => true
+999999999 ns < 999999999 ns => false
+999999999 ns <= 999999999 ns => true
+999999999 ns + 1000000 us => duration 1.999999999, 999999999 ns
+999999999 ns - 1000000 us => duration 0.999999999, 999999999 ns
+999999999 ns == 1000000 us => false
+999999999 ns < 1000000 us => true
+999999999 ns <= 1000000 us => true
+999999999 ns + 1 s => duration 1.999999999, 999999999 ns
+999999999 ns - 1 s => duration 0.999999999, 999999999 ns
+999999999 ns == 1 s => false
+999999999 ns < 1 s => true
+999999999 ns <= 1 s => true
+999999999 ns + 2.5 s => duration 3.499999999, 499999999 ns
+999999999 ns - 2.5 s => duration 0.499999999, 499999999 ns
+999999999 ns == 2.5 s => false
+999999999 ns < 2.5 s => true
+999999999 ns <= 2.5 s => true
+999999999 ns + 2^53 s => duration 9007199254740992.999999999, 999999999 ns
+999999999 ns - 2^53 s => duration 0.999999999, 999999999 ns
+999999999 ns == 2^53 s => false
+999999999 ns < 2^53 s => true
+999999999 ns <= 2^53 s => true
+999999999 ns + 2^53 + 0.5 s => duration 9007199254740993.499999999, 499999999 ns
+999999999 ns - 2^53 + 0.5 s => duration 0.499999999, 499999999 ns
+999999999 ns == 2^53 + 0.5 s => false
+999999999 ns < 2^53 + 0.5 s => true
+999999999 ns <= 2^53 + 0.5 s => true
+999999999 ns + 2^62 s => duration 4611686018427387904.999999999, 999999999 ns
+999999999 ns - 2^62 s => duration 0.999999999, 999999999 ns
+999999999 ns == 2^62 s => false
+999999999 ns < 2^62 s => true
+999999999 ns <= 2^62 s => true
+1000000 us + 0 s => duration 1.000000000, 0 ns
+1000000 us - 0 s => duration 0.1000000000, 1000000000 ns
+1000000 us == 0 s => false
+1000000 us < 0 s => false
+1000000 us <= 0 s => false
+1000000 us + 1 ns => duration 1.000000001, 1 ns
+1000000 us - 1 ns => duration 0.999999999, 999999999 ns
+1000000 us == 1 ns => false
+1000000 us < 1 ns => false
+1000000 us <= 1 ns => false
+1000000 us + 999999999 ns => duration 1.999999999, 999999999 ns
+1000000 us - 999999999 ns => duration 0.000000001, 1 ns
+1000000 us == 999999999 ns => false
+1000000 us < 999999999 ns => false
+1000000 us <= 999999999 ns => false
+1000000 us + 1000000 us => duration 1.1000000000, 1000000000 ns
+1000000 us - 1000000 us => duration 0.000000000, 0 ns
+1000000 us == 1000000 us => true
+1000000 us < 1000000 us => false
+1000000 us <= 1000000 us => true
+1000000 us + 1 s => duration 2.000000000, 0 ns
+1000000 us - 1 s => duration 0.1000000000, 1000000000 ns
+1000000 us == 1 s => false
+1000000 us < 1 s => true
+1000000 us <= 1 s => true
+1000000 us + 2.5 s => duration 3.500000000, 500000000 ns
+1000000 us - 2.5 s => duration 0.500000000, 500000000 ns
+1000000 us == 2.5 s => false
+1000000 us < 2.5 s => true
+1000000 us <= 2.5 s => true
+1000000 us + 2^53 s => duration 9007199254740993.000000000, 0 ns
+1000000 us - 2^53 s => duration 0.1000000000, 1000000000 ns
+1000000 us == 2^53 s => false
+1000000 us < 2^53 s => true
+1000000 us <= 2^53 s => true
+1000000 us + 2^53 + 0.5 s => duration 9007199254740993.500000000, 500000000 ns
+1000000 us - 2^53 + 0.5 s => duration 0.500000000, 500000000 ns
+1000000 us == 2^53 + 0.5 s => false
+1000000 us < 2^53 + 0.5 s => true
+1000000 us <= 2^53 + 0.5 s => true
+1000000 us + 2^62 s => duration 4611686018427387905.000000000, 0 ns
+1000000 us - 2^62 s => duration 0.1000000000, 1000000000 ns
+1000000 us == 2^62 s => false
+1000000 us < 2^62 s => true
+1000000 us <= 2^62 s => true
+1 s + 0 s => duration 1.000000000, 0 ns
+1 s - 0 s => duration 1.000000000, 0 ns
+1 s == 0 s => false
+1 s < 0 s => false
+1 s <= 0 s => false
+1 s + 1 ns => duration 1.000000001, 1 ns
+1 s - 1 ns => duration 0.999999999, 999999999 ns
+1 s == 1 ns => false
+1 s < 1 ns => false
+1 s <= 1 ns => false
+1 s + 999999999 ns => duration 1.999999999, 999999999 ns
+1 s - 999999999 ns => duration 0.000000001, 1 ns
+1 s == 999999999 ns => false
+1 s < 999999999 ns => false
+1 s <= 999999999 ns => false
+1 s + 1000000 us => duration 2.000000000, 0 ns
+1 s - 1000000 us => duration 0.000000000, 0 ns
+1 s == 1000000 us => false
+1 s < 1000000 us => false
+1 s <= 1000000 us => false
+1 s + 1 s => duration 2.000000000, 0 ns
+1 s - 1 s => duration 0.000000000, 0 ns
+1 s == 1 s => true
+1 s < 1 s => false
+1 s <= 1 s => true
+1 s + 2.5 s => duration 3.500000000, 500000000 ns
+1 s - 2.5 s => duration 0.500000000, 500000000 ns
+1 s == 2.5 s => false
+1 s < 2.5 s => true
+1 s <= 2.5 s => true
+1 s + 2^53 s => duration 9007199254740993.000000000, 0 ns
+1 s - 2^53 s => duration 0.000000000, 0 ns
+1 s == 2^53 s => false
+1 s < 2^53 s => true
+1 s <= 2^53 s => true
+1 s + 2^53 + 0.5 s => duration 9007199254740993.500000000, 500000000 ns
+1 s - 2^53 + 0.5 s => duration 0.500000000, 500000000 ns
+1 s == 2^53 + 0.5 s => false
+1 s < 2^53 + 0.5 s => true
+1 s <= 2^53 + 0.5 s => true
+1 s + 2^62 s => duration 4611686018427387905.000000000, 0 ns
+1 s - 2^62 s => duration 0.000000000, 0 ns
+1 s == 2^62 s => false
+1 s < 2^62 s => true
+1 s <= 2^62 s => true
+2.5 s + 0 s => duration 2.500000000, 500000000 ns
+2.5 s - 0 s => duration 2.500000000, 500000000 ns
+2.5 s == 0 s => false
+2.5 s < 0 s => false
+2.5 s <= 0 s => false
+2.5 s + 1 ns => duration 2.500000001, 500000001 ns
+2.5 s - 1 ns => duration 2.499999999, 499999999 ns
+2.5 s == 1 ns => false
+2.5 s < 1 ns => false
+2.5 s <= 1 ns => false
+2.5 s + 999999999 ns => duration 3.499999999, 499999999 ns
+2.5 s - 999999999 ns => duration 1.500000001, 500000001 ns
+2.5 s == 999999999 ns => false
+2.5 s < 999999999 ns => false
+2.5 s <= 999999999 ns => false
+2.5 s + 1000000 us => duration 3.500000000, 500000000 ns
+2.5 s - 1000000 us => duration 1.500000000, 500000000 ns
+2.5 s == 1000000 us => false
+2.5 s < 1000000 us => false
+2.5 s <= 1000000 us => false
+2.5 s + 1 s => duration 3.500000000, 500000000 ns
+2.5 s - 1 s => duration 1.500000000, 500000000 ns
+2.5 s == 1 s => false
+2.5 s < 1 s => false
+2.5 s <= 1 s => false
+2.5 s + 2.5 s => duration 5.000000000, 0 ns
+2.5 s - 2.5 s => duration 0.000000000, 0 ns
+2.5 s == 2.5 s => true
+2.5 s < 2.5 s => false
+2.5 s <= 2.5 s => true
+2.5 s + 2^53 s => duration 9007199254740994.500000000, 500000000 ns
+2.5 s - 2^53 s => duration 0.500000000, 500000000 ns
+2.5 s == 2^53 s => false
+2.5 s < 2^53 s => true
+2.5 s <= 2^53 s => true
+2.5 s + 2^53 + 0.5 s => duration 9007199254740995.000000000, 0 ns
+2.5 s - 2^53 + 0.5 s => duration 0.000000000, 0 ns
+2.5 s == 2^53 + 0.5 s => false
+2.5 s < 2^53 + 0.5 s => true
+2.5 s <= 2^53 + 0.5 s => true
+2.5 s + 2^62 s => duration 4611686018427387906.500000000, 500000000 ns
+2.5 s - 2^62 s => duration 0.500000000, 500000000 ns
+2.5 s == 2^62 s => false
+2.5 s < 2^62 s => true
+2.5 s <= 2^62 s => true
+2^53 s + 0 s => duration 9007199254740992.000000000, 0 ns
+2^53 s - 0 s => duration 9007199254740992.000000000, 0 ns
+2^53 s == 0 s => false
+2^53 s < 0 s => false
+2^53 s <= 0 s => false
+2^53 s + 1 ns => duration 9007199254740992.000000001, 1 ns
+2^53 s - 1 ns => duration 9007199254740991.999999999, 999999999 ns
+2^53 s == 1 ns => false
+2^53 s < 1 ns => false
+2^53 s <= 1 ns => false
+2^53 s + 999999999 ns => duration 9007199254740992.999999999, 999999999 ns
+2^53 s - 999999999 ns => duration 9007199254740991.000000001, 1 ns
+2^53 s == 999999999 ns => false
+2^53 s < 999999999 ns => false
+2^53 s <= 999999999 ns => false
+2^53 s + 1000000 us => duration 9007199254740993.000000000, 0 ns
+2^53 s - 1000000 us => duration 9007199254740991.000000000, 0 ns
+2^53 s == 1000000 us => false
+2^53 s < 1000000 us => false
+2^53 s <= 1000000 us => false
+2^53 s + 1 s => duration 9007199254740993.000000000, 0 ns
+2^53 s - 1 s => duration 9007199254740991.000000000, 0 ns
+2^53 s == 1 s => false
+2^53 s < 1 s => false
+2^53 s <= 1 s => false
+2^53 s + 2.5 s => duration 9007199254740994.500000000, 500000000 ns
+2^53 s - 2.5 s => duration 9007199254740989.500000000, 500000000 ns
+2^53 s == 2.5 s => false
+2^53 s < 2.5 s => false
+2^53 s <= 2.5 s => false
+2^53 s + 2^53 s => duration 18014398509481984.000000000, 0 ns
+2^53 s - 2^53 s => duration 0.000000000, 0 ns
+2^53 s == 2^53 s => true
+2^53 s < 2^53 s => false
+2^53 s <= 2^53 s => true
+2^53 s + 2^53 + 0.5 s => duration 18014398509481984.500000000, 500000000 ns
+2^53 s - 2^53 + 0.5 s => duration 0.500000000, 500000000 ns
+2^53 s == 2^53 + 0.5 s => false
+2^53 s < 2^53 + 0.5 s => true
+2^53 s <= 2^53 + 0.5 s => true
+2^53 s + 2^62 s => duration 4620693217682128896.000000000, 0 ns
+2^53 s - 2^62 s => duration 0.000000000, 0 ns
+2^53 s == 2^62 s => false
+2^53 s < 2^62 s => true
+2^53 s <= 2^62 s => true
+2^53 + 0.5 s + 0 s => duration 9007199254740992.500000000, 500000000 ns
+2^53 + 0.5 s - 0 s => duration 9007199254740992.500000000, 500000000 ns
+2^53 + 0.5 s == 0 s => false
+2^53 + 0.5 s < 0 s => false
+2^53 + 0.5 s <= 0 s => false
+2^53 + 0.5 s + 1 ns => duration 9007199254740992.500000001, 500000001 ns
+2^53 + 0.5 s - 1 ns => duration 9007199254740992.499999999, 499999999 ns
+2^53 + 0.5 s == 1 ns => false
+2^53 + 0.5 s < 1 ns => false
+2^53 + 0.5 s <= 1 ns => false
+2^53 + 0.5 s + 999999999 ns => duration 9007199254740993.499999999, 499999999 ns
+2^53 + 0.5 s - 999999999 ns => duration 9007199254740991.500000001, 500000001 ns
+2^53 + 0.5 s == 999999999 ns => false
+2^53 + 0.5 s < 999999999 ns => false
+2^53 + 0.5 s <= 999999999 ns => false
+2^53 + 0.5 s + 1000000 us => duration 9007199254740993.500000000, 500000000 ns
+2^53 + 0.5 s - 1000000 us => duration 9007199254740991.500000000, 500000000 ns
+2^53 + 0.5 s == 1000000 us => false
+2^53 + 0.5 s < 1000000 us => false
+2^53 + 0.5 s <= 1000000 us => false
+2^53 + 0.5 s + 1 s => duration 9007199254740993.500000000, 500000000 ns
+2^53 + 0.5 s - 1 s => duration 9007199254740991.500000000, 500000000 ns
+2^53 + 0.5 s == 1 s => false
+2^53 + 0.5 s < 1 s => false
+2^53 + 0.5 s <= 1 s => false
+2^53 + 0.5 s + 2.5 s => duration 9007199254740995.000000000, 0 ns
+2^53 + 0.5 s - 2.5 s => duration 9007199254740990.000000000, 0 ns
+2^53 + 0.5 s == 2.5 s => false
+2^53 + 0.5 s < 2.5 s => false
+2^53 + 0.5 s <= 2.5 s => false
+2^53 + 0.5 s + 2^53 s => duration 18014398509481984.500000000, 500000000 ns
+2^53 + 0.5 s - 2^53 s => duration 0.500000000, 500000000 ns
+2^53 + 0.5 s == 2^53 s => false
+2^53 + 0.5 s < 2^53 s => false
+2^53 + 0.5 s <= 2^53 s => false
+2^53 + 0.5 s + 2^53 + 0.5 s => duration 18014398509481985.000000000, 0 ns
+2^53 + 0.5 s - 2^53 + 0.5 s => duration 0.000000000, 0 ns
+2^53 + 0.5 s == 2^53 + 0.5 s => true
+2^53 + 0.5 s < 2^53 + 0.5 s => false
+2^53 + 0.5 s <= 2^53 + 0.5 s => true
+2^53 + 0.5 s + 2^62 s => duration 4620693217682128896.500000000, 500000000 ns
+2^53 + 0.5 s - 2^62 s => duration 0.500000000, 500000000 ns
+2^53 + 0.5 s == 2^62 s => false
+2^53 + 0.5 s < 2^62 s => true
+2^53 + 0.5 s <= 2^62 s => true
+2^62 s + 0 s => duration 4611686018427387904.000000000, 0 ns
+2^62 s - 0 s => duration 4611686018427387904.000000000, 0 ns
+2^62 s == 0 s => false
+2^62 s < 0 s => false
+2^62 s <= 0 s => false
+2^62 s + 1 ns => duration 4611686018427387904.000000001, 1 ns
+2^62 s - 1 ns => duration 4611686018427387903.999999999, 999999999 ns
+2^62 s == 1 ns => false
+2^62 s < 1 ns => false
+2^62 s <= 1 ns => false
+2^62 s + 999999999 ns => duration 4611686018427387904.999999999, 999999999 ns
+2^62 s - 999999999 ns => duration 4611686018427387903.000000001, 1 ns
+2^62 s == 999999999 ns => false
+2^62 s < 999999999 ns => false
+2^62 s <= 999999999 ns => false
+2^62 s + 1000000 us => duration 4611686018427387905.000000000, 0 ns
+2^62 s - 1000000 us => duration 4611686018427387903.000000000, 0 ns
+2^62 s == 1000000 us => false
+2^62 s < 1000000 us => false
+2^62 s <= 1000000 us => false
+2^62 s + 1 s => duration 4611686018427387905.000000000, 0 ns
+2^62 s - 1 s => duration 4611686018427387903.000000000, 0 ns
+2^62 s == 1 s => false
+2^62 s < 1 s => false
+2^62 s <= 1 s => false
+2^62 s + 2.5 s => duration 4611686018427387906.500000000, 500000000 ns
+2^62 s - 2.5 s => duration 4611686018427387901.500000000, 500000000 ns
+2^62 s == 2.5 s => false
+2^62 s < 2.5 s => false
+2^62 s <= 2.5 s => false
+2^62 s + 2^53 s => duration 4620693217682128896.000000000, 0 ns
+2^62 s - 2^53 s => duration 4602678819172646912.000000000, 0 ns
+2^62 s == 2^53 s => false
+2^62 s < 2^53 s => false
+2^62 s <= 2^53 s => false
+2^62 s + 2^53 + 0.5 s => duration 4620693217682128896.500000000, 500000000 ns
+2^62 s - 2^53 + 0.5 s => duration 4602678819172646911.500000000, 500000000 ns
+2^62 s == 2^53 + 0.5 s => false
+2^62 s < 2^53 + 0.5 s => false
+2^62 s <= 2^53 + 0.5 s => false
+2^62 s + 2^62 s => duration -9223372036854775808.000000000, 0 ns
+2^62 s - 2^62 s => duration 0.000000000, 0 ns
+2^62 s == 2^62 s => true
+2^62 s < 2^62 s => false
+2^62 s <= 2^62 s => true
+0 s * 0 => duration 0.000000000, 0 ns
+0 s / 0 => duration 0.000000000, 0 ns
+0 s * -0 => duration 0.000000000, 0 ns
+0 s / -0 => duration 0.000000000, 0 ns
+0 s * 1 => duration 0.000000000, 0 ns
+0 s / 1 => duration 0.000000000, 0 ns
+0 s * 0.1 => duration 0.000000000, 0 ns
+0 s / 0.1 => duration 0.000000000, 0 ns
+0 s * 1.5 => duration 0.000000000, 0 ns
+0 s / 1.5 => duration 0.000000000, 0 ns
+0 s * 3 => duration 0.000000000, 0 ns
+0 s / 3 => duration 0.000000000, 0 ns
+0 s * 1e-09 => duration 0.000000000, 0 ns
+0 s / 1e-09 => duration 0.000000000, 0 ns
+0 s * 1000000000 => duration 0.000000000, 0 ns
+0 s / 1000000000 => duration 0.000000000, 0 ns
+0 s * -1 => duration 0.000000000, 0 ns
+0 s / -1 => duration 0.000000000, 0 ns
+0 s * -1e+300 => duration 0.000000000, 0 ns
+0 s / -1e+300 => duration 0.000000000, 0 ns
+1 ns * 0 => duration 0.000000000, 0 ns
+1 ns / 0 => duration 0.000000000, 0 ns
+1 ns * -0 => duration 0.000000000, 0 ns
+1 ns / -0 => duration 0.000000000, 0 ns
+1 ns * 1 => duration 0.000000001, 1 ns
+1 ns / 1 => duration 0.000000001, 1 ns
+1 ns * 0.1 => duration 0.000000000, 0 ns
+1 ns / 0.1 => duration 0.000000010, 10 ns
+1 ns * 1.5 => duration 0.000000001, 1 ns
+1 ns / 1.5 => duration 0.000000000, 0 ns
+1 ns * 3 => duration 0.000000003, 3 ns
+1 ns / 3 => duration 0.000000000, 0 ns
+1 ns * 1e-09 => duration 0.000000000, 0 ns
+1 ns / 1e-09 => duration 0.999999999, 999999999 ns
+1 ns * 1000000000 => duration 1.000000000, 0 ns
+1 ns / 1000000000 => duration 0.000000000, 0 ns
+1 ns * -1 => duration 0.000000000, 0 ns
+1 ns / -1 => duration 0.000000000, 0 ns
+1 ns * -1e+300 => duration 0.000000000, 0 ns
+1 ns / -1e+300 => duration 0.000000000, 0 ns
+999999999 ns * 0 => duration 0.000000000, 0 ns
+999999999 ns / 0 => duration 0.000000000, 0 ns
+999999999 ns * -0 => duration 0.000000000, 0 ns
+999999999 ns / -0 => duration 0.000000000, 0 ns
+999999999 ns * 1 => duration 0.999999999, 999999999 ns
+999999999 ns / 1 => duration 0.999999999, 999999999 ns
+999999999 ns * 0.1 => duration 0.099999999, 99999999 ns
+999999999 ns / 0.1 => duration 9.999999990, 999999990 ns
+999999999 ns * 1.5 => duration 1.499999998, 499999998 ns
+999999999 ns / 1.5 => duration 0.666666666, 666666666 ns
+999999999 ns * 3 => duration 2.999999997, 999999997 ns
+999999999 ns / 3 => duration 0.333333333, 333333333 ns
+999999999 ns * 1e-09 => duration 0.000000000, 0 ns
+999999999 ns / 1e-09 => duration 999999999.000000000, 0 ns
+999999999 ns * 1000000000 => duration 999999999.000000000, 0 ns
+999999999 ns / 1000000000 => duration 0.000000000, 0 ns
+999999999 ns * -1 => duration 0.000000000, 0 ns
+999999999 ns / -1 => duration 0.000000000, 0 ns
+999999999 ns * -1e+300 => duration 0.000000000, 0 ns
+999999999 ns / -1e+300 => duration 0.000000000, 0 ns
+1000000 us * 0 => duration 0.000000000, 0 ns
+1000000 us / 0 => duration 0.000000000, 0 ns
+1000000 us * -0 => duration 0.000000000, 0 ns
+1000000 us / -0 => duration 0.000000000, 0 ns
+1000000 us * 1 => duration 1.000000000, 0 ns
+1000000 us / 1 => duration 1.000000000, 0 ns
+1000000 us * 0.1 => duration 0.100000000, 100000000 ns
+1000000 us / 0.1 => duration 10.000000000, 0 ns
+1000000 us * 1.5 => duration 1.500000000, 500000000 ns
+1000000 us / 1.5 => duration 0.666666666, 666666666 ns
+1000000 us * 3 => duration 3.000000000, 0 ns
+1000000 us / 3 => duration 0.333333333, 333333333 ns
+1000000 us * 1e-09 => duration 0.000000001, 1 ns
+1000000 us / 1e-09 => duration 1000000000.000000000, 0 ns
+1000000 us * 1000000000 => duration 1000000000.000000000, 0 ns
+1000000 us / 1000000000 => duration 0.000000001, 1 ns
+1000000 us * -1 => duration 0.000000000, 0 ns
+1000000 us / -1 => duration 0.000000000, 0 ns
+1000000 us * -1e+300 => duration 0.000000000, 0 ns
+1000000 us / -1e+300 => duration 0.000000000, 0 ns
+1 s * 0 => duration 0.000000000, 0 ns
+1 s / 0 => duration 0.000000000, 0 ns
+1 s * -0 => duration 0.000000000, 0 ns
+1 s / -0 => duration 0.000000000, 0 ns
+1 s * 1 => duration 1.000000000, 0 ns
+1 s / 1 => duration 1.000000000, 0 ns
+1 s * 0.1 => duration 0.100000000, 100000000 ns
+1 s / 0.1 => duration 10.000000000, 0 ns
+1 s * 1.5 => duration 1.500000000, 500000000 ns
+1 s / 1.5 => duration 0.666666666, 666666666 ns
+1 s * 3 => duration 3.000000000, 0 ns
+1 s / 3 => duration 0.333333333, 333333333 ns
+1 s * 1e-09 => duration 0.000000001, 1 ns
+1 s / 1e-09 => duration 1000000000.000000000, 0 ns
+1 s * 1000000000 => duration 1000000000.000000000, 0 ns
+1 s / 1000000000 => duration 0.000000001, 1 ns
+1 s * -1 => duration 0.000000000, 0 ns
+1 s / -1 => duration 0.000000000, 0 ns
+1 s * -1e+300 => duration 0.000000000, 0 ns
+1 s / -1e+300 => duration 0.000000000, 0 ns
+2.5 s * 0 => duration 0.000000000, 0 ns
+2.5 s / 0 => duration 0.000000000, 0 ns
+2.5 s * -0 => duration 0.000000000, 0 ns
+2.5 s / -0 => duration 0.000000000, 0 ns
+2.5 s * 1 => duration 2.500000000, 500000000 ns
+2.5 s / 1 => duration 2.500000000, 500000000 ns
+2.5 s * 0.1 => duration 0.250000000, 250000000 ns
+2.5 s / 0.1 => duration 25.000000000, 0 ns
+2.5 s * 1.5 => duration 3.750000000, 750000000 ns
+2.5 s / 1.5 => duration 1.666666666, 666666666 ns
+2.5 s * 3 => duration 7.500000000, 500000000 ns
+2.5 s / 3 => duration 0.833333333, 833333333 ns
+2.5 s * 1e-09 => duration 0.000000002, 2 ns
+2.5 s / 1e-09 => duration 2500000000.000000000, 0 ns
+2.5 s * 1000000000 => duration 2500000000.000000000, 0 ns
+2.5 s / 1000000000 => duration 0.000000002, 2 ns
+2.5 s * -1 => duration 0.000000000, 0 ns
+2.5 s / -1 => duration 0.000000000, 0 ns
+2.5 s * -1e+300 => duration 0.000000000, 0 ns
+2.5 s / -1e+300 => duration 0.000000000, 0 ns
+1 s * inf => duration 0.000000000, 0 ns
+1 s / inf => duration 0.000000000, 0 ns
+1 s * -inf => duration 0.000000000, 0 ns
+1 s / -inf => duration 0.000000000, 0 ns
+1 s * nan => duration 0.000000000, 0 ns
+1 s / nan => duration 0.000000000, 0 ns
+1 s * 9223372036.8547 => duration 9223372036.854700032, 854700032 ns
+1 s / 9223372036.8547 => duration 0.000000000, 0 ns
+1 s * 9223372036.8549 => duration 0.000000000, 0 ns
+1 s / 9223372036.8549 => duration 0.000000000, 0 ns
+9223372036 s * 1 => duration 9223372036.000000000, 0 ns
+9223372037 s * 1 => duration 0.000000000, 0 ns
+wrapped => duration -8446744073.-709551616, -709551616 ns
+(wrapped):toNanoseconds() => -8.4467440737095516e+18
+(wrapped):toMicroseconds() => -8446744073709551
+(wrapped):toMilliseconds() => -8446744073709
+(wrapped):toSeconds() => -8446744073.7095518
+(wrapped):toMinutes() => -140779067.89515918
+(wrapped):toHours() => -2346317.7982526533
+(wrapped):toDays() => -97763
+(wrapped):toWeeks() => -13966
+(wrapped):subsecnanos() => -709551616
+(wrapped):subsecmicros() => -709551
+(wrapped):subsecmillis() => -709
+wrapped - whole => duration 0.000000000, 0 ns
+whole - wrapped => duration 8446744073.1709551616, 1709551616 ns
+wrapped + whole => duration -8446744073.290448384, 290448384 ns
+whole - wrapped + whole => duration 8446744073.-1585415680, -1585415680 ns
+whole - wrapped - wrapped => duration 16893488145.000000000, 0 ns
+whole + whole => duration 1.1000000000, 1000000000 ns
+wrapped * -1e-9 => duration 0.000000000, 0 ns
+chain 1: *0.55462 = 50.851575954; -1.8402 = 49.011375954; /1.56858 = 31.245697353; +42.746 = 73.991697353; +72.23 = 146.221697353; /0.6626000000000001 = 220.678686014; -4.4649 = 216.213786014; /0.23468 = 921.313218058; *1.0211 = 940.752926959; *0.23418 = 220.305520435; *1.9683199999999998 = 433.631761982; /0.74496 = 582.087309361; -8.3734 = 573.713909361; *0.8281000000000001 = 475.092488341; +22.316 = 497.408488340; -6.9504 = 490.458088340; +98.355 = 588.813088340; *0.71288 = 419.753074415; /1.20316 = 348.875523134; *0.45358 = 158.242959783; /0.07996 = 1979.026510542; *0.7930200000000001 = 1569.407603390; +58.74 = 1628.147603390; -8.3708 = 1619.776803391; *0.21789999999999998 = 352.949365458; -3.1115 = 349.837865458; /0.6790600000000001 = 515.179609251; -6.5087 = 508.670909251; *1.6391399999999998 = 833.782834189; *1.67056 = 1392.884251482;
+chain 2: -4.0514 = 93.016914610; +79.398 = 172.414914609; *0.40152 = 69.228036513; *0.49722 = 34.421564314; *1.8849799999999999 = 64.883960300; *0.8675400000000001 = 56.289430918; +13.08 = 69.369430918; /1.1833799999999999 = 58.619742532; -8.2976 = 50.322142532; -4.4284 = 45.893742532; -4.893800000000001 = 40.999942532; -6.0679 = 34.932042532; -0.5006999999999999 = 34.431342532; /1.2102 = 28.450952348; *1.65726 = 47.150625288; *0.26532 = 12.510003901; /0.28528 = 43.851668189; -0.3036 = 43.548068189; -2.1762 = 41.371868189; +10.42 = 51.791868188; +30.74 = 82.531868187; /1.46468 = 56.348054310; *0.79484 = 44.787687487; -6.5937 = 38.193987487; -0.9803000000000001 = 37.213687487; -5.772399999999999 = 31.441287487; *0.49229999999999996 = 15.478545829; -4.5748 = 10.903745829; *1.3996199999999999 = 15.261100737; /0.273 = 55.901467901;
+chain 3: *0.58806 = 2.760462092; *0.28116 = 0.776131521; -2.6079999999999997 = 0.168131521; -2.0697 = 0.098431522; +36.514 = 36.612431522; *1.2771 = 46.757736296; +92.358 = 139.115736296; /1.8625399999999999 = 74.691408665; *1.9386400000000001 = 144.799752494; -3.1584 = 141.641352494; *0.6393800000000001 = 90.562647957; *0.2072 = 18.764580656; -4.8624 = 13.902180656; *0.78582 = 10.924611603; +19.144 = 30.068611602; /1.8264799999999999 = 16.462601069; -1.0105 = 15.452101069; *1.11376 = 17.209932086; *0.64756 = 11.144463621; +74.003 = 85.147463621; *1.8668 = 158.953285087; *0.70858 = 112.631118746; *1.64018 = 184.735308344; -9.7194 = 175.015908344; /0.71406 = 245.099723194; +34.983 = 280.082723193; +71.899 = 351.981723193; -6.0737000000000005 = 345.908023193; -5.7763 = 340.131723193; *0.6203799999999999 = 211.010918434;
+chain 4: /0.66136 = 7.686270217; +71.189 = 78.875270216; *0.30768 = 24.268343140; -5.0007 = 19.267643140; -4.7585999999999995 = 14.509043141; /0.81306 = 17.844984553; +23.574 = 41.418984553; /1.81122 = 22.868003087; +74.113 = 96.981003086; *1.92706 = 186.888211806; *1.8981000000000001 = 354.732514828; /0.34478000000000003 = 1028.866276547; -9.714400000000001 = 1019.151876547; +74.321 = 1093.472876546; +65.68 = 1159.152876546; +81.404 = 1240.556876545; /0.44122 = 2811.651503886; +30.46 = 2842.111503886; +86.165 = 2928.276503886; -2.7817 = 2925.494803886; /0.5746800000000001 = 5090.650107687; +27.277 = 5117.927107687; +44.127 = 5162.054107687; /1.4228399999999999 = 3627.993384840; -0.8124 = 3627.180984840; -0.9266 = 3626.254384840; -9.891 = 3616.363384840; +96.17 = 3712.533384840; +80.865 = 3793.398384839; -9.7477 = 3783.650684839;
+chain 5: *1.45866 = 77.281871763; *1.795 = 138.720959814; +49.15 = 187.870959813; /1.5536400000000001 = 120.923096607; -7.8431 = 113.079996608; -9.9056 = 103.174396608; +5.359 = 108.533396608; *1.8609 = 201.969797747; /0.2944 = 686.038715173; +36.188 = 722.226715173; +23.139 = 745.365715172; -7.8668000000000005 = 737.498915172; *1.86642 = 1376.482725255; /1.91328 = 719.436112463; *1.12048 = 806.113775292; /1.62324 = 496.607880099; +65.379 = 561.986880099; *0.44608 = 250.691107474; /1.3575 = 184.671165726; /1.6164599999999998 = 114.244191459; +90.294 = 204.538191458; *0.15814 = 32.345669597; /0.55908 = 57.855172063; *1.7358000000000002 = 100.425007666; -5.0007 = 95.424307666; /1.05178 = 90.726490013; *0.54794 = 49.712672937; /0.0325 = 1529.620705753; -2.4699999999999998 = 1527.150705753; -1.3113 = 1525.839405753;
+chain 6: /1.5183600000000002 = 65.480224955; -9.418600000000001 = 56.061624955; +81.649 = 137.710624955; +44.855 = 182.565624954; +69.443 = 252.008624953; -6.9918000000000005 = 245.016824953; *0.384 = 94.086460781; +96.02 = 190.106460780; /0.62246 = 305.411529704; -8.2829 = 297.128629704; -2.5663 = 294.562329704; -3.4960999999999998 = 291.066229704; -9.1494 = 281.916829704; *1.03138 = 290.763379820; +21.257 = 312.020379820; /0.09902000000000001 = 3151.084425570; *0.11802 = 371.890983905; +17.568 = 389.458983905; /1.0244199999999999 = 380.175107773; -3.7546 = 376.420507773; +82.35 = 458.770507772; /0.31332 = 1464.223502400; -0.3594 = 1463.864102400; /1.14396 = 1279.646230987; *1.3863999999999999 = 1774.101534640; /1.8512799999999998 = 958.310755066; /0.36176 = 2649.023537886; +87.688 = 2736.711537886; +17.565 = 2754.276537886; -7.784999999999999 = 2746.491537887;

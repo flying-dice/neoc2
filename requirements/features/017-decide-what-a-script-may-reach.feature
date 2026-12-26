@@ -17,8 +17,9 @@ Feature: Decide what a script may reach
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
   | `pears`         | whatever a program can, if that is a native module                                                                |
 
-  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/vm`, where
-  a module in another VM needs the same permissions as the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/time`, which only reads a
+  clock and calculates, `@lute/vm`, where a module in another VM needs the same permissions as the script, and
+  `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
@@ -128,7 +129,7 @@ Feature: Decide what a script may reach
     Scenario: What reaches nothing outside of the script needs no permission
       Given a file `main.luau` containing:
         """
-        require("@lute/task").wait(0)
+        require("@lute/task").wait(require("@lute/time").duration.nanoseconds(1))
         print(require("@rust/std").primitive.f64.sqrt(16))
         """
       When I run `neoc main.luau`

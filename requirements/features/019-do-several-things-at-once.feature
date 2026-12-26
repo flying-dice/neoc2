@@ -64,6 +64,23 @@ Feature: Do several things at once
     And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
+  Scenario: A script can say how long to wait as a duration
+    Given a file `main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local duration = require("@lute/time").duration
+      task.delay(duration.milliseconds(30), print, "closed", "for today")
+      print(task.wait(duration.milliseconds(60)) >= 0.06)
+      print(select(2, pcall(task.delay, { seconds = 1 }, print)))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      closed	for today
+      true
+      invalid type table passed into task.delay
+      """
+
   Scenario: An error of the script ends it, whatever its tasks still wait for
     Given a file `main.luau` containing:
       """
