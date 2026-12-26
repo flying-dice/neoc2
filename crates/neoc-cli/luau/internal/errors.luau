@@ -1,5 +1,8 @@
 --!strict
--- For the files in `luau/lute`. The crate `lute` raises a table with a code, but an error of `@lute` is a text, as in Lute.
+-- For the files in `luau/lute`. An error of the crate `lute` is a table with a code, but one of `@lute` is a text, as in Lute.
+
+-- For a function that waits for the system. As in Lute, no error of it has the line of the script in front.
+local NO_LINE = 0
 
 local function pass_on(level: number, ok: boolean, ...: any): ...any
 	if ok then
@@ -7,20 +10,18 @@ local function pass_on(level: number, ok: boolean, ...: any): ...any
 	end
 	local problem = ...
 	if type(problem) == "table" then
-		error(problem.message, if level == 0 then 0 else level + 2)
-	elseif problem == "not enough memory" then
-		error(problem, 0)
+		error(problem.message, if level == NO_LINE then 0 else level + 2)
 	end
-	-- A wrong argument is always an error at the line of the caller.
-	error(problem, math.max(level, 1) + 2)
+	-- That there is no memory. These files check all arguments, so it is nothing else.
+	error(problem, 0)
 end
 
--- Gives the function of the crate with such errors. Lute puts the line of the script in front of an error, unless the function waits for
--- the system. So `level` is 0 for one that waits. Otherwise it says who the error is for: 1 is the caller of the function, 2 is the caller of that one.
-local function with_texts<A..., R...>(action: (A...) -> R..., level: number): (A...) -> R...
+-- Gives the function of the crate with such errors. `level` says whose line is in front: 1 for whoever calls the function, 2 for the
+-- caller of that one, and so on, or `NO_LINE`.
+local function with_text_errors<A..., R...>(action: (A...) -> R..., level: number): (A...) -> R...
 	return function(...: any): ...any
 		return pass_on(level, pcall(action, ...))
 	end :: any
 end
 
-return table.freeze({ with_texts = with_texts })
+return table.freeze({ NO_LINE = NO_LINE, with_text_errors = with_text_errors })

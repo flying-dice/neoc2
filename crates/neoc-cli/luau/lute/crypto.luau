@@ -2,19 +2,22 @@
 -- `@lute/crypto`. Buffers cross to Rust as texts.
 local crypto = require("@rust/lute").crypto
 local native = require("@neoc/crypto")
-local with_texts = require("@internal/errors").with_texts
+local arguments = require("@internal/arguments")
+local with_text_errors = require("@internal/errors").with_text_errors
+
+local is_text, refuse_type, text_at = arguments.is_text, arguments.refuse_type, arguments.text_at
 
 export type Hash<T> = { __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
 -- An error is for the caller of the function of Lute that uses these.
-local digest = with_texts(crypto.digest, 2)
-local new_key = with_texts(crypto.new_key, 2)
-local new_nonce = with_texts(crypto.new_nonce, 2)
-local seal = with_texts(crypto.seal, 2)
-local open = with_texts(crypto.open, 2)
-local hash_password = with_texts(crypto.hash_password, 2)
-local is_password = with_texts(crypto.is_password, 2)
+local digest = with_text_errors(crypto.digest, 2)
+local new_key = with_text_errors(crypto.new_key, 2)
+local new_nonce = with_text_errors(crypto.new_nonce, 2)
+local seal = with_text_errors(crypto.seal, 2)
+local open = with_text_errors(crypto.open, 2)
+local hash_password = with_text_errors(crypto.hash_password, 2)
+local is_password = with_text_errors(crypto.is_password, 2)
 
 -- As in `crates/lute/src/crypto.rs`, which checks the sizes too. They are also checked here, so that errors come in the order of Lute.
 local NONCE_SIZE = 24
@@ -41,10 +44,6 @@ local function check_count(is_right: boolean, caller: string, expected: string, 
 	if not is_right then
 		error(`{caller}: expected {expected}, but got {count}`, 3)
 	end
-end
-
-local function refuse_type(value: unknown, place: number, caller: string, expected: string): never
-	error(`invalid argument #{place} to '{caller}' ({expected} expected, got {typeof(value)})`, 4)
 end
 
 local function name_of_hash(value: any, place: number, caller: string): string
@@ -75,18 +74,6 @@ local function check_size_of_result(size: number)
 	if size < 0 or size > MAX_BUFFER_SIZE then
 		error("memory allocation error: block too big", 0)
 	end
-end
-
--- Like Luau's own library, Lute takes a number for its text.
-local function is_text(value: unknown): boolean
-	return type(value) == "string" or type(value) == "number"
-end
-
-local function text_of(value: unknown, place: number, caller: string): string
-	if not is_text(value) then
-		refuse_type(value, place, caller, "string")
-	end
-	return tostring(value)
 end
 
 -- A buffer stays one, because its text is a copy.
@@ -170,16 +157,16 @@ return table.freeze({
 			local count = select("#", ...)
 			-- "1 arguments" is what Lute says.
 			check_count(count == 1, "hash", "1 arguments", count)
-			return buffer.fromstring(hash_password(text_of((...), 1, "hash")))
+			return buffer.fromstring(hash_password(text_at(1, "hash", ...)))
 		end :: (password: string) -> buffer,
 		verify = function(...: any): boolean
 			local count = select("#", ...)
 			-- The name is Lute's.
 			check_count(count == 2, "hash", "2 arguments", count)
-			local password_hash, password = ...
+			local password_hash = ...
 			return is_password(
 				buffer.tostring(check_buffer(password_hash, 1, "verify")),
-				text_of(password, 2, "verify")
+				text_at(2, "verify", ...)
 			)
 		end :: (password_hash: buffer, password: string) -> boolean,
 	}),

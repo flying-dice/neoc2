@@ -15,7 +15,8 @@ Feature: Run my Lute project
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
   `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words of Lute.
 
-  A test compares both, line by line, with [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files that end in
+  Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files that end in
   `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 

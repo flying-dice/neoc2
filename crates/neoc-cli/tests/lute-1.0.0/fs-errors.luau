@@ -1,4 +1,8 @@
--- The errors of `@lute/fs` for files, folders and modes. The first `=>` of a line ends what was called.
+-- Prints the errors of `@lute/fs` for files, folders, modes and wrong arguments, a line for each. `fs-errors-expected.txt` is what Lute 1.0.0
+-- printed, `fs-errors-differences.txt` where neoc differs, and `lute_reference.rs` compares. To make `fs-errors-expected.txt` again, with
+-- Lute 1.0.0 for Linux on x86-64:
+--   lute fs-errors.luau >fs-errors-expected.txt
+-- A closed handle is not here: Lute reads freed memory then, and crashes.
 local fs = require("@lute/fs")
 local system = require("@lute/system")
 
@@ -63,6 +67,33 @@ for _, name in { "link", "symlink" } do
 end
 show("link(missing, link)", fs.link, missing, `{root}/link`)
 show("link(folder, link)", fs.link, folder, `{root}/link`)
+
+-- Wrong arguments. The script calls these from a function, so that a line is in front where Lute puts one. Lute writes `./` before the name of
+-- the script.
+local function show_call(name: string, action: () -> ...any)
+	local ok, problem = pcall(action)
+	local text = if type(problem) == "string" then string.gsub(string.gsub(problem, "^%./", ""), root, "ROOT") else type(problem)
+	print(`{name} => {if ok then "ok" else "error"}: {text}`)
+end
+for _, name in { "open", "remove", "type", "exists", "listdir", "rmdir", "mkdir", "link", "symlink", "read", "write", "close" } do
+	local action = (fs :: any)[name]
+	show_call(`{name}()`, function() action() end)
+	show_call(`{name}(nil)`, function() action(nil) end)
+	show_call(`{name}(\{})`, function() action({}) end)
+	show_call(`{name}(true)`, function() action(true) end)
+	show_call(`{name}(missing, nil)`, function() action(missing, nil) end)
+	show_call(`{name}(missing, \{})`, function() action(missing, {}) end)
+	show_call(`{name}(missing, missing/other, 3)`, function() action(missing, `{missing}/other`, 3) end)
+end
+show_call("open(3)", function() fs.open(3 :: any) end)
+show_call("open(missing, 3)", function() fs.open(missing, 3 :: any) end)
+show_call("open(missing, a mode with a zero byte)", function() fs.open(missing, "rq\0w" :: any) end)
+local written = fs.open(file, "w")
+show_call("write(file)", function() (fs.write :: any)(written) end)
+show_call("write(file, nil)", function() (fs.write :: any)(written, nil) end)
+show_call("write(file, {})", function() (fs.write :: any)(written, {}) end)
+show_call("write(file, 3, 4)", function() (fs.write :: any)(written, 3, 4) end)
+fs.close(written)
 
 -- What a script does with an error.
 local _, problem = pcall(fs.open, missing)

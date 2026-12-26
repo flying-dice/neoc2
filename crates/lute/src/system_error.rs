@@ -109,69 +109,112 @@ fn words_for_code(code: i32) -> String {
     words.into()
 }
 
-/// libuv gives each error of Windows the words of one of Unix: `uv_translate_sys_error` in its `src/win/error.c`. The numbers are those of
-/// `winerror.h`, from 10000 on those of its sockets.
-#[cfg(not(unix))]
+/// libuv gives each error of Windows the words of one of Unix: `uv_translate_sys_error` in its `src/win/error.c`. Those of its
+/// sockets have a type of their own.
+#[cfg(windows)]
 fn words_for_code(code: i32) -> String {
-    let words = match code {
-        740 | 1920 | 10013 => "permission denied",
-        1227 | 10048 => "address already in use",
-        10049 => "address not available",
-        10047 => "address family not supported",
-        232 | 10035 => "resource temporarily unavailable",
-        10037 => "connection already in progress",
-        6 | 1004 => "bad file descriptor",
-        32 | 33 | 231 => "resource busy or locked",
-        995 | 10004 => "operation canceled",
-        1113 => "invalid Unicode character",
-        1236 | 10053 => "software caused connection abort",
-        1225 | 10061 => "connection refused",
-        64 | 10054 => "connection reset by peer",
-        80 | 183 => "file already exists",
-        998 | 10014 => "bad address in system call argument",
-        1232 | 10065 => "host is unreachable",
-        13 | 87 | 122 | 1464 | 10022 | 10046 => "invalid argument",
-        23
-        | 31
-        | 110
-        | 156
-        | 205
-        | 1101..=1104
-        | 1106
-        | 1111
-        | 1117
-        | 1129
-        | 1165
-        | 1166
-        | 1393 => "i/o error",
-        10056 => "socket is already connected",
-        1 => "illegal operation on a directory",
-        1921 => "too many symbolic links encountered",
-        4 | 10024 => "too many open files",
-        10040 => "message too long",
-        111 | 206 => "name too long",
-        1231 | 10051 => "network is unreachable",
-        10055 => "no buffer space available",
-        2 | 3 | 15 | 123 | 126 | 161 | 203 | 267 | 4392 | 11001 | 11004 => {
-            "no such file or directory"
+    use windows_sys::Win32::{Foundation::*, Networking::WinSock::*};
+
+    let words = match code.cast_unsigned() {
+        ERROR_META_EXPANSION_TOO_LONG => "argument list too long",
+        ERROR_ELEVATION_REQUIRED | ERROR_CANT_ACCESS_FILE => "permission denied",
+        ERROR_ADDRESS_ALREADY_ASSOCIATED => "address already in use",
+        ERROR_NO_DATA => "resource temporarily unavailable",
+        ERROR_INVALID_FLAGS | ERROR_INVALID_HANDLE => "bad file descriptor",
+        ERROR_LOCK_VIOLATION | ERROR_PIPE_BUSY | ERROR_SHARING_VIOLATION => {
+            "resource busy or locked"
         }
-        8 | 14 => "not enough memory",
-        39 | 82 | 112 | 277 | 1100 => "no space left on device",
-        2250 | 10057 => "socket is not connected",
-        145 => "directory not empty",
-        10038 => "socket operation on non-socket",
-        50 => "operation not supported on socket",
-        109 => "end of file",
-        5 | 1314 => "operation not permitted",
-        230 | 233 | 10058 => "broken pipe",
-        10043 => "protocol not supported",
-        19 => "read-only file system",
-        121 | 10060 => "connection timed out",
-        17 => "cross-device link not permitted",
-        208 => "argument list too long",
-        10044 => "socket type not supported",
-        193 => "inappropriate file type or format",
-        _ => "unknown error",
+        ERROR_OPERATION_ABORTED => "operation canceled",
+        ERROR_NO_UNICODE_TRANSLATION => "invalid Unicode character",
+        ERROR_CONNECTION_ABORTED => "software caused connection abort",
+        ERROR_CONNECTION_REFUSED => "connection refused",
+        ERROR_NETNAME_DELETED => "connection reset by peer",
+        ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS => "file already exists",
+        ERROR_NOACCESS => "bad address in system call argument",
+        ERROR_BAD_EXE_FORMAT => "inappropriate file type or format",
+        ERROR_HOST_UNREACHABLE => "host is unreachable",
+        ERROR_INSUFFICIENT_BUFFER
+        | ERROR_INVALID_DATA
+        | ERROR_INVALID_PARAMETER
+        | ERROR_SYMLINK_NOT_SUPPORTED => "invalid argument",
+        ERROR_BEGINNING_OF_MEDIA
+        | ERROR_BUS_RESET
+        | ERROR_CRC
+        | ERROR_DEVICE_DOOR_OPEN
+        | ERROR_DEVICE_REQUIRES_CLEANING
+        | ERROR_DISK_CORRUPT
+        | ERROR_EOM_OVERFLOW
+        | ERROR_FILEMARK_DETECTED
+        | ERROR_GEN_FAILURE
+        | ERROR_INVALID_BLOCK_LENGTH
+        | ERROR_IO_DEVICE
+        | ERROR_NO_DATA_DETECTED
+        | ERROR_NO_SIGNAL_SENT
+        | ERROR_OPEN_FAILED
+        | ERROR_SETMARK_DETECTED
+        | ERROR_SIGNAL_REFUSED => "i/o error",
+        ERROR_INVALID_FUNCTION => "illegal operation on a directory",
+        ERROR_CANT_RESOLVE_FILENAME => "too many symbolic links encountered",
+        ERROR_TOO_MANY_OPEN_FILES => "too many open files",
+        ERROR_BUFFER_OVERFLOW | ERROR_FILENAME_EXCED_RANGE => "name too long",
+        ERROR_NETWORK_UNREACHABLE => "network is unreachable",
+        ERROR_BAD_PATHNAME
+        | ERROR_DIRECTORY
+        | ERROR_ENVVAR_NOT_FOUND
+        | ERROR_FILE_NOT_FOUND
+        | ERROR_INVALID_NAME
+        | ERROR_INVALID_DRIVE
+        | ERROR_INVALID_REPARSE_DATA
+        | ERROR_MOD_NOT_FOUND
+        | ERROR_PATH_NOT_FOUND => "no such file or directory",
+        ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY => "not enough memory",
+        ERROR_CANNOT_MAKE
+        | ERROR_DISK_FULL
+        | ERROR_EA_TABLE_FULL
+        | ERROR_END_OF_MEDIA
+        | ERROR_HANDLE_DISK_FULL => "no space left on device",
+        ERROR_NOT_CONNECTED => "socket is not connected",
+        ERROR_DIR_NOT_EMPTY => "directory not empty",
+        ERROR_NOT_SUPPORTED => "operation not supported on socket",
+        ERROR_BROKEN_PIPE => "end of file",
+        ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD => "operation not permitted",
+        ERROR_BAD_PIPE | ERROR_PIPE_NOT_CONNECTED => "broken pipe",
+        ERROR_WRITE_PROTECT => "read-only file system",
+        ERROR_SEM_TIMEOUT => "connection timed out",
+        ERROR_NOT_SAME_DEVICE => "cross-device link not permitted",
+        _ => match code {
+            WSAEACCES => "permission denied",
+            WSAEADDRINUSE => "address already in use",
+            WSAEADDRNOTAVAIL => "address not available",
+            WSAEAFNOSUPPORT => "address family not supported",
+            WSAEWOULDBLOCK => "resource temporarily unavailable",
+            WSAEALREADY => "connection already in progress",
+            WSAEINTR => "operation canceled",
+            WSAECONNABORTED => "software caused connection abort",
+            WSAECONNREFUSED => "connection refused",
+            WSAECONNRESET => "connection reset by peer",
+            WSAEFAULT => "bad address in system call argument",
+            WSAEHOSTUNREACH => "host is unreachable",
+            WSAEINVAL | WSAEPFNOSUPPORT => "invalid argument",
+            WSAEISCONN => "socket is already connected",
+            WSAEMFILE => "too many open files",
+            WSAEMSGSIZE => "message too long",
+            WSAENETUNREACH => "network is unreachable",
+            WSAENOBUFS => "no buffer space available",
+            WSAHOST_NOT_FOUND | WSANO_DATA => "no such file or directory",
+            WSAENOTCONN => "socket is not connected",
+            WSAENOTSOCK => "socket operation on non-socket",
+            WSAESHUTDOWN => "broken pipe",
+            WSAEPROTONOSUPPORT => "protocol not supported",
+            WSAESOCKTNOSUPPORT => "socket type not supported",
+            WSAETIMEDOUT => "connection timed out",
+            _ => "unknown error",
+        },
     };
     words.into()
+}
+
+#[cfg(not(any(unix, windows)))]
+fn words_for_code(code: i32) -> String {
+    format!("Unknown system error {code}")
 }

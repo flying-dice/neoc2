@@ -1,20 +1,59 @@
 --!strict
 -- `@lute/fs`. Lute's `copy`, `stat` and `watch` are not built yet.
 local fs = require("@rust/lute").fs
-local with_texts = require("@internal/errors").with_texts
+local errors = require("@internal/errors")
+local text_at = require("@internal/arguments").text_at
 
 export type FileHandle = { fd: number, err: number }
 export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
 export type DirectoryEntry = { name: string, type: FileType }
 
-local open_to_read = with_texts(fs.open_to_read, 0)
-local open_to_write = with_texts(fs.open_to_write, 0)
-local open_to_read_and_write = with_texts(fs.open_to_read_and_write, 0)
-local read = with_texts(fs.read, 0)
-local write = with_texts(fs.write, 0)
-local close = with_texts(fs.close, 0)
-local list_directory = with_texts(fs.list_directory, 0)
+local function waiting<A..., R...>(action: (A...) -> R...): (A...) -> R...
+	return errors.with_text_errors(action, errors.NO_LINE)
+end
+
+local close = waiting(fs.close)
+local create_directory = waiting(fs.create_directory)
+local exists = waiting(fs.exists)
+local file_type = waiting(fs.file_type)
+local link = waiting(fs.link)
+local list_directory = waiting(fs.list_directory)
+local open_to_read = waiting(fs.open_to_read)
+local open_to_read_and_write = waiting(fs.open_to_read_and_write)
+local open_to_write = waiting(fs.open_to_write)
+local read = waiting(fs.read)
+local remove = waiting(fs.remove)
+local remove_directory = waiting(fs.remove_directory)
+local symlink = waiting(fs.symlink)
+local write = waiting(fs.write)
+
+-- These are for a function that a script calls: an error is at the line of the script, and says what Lute says.
+
+local function check_count(is_right: boolean, problem: string)
+	if not is_right then
+		error(`{problem}\n`, 3)
+	end
+end
+
+local function check_mode(mode: string)
+	-- Lute reads no further than the first zero byte.
+	local read_by_lute = string.match(mode, "^%Z*") :: string
+	if string.find(read_by_lute, "[^rwxa+]") then
+		error(`Error decoding mode: {read_by_lute}\n`, 3)
+	end
+end
+
+-- `close` says that a file is closed in other words.
+local function check_handle(handle: any, if_closed: string): number
+	local fd = if type(handle) == "table" then handle.fd else nil
+	if type(fd) ~= "number" then
+		error("Error: expected file handle", 3)
+	elseif not fs.is_open(fd) then
+		error(if_closed, 3)
+	end
+	return fd
+end
 
 -- Rust has one function for each kind of access: `r` only reads, a mode that ends in `+` reads and writes, and any other only writes.
 local function open(path: string, mode: string): number
@@ -26,32 +65,61 @@ local function open(path: string, mode: string): number
 	return open_to_write(path, mode)
 end
 
+-- The types are those of Lute's `definitions/fs.luau`. Each function takes `...`, because Lute counts the arguments.
 return table.freeze({
-	open = function(path: string, mode: HandleMode?): FileHandle
-		return table.freeze({ fd = open(path, mode or "r"), err = 0 })
-	end,
+	open = function(...: any): FileHandle
+		check_count(select("#", ...) >= 1, "Error: no file supplied")
+		local path = text_at(1, "open", ...)
+		local mode = if select(2, ...) == nil then "r" else text_at(2, "open", ...)
+		check_mode(mode)
+		return table.freeze({ fd = open(path, mode), err = 0 })
+	end :: (path: string, mode: HandleMode?) -> FileHandle,
 	read = function(handle: FileHandle): string
-		return read(handle.fd)
+		return read(check_handle(handle, "File handle is closed"))
 	end,
-	write = function(handle: FileHandle, contents: string)
-		write(handle.fd, contents)
-	end,
+	write = function(...: any)
+		local fd = check_handle((...), "File handle is closed")
+		write(fd, text_at(2, "write", ...))
+	end :: (handle: FileHandle, contents: string) -> (),
 	close = function(handle: FileHandle)
-		close(handle.fd)
+		close(check_handle(handle, "File handle is already closed"))
 	end,
-	remove = with_texts(fs.remove, 0),
-	type = with_texts(fs.file_type, 0),
-	mkdir = with_texts(fs.create_directory, 0),
-	link = with_texts(fs.link, 0),
-	symlink = with_texts(fs.symlink, 0),
-	exists = with_texts(fs.exists, 0),
-	listdir = function(path: string): { DirectoryEntry }
-		local names_and_types = list_directory(path)
+	remove = function(...: any)
+		check_count(select("#", ...) >= 1, "Error: no file supplied")
+		check_count(select("#", ...) == 1, "Error: too many arguments supplied")
+		remove(text_at(1, "remove", ...))
+	end :: (path: string) -> (),
+	type = function(...: any): FileType
+		return file_type(text_at(1, "type", ...)) :: FileType
+	end :: (path: string) -> FileType,
+	mkdir = function(...: any)
+		check_count(select("#", ...) == 1, "Error: expected 1 argument")
+		create_directory(text_at(1, "mkdir", ...))
+	end :: (path: string) -> (),
+	link = function(...: any)
+		check_count(select("#", ...) <= 2, "link: too many arguments supplied")
+		link(text_at(1, "link", ...), text_at(2, "link", ...))
+	end :: (src: string, dest: string) -> (),
+	symlink = function(...: any)
+		check_count(select("#", ...) <= 2, "symlink: too many arguments supplied")
+		symlink(text_at(1, "symlink", ...), text_at(2, "symlink", ...))
+	end :: (src: string, dest: string) -> (),
+	exists = function(...: any): boolean
+		check_count(select("#", ...) <= 1, "exists: too many arguments supplied")
+		return exists(text_at(1, "exists", ...))
+	end :: (path: string) -> boolean,
+	listdir = function(...: any): { DirectoryEntry }
+		check_count(select("#", ...) <= 1, "listdir: too many arguments supplied")
+		local names_and_types = list_directory(text_at(1, "listdir", ...))
 		local entries = table.create(#names_and_types // 2)
 		for place = 1, #names_and_types, 2 do
 			table.insert(entries, { name = names_and_types[place], type = names_and_types[place + 1] })
 		end
 		return entries
-	end,
-	rmdir = with_texts(fs.remove_directory, 0),
+	end :: (path: string) -> { DirectoryEntry },
+	rmdir = function(...: any)
+		check_count(select("#", ...) >= 1, "rmdir: no path supplied")
+		check_count(select("#", ...) == 1, "rmdir: too many arguments supplied")
+		remove_directory(text_at(1, "rmdir", ...))
+	end :: (path: string) -> (),
 })
