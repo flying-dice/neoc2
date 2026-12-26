@@ -11,7 +11,7 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm,
+    Coded, Error, Everything, Files, Module, Vm, hash_functions,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
@@ -72,7 +72,12 @@ const TIME: Module = Module {
     functions: time_functions,
     ..TASK
 };
-const MODULES: &[Module] = &[TASK, TIME];
+const CRYPTO: Module = Module {
+    name: c"@neoc/crypto",
+    functions: hash_functions,
+    ..TASK
+};
+const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -534,16 +539,16 @@ fn odd_times_are_no_time_or_a_very_long_one() {
 /// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.
 #[test]
 fn a_time_has_whole_milliseconds() {
-    let milliseconds = |seconds| super::clamped_duration(seconds).as_micros() as f64 / 1000.0;
     for (seconds, expected) in [
-        (0.000_999, 0.0),
-        (0.001, 1.0),
-        (0.001_999, 1.0),
-        (-1.0, 0.0),
-        (f64::NAN, 0.0),
-        (f64::INFINITY, 1e12),
+        (0.000_999, 0),
+        (0.001, 1),
+        (0.001_999, 1),
+        (-1.0, 0),
+        (f64::NAN, 0),
+        (f64::INFINITY, 1_000_000_000_000),
     ] {
-        assert_eq!(milliseconds(seconds), expected, "{seconds}");
+        let expected = Duration::from_millis(expected);
+        assert_eq!(super::clamped_duration(seconds), expected, "{seconds}");
     }
 }
 
@@ -560,6 +565,30 @@ fn a_duration_is_a_time_and_other_userdata_is_not() {
         "invalid argument #1 to 'delay' (duration expected, got userdata)",
     ];
     assert_eq!(notes(source), expected.join(" "));
+}
+
+/// In Lute a hash function is a light userdata, which `wait` takes for no time. Ours is no light one, and does the same.
+#[test]
+fn a_hash_function_is_no_time() {
+    let source = "
+        local md5 = require('@neoc/crypto').hash_of_name('md5')
+        assert(task.wait(md5) < 10)
+        note((select(2, pcall(task.delay, md5, print))))";
+    let expected = "invalid type userdata passed into task.delay";
+    assert_eq!(notes(source), expected);
+}
+
+#[test]
+fn a_hash_function_is_always_the_same_value_and_nothing_else_is_one() {
+    let source = "
+        local crypto = require('@neoc/crypto')
+        local md5 = crypto.hash_of_name('md5')
+        assert(crypto.name_of_hash(md5) == 'md5' and crypto.hash_of_name('md5') == md5)
+        assert(crypto.hash_of_name('sha1') ~= md5)
+        assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
+        assert(crypto.hash_of_name() == nil and crypto.hash_of_name(nil) == nil and crypto.hash_of_name(false) == nil)
+        note('checked')";
+    assert_eq!(notes(source), "checked");
 }
 
 #[test]

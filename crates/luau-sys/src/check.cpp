@@ -140,6 +140,7 @@ CHECK(lua_touserdatatagged, void* (*)(lua_State*, int, int));
 CHECK(lua_tovector, const float* (*)(lua_State*, int));
 CHECK(lua_type, int (*)(lua_State*, int));
 CHECK(lua_unref, int (*)(lua_State*, int));
+CHECK(lua_userdatatag, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_xpush, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_yield, int (*)(lua_State*, int));

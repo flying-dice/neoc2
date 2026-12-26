@@ -20,6 +20,7 @@ use crate::{
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
+    tags::userdata::HASH,
     time::seconds_of_duration,
     vm::{Error, Offer, protect},
 };
@@ -761,7 +762,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
-        // As in Lute, anything else is no time.
+        // As in Lute, a value that is no time and no userdata is a time of 0.
         let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         let anchor = prepare_to_wait(l);
         let now = Instant::now();
@@ -807,7 +808,8 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`,
+/// which are no userdata for Lute here.
 ///
 /// # Safety
 /// `l` must be running a call.
@@ -816,7 +818,7 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
     unsafe {
         match lua_type(l, 1) {
             LUA_TNUMBER => Some(luaL_checknumber(l, 1)),
-            LUA_TUSERDATA => Some(
+            LUA_TUSERDATA if lua_userdatatag(l, 1) != HASH => Some(
                 seconds_of_duration(l, 1)
                     .unwrap_or_else(|| luaL_typeerrorL(l, 1, c"duration".as_ptr())),
             ),

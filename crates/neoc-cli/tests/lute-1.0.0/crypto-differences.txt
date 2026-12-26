@@ -1,0 +1,36 @@
+# Where neoc gives something else than Lute 1.0.0. The results are the same, and only the text of an error differs.
+#
+# An error of the crate `lute` is a table with a code, as `decisions/2026-12-23-run-lutes-library-on-a-crate.md` says. As a text it is that of
+# Lute, behind the line of neoc's own file.
+open(16 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(16 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(17 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(17 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(17 bytes, byte 16 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(47 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(47 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(47 bytes, byte 46 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(48 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(48 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(48 bytes, byte 47 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(49 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(49 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(49 bytes, byte 48 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(80 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(80 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(80 bytes, byte 79 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(116 bytes, byte 0 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(116 bytes, byte 8 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(116 bytes, byte 115 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(16 zeros) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(17 zeros) => error: @lute/crypto.luau:139: open: failed to verify the message
+open(16 bytes, byte 15 changed) => error: @lute/crypto.luau:139: open: failed to verify the message
+
+# Luau puts the line of neoc's own file in front, because `open` is a function of Luau here.
+open(nil) => error: @lute/crypto.luau:132: attempt to index nil with 'ciphertext'
+open(true) => error: @lute/crypto.luau:132: attempt to index boolean with 'ciphertext'
+open(2) => error: @lute/crypto.luau:132: attempt to index number with 'ciphertext'
+open(print) => error: @lute/crypto.luau:132: attempt to index function with 'ciphertext'
+open(an empty buffer) => error: @lute/crypto.luau:132: attempt to index buffer with 'ciphertext'
+open(newproxy(true)) => error: @lute/crypto.luau:132: attempt to index userdata with 'ciphertext'
+open(md5) => error: @lute/crypto.luau:132: attempt to index userdata with 'ciphertext'

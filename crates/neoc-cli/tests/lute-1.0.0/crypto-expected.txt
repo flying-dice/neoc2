@@ -1,0 +1,685 @@
+digest: function hash: table password: table secretbox: table => frozen: true, nil
+blake2b256: userdata md5: userdata sha1: userdata sha256: userdata sha512: userdata => frozen: false, nil
+keygen: function open: function seal: function => frozen: true, nil
+hash: function verify: function => frozen: true, nil
+digest(md5, 0 bytes) => 16 bytes d41d8cd98f00b204e9800998ecf8427e
+digest(md5, a buffer of 0 bytes) => 16 bytes d41d8cd98f00b204e9800998ecf8427e
+digest(md5, 1 bytes) => 16 bytes e2ba905bf306f46faca223d3cb20e2cf
+digest(md5, a buffer of 1 bytes) => 16 bytes e2ba905bf306f46faca223d3cb20e2cf
+digest(md5, 55 bytes) => 16 bytes 718931979d599b68b57e4306a44d8589
+digest(md5, a buffer of 55 bytes) => 16 bytes 718931979d599b68b57e4306a44d8589
+digest(md5, 56 bytes) => 16 bytes b7e7089047881250164b931dbf4158c9
+digest(md5, a buffer of 56 bytes) => 16 bytes b7e7089047881250164b931dbf4158c9
+digest(md5, 63 bytes) => 16 bytes 0d1283d5affb32b6b6402d693697934d
+digest(md5, a buffer of 63 bytes) => 16 bytes 0d1283d5affb32b6b6402d693697934d
+digest(md5, 64 bytes) => 16 bytes 22bf3218fdc4dcb7c2b0b34b04527c1d
+digest(md5, a buffer of 64 bytes) => 16 bytes 22bf3218fdc4dcb7c2b0b34b04527c1d
+digest(md5, 65 bytes) => 16 bytes 903d6668141553e435857f2a01f68880
+digest(md5, a buffer of 65 bytes) => 16 bytes 903d6668141553e435857f2a01f68880
+digest(md5, 111 bytes) => 16 bytes fb50cf8ce1bf8fe5e22951ca77992459
+digest(md5, a buffer of 111 bytes) => 16 bytes fb50cf8ce1bf8fe5e22951ca77992459
+digest(md5, 112 bytes) => 16 bytes 1eac4c43dfdea90356bc9e0f16dc08bb
+digest(md5, a buffer of 112 bytes) => 16 bytes 1eac4c43dfdea90356bc9e0f16dc08bb
+digest(md5, 127 bytes) => 16 bytes 7090dcd7d53322ad3652f21d602cf52e
+digest(md5, a buffer of 127 bytes) => 16 bytes 7090dcd7d53322ad3652f21d602cf52e
+digest(md5, 128 bytes) => 16 bytes 4acf46dbb4d793bd93f17a19c17570ca
+digest(md5, a buffer of 128 bytes) => 16 bytes 4acf46dbb4d793bd93f17a19c17570ca
+digest(md5, 129 bytes) => 16 bytes c54655757a27609a5016570c7e8bbc36
+digest(md5, a buffer of 129 bytes) => 16 bytes c54655757a27609a5016570c7e8bbc36
+digest(md5, 1000 bytes) => 16 bytes c62c257314150891c785bd1e19d5f618
+digest(md5, a buffer of 1000 bytes) => 16 bytes c62c257314150891c785bd1e19d5f618
+digest(md5, 1.50) => 16 bytes 6008647277c4454cecd97d33c069f0ca
+md5 == md5 => true, false
+md5 as a time => true
+task.delay(md5, print) => error: invalid type userdata passed into task.delay
+getmetatable(md5) => nil
+md5.name => error: crypto.luau:80: attempt to index userdata with 'name'
+digest(sha1, 0 bytes) => 20 bytes da39a3ee5e6b4b0d3255bfef95601890afd80709
+digest(sha1, a buffer of 0 bytes) => 20 bytes da39a3ee5e6b4b0d3255bfef95601890afd80709
+digest(sha1, 1 bytes) => 20 bytes 8d883f1577ca8c334b7c6d75ccb71209d71ced13
+digest(sha1, a buffer of 1 bytes) => 20 bytes 8d883f1577ca8c334b7c6d75ccb71209d71ced13
+digest(sha1, 55 bytes) => 20 bytes 7394e4d4ff493d77472fe7a18c35d7fde17e9765
+digest(sha1, a buffer of 55 bytes) => 20 bytes 7394e4d4ff493d77472fe7a18c35d7fde17e9765
+digest(sha1, 56 bytes) => 20 bytes b229a90f3823382b48bfaa20ebdc9d94234ecfe1
+digest(sha1, a buffer of 56 bytes) => 20 bytes b229a90f3823382b48bfaa20ebdc9d94234ecfe1
+digest(sha1, 63 bytes) => 20 bytes dd5958af57870ae66e46a8c934ec2d043568378d
+digest(sha1, a buffer of 63 bytes) => 20 bytes dd5958af57870ae66e46a8c934ec2d043568378d
+digest(sha1, 64 bytes) => 20 bytes c7f5ab82f75390823b90a6f2154a0b3b50f55018
+digest(sha1, a buffer of 64 bytes) => 20 bytes c7f5ab82f75390823b90a6f2154a0b3b50f55018
+digest(sha1, 65 bytes) => 20 bytes 322ed573471289df00e890cb5b65695f00d7a1c0
+digest(sha1, a buffer of 65 bytes) => 20 bytes 322ed573471289df00e890cb5b65695f00d7a1c0
+digest(sha1, 111 bytes) => 20 bytes aee18ccfcca59ce15e58c7b200f966eaa32715ee
+digest(sha1, a buffer of 111 bytes) => 20 bytes aee18ccfcca59ce15e58c7b200f966eaa32715ee
+digest(sha1, 112 bytes) => 20 bytes 050f4a753eedc03ea4bf9261ec1994a8a16749ad
+digest(sha1, a buffer of 112 bytes) => 20 bytes 050f4a753eedc03ea4bf9261ec1994a8a16749ad
+digest(sha1, 127 bytes) => 20 bytes aff0ff4998ea72ce6221852348aef77cca006177
+digest(sha1, a buffer of 127 bytes) => 20 bytes aff0ff4998ea72ce6221852348aef77cca006177
+digest(sha1, 128 bytes) => 20 bytes 4f5405dc76f3be7add1603339d2248e9515428ed
+digest(sha1, a buffer of 128 bytes) => 20 bytes 4f5405dc76f3be7add1603339d2248e9515428ed
+digest(sha1, 129 bytes) => 20 bytes f9448bfa6576a2430d9bfb36fab64e4a79eab102
+digest(sha1, a buffer of 129 bytes) => 20 bytes f9448bfa6576a2430d9bfb36fab64e4a79eab102
+digest(sha1, 1000 bytes) => 20 bytes 02ccb1da3f9420f96d36516527657fd7466488dd
+digest(sha1, a buffer of 1000 bytes) => 20 bytes 02ccb1da3f9420f96d36516527657fd7466488dd
+digest(sha1, 1.50) => 20 bytes aa8f289ebe6d4db1b4a1038b8931ec8c2b5399fb
+sha1 == sha1 => true, true
+sha1 as a time => true
+task.delay(sha1, print) => error: invalid type userdata passed into task.delay
+getmetatable(sha1) => nil
+sha1.name => error: crypto.luau:80: attempt to index userdata with 'name'
+digest(sha256, 0 bytes) => 32 bytes e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+digest(sha256, a buffer of 0 bytes) => 32 bytes e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+digest(sha256, 1 bytes) => 32 bytes beead77994cf573341ec17b58bbf7eb34d2711c993c1d976b128b3188dc1829a
+digest(sha256, a buffer of 1 bytes) => 32 bytes beead77994cf573341ec17b58bbf7eb34d2711c993c1d976b128b3188dc1829a
+digest(sha256, 55 bytes) => 32 bytes c2887f1c4e97bedf8763c7c57d7283c73e01c0e4708a6278ff571e44bdd2dbba
+digest(sha256, a buffer of 55 bytes) => 32 bytes c2887f1c4e97bedf8763c7c57d7283c73e01c0e4708a6278ff571e44bdd2dbba
+digest(sha256, 56 bytes) => 32 bytes 28a495376d040374a331dafea31547e13a5ba62eacd1b55012b85a413e48a72c
+digest(sha256, a buffer of 56 bytes) => 32 bytes 28a495376d040374a331dafea31547e13a5ba62eacd1b55012b85a413e48a72c
+digest(sha256, 63 bytes) => 32 bytes 8112c1bfd11d24ad7aea94c2bc2c5c6d10c72edf1f3d21681ed9006c1a4af17d
+digest(sha256, a buffer of 63 bytes) => 32 bytes 8112c1bfd11d24ad7aea94c2bc2c5c6d10c72edf1f3d21681ed9006c1a4af17d
+digest(sha256, 64 bytes) => 32 bytes b0fbb46cdac28b68718e63c594ef361f468d70aac7d05bcbfb1a5d84514a3981
+digest(sha256, a buffer of 64 bytes) => 32 bytes b0fbb46cdac28b68718e63c594ef361f468d70aac7d05bcbfb1a5d84514a3981
+digest(sha256, 65 bytes) => 32 bytes 9f5375a6a933d2bc04cb6aafcc755413edb866b416ddb0244f3d2456dc9359d5
+digest(sha256, a buffer of 65 bytes) => 32 bytes 9f5375a6a933d2bc04cb6aafcc755413edb866b416ddb0244f3d2456dc9359d5
+digest(sha256, 111 bytes) => 32 bytes 870652335ceb95c13890722d74c3afa3452fe0a9585297744168f730fbb1d18d
+digest(sha256, a buffer of 111 bytes) => 32 bytes 870652335ceb95c13890722d74c3afa3452fe0a9585297744168f730fbb1d18d
+digest(sha256, 112 bytes) => 32 bytes 50c921e3987de787954572c2fd37be25a9fbfcb2fa964caabdf961eda2e5cd7a
+digest(sha256, a buffer of 112 bytes) => 32 bytes 50c921e3987de787954572c2fd37be25a9fbfcb2fa964caabdf961eda2e5cd7a
+digest(sha256, 127 bytes) => 32 bytes f0fcf40865d45ae39017de83486fec9c8c3a911dde2d9eed59c42a57c16f584c
+digest(sha256, a buffer of 127 bytes) => 32 bytes f0fcf40865d45ae39017de83486fec9c8c3a911dde2d9eed59c42a57c16f584c
+digest(sha256, 128 bytes) => 32 bytes a190a1b2ce5d2ce195ff2b60e55a5f9b06a769681bcae5dde233941dd9656f0a
+digest(sha256, a buffer of 128 bytes) => 32 bytes a190a1b2ce5d2ce195ff2b60e55a5f9b06a769681bcae5dde233941dd9656f0a
+digest(sha256, 129 bytes) => 32 bytes 6083f75df2a08b42583d9b5f332f6cb885a3a2fe64a78b647402d93cd92c7ad7
+digest(sha256, a buffer of 129 bytes) => 32 bytes 6083f75df2a08b42583d9b5f332f6cb885a3a2fe64a78b647402d93cd92c7ad7
+digest(sha256, 1000 bytes) => 32 bytes 8fd60b9e324a6a943f87fec7236c57fe0ba091d1a17d6253679a19b7cd151a40
+digest(sha256, a buffer of 1000 bytes) => 32 bytes 8fd60b9e324a6a943f87fec7236c57fe0ba091d1a17d6253679a19b7cd151a40
+digest(sha256, 1.50) => 32 bytes 9f29a130438b81170b92a42650f9a94291ecad60bd47af2a3886e75f7f728725
+sha256 == sha256 => true, false
+sha256 as a time => true
+task.delay(sha256, print) => error: invalid type userdata passed into task.delay
+getmetatable(sha256) => nil
+sha256.name => error: crypto.luau:80: attempt to index userdata with 'name'
+digest(sha512, 0 bytes) => 64 bytes cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+digest(sha512, a buffer of 0 bytes) => 64 bytes cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+digest(sha512, 1 bytes) => 64 bytes f65a6bf8f40b01b87757cde53483d057e1442f3bd67d495d2047b7f7c329e0572e88c18808426706af3b8df2915ca3d527ad49597f211cf89e475a07c901312b
+digest(sha512, a buffer of 1 bytes) => 64 bytes f65a6bf8f40b01b87757cde53483d057e1442f3bd67d495d2047b7f7c329e0572e88c18808426706af3b8df2915ca3d527ad49597f211cf89e475a07c901312b
+digest(sha512, 55 bytes) => 64 bytes 4d5b5e16a697d9694a68d8a8825504c5ee2b3bb8e08062b903f42dfba52ef141f0074ba8cbe45fbffcefcb5fa52a5315f5f96de80a528e70dd1379064e0542ca
+digest(sha512, a buffer of 55 bytes) => 64 bytes 4d5b5e16a697d9694a68d8a8825504c5ee2b3bb8e08062b903f42dfba52ef141f0074ba8cbe45fbffcefcb5fa52a5315f5f96de80a528e70dd1379064e0542ca
+digest(sha512, 56 bytes) => 64 bytes b53f22a6a5dfa93fc42fcd0f134ed8069af5f47e5dadfb885add669e9cfd060be3041d55292c2a6cb98b83b2d8fe6994034d688f73a88a006498d5180daaadb0
+digest(sha512, a buffer of 56 bytes) => 64 bytes b53f22a6a5dfa93fc42fcd0f134ed8069af5f47e5dadfb885add669e9cfd060be3041d55292c2a6cb98b83b2d8fe6994034d688f73a88a006498d5180daaadb0
+digest(sha512, 63 bytes) => 64 bytes 9628145b6cef166f067657b8db46265586fdde9b1d3d556c14642b2b7b31cfcfed713f3512ceb3f2188153f832e40fd89fc621f8e36a3730afcd6f4ba5a42ef1
+digest(sha512, a buffer of 63 bytes) => 64 bytes 9628145b6cef166f067657b8db46265586fdde9b1d3d556c14642b2b7b31cfcfed713f3512ceb3f2188153f832e40fd89fc621f8e36a3730afcd6f4ba5a42ef1
+digest(sha512, 64 bytes) => 64 bytes a9bfd781dacc362453a406278e57b53a55c3b4ac7f02c143a2431189047248340174fee1c7563a0a8ca4c2ddcd20f4f6fa71d9f72c77dd7013928766fc7f69cb
+digest(sha512, a buffer of 64 bytes) => 64 bytes a9bfd781dacc362453a406278e57b53a55c3b4ac7f02c143a2431189047248340174fee1c7563a0a8ca4c2ddcd20f4f6fa71d9f72c77dd7013928766fc7f69cb
+digest(sha512, 65 bytes) => 64 bytes ec46add34091a82ecc220da17766182391727a76ff3c0d61d99cd6af76f3235bfb9fe0f46801715e6afb12cef14a3d9aedddec15cc0c30998b1a847e2c166861
+digest(sha512, a buffer of 65 bytes) => 64 bytes ec46add34091a82ecc220da17766182391727a76ff3c0d61d99cd6af76f3235bfb9fe0f46801715e6afb12cef14a3d9aedddec15cc0c30998b1a847e2c166861
+digest(sha512, 111 bytes) => 64 bytes 829bc400bb270c78ec61463d1c544f09a4ca841f74e82063d64cf87cb212803b10e2a5b75cf7b7dd3ca8acdb905fcab2a281037aa7003d06768e3ccc28921f5e
+digest(sha512, a buffer of 111 bytes) => 64 bytes 829bc400bb270c78ec61463d1c544f09a4ca841f74e82063d64cf87cb212803b10e2a5b75cf7b7dd3ca8acdb905fcab2a281037aa7003d06768e3ccc28921f5e
+digest(sha512, 112 bytes) => 64 bytes ed4c26d79c763bc5326a37a7ea2de1813664fac0ee3e160c14131ef6e3f8790d7275642ce9bb8758262d185552d99193f9fceae3682a43d3439185526b603049
+digest(sha512, a buffer of 112 bytes) => 64 bytes ed4c26d79c763bc5326a37a7ea2de1813664fac0ee3e160c14131ef6e3f8790d7275642ce9bb8758262d185552d99193f9fceae3682a43d3439185526b603049
+digest(sha512, 127 bytes) => 64 bytes 65a4935cedf35446d2a7624775b582021856cbe874b3a9074a841dde227cdfd2f2527da851c85b500ce5d3041beb8fdf52b87d5957870baca0d03703b3d5d236
+digest(sha512, a buffer of 127 bytes) => 64 bytes 65a4935cedf35446d2a7624775b582021856cbe874b3a9074a841dde227cdfd2f2527da851c85b500ce5d3041beb8fdf52b87d5957870baca0d03703b3d5d236
+digest(sha512, 128 bytes) => 64 bytes 58b80ac615f3741966757efa67fcdab98bbd079057aeacdb77c411ef7a834d85400a4c50c9ebeccf53103f8f8a1f152f362219e79c1dda0f596b656dc5882e7a
+digest(sha512, a buffer of 128 bytes) => 64 bytes 58b80ac615f3741966757efa67fcdab98bbd079057aeacdb77c411ef7a834d85400a4c50c9ebeccf53103f8f8a1f152f362219e79c1dda0f596b656dc5882e7a
+digest(sha512, 129 bytes) => 64 bytes faa5ee42a571c2b2a50b81cc531b98e065d1a1f16bfb95bbfd19564e54ab4c22c4dff0ee0187ae2d4756ee4fb4e9e47f46b11a6f148e64819e2437d69217feab
+digest(sha512, a buffer of 129 bytes) => 64 bytes faa5ee42a571c2b2a50b81cc531b98e065d1a1f16bfb95bbfd19564e54ab4c22c4dff0ee0187ae2d4756ee4fb4e9e47f46b11a6f148e64819e2437d69217feab
+digest(sha512, 1000 bytes) => 64 bytes ea5a59a78ff8b782357185ec1f54f6d1ee971dbc073c0bf44d960535a441119de4b8938b244bc2b907e9971631fc5bd2b264c0fdd5e664b6ff008681a305ee23
+digest(sha512, a buffer of 1000 bytes) => 64 bytes ea5a59a78ff8b782357185ec1f54f6d1ee971dbc073c0bf44d960535a441119de4b8938b244bc2b907e9971631fc5bd2b264c0fdd5e664b6ff008681a305ee23
+digest(sha512, 1.50) => 64 bytes 9d5d16f32580ff873b8a85cd56ef2902f67d09c20e0f168b8f30c280eb07ab562661a5d1a2032c61ec064e3deb05ae1bfb3b2dc2248bfde2cd53494f2604129e
+sha512 == sha512 => true, false
+sha512 as a time => true
+task.delay(sha512, print) => error: invalid type userdata passed into task.delay
+getmetatable(sha512) => nil
+sha512.name => error: crypto.luau:80: attempt to index userdata with 'name'
+digest(blake2b256, 0 bytes) => 32 bytes 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8
+digest(blake2b256, a buffer of 0 bytes) => 32 bytes 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8
+digest(blake2b256, 1 bytes) => 32 bytes fadd2180bd6b1cfa73a67e7892d878521ef69918995040fb8661647d321e0c55
+digest(blake2b256, a buffer of 1 bytes) => 32 bytes fadd2180bd6b1cfa73a67e7892d878521ef69918995040fb8661647d321e0c55
+digest(blake2b256, 55 bytes) => 32 bytes c00d97320224ab21c50bbbeddd923d3b87e598ab76563ac7d8cad12e34b7f2e8
+digest(blake2b256, a buffer of 55 bytes) => 32 bytes c00d97320224ab21c50bbbeddd923d3b87e598ab76563ac7d8cad12e34b7f2e8
+digest(blake2b256, 56 bytes) => 32 bytes 49122f54d0a9aaeb537cc81c318440c3533d2f0b61b0dd2a0458ad0be40ae4ec
+digest(blake2b256, a buffer of 56 bytes) => 32 bytes 49122f54d0a9aaeb537cc81c318440c3533d2f0b61b0dd2a0458ad0be40ae4ec
+digest(blake2b256, 63 bytes) => 32 bytes e97eb3e786395aab46480ee389c9550735e44daeb2288bb9cef3c17c6016165c
+digest(blake2b256, a buffer of 63 bytes) => 32 bytes e97eb3e786395aab46480ee389c9550735e44daeb2288bb9cef3c17c6016165c
+digest(blake2b256, 64 bytes) => 32 bytes 1fb0499dc5f5b14c598b916429fba829a98dbda106a1ffb894dbb8d18a802fc4
+digest(blake2b256, a buffer of 64 bytes) => 32 bytes 1fb0499dc5f5b14c598b916429fba829a98dbda106a1ffb894dbb8d18a802fc4
+digest(blake2b256, 65 bytes) => 32 bytes 7a2570b127d4bb62691dc6b66887d2e3d43206dcbe719bc5df9c15291ca745f1
+digest(blake2b256, a buffer of 65 bytes) => 32 bytes 7a2570b127d4bb62691dc6b66887d2e3d43206dcbe719bc5df9c15291ca745f1
+digest(blake2b256, 111 bytes) => 32 bytes ca88b88a94940c4d586fb1cc0d635c94c1f10e19814fcb3025d3c10d2603b0f2
+digest(blake2b256, a buffer of 111 bytes) => 32 bytes ca88b88a94940c4d586fb1cc0d635c94c1f10e19814fcb3025d3c10d2603b0f2
+digest(blake2b256, 112 bytes) => 32 bytes f342d4abcd1bb85ecd330fce5911bc29608a630ab2e1396cf729fbfdc37f2503
+digest(blake2b256, a buffer of 112 bytes) => 32 bytes f342d4abcd1bb85ecd330fce5911bc29608a630ab2e1396cf729fbfdc37f2503
+digest(blake2b256, 127 bytes) => 32 bytes d13ca9561e90aceef0e534ccd6fb2928dfaf01df89f7d202a313925dc3618691
+digest(blake2b256, a buffer of 127 bytes) => 32 bytes d13ca9561e90aceef0e534ccd6fb2928dfaf01df89f7d202a313925dc3618691
+digest(blake2b256, 128 bytes) => 32 bytes 70df2fe69fe39d2814242ac97086cce870b6cf3b1d4e8b3f2b2d0827c9690e30
+digest(blake2b256, a buffer of 128 bytes) => 32 bytes 70df2fe69fe39d2814242ac97086cce870b6cf3b1d4e8b3f2b2d0827c9690e30
+digest(blake2b256, 129 bytes) => 32 bytes beaa69bee871b188d755f9881d3706d4eca49041757ae143722b71e49c403209
+digest(blake2b256, a buffer of 129 bytes) => 32 bytes beaa69bee871b188d755f9881d3706d4eca49041757ae143722b71e49c403209
+digest(blake2b256, 1000 bytes) => 32 bytes e68d7a477556f089cae7f2c78d7661b66c86facdf3741a88ce65bbdfd09a414a
+digest(blake2b256, a buffer of 1000 bytes) => 32 bytes e68d7a477556f089cae7f2c78d7661b66c86facdf3741a88ce65bbdfd09a414a
+digest(blake2b256, 1.50) => 32 bytes 92a0f8f152d1206df5b494cdbcec4de630269bda0df7f59a9a96a4fc5cc6e955
+blake2b256 == blake2b256 => true, false
+blake2b256 as a time => true
+task.delay(blake2b256, print) => error: invalid type userdata passed into task.delay
+getmetatable(blake2b256) => nil
+blake2b256.name => error: crypto.luau:80: attempt to index userdata with 'name'
+open(16 bytes) => 0 bytes 
+open(16 bytes, byte 0 changed) => error: open: failed to verify the message
+open(16 bytes, byte 8 changed) => error: open: failed to verify the message
+open(16 bytes, byte 15 changed) => error: open: failed to verify the message
+open(17 bytes) => 1 bytes 01
+open(17 bytes, byte 0 changed) => error: open: failed to verify the message
+open(17 bytes, byte 8 changed) => error: open: failed to verify the message
+open(17 bytes, byte 16 changed) => error: open: failed to verify the message
+open(47 bytes) => 31 bytes 1f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1
+open(47 bytes, byte 0 changed) => error: open: failed to verify the message
+open(47 bytes, byte 8 changed) => error: open: failed to verify the message
+open(47 bytes, byte 46 changed) => error: open: failed to verify the message
+open(48 bytes) => 32 bytes 20272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f9
+open(48 bytes, byte 0 changed) => error: open: failed to verify the message
+open(48 bytes, byte 8 changed) => error: open: failed to verify the message
+open(48 bytes, byte 47 changed) => error: open: failed to verify the message
+open(49 bytes) => 33 bytes 21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01
+open(49 bytes, byte 0 changed) => error: open: failed to verify the message
+open(49 bytes, byte 8 changed) => error: open: failed to verify the message
+open(49 bytes, byte 48 changed) => error: open: failed to verify the message
+open(80 bytes) => 64 bytes 40474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f9
+open(80 bytes, byte 0 changed) => error: open: failed to verify the message
+open(80 bytes, byte 8 changed) => error: open: failed to verify the message
+open(80 bytes, byte 79 changed) => error: open: failed to verify the message
+open(116 bytes) => 100 bytes 646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b1219
+open(116 bytes, byte 0 changed) => error: open: failed to verify the message
+open(116 bytes, byte 8 changed) => error: open: failed to verify the message
+open(116 bytes, byte 115 changed) => error: open: failed to verify the message
+open(0 zeros) => error: memory allocation error: block too big
+open(1 zeros) => error: memory allocation error: block too big
+open(2 zeros) => error: memory allocation error: block too big
+open(3 zeros) => error: memory allocation error: block too big
+open(4 zeros) => error: memory allocation error: block too big
+open(5 zeros) => error: memory allocation error: block too big
+open(6 zeros) => error: memory allocation error: block too big
+open(7 zeros) => error: memory allocation error: block too big
+open(8 zeros) => error: memory allocation error: block too big
+open(9 zeros) => error: memory allocation error: block too big
+open(10 zeros) => error: memory allocation error: block too big
+open(11 zeros) => error: memory allocation error: block too big
+open(12 zeros) => error: memory allocation error: block too big
+open(13 zeros) => error: memory allocation error: block too big
+open(14 zeros) => error: memory allocation error: block too big
+open(15 zeros) => error: memory allocation error: block too big
+open(16 zeros) => error: open: failed to verify the message
+open(17 zeros) => error: open: failed to verify the message
+keygen() => buffer, 32, false
+seal(a string of 0 bytes) => ciphertext: 16 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 0 bytes) => ciphertext: 16 key: 32 nonce: 24, true, true, true, true, false
+seal(a string of 1 bytes) => ciphertext: 17 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 1 bytes) => ciphertext: 17 key: 32 nonce: 24, true, true, true, true, false
+seal(a string of 31 bytes) => ciphertext: 47 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 31 bytes) => ciphertext: 47 key: 32 nonce: 24, true, true, true, true, false
+seal(a string of 32 bytes) => ciphertext: 48 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 32 bytes) => ciphertext: 48 key: 32 nonce: 24, true, true, true, true, false
+seal(a string of 33 bytes) => ciphertext: 49 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 33 bytes) => ciphertext: 49 key: 32 nonce: 24, true, true, true, true, false
+seal(a string of 1000 bytes) => ciphertext: 1016 key: 32 nonce: 24, true, true, true, true, false
+seal(a buffer of 1000 bytes) => ciphertext: 1016 key: 32 nonce: 24, true, true, true, true, false
+digest(nil, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got nil)
+digest(nil, nil) => error: invalid argument #1 to 'digest' (hash function expected, got nil)
+digest(md5, nil) => error: invalid argument #2 to 'digest' (string or buffer expected, got nil)
+seal(nil, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got nil)
+seal(nil, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got nil)
+seal('text', nil) => error: invalid argument #2 to 'seal' (buffer expected, got nil)
+open(nil) => error: attempt to index nil with 'ciphertext'
+open with ciphertext = nil => error: invalid argument #2 to 'open' (buffer expected, got nil)
+open with nonce = nil => error: invalid argument #3 to 'open' (buffer expected, got nil)
+open with key = nil => error: invalid argument #4 to 'open' (buffer expected, got nil)
+open with only ciphertext = nil => error: invalid argument #2 to 'open' (buffer expected, got nil)
+verify(nil, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got nil)
+verify(nil, nil) => error: invalid argument #1 to 'verify' (buffer expected, got nil)
+verify(128 zeros, nil) => error: invalid argument #2 to 'verify' (string expected, got nil)
+password.hash(nil) => error: invalid argument #1 to 'hash' (string expected, got nil)
+digest(true, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got boolean)
+digest(true, nil) => error: invalid argument #1 to 'digest' (hash function expected, got boolean)
+digest(md5, true) => error: invalid argument #2 to 'digest' (string or buffer expected, got boolean)
+seal(true, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got boolean)
+seal(true, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got boolean)
+seal('text', true) => error: invalid argument #2 to 'seal' (buffer expected, got boolean)
+open(true) => error: attempt to index boolean with 'ciphertext'
+open with ciphertext = true => error: invalid argument #2 to 'open' (buffer expected, got boolean)
+open with nonce = true => error: invalid argument #3 to 'open' (buffer expected, got boolean)
+open with key = true => error: invalid argument #4 to 'open' (buffer expected, got boolean)
+open with only ciphertext = true => error: invalid argument #2 to 'open' (buffer expected, got boolean)
+verify(true, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got boolean)
+verify(true, nil) => error: invalid argument #1 to 'verify' (buffer expected, got boolean)
+verify(128 zeros, true) => error: invalid argument #2 to 'verify' (string expected, got boolean)
+password.hash(true) => error: invalid argument #1 to 'hash' (string expected, got boolean)
+digest(2, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got number)
+digest(2, nil) => error: invalid argument #1 to 'digest' (hash function expected, got number)
+digest(md5, 2) => 16 bytes c81e728d9d4c2f636f067f89cc14862c
+seal(2, nil) => error: invalid argument #2 to 'seal' (buffer expected, got nil)
+seal(2, a short key) => error: open: key buffer should be 32 bytes
+seal('text', 2) => error: invalid argument #2 to 'seal' (buffer expected, got number)
+open(2) => error: attempt to index number with 'ciphertext'
+open with ciphertext = 2 => error: invalid argument #2 to 'open' (buffer expected, got number)
+open with nonce = 2 => error: invalid argument #3 to 'open' (buffer expected, got number)
+open with key = 2 => error: invalid argument #4 to 'open' (buffer expected, got number)
+open with only ciphertext = 2 => error: invalid argument #2 to 'open' (buffer expected, got number)
+verify(2, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got number)
+verify(2, nil) => error: invalid argument #1 to 'verify' (buffer expected, got number)
+verify(128 zeros, 2) => false
+digest('text', 'text') => error: invalid argument #1 to 'digest' (hash function expected, got string)
+digest('text', nil) => error: invalid argument #1 to 'digest' (hash function expected, got string)
+digest(md5, 'text') => 16 bytes 1cb251ec0d568de6a929b520c4aed8d1
+seal('text', nil) => error: invalid argument #2 to 'seal' (buffer expected, got nil)
+seal('text', a short key) => error: open: key buffer should be 32 bytes
+seal('text', 'text') => error: invalid argument #2 to 'seal' (buffer expected, got string)
+open('text') => error: crypto.luau:157: invalid argument #2 to 'open' (buffer expected, got nil)
+open with ciphertext = 'text' => error: invalid argument #2 to 'open' (buffer expected, got string)
+open with nonce = 'text' => error: invalid argument #3 to 'open' (buffer expected, got string)
+open with key = 'text' => error: invalid argument #4 to 'open' (buffer expected, got string)
+open with only ciphertext = 'text' => error: invalid argument #2 to 'open' (buffer expected, got string)
+verify('text', 'text') => error: invalid argument #1 to 'verify' (buffer expected, got string)
+verify('text', nil) => error: invalid argument #1 to 'verify' (buffer expected, got string)
+verify(128 zeros, 'text') => false
+digest({}, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got table)
+digest({}, nil) => error: invalid argument #1 to 'digest' (hash function expected, got table)
+digest(md5, {}) => error: invalid argument #2 to 'digest' (string or buffer expected, got table)
+seal({}, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got table)
+seal({}, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got table)
+seal('text', {}) => error: invalid argument #2 to 'seal' (buffer expected, got table)
+open({}) => error: crypto.luau:157: invalid argument #2 to 'open' (buffer expected, got nil)
+open with ciphertext = {} => error: invalid argument #2 to 'open' (buffer expected, got table)
+open with nonce = {} => error: invalid argument #3 to 'open' (buffer expected, got table)
+open with key = {} => error: invalid argument #4 to 'open' (buffer expected, got table)
+open with only ciphertext = {} => error: invalid argument #2 to 'open' (buffer expected, got table)
+verify({}, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got table)
+verify({}, nil) => error: invalid argument #1 to 'verify' (buffer expected, got table)
+verify(128 zeros, {}) => error: invalid argument #2 to 'verify' (string expected, got table)
+password.hash({}) => error: invalid argument #1 to 'hash' (string expected, got table)
+digest(print, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got function)
+digest(print, nil) => error: invalid argument #1 to 'digest' (hash function expected, got function)
+digest(md5, print) => error: invalid argument #2 to 'digest' (string or buffer expected, got function)
+seal(print, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got function)
+seal(print, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got function)
+seal('text', print) => error: invalid argument #2 to 'seal' (buffer expected, got function)
+open(print) => error: attempt to index function with 'ciphertext'
+open with ciphertext = print => error: invalid argument #2 to 'open' (buffer expected, got function)
+open with nonce = print => error: invalid argument #3 to 'open' (buffer expected, got function)
+open with key = print => error: invalid argument #4 to 'open' (buffer expected, got function)
+open with only ciphertext = print => error: invalid argument #2 to 'open' (buffer expected, got function)
+verify(print, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got function)
+verify(print, nil) => error: invalid argument #1 to 'verify' (buffer expected, got function)
+verify(128 zeros, print) => error: invalid argument #2 to 'verify' (string expected, got function)
+password.hash(print) => error: invalid argument #1 to 'hash' (string expected, got function)
+digest(an empty buffer, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got buffer)
+digest(an empty buffer, nil) => error: invalid argument #1 to 'digest' (hash function expected, got buffer)
+digest(md5, an empty buffer) => 16 bytes d41d8cd98f00b204e9800998ecf8427e
+seal(an empty buffer, nil) => error: invalid argument #2 to 'seal' (buffer expected, got nil)
+seal(an empty buffer, a short key) => error: open: key buffer should be 32 bytes
+seal('text', an empty buffer) => error: open: key buffer should be 32 bytes
+open(an empty buffer) => error: attempt to index buffer with 'ciphertext'
+open with ciphertext = an empty buffer => error: memory allocation error: block too big
+open with nonce = an empty buffer => error: open: nonce buffer should be 24 bytes
+open with key = an empty buffer => error: open: key buffer should be 32 bytes
+open with only ciphertext = an empty buffer => error: invalid argument #3 to 'open' (buffer expected, got nil)
+verify(an empty buffer, 'text') => false
+verify(an empty buffer, nil) => error: invalid argument #2 to 'verify' (string expected, got nil)
+verify(128 zeros, an empty buffer) => error: invalid argument #2 to 'verify' (string expected, got buffer)
+password.hash(an empty buffer) => error: invalid argument #1 to 'hash' (string expected, got buffer)
+digest(newproxy(true), 'text') => error: invalid argument #1 to 'digest' (hash function expected, got userdata)
+digest(newproxy(true), nil) => error: invalid argument #1 to 'digest' (hash function expected, got userdata)
+digest(md5, newproxy(true)) => error: invalid argument #2 to 'digest' (string or buffer expected, got userdata)
+seal(newproxy(true), nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got userdata)
+seal(newproxy(true), a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got userdata)
+seal('text', newproxy(true)) => error: invalid argument #2 to 'seal' (buffer expected, got userdata)
+open(newproxy(true)) => error: attempt to index userdata with 'ciphertext'
+open with ciphertext = newproxy(true) => error: invalid argument #2 to 'open' (buffer expected, got userdata)
+open with nonce = newproxy(true) => error: invalid argument #3 to 'open' (buffer expected, got userdata)
+open with key = newproxy(true) => error: invalid argument #4 to 'open' (buffer expected, got userdata)
+open with only ciphertext = newproxy(true) => error: invalid argument #2 to 'open' (buffer expected, got userdata)
+verify(newproxy(true), 'text') => error: invalid argument #1 to 'verify' (buffer expected, got userdata)
+verify(newproxy(true), nil) => error: invalid argument #1 to 'verify' (buffer expected, got userdata)
+verify(128 zeros, newproxy(true)) => error: invalid argument #2 to 'verify' (string expected, got userdata)
+password.hash(newproxy(true)) => error: invalid argument #1 to 'hash' (string expected, got userdata)
+digest(a duration, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got duration)
+digest(a duration, nil) => error: invalid argument #1 to 'digest' (hash function expected, got duration)
+digest(md5, a duration) => error: invalid argument #2 to 'digest' (string or buffer expected, got duration)
+seal(a duration, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got duration)
+seal(a duration, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got duration)
+seal('text', a duration) => error: invalid argument #2 to 'seal' (buffer expected, got duration)
+open(a duration) => error: crypto.luau:157: invalid argument #2 to 'open' (buffer expected, got nil)
+open with ciphertext = a duration => error: invalid argument #2 to 'open' (buffer expected, got duration)
+open with nonce = a duration => error: invalid argument #3 to 'open' (buffer expected, got duration)
+open with key = a duration => error: invalid argument #4 to 'open' (buffer expected, got duration)
+open with only ciphertext = a duration => error: invalid argument #2 to 'open' (buffer expected, got duration)
+verify(a duration, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got duration)
+verify(a duration, nil) => error: invalid argument #1 to 'verify' (buffer expected, got duration)
+verify(128 zeros, a duration) => error: invalid argument #2 to 'verify' (string expected, got duration)
+password.hash(a duration) => error: invalid argument #1 to 'hash' (string expected, got duration)
+digest(an instant, 'text') => error: invalid argument #1 to 'digest' (hash function expected, got instant)
+digest(an instant, nil) => error: invalid argument #1 to 'digest' (hash function expected, got instant)
+digest(md5, an instant) => error: invalid argument #2 to 'digest' (string or buffer expected, got instant)
+seal(an instant, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got instant)
+seal(an instant, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got instant)
+seal('text', an instant) => error: invalid argument #2 to 'seal' (buffer expected, got instant)
+open(an instant) => error: crypto.luau:157: invalid argument #2 to 'open' (buffer expected, got nil)
+open with ciphertext = an instant => error: invalid argument #2 to 'open' (buffer expected, got instant)
+open with nonce = an instant => error: invalid argument #3 to 'open' (buffer expected, got instant)
+open with key = an instant => error: invalid argument #4 to 'open' (buffer expected, got instant)
+open with only ciphertext = an instant => error: invalid argument #2 to 'open' (buffer expected, got instant)
+verify(an instant, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got instant)
+verify(an instant, nil) => error: invalid argument #1 to 'verify' (buffer expected, got instant)
+verify(128 zeros, an instant) => error: invalid argument #2 to 'verify' (string expected, got instant)
+password.hash(an instant) => error: invalid argument #1 to 'hash' (string expected, got instant)
+digest(md5, 'text') => 16 bytes 1cb251ec0d568de6a929b520c4aed8d1
+digest(md5, nil) => error: invalid argument #2 to 'digest' (string or buffer expected, got nil)
+digest(md5, md5) => error: invalid argument #2 to 'digest' (string or buffer expected, got userdata)
+seal(md5, nil) => error: invalid argument #1 to 'seal' (string or buffer expected, got userdata)
+seal(md5, a short key) => error: invalid argument #1 to 'seal' (string or buffer expected, got userdata)
+seal('text', md5) => error: invalid argument #2 to 'seal' (buffer expected, got userdata)
+open(md5) => error: attempt to index userdata with 'ciphertext'
+open with ciphertext = md5 => error: invalid argument #2 to 'open' (buffer expected, got userdata)
+open with nonce = md5 => error: invalid argument #3 to 'open' (buffer expected, got userdata)
+open with key = md5 => error: invalid argument #4 to 'open' (buffer expected, got userdata)
+open with only ciphertext = md5 => error: invalid argument #2 to 'open' (buffer expected, got userdata)
+verify(md5, 'text') => error: invalid argument #1 to 'verify' (buffer expected, got userdata)
+verify(md5, nil) => error: invalid argument #1 to 'verify' (buffer expected, got userdata)
+verify(128 zeros, md5) => error: invalid argument #2 to 'verify' (string expected, got userdata)
+password.hash(md5) => error: invalid argument #1 to 'hash' (string expected, got userdata)
+3 s + md5 => error: crypto.luau:173: invalid argument #2 to 'Duration__add' (duration expected, got userdata)
+md5 + 3 s => error: crypto.luau:174: invalid argument #1 to 'Duration__add' (duration expected, got userdata)
+3 s - md5 => error: crypto.luau:175: invalid argument #2 to 'Duration__sub' (duration expected, got userdata)
+md5 - 3 s => error: crypto.luau:176: invalid argument #1 to 'Duration__sub' (duration expected, got userdata)
+3 s * md5 => error: crypto.luau:177: invalid argument #2 to 'Duration__mul' (number expected, got userdata)
+md5 / 3 s => error: crypto.luau:178: invalid argument #1 to 'Duration__div' (duration expected, got userdata)
+3 s == md5 => false
+3 s < md5 => error: crypto.luau:180: attempt to compare duration < userdata
+md5 <= 3 s => error: crypto.luau:181: attempt to compare userdata <= duration
+now + md5 => error: crypto.luau:173: attempt to perform arithmetic (add) on instant and userdata
+md5 + now => error: crypto.luau:174: attempt to perform arithmetic (add) on userdata and instant
+now - md5 => error: crypto.luau:175: invalid argument #2 to 'Instant__sub' (instant expected, got userdata)
+md5 - now => error: crypto.luau:176: invalid argument #1 to 'Instant__sub' (instant expected, got userdata)
+now * md5 => error: crypto.luau:177: attempt to perform arithmetic (mul) on instant and userdata
+md5 / now => error: crypto.luau:178: attempt to perform arithmetic (div) on userdata and instant
+now == md5 => false
+now < md5 => error: crypto.luau:180: attempt to compare instant < userdata
+md5 <= now => error: crypto.luau:181: attempt to compare userdata <= instant
+md5 + md5 => error: crypto.luau:173: attempt to perform arithmetic (add) on userdata
+md5 + md5 => error: crypto.luau:174: attempt to perform arithmetic (add) on userdata
+md5 - md5 => error: crypto.luau:175: attempt to perform arithmetic (sub) on userdata
+md5 - md5 => error: crypto.luau:176: attempt to perform arithmetic (sub) on userdata
+md5 * md5 => error: crypto.luau:177: attempt to perform arithmetic (mul) on userdata
+md5 / md5 => error: crypto.luau:178: attempt to perform arithmetic (div) on userdata
+md5 == md5 => true
+md5 < md5 => error: crypto.luau:180: attempt to compare userdata < userdata
+md5 <= md5 => error: crypto.luau:181: attempt to compare userdata <= userdata
+seconds(md5) => error: invalid argument #1 to 'seconds' (number expected, got userdata)
+since(md5) => error: invalid argument #1 to 'since' (instant expected, got userdata)
+seal with 0 arguments => error: seal: expected 1 or 2 arguments, but got 0
+open with 0 arguments => error: open: expected 1 argument, but got 0
+digest with 0 arguments => error: digest: expected 2 arguments, but got 0
+verify with 0 arguments => error: hash: expected 2 arguments, but got 0
+password.hash with 0 arguments => error: hash: expected 1 arguments, but got 0
+open with 1 arguments => error: invalid argument #2 to 'open' (buffer expected, got nil)
+keygen with 1 arguments => error: keygen: expected no arguments, but got 1
+digest with 1 arguments => error: digest: expected 2 arguments, but got 1
+verify with 1 arguments => error: hash: expected 2 arguments, but got 1
+seal with 2 arguments => error: invalid argument #2 to 'seal' (buffer expected, got string)
+open with 2 arguments => error: open: expected 1 argument, but got 2
+keygen with 2 arguments => error: keygen: expected no arguments, but got 2
+digest with 2 arguments => error: invalid argument #1 to 'digest' (hash function expected, got string)
+verify with 2 arguments => error: invalid argument #1 to 'verify' (buffer expected, got string)
+password.hash with 2 arguments => error: hash: expected 1 arguments, but got 2
+seal with 3 arguments => error: seal: expected 1 or 2 arguments, but got 3
+open with 3 arguments => error: open: expected 1 argument, but got 3
+keygen with 3 arguments => error: keygen: expected no arguments, but got 3
+digest with 3 arguments => error: digest: expected 2 arguments, but got 3
+verify with 3 arguments => error: hash: expected 2 arguments, but got 3
+password.hash with 3 arguments => error: hash: expected 1 arguments, but got 3
+seal('text', nil, nil) => error: seal: expected 1 or 2 arguments, but got 3
+keygen(nil) => error: keygen: expected no arguments, but got 1
+open with a key of 31, a nonce of 24 and 21 bytes => error: open: key buffer should be 32 bytes
+open with a key of 33, a nonce of 24 and 21 bytes => error: open: key buffer should be 32 bytes
+open with a key of 0, a nonce of 24 and 21 bytes => error: open: key buffer should be 32 bytes
+open with a key of 32, a nonce of 23 and 21 bytes => error: open: nonce buffer should be 24 bytes
+open with a key of 32, a nonce of 25 and 21 bytes => error: open: nonce buffer should be 24 bytes
+open with a key of 32, a nonce of 0 and 21 bytes => error: open: nonce buffer should be 24 bytes
+open with a key of 31, a nonce of 23 and 21 bytes => error: open: nonce buffer should be 24 bytes
+open with a key of 31, a nonce of 24 and 1 bytes => error: open: key buffer should be 32 bytes
+open with a key of 32, a nonce of 23 and 1 bytes => error: open: nonce buffer should be 24 bytes
+seal('text', a key of 0) => error: open: key buffer should be 32 bytes
+seal('text', a key of 31) => error: open: key buffer should be 32 bytes
+seal('text', a key of 33) => error: open: key buffer should be 32 bytes
+line of a wrong key => error: crypto.luau:207: open: key buffer should be 32 bytes
+line of a missing key => error: crypto.luau:208: invalid argument #2 to 'seal' (buffer expected, got nil)
+line of too many arguments => error: crypto.luau:209: digest: expected 2 arguments, but got 3
+line of a wrong hash function => error: crypto.luau:210: invalid argument #1 to 'digest' (hash function expected, got string)
+line of a short ciphertext => error: memory allocation error: block too big
+open with __index => 1 bytes 01
+open with __index and no key => error: no key
+open with __index and no nonce => error: no nonce
+open with __index and nothing => error: no ciphertext
+seal(2^30 - 15 bytes) => error: memory allocation error: block too big
+seal(2^30 - 15 bytes, a short key) => error: memory allocation error: block too big
+line of too many bytes => error: memory allocation error: block too big
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2i$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$nnRG81hinQ18B+ugxY2tMNYrcAh/5QOtTur0Jb/MGmE) => true
+verify($argon2i$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$nnRG81hinQ18B+ugxY2tMNYrcAh/5QOtTur0Jb/MGmE, another) => false
+verify($argon2i$v=19$m=64,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Tcz7dGsS2NQoapzn2FBnUp+xsaiTkjYo2dCuwiO3s0I) => true
+verify($argon2i$v=19$m=64,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Tcz7dGsS2NQoapzn2FBnUp+xsaiTkjYo2dCuwiO3s0I, another) => false
+verify($argon2d$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$ioPWQRCQB+pTeK0lUSNsfX2p7GftvVeX2GoXjKGDV0w) => false
+verify($argon2d$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$ioPWQRCQB+pTeK0lUSNsfX2p7GftvVeX2GoXjKGDV0w, another) => false
+verify($argon2id$v=16$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$eqPtNJ2/5poUTeIZSYayiNhImht1UxAJSdhjx/KCiAE) => false
+verify($argon2id$v=16$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$eqPtNJ2/5poUTeIZSYayiNhImht1UxAJSdhjx/KCiAE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$SNGrMA) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$SNGrMA, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$N/zP8Fx24F4) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$N/zP8Fx24F4, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$L/V/5LthY5SF5w) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$L/V/5LthY5SF5w, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$/clQnCJsqIShLcKw) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$/clQnCJsqIShLcKw, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$3Lfupu33liD+oyxiyMH6) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$3Lfupu33liD+oyxiyMH6, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$x54WqqCccMpx0FPNMHXAIA) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$x54WqqCccMpx0FPNMHXAIA, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$W8N9odIe5VYOPSn5q8gZnKI) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$W8N9odIe5VYOPSn5q8gZnKI, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$nMBQWTtpCVbDHfqSb2oh32ZRWigQPsxL) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$nMBQWTtpCVbDHfqSb2oh32ZRWigQPsxL, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$oICf06xyV2EdWfo+BBFCFth5AXrfdKbuW4CYKtFqTg) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$oICf06xyV2EdWfo+BBFCFth5AXrfdKbuW4CYKtFqTg, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$JY5sS5yDu3wAlGKwx5mmZaqwWI8c+mievBIjAb/YFqwS) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$JY5sS5yDu3wAlGKwx5mmZaqwWI8c+mievBIjAb/YFqwS, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$zhWT6W4eq63G9JVaQiGextN1WTtt2sarjncfAAQPGAxTGH/+9ZT46tDNflk/TVw0) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$zhWT6W4eq63G9JVaQiGextN1WTtt2sarjncfAAQPGAxTGH/+9ZT46tDNflk/TVw0, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$tG3rFbEUFqVZ8w1M7N5b7elCLJ4XWjhoNvSU+5+ivSCSZGDXULn2erItcCiGQktFV7/Dbltrb+Rm+iNlqrkL) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$tG3rFbEUFqVZ8w1M7N5b7elCLJ4XWjhoNvSU+5+ivSCSZGDXULn2erItcCiGQktFV7/Dbltrb+Rm+iNlqrkL, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Sm6y+ka0JAj38fIecxq0NRkvKwTk/c1zTueATjWYE2ZaGN/BZKAhEMcX8YMszmJsbAlLfkqmpyhK4Dr82K7zVA) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Sm6y+ka0JAj38fIecxq0NRkvKwTk/c1zTueATjWYE2ZaGN/BZKAhEMcX8YMszmJsbAlLfkqmpyhK4Dr82K7zVA, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$TbPkSObGsvf+y+1VFmp+sv6bSjzijoXvpe8r8d+lqNZEeYZx8ch5d0oMmB5ikSoeFzK+ZqIcqygEI5MCGI4pR+c) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$TbPkSObGsvf+y+1VFmp+sv6bSjzijoXvpe8r8d+lqNZEeYZx8ch5d0oMmB5ikSoeFzK+ZqIcqygEI5MCGI4pR+c, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$vgGWgGDk9rlrvq5soAr1irE0jEI4BWLmdJyfVFAMEEJszhveXEkMB9+dYMq0IOSg7dC6CgfylLID1YJgxw8dCmLRn5gwiESf) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$vgGWgGDk9rlrvq5soAr1irE0jEI4BWLmdJyfVFAMEEJszhveXEkMB9+dYMq0IOSg7dC6CgfylLID1YJgxw8dCmLRn5gwiESf, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$wuQxLXPB2Euwz2dyckQgRqKN+FQiaB8esLYSqGpPIQ9WY7VBcKFeogvauakRim0x3hXowYj0NOq9LyoW0XDG1yzqoNl9E2XT//bwv+yDrC6V2vFGJu5BSHhkWS+2MYCdV0e83A) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$wuQxLXPB2Euwz2dyckQgRqKN+FQiaB8esLYSqGpPIQ9WY7VBcKFeogvauakRim0x3hXowYj0NOq9LyoW0XDG1yzqoNl9E2XT//bwv+yDrC6V2vFGJu5BSHhkWS+2MYCdV0e83A, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$L34KguaA+2obIXmkFccj6WEZHaEMxaROG7xUL/N8YQcOZo9IrFANUFu/dFGA9LmTPHW9bN+mMmUdXkOcwY1+sZ8ke7NWP/Zzez4ijSKA8XvVSaessh70Ob4a6R3601KP2fD+AnSyb/x1TfbGhy8WhEDX+ZzvUZ5XzXn1iLN0oS8) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$L34KguaA+2obIXmkFccj6WEZHaEMxaROG7xUL/N8YQcOZo9IrFANUFu/dFGA9LmTPHW9bN+mMmUdXkOcwY1+sZ8ke7NWP/Zzez4ijSKA8XvVSaessh70Ob4a6R3601KP2fD+AnSyb/x1TfbGhy8WhEDX+ZzvUZ5XzXn1iLN0oS8, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc$xXnoHE+QkXyhRHH5uiYYqRycMseKWFxG6oFIbwC6Fmo) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc$xXnoHE+QkXyhRHH5uiYYqRycMseKWFxG6oFIbwC6Fmo, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4$Frw1SpJvJxHqh1ZjOiPqiXBovlS0JJWXd5XS+D6Ab0w) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4$Frw1SpJvJxHqh1ZjOiPqiXBovlS0JJWXd5XS+D6Ab0w, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWE$qOpne2HoJTgUja3xfC4XjzU1INZgLSP9rUbsm+4mSl8) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWE$qOpne2HoJTgUja3xfC4XjzU1INZgLSP9rUbsm+4mSl8, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFi$9cRvm4kPZh4CszE5yFXQ2OYHEK/YxRFCFk6RuRNf8Uc) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFi$9cRvm4kPZh4CszE5yFXQ2OYHEK/YxRFCFk6RuRNf8Uc, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2Rl$BI+adlMygCIIx7ejo1lht1s+62gJbnwXlahxcgEBJzs) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2Rl$BI+adlMygCIIx7ejo1lht1s+62gJbnwXlahxcgEBJzs, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjA$mTiA3+aQhOmrUsZIpZBLyVf+f98aeCXVPFKNx07FkjA) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjA$mTiA3+aQhOmrUsZIpZBLyVf+f98aeCXVPFKNx07FkjA, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3$DCX6fUc3C4tk0g+mwUJOOKb0vR7rh8lYlClbFwoYEfk) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3$DCX6fUc3C4tk0g+mwUJOOKb0vR7rh8lYlClbFwoYEfk, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY$DBvUgXnNCrbTbSQ6UFxH85pBsgUdoE6t5Hn6MqXDQbk) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY$DBvUgXnNCrbTbSQ6UFxH85pBsgUdoE6t5Hn6MqXDQbk, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYw$fiTeU5l+LgnSHMaby1RwIRp+N4NbPO9krzQcBMaj/HY) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYw$fiTeU5l+LgnSHMaby1RwIRp+N4NbPO9krzQcBMaj/HY, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIz$yU5ZB2pglk/jXScC2Tz2ShLTuOixOT/0sNB8tXJ52is) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIz$yU5ZB2pglk/jXScC2Tz2ShLTuOixOT/0sNB8tXJ52is, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVm$knmmCxEyQdB8V7P60vHnho3KEOXjqbzsdl5w0dV1r7s) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVm$knmmCxEyQdB8V7P60vHnho3KEOXjqbzsdl5w0dV1r7s, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMA$s4xvTKm/UNCf2/mqr4JF/zpfYJaSxLHPEV/DRr3SbYM) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMA$s4xvTKm/UNCf2/mqr4JF/zpfYJaSxLHPEV/DRr3SbYM, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg$Q5z3275a26tVa9dWhSuwoRXG49gCNnZVP2ZY0mKb+Mw) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg$Q5z3275a26tVa9dWhSuwoRXG49gCNnZVP2ZY0mKb+Mw, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjA$EGplwaNIwnvAw9FDNOnjpGk9+1iInRy5auP2x+VEY4c) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjA$EGplwaNIwnvAw9FDNOnjpGk9+1iInRy5auP2x+VEY4c, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY$OFiKJNuaJ7KDODMXaRkeyuzyLZajG2v95nKmRV82FjI) => true
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY$OFiKJNuaJ7KDODMXaRkeyuzyLZajG2v95nKmRV82FjI, another) => false
+verify($argon2id$v=19$m=64,t=1,p=2$MDEyMzQ1Njc4OWFiY2RlZg$UnWpp7uYBPgMhi3boUb1dyJWhLCR3BnzWXq/MCj1scQ) => true
+verify($argon2id$v=19$m=64,t=1,p=2$MDEyMzQ1Njc4OWFiY2RlZg$UnWpp7uYBPgMhi3boUb1dyJWhLCR3BnzWXq/MCj1scQ, another) => false
+verify($argon2id$v=19$m=64,t=1,p=3$MDEyMzQ1Njc4OWFiY2RlZg$SbPb69DIiGkU2fPSMvT7tHBy49Q4fabS6fhTKW6pbZg) => true
+verify($argon2id$v=19$m=64,t=1,p=3$MDEyMzQ1Njc4OWFiY2RlZg$SbPb69DIiGkU2fPSMvT7tHBy49Q4fabS6fhTKW6pbZg, another) => false
+verify($argon2id$v=19$m=64,t=1,p=4$MDEyMzQ1Njc4OWFiY2RlZg$Crag96GNExPIDmp7I56GPX7nlxW8cjjiy0nxvMZIVM0) => true
+verify($argon2id$v=19$m=64,t=1,p=4$MDEyMzQ1Njc4OWFiY2RlZg$Crag96GNExPIDmp7I56GPX7nlxW8cjjiy0nxvMZIVM0, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$stCMTcDpLp9uLY2jzeQbYizrcNqnz94nK9XQNziR9p4) => true
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$stCMTcDpLp9uLY2jzeQbYizrcNqnz94nK9XQNziR9p4, another) => false
+verify($argon2id$v=19$m=9,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$+P4dlfSnPRLQxDEraoEkmME1eGeA5XBhtIqkMWcdhnQ) => true
+verify($argon2id$v=19$m=9,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$+P4dlfSnPRLQxDEraoEkmME1eGeA5XBhtIqkMWcdhnQ, another) => false
+verify($argon2id$v=19$m=15,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$PSc2KaSgCDPWKVXb7Pn8gPFECd69pP4codRljkdAue4) => true
+verify($argon2id$v=19$m=15,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$PSc2KaSgCDPWKVXb7Pn8gPFECd69pP4codRljkdAue4, another) => false
+verify($argon2id$v=19$m=63,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$en25lMxXwPjcN2OROWwnpk9zNblVaVxIBoIqDLaiGiM) => true
+verify($argon2id$v=19$m=63,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$en25lMxXwPjcN2OROWwnpk9zNblVaVxIBoIqDLaiGiM, another) => false
+verify($argon2id$v=19$m=65,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$zAhN+b+nM9SnYUxMsWutjCrU7Ydu3+qSa4AczBrMb5k) => true
+verify($argon2id$v=19$m=65,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$zAhN+b+nM9SnYUxMsWutjCrU7Ydu3+qSa4AczBrMb5k, another) => false
+verify($argon2id$v=19$m=1000,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$ELWwS+H9dr1i0GSBDpKFnCJg4yCgia16ZjJfhvZwbhA) => true
+verify($argon2id$v=19$m=1000,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$ELWwS+H9dr1i0GSBDpKFnCJg4yCgia16ZjJfhvZwbhA, another) => false
+verify($argon2id$v=19$m=16,t=1,p=2$MDEyMzQ1Njc4OWFiY2RlZg$7zsGK139uzSoIhrwF81Y9oOjCIEuTVnBuoNqx8yklbA) => true
+verify($argon2id$v=19$m=16,t=1,p=2$MDEyMzQ1Njc4OWFiY2RlZg$7zsGK139uzSoIhrwF81Y9oOjCIEuTVnBuoNqx8yklbA, another) => false
+verify($argon2id$v=19$m=064,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=064,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=01,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=01,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=+64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=+64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$t=1,m=64,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$t=1,m=64,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1,data=AAAA$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=1,data=AAAA$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1,keyid=AAAA$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=1,keyid=AAAA$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=0,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=0,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=7,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=7,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=0,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=0,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=0$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=0$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=9$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=9$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=4294967295,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=4294967295,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=4294967296,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=4294967296,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=99999999999999999999999,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=99999999999999999999999,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETEx) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETEx, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE$) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE$, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE$AAAA) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE$AAAA, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE=) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE=, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE ) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE , another) => false
+verify( $argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify( $argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify(argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify(argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($Argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($Argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=20$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=20$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=019$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=019$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETF) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETF, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZx$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZx$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=1$$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkET) => false
+verify($argon2id$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkET, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$//79//79//79//79//79YQ$Okn8Wmt4MTcRlDOFbYX0nALn7DY2vDTohTDH3QFRDaw) => true
+verify($argon2id$v=19$m=64,t=1,p=1$//79//79//79//79//79YQ$Okn8Wmt4MTcRlDOFbYX0nALn7DY2vDTohTDH3QFRDaw, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$__79__79__79__79__79YQ$Okn8Wmt4MTcRlDOFbYX0nALn7DY2vDTohTDH3QFRDaw) => false
+verify($argon2id$v=19$m=64,t=1,p=1$__79__79__79__79__79YQ$Okn8Wmt4MTcRlDOFbYX0nALn7DY2vDTohTDH3QFRDaw, another) => false
+verify($argon2id$v=19$m=64,t=1,p=1$abc.def-ghijklmnopqrs$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id$v=19$m=64,t=1,p=1$abc.def-ghijklmnopqrs$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id30$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE) => false
+verify($argon2id30$v=19$m=64,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Jda1Pv/n3N5QF4BfcydA0q1/fbfiy38N3Mjo39gkETE, another) => false
+verify($argon2id$v=19$m=64,t=9,p=1$MDEyMzQ1Njc4OWFiY2RlZg$G0ENB7nks3sfv8WV4fZdGKOUkC3Y8rmQarYqfKEJ/oI) => true
+verify($argon2id$v=19$m=64,t=9,p=1$MDEyMzQ1Njc4OWFiY2RlZg$G0ENB7nks3sfv8WV4fZdGKOUkC3Y8rmQarYqfKEJ/oI, another) => false
+verify($argon2i$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$RiUpY4FxSGw/AEdM22hFOylbqAZi6EXVaCZgjh4/KYc) => true
+verify($argon2i$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$RiUpY4FxSGw/AEdM22hFOylbqAZi6EXVaCZgjh4/KYc, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$FlDfIE/o1qOkktzFIw/bdg) => true
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$FlDfIE/o1qOkktzFIw/bdg, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc$crYCurZzXxd/fjusQc544wiNXC8a/jOk5WfsYNW7XsY) => true
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc$crYCurZzXxd/fjusQc544wiNXC8a/jOk5WfsYNW7XsY, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$qM/E2gSXsfQ1UdQyLd5aHet0JoEIGulHb9q6GbAlgbK/oNWZIksuNNh+CVjxQtatzGtUIO0dyFtt09krWjxGZYU) => true
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$qM/E2gSXsfQ1UdQyLd5aHet0JoEIGulHb9q6GbAlgbK/oNWZIksuNNh+CVjxQtatzGtUIO0dyFtt09krWjxGZYU, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMA$v1xgoqs14FGTGAuz0uCbo2agtjgud65TUj5zDVSECRw) => true
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMA$v1xgoqs14FGTGAuz0uCbo2agtjgud65TUj5zDVSECRw, another) => false
+verify($argon2d$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$6Iy68CliakdpoNAnofO/tGmfBQ7y6/olLLtF/2XkcJM) => false
+verify($argon2d$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$6Iy68CliakdpoNAnofO/tGmfBQ7y6/olLLtF/2XkcJM, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$A9XgK3a37DhMEfOYi72i) => false
+verify($argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$A9XgK3a37DhMEfOYi72i, another) => false
+verify() => false
+verify(, another) => false
+verify(pears) => false
+verify(pears, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=8,t=1,p=1$$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=16$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=16$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => true
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=8,t=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$t=1,m=8,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$t=1,m=8,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1,keyid=Zm9v$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=8,t=1,p=1,keyid=Zm9v$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=08,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=08,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=+8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=+8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=7,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=7,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=0,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=8,t=0,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=1,p=0$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=8,t=1,p=0$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=4294967296,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify($argon2id$v=19$m=4294967296,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify(argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM) => false
+verify(argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM=) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM=, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM$) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM$, another) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgN) => false
+verify($argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgN, another) => false
+verify with bytes behind the 0 => true

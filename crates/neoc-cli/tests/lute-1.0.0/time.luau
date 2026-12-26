@@ -73,7 +73,7 @@ end
 show("create(2147483648, 0)", duration.create, 2147483648, 0)
 show("create(0, 2147483648)", duration.create, 0, 2147483648)
 
--- Wrong arguments, and values of other modules.
+-- Arguments and operands of any type.
 local now = time.now()
 local ARGUMENTS_OF_ANY_TYPE = {
 	{ "nil", nil },
@@ -164,7 +164,7 @@ for _, one in DURATIONS_AT_LIMITS do
 	end
 end
 for _, one in DURATIONS_AT_LIMITS do
-	-- With longer ones, C++ defines none of these results. One of them is below.
+	-- The three longest have more nanoseconds than an `int64_t`, so C++ defines no result. The limit itself is below.
 	if one[2] > duration.seconds(1000000) then continue end
 	for _, factor in { 0, -0, 1, 0.1, 1.5, 3, 1e-9, 1e9, -1, -1e300 } do
 		show(`{one[1]} * {factor}`, OPERATORS["*"], one[2], factor)
