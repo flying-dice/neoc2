@@ -65,6 +65,16 @@ pub struct Binding {
     pub source: String,
 }
 
+impl Binding {
+    /// Whether a script can pass the same to both, so that what it passes does not say which one it calls.
+    pub(crate) fn shares_a_call_with(&self, other: &Self) -> bool {
+        let (one, other) = (&self.parameters, &other.parameters);
+        let mut both = one.iter().zip(other);
+        one.len() == other.len()
+            && both.all(|(one, other)| one.of.luau.shares_a_value_with(&other.of.luau))
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parameter {
     /// `None` where rustc has none: for a pattern, as in `(x, y): (f64, f64)`, for `_`, and for what makes a
@@ -94,13 +104,26 @@ pub enum LuauType {
     I64,
     /// A value of this type, which the script holds.
     Held(HeldType),
-    /// Or `nil`. Only for results, and never for `Nothing`, another `Optional` or `Several`.
+    /// Or `nil`. Never for `Nothing`, another `Optional` or `Several`, and for a parameter not for `Held` yet.
     Optional(Box<Self>),
-    /// Two results or more, each of which is something, and none is `Several`.
+    /// Only for results. Two or more, each of which is something, and none is `Several`.
     Several(Vec<Self>),
 }
 
 impl LuauType {
+    /// Whether `luau-vm` takes some value of a script for a parameter of either type.
+    pub(crate) fn shares_a_value_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Optional(_), Self::Optional(_)) => true,
+            (Self::Optional(inside), other) | (other, Self::Optional(inside)) => {
+                inside.shares_a_value_with(other)
+            }
+            // A number does for an integer.
+            (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
+            (one, other) => one == other,
+        }
+    }
+
     /// The types of the values in it that scripts hold.
     pub(crate) fn held(&self) -> Vec<&HeldType> {
         match self {

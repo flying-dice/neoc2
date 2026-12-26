@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 146 | 115 |
+| all | 157 | 118 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,9 +10,9 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 69 | 59 |
+| function | 79 | 62 |
 | method | 12 | 8 |
-| module | 12 | 0 |
+| module | 13 | 0 |
 | static | 0 | 3 |
 | struct | 32 | 0 |
 | trait | 0 | 8 |
@@ -201,7 +201,6 @@
 - associated type `signatures::not_yet::Trait::Type`: not available: scripts only get functions
 - method `signatures::not_yet::Trait::method`: not available: it belongs to a trait
 - function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn std::error::Error>`, which is no `Error`
-- function `signatures::not_yet::any_value`: not available: it takes `Vec<T>`
 - function `signatures::not_yet::any_value_as_result`: not available: it gives `Option<T>`
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`
@@ -222,9 +221,12 @@
 - function `signatures::not_yet::maybe_two_and_one`: not available: it gives `(Option<(u32, bool)>, u32)`
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
+- function `signatures::not_yet::numbers`: not available: it takes `Vec<u32>`
 - function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
 - function `signatures::not_yet::one_maybe_two_and_one`: not available: it gives `((u32, Option<(u32, bool)>), u32)`
-- function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
+- function `signatures::not_yet::optional_borrowed`: not available: it takes `Option<&Duration>`
+- function `signatures::not_yet::optional_held`: not available: it takes `Option<Duration>`
+- function `signatures::not_yet::optional_twice`: not available: it takes `Option<Option<u32>>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
 - function `signatures::not_yet::private_type`: not available: rustc refuses it: type `not_yet::Hidden` is private
@@ -268,6 +270,18 @@
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`
+- module `signatures::optional_and_lists`: a table
+- function `signatures::optional_and_lists::any_list`: offered as `(Vec<&str>) -> ()`
+- function `signatures::optional_and_lists::any_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
+- function `signatures::optional_and_lists::bytes`: offered as `(Vec<&[u8]>) -> ()`
+- function `signatures::optional_and_lists::is_there`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
+- function `signatures::optional_and_lists::maybe_texts`: offered as `(Option<Vec<&str>>) -> ()`
+- function `signatures::optional_and_lists::number`: offered as `(Option<u32>) -> ()`
+- function `signatures::optional_and_lists::or_default`: not available: what a script passes, such as nil, does not always say the type of the result
+- function `signatures::optional_and_lists::or_default_of_eight_bytes`: offered as `(Option<f64>) -> f64`
+- function `signatures::optional_and_lists::text`: offered as `(Option<&str>) -> Option<&str>`
+- function `signatures::optional_and_lists::texts`: offered as `(Vec<&str>) -> ()`
+- function `signatures::optional_and_lists::whole_number`: offered as `(Option<u64>) -> ()`
 - module `signatures::parts`: a table
 - function `signatures::parts::borrowed`: offered as `(&str) -> Option<&str>`
 - function `signatures::parts::eight`: offered as `() -> (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))`

@@ -12505,6 +12505,21 @@ return (nil :: any) :: {
         Option: {
             --- Some value of type `T`.
             Some: ((number) -> number?) & ((string) -> string?),
+            --- Returns the contained [`Some`] value or a provided default.
+            ---
+            --- Arguments passed to `unwrap_or` are eagerly evaluated; if you are passing
+            --- the result of a function call, it is recommended to use [`unwrap_or_else`],
+            --- which is lazily evaluated.
+            ---
+            --- [`unwrap_or_else`]: Option::unwrap_or_else
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!(Some("car").unwrap_or("bike"), "car");
+            --- assert_eq!(None.unwrap_or("bike"), "bike");
+            --- ```
+            unwrap_or: ((self: number?, default: number) -> number) & ((self: string?, default: string) -> string),
         },
     },
     --- OS-specific functionality.
@@ -12565,6 +12580,35 @@ return (nil :: any) :: {
             ---
             --- [`std::fs`]: crate::fs
             fs: {
+                --- Change the owner and group of the specified path.
+                ---
+                --- Specifying either the uid or gid as `None` will leave it unchanged.
+                ---
+                --- Changing the owner typically requires privileges, such as root or a specific capability.
+                --- Changing the group typically requires either being the owner and a member of the group, or
+                --- having privileges.
+                ---
+                --- Be aware that changing owner clears the `suid` and `sgid` permission bits in most cases
+                --- according to POSIX, usually even if the user is root. The sgid is not cleared when
+                --- the file is non-group-executable. See: <https://www.man7.org/linux/man-pages/man2/chown.2.html>
+                --- This call may also clear file capabilities, if there was any.
+                ---
+                --- If called on a symbolic link, this will change the owner and group of the link target. To
+                --- change the owner and group of the link itself, see [`lchown`].
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::fs;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     fs::chown("/sandbox", Some(0), Some(0))?;
+                ---     Ok(())
+                --- }
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+                chown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Change the root directory of the current process to the specified path.
                 ---
                 --- This typically requires privileges, such as root or a specific capability.
@@ -12587,6 +12631,24 @@ return (nil :: any) :: {
                 ---
                 --- If it fails, the `code` of the error is the name of its kind, or else `error`.
                 chroot: (dir: string) -> (),
+                --- Change the owner and group of the specified path, without dereferencing symbolic links.
+                ---
+                --- Identical to [`chown`], except that if called on a symbolic link, this will change the owner
+                --- and group of the link itself rather than the owner and group of the link target.
+                ---
+                --- # Examples
+                ---
+                --- ```no_run
+                --- use std::os::unix::fs;
+                ---
+                --- fn main() -> std::io::Result<()> {
+                ---     fs::lchown("/symlink", Some(0), Some(0))?;
+                ---     Ok(())
+                --- }
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+                lchown: (dir: string, uid: number?, gid: number?) -> (),
                 --- Creates a new symbolic link on the filesystem.
                 ---
                 --- The `link` path will be a symbolic link pointing to the `original` path.

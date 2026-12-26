@@ -499,10 +499,55 @@ macro_rules! async_by_reference {
     };
 }
 
+/// For texts in a table. The copy of it on the stack keeps them, whatever the script does with its own meanwhile.
+macro_rules! async_texts_in_table {
+    ($Type:ty) => {
+        impl AsyncArgument for Vec<&$Type> {
+            type Kept = Vec<KeptText<$Type>>;
+
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> Vec<KeptText<$Type>> {
+                // First, so that a list with something else in it is not copied.
+                let texts = Self::hold(state, argument);
+                // SAFETY: `hold` raises an error if it is no table. The copy has the same texts, so they stay where they are.
+                unsafe { state.replace_table_by_copy(argument) };
+                let mut kept = Vec::new();
+                state.expect_memory(kept.try_reserve_exact(texts.len()));
+                // SAFETY: the texts are in the argument, and the rest is as for this function.
+                kept.extend(texts.into_iter().map(|text| unsafe { KeptText::new(text) }));
+                kept
+            }
+
+            fn lend_kept(kept: &Vec<KeptText<$Type>>) -> Vec<&$Type> {
+                let mut texts = Vec::new();
+                // A panic of the call is an error in the script, and without memory `collect` would end the program.
+                let reserved = texts.try_reserve_exact(kept.len());
+                reserved.expect("not enough memory");
+                texts.extend(kept.iter().map(KeptText::get));
+                texts
+            }
+        }
+    };
+}
+
+impl<T: AsyncArgument> AsyncArgument for Option<T> {
+    type Kept = Option<T::Kept>;
+
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Option<T::Kept> {
+        // SAFETY: as for this function.
+        (!state.is_missing(argument)).then(|| unsafe { T::keep(state, argument) })
+    }
+
+    fn lend_kept(kept: &Option<T::Kept>) -> Option<T::During<'_>> {
+        kept.as_ref().map(T::lend_kept)
+    }
+}
+
 async_by_copy!(f64);
 async_by_copy!(bool);
 async_by_reference!(str);
 async_by_reference!([u8]);
+async_texts_in_table!(str);
+async_texts_in_table!([u8]);
 
 impl Argument for f64 {
     type During<'call> = f64;

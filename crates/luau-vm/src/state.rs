@@ -120,6 +120,24 @@ impl<'call> State<'call> {
         results
     }
 
+    /// Puts a copy in place of a list that a script passed, so that it cannot change what a call has read from there. The copy only has the
+    /// items, because a table can have room for many more.
+    ///
+    /// # Safety
+    /// The argument must be a table.
+    pub(crate) unsafe fn replace_table_by_copy(&self, argument: c_int) {
+        // SAFETY: it is a table, and the call has room for two more values.
+        unsafe {
+            let count = lua_objlen(self.0, argument);
+            lua_createtable(self.0, count, 0);
+            for place in 1..=count {
+                lua_rawgeti(self.0, argument, place);
+                lua_rawseti(self.0, -2, place);
+            }
+            lua_replace(self.0, argument);
+        }
+    }
+
     /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
     pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
         if reserved.is_err() {

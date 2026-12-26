@@ -123,6 +123,45 @@ pub mod offered {
     }
 }
 
+/// A script passes a value or `nil`, or a table of texts.
+pub mod optional_and_lists {
+    pub fn number(_: Option<u32>) {}
+
+    pub fn whole_number(_: Option<u64>) {}
+
+    pub fn text(text: Option<&str>) -> Option<&str> {
+        text
+    }
+
+    pub fn texts(_: Vec<&str>) {}
+
+    pub fn bytes(_: Vec<&[u8]>) {}
+
+    pub fn maybe_texts(_: Option<Vec<&str>>) {}
+
+    /// Numbers do not come in a list yet.
+    pub fn any_list<T>(_: Vec<T>) {}
+
+    pub fn any_or<T>(value: Option<T>, otherwise: T) -> T {
+        value.unwrap_or(otherwise)
+    }
+
+    pub fn is_there<T>(value: Option<T>) -> bool {
+        value.is_some()
+    }
+
+    /// For `nil`, nothing says whether it is a number or a text.
+    pub fn or_default<T: Default>(value: Option<T>) -> T {
+        value.unwrap_or_default()
+    }
+
+    /// Only rustc finds out that no text fits, and then `nil` can only be for a number.
+    pub fn or_default_of_eight_bytes<T: Default>(value: Option<T>) -> T {
+        const { assert!(size_of::<T>() == 8) }
+        value.unwrap_or_default()
+    }
+}
+
 /// A script gets what is inside, or `nil`, or several results.
 pub mod parts {
     use std::time::Duration;
@@ -840,7 +879,7 @@ pub mod never {
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 
-    pub fn any_value<T>(_: Vec<T>) {}
+    pub fn numbers(_: Vec<u32>) {}
 
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
@@ -900,7 +939,12 @@ pub mod not_yet {
         None
     }
 
-    pub fn optional(_: Option<u32>) {}
+    pub fn optional_held(_: Option<std::time::Duration>) {}
+
+    pub fn optional_borrowed(_: Option<&std::time::Duration>) {}
+
+    /// A script has one `nil` for both.
+    pub fn optional_twice(_: Option<Option<u32>>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 
