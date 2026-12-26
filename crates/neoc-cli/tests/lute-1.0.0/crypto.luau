@@ -73,7 +73,7 @@ for _, name in HASHES do
 		show(`digest({name}, a buffer of {size} bytes)`, digest, hash[name], buffer.fromstring(message))
 	end
 	show(`digest({name}, 1.50)`, digest, hash[name], 1.50)
-	show(`{name} == {name}, {name} == sha1`, function() return hash[name] == hash[name], hash[name] == hash.sha1 end)
+	show(`{name} == {name}`, function() return hash[name] == hash[name], hash[name] == hash.sha1 end)
 	show(`{name} as a time`, function() return task.wait(hash[name]) < 10 end)
 	show(`task.delay({name}, print)`, task.delay, hash[name], print)
 	show(`getmetatable({name})`, getmetatable, hash[name])
