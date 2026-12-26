@@ -8,8 +8,8 @@
 //! before takes it for nothing.
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
-//! - One argument or result with lists or maps has up to 4,194,304 values and 268,435,456 bytes of text. What is in several places counts for
-//!   each. `neoc` raises an error for more.
+//! - A `DATA`, a list of texts and the map of an `ERROR` each have up to 4,194,304 values and 268,435,456 bytes of text. The outermost list or map is
+//!   a value too, and what is in several places counts for each. `neoc` raises an error for more.
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.

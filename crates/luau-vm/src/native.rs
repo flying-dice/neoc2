@@ -22,9 +22,11 @@ use crate::{
     typed::{Argument, Value, catch_panic, raise_panic_message},
 };
 
-/// All kinds of values: what each is in Rust, and how a payload has it. Everything about
-/// the kinds of arguments is made from this one list, but for `DATA`, which is in `data.rs`. What can only be a result is in the macro itself, but for `ERROR`
-/// and `PANIC`, which only `give_or_raise` handles.
+/// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
+///
+/// - `DATA` is in `data.rs`.
+/// - What only a result can be is in this macro, below the list.
+/// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
     ($($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)*) => {
         fn is_argument(kind: u32) -> bool {
@@ -106,8 +108,12 @@ const KNOWN_FLAGS: u32 = flag::ON_THREAD;
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, if there is too much in it, or if this
-    /// program is too old for it.
+    /// Returns an error if:
+    ///
+    /// - there is no module, or this program is too old for it
+    /// - a name in it is not UTF-8 or has a zero byte
+    /// - it has more than [`MOST_FUNCTIONS_AND_MODULES`] or [`MOST_NAME_BYTES`]
+    /// - modules are in each other deeper than [`DEEPEST_MODULE`], or a function takes more than [`MAX_PARAMETERS`]
     ///
     /// # Safety
     /// The module must come from an [`Entry`](neoc_module::interface::Entry) that keeps every promise of the

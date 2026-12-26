@@ -7,6 +7,9 @@
 /// about by itself, as `@rust/std/fs`, and brings all that is inside it. The [`Module`] around it is only asked about
 /// if it has functions of its own.
 ///
+/// A native module comes by the name in [`NativeLibrary::module_to_allow`](crate::NativeLibrary::module_to_allow), such as `pears`. That is
+/// not the path that scripts load it by.
+///
 /// A panic in one of these functions ends the process.
 ///
 /// [`Module`]: crate::Module

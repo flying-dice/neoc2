@@ -66,7 +66,7 @@ impl NativeOrigins {
 /// own modules.
 ///
 /// `types` must be a path without links, and `show` says how errors name it.
-pub fn find_next_to(
+pub fn find_and_reserve(
     types: &Path,
     show: impl FnOnce(&Path) -> PathBuf,
     directory: &StartDirectory,
