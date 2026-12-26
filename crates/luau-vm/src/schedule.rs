@@ -24,7 +24,11 @@ use tokio::{
 use crate::{
     state::{Returned, State},
     typed::drop_quietly,
+    vm::Vm,
 };
+
+/// For functions that block. More calls wait until one of these is free.
+const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
 
 /// Gives the script what an async Rust function returned, or raises its error.
 pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'call>>;
@@ -338,6 +342,9 @@ impl Schedule {
             }
             let runtime = Builder::new_current_thread()
                 .enable_all()
+                .max_blocking_threads(MOST_THREADS)
+                // A function has as much there as on the thread of the script.
+                .thread_stack_size(Vm::STACK_SIZE)
                 .build_local(LocalOptions::default())?;
             let (sender, receiver) = unbounded_channel();
             self.background = Some(Background {

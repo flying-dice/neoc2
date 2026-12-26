@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Mutex, OnceLock,
+        Condvar, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
@@ -524,6 +524,78 @@ fn a_function_on_another_thread_works_as_any_other() {
     };
     let thread = thread.stack_size(Vm::STACK_SIZE);
     std::thread::scope(|scope| thread.spawn_scoped(scope, run).unwrap().join().unwrap()).unwrap();
+}
+
+#[test]
+fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
+    static GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+    static SOLD: AtomicU32 = AtomicU32::new(0);
+    fn wait(_text: &str) {
+        let is_open = GATE.0.lock().unwrap();
+        drop(GATE.1.wait_while(is_open, |is_open| !*is_open).unwrap());
+    }
+    fn open() {
+        *GATE.0.lock().unwrap() = true;
+        GATE.1.notify_all();
+    }
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("wait", wait)
+            .function_on_thread("sell", || {
+                SOLD.fetch_add(1, Ordering::Relaxed);
+            })
+            .function_on_thread("nothing", || ())
+            .function("open", open)
+            .function("sold", || SOLD.load(Ordering::Relaxed))
+            .into_library()
+    });
+    let mut vm = Vm::new().unwrap();
+    vm.limit(crate::Limits {
+        time: None,
+        memory: Some(16 << 20),
+    });
+    const TASK: crate::Module = crate::Module {
+        name: c"@lute/task",
+        functions: crate::task_functions,
+        refused: Vec::new,
+        methods_of: None,
+        modules: Vec::new,
+    };
+    vm.add_require(Library(module), &[TASK], Everything)
+        .unwrap();
+    let script = br#"
+        local task = require("@lute/task")
+        local native = require("./native")
+        local text = string.rep("x", 1048576)
+        local problem
+        local calls = 0
+        repeat
+            task.spawn(function()
+                local works, error = pcall(native.wait, text)
+                problem = problem or not works and error
+            end)
+            calls += 1
+        until problem
+        assert(string.find(problem, "too many calls at once: their arguments need more memory than the limit of 16 MiB", 1, true), problem)
+        assert(calls > 5 and calls <= 16, calls)
+        for _ = calls, 16 do task.spawn(native.wait, "") end
+
+        -- No thread is free, so this has not started.
+        local sale = coroutine.create(native.sell)
+        task.spawn(sale)
+        task.wait(0.05)
+        coroutine.close(sale)
+        native.open()
+        native.nothing()
+        assert(native.sold() == 0)
+
+        -- What the calls held is free again.
+        native.wait(text)
+        native.sell()
+        assert(native.sold() == 1)
+    "#;
+    vm.run(c"@main.luau", script).unwrap();
 }
 
 #[test]

@@ -221,6 +221,14 @@ impl KeptData {
         self.lists[self.lists.len() - 1].as_ptr()
     }
 
+    /// About how many bytes this has.
+    pub fn size(&self) -> usize {
+        let texts = self.texts.iter().map(|text| text.len());
+        let lists = self.lists.iter().map(|list| size_of_val(&list[..]));
+        let maps = self.maps.iter().map(|map| size_of_val(&map[..]));
+        texts.chain(lists).chain(maps).sum()
+    }
+
     /// A copy, for a text that may not stay as long as this.
     pub fn text(&mut self, text: &[u8]) -> interface::Text {
         self.texts.push(text.into());

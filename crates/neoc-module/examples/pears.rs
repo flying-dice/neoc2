@@ -69,7 +69,7 @@ fn visit() -> u32 {
     VISITS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// Returns once two calls are in it at the same time. The shop closes after 10 seconds.
+/// Returns once it was called twice, so the first call waits for the second. The shop closes after 10 seconds.
 fn meet(name: &str) -> Option<&str> {
     static HERE: Mutex<u32> = Mutex::new(0);
     static SECOND_CAME: Condvar = Condvar::new();

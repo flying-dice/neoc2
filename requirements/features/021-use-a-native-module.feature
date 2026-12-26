@@ -145,8 +145,10 @@ Feature: Use a native module
     The module says which functions these are. To the script they look like any other: the coroutine that calls one gets the result when it is there, and
     the others go on. What the function does meanwhile, such as a search on all cores, stays inside of the module.
 
-    Up to 512 of them run at the same time for a VM, and more wait for their turn. What the script no longer waits for still runs to its end, and does
-    not keep `neoc` from ending.
+    Up to 512 of them run at the same time for a VM, and more wait for their turn. A function that the script no longer waits for goes on, but one that
+    has not started yet is not called any more. None keeps `neoc` from ending, and that ends all of them wherever they are.
+
+    A script can call one only where it can wait. That is not while a module loads, in a metamethod, or in a function for `table.sort` or `string.gsub`.
 
     Background:
       Given these functions of the module can take long:
@@ -205,6 +207,19 @@ Feature: Use a native module
         | sell_later(4)    | main.luau:2: there are no pears                                                            |
         | sell_later(-1)   | main.luau:2: invalid argument #1 to 'sell_later' (whole number from 0 to 4294967295 expected) |
         | broken_later()   | main.luau:2: broken_later: a bug                                                           |
+
+    Scenario: A function that takes long cannot be called where a script cannot wait
+      Given a file `main.luau` containing:
+        """
+        local pears = require("./pears/native")
+        table.sort({ 2, 1 }, function(a, b)
+          pears.ripen(1)
+          return a < b
+        end)
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it exits with status 1
+      And stderr contains "cannot wait here"
 
     Scenario: Nobody waits for what was canceled
       Given a file `main.luau` containing:

@@ -7,7 +7,7 @@ use std::{
     ptr::{self, NonNull},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicPtr, Ordering},
+        atomic::{AtomicPtr, AtomicUsize, Ordering},
     },
     task::{Context, Waker},
     time::{Duration, Instant},
@@ -25,6 +25,7 @@ pub struct Limits {
     /// So does a call of a Rust function or of one of Luau's own: the script stops once it returns.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
+    /// Arguments of native functions on other threads count when such a call starts, and more calls than fit are an error that a script can catch.
     /// What Rust functions hold themselves, compiling, native code and the VM of a `.config.luau` do not count.
     ///
     /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
@@ -51,6 +52,20 @@ pub(crate) struct Limiter {
     pending_refusal: Cell<bool>,
     /// Why the script was stopped, for its host.
     stopped: RefCell<Option<Stopped>>,
+    /// What calls on other threads hold outside of Luau.
+    held_by_calls: Arc<AtomicUsize>,
+}
+
+/// Memory for a call on another thread. It counts until this is dropped, on whichever thread.
+pub(crate) struct HeldByCall {
+    bytes: usize,
+    held_by_calls: Arc<AtomicUsize>,
+}
+
+impl Drop for HeldByCall {
+    fn drop(&mut self) {
+        self.held_by_calls.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
 }
 
 struct Stopped {
@@ -70,6 +85,25 @@ impl Limiter {
             pending_refusal: Cell::new(false),
             deadline: Cell::new(None),
             stopped: RefCell::default(),
+            held_by_calls: Arc::default(),
+        }
+    }
+
+    /// Fails if that is too much together with what all such calls and the VM hold. Unlike what Luau asks for, a script can go on
+    /// after that, because it can wait for some of its calls.
+    pub fn hold_for_call(&self, bytes: usize) -> Result<HeldByCall, String> {
+        let before = self.held_by_calls.fetch_add(bytes, Ordering::Relaxed);
+        let held = HeldByCall {
+            bytes,
+            held_by_calls: Arc::clone(&self.held_by_calls),
+        };
+        let all = self.used.get().saturating_add(before).saturating_add(bytes);
+        match self.limits.get().memory {
+            Some(limit) if all > limit => Err(format!(
+                "too many calls at once: their arguments need more memory than the limit of {}",
+                size_text(limit)
+            )),
+            _ => Ok(held),
         }
     }
 

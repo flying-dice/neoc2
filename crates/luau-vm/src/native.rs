@@ -1,6 +1,10 @@
 //! Modules of libraries that were built apart from this program, as [`neoc_module::interface`] says.
 
-use std::ffi::{CString, c_int, c_void};
+use std::{
+    ffi::{CString, c_int, c_void},
+    pin::Pin,
+    task::{Context, Poll},
+};
 
 pub(crate) mod data;
 #[cfg(test)]
@@ -14,11 +18,14 @@ use neoc_module::{
         MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
     },
 };
+use tokio::task::{JoinError, JoinHandle};
 
 use crate::{
     integer::add_types,
+    limits::HeldByCall,
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function_with_data},
+    tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
 };
 
@@ -256,20 +263,39 @@ fn call(state: State<'_>) -> state::Returned<'_> {
 fn call_on_thread(state: &State<'_>) -> Call {
     let function = called_function(state);
     let mut arguments = Arguments::read(state, function);
-    arguments.keep_texts(function);
+    arguments.keep_for_other_thread(state, function);
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
-            tokio::task::spawn_blocking(move || arguments.pass_to(function)).await
+            let started = tokio::task::spawn_blocking(move || arguments.pass_to(function));
+            CanceledWithCall(started).await
         });
         let result = result.await;
         let finish: Finish = Box::new(move |state| match result {
             // SAFETY: as in `call`.
             Ok(Ok(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
+            // It neither panics nor is canceled while the script waits, so there was no thread for it.
             _ => raise_panic_message(&state, "the system gave no thread for this call"),
         });
         finish
     })
+}
+
+/// If the script no longer waits before a thread was free, the function is not called any more. One that runs already goes on.
+struct CanceledWithCall(JoinHandle<Answer>);
+
+impl Future for CanceledWithCall {
+    type Output = Result<Answer, JoinError>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.0).poll(context)
+    }
+}
+
+impl Drop for CanceledWithCall {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 fn called_function(state: &State<'_>) -> &'static Function {
@@ -281,9 +307,11 @@ struct Arguments {
     payloads: [Payload; MAX_PARAMETERS],
     /// Has what the payloads point to, unless that is Luau's.
     kept: KeptData,
+    /// Only for another thread.
+    held: Option<HeldByCall>,
 }
 
-// SAFETY: the pointers lead to what `kept` has, which moves with them. Of those that lead to Luau, `keep_texts` makes copies, and until then
+// SAFETY: the pointers lead to what `kept` has, which moves with them. Of those that lead to Luau, `keep_for_other_thread` makes copies, and until then
 // nothing gives this to another thread.
 unsafe impl Send for Arguments {}
 
@@ -295,17 +323,30 @@ impl Arguments {
         for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
             *payload = read(state, index, *kind, &mut kept);
         }
-        Self { payloads, kept }
+        Self {
+            payloads,
+            kept,
+            held: None,
+        }
     }
 
-    /// For a call that goes on after the script has gone on, when Luau may no longer have the texts.
-    fn keep_texts(&mut self, function: &Function) {
+    /// For a call that can go on when Luau no longer has the texts. Luau does not count the copies, so a script could fill all memory with
+    /// calls that wait: raises an error in it instead.
+    fn keep_for_other_thread(&mut self, state: &State<'_>, function: &Function) {
         for (payload, kind) in self.payloads.iter_mut().zip(kinds_of(function)) {
             if matches!(*kind, kind::TEXT | kind::BYTES) {
                 // SAFETY: the kind says that it is a text, and Luau still has it.
                 let text = unsafe { payload.text.items() };
                 payload.text = self.kept.text(text);
             }
+        }
+        let bytes = size_of::<Self>() + self.kept.size();
+        // SAFETY: the call is running.
+        let held =
+            unsafe { with_tasks(state.as_raw(), |tasks| tasks.limiter.hold_for_call(bytes)) };
+        match held {
+            Ok(held) => self.held = Some(held),
+            Err(problem) => state.raise(&problem),
         }
     }
 

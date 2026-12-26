@@ -119,8 +119,8 @@ pub struct NamedData {
 
 /// What else `neoc` must know to call a function. A bit that has a meaning here keeps it.
 pub mod flag {
-    /// It can take long. `neoc` calls it on another thread, and the script's other coroutines go on. What the script no longer waits
-    /// for still runs to its end. `neoc` may call `free` of the result on yet another thread.
+    /// It can take long. `neoc` calls it on another thread, and the script's other coroutines go on. If the script no longer waits, the
+    /// function goes on, but one that has not started is not called any more. The end of `neoc` ends it wherever it is. `neoc` may call `free` of the result on yet another thread.
     pub const ON_THREAD: u32 = 1;
 }
 
