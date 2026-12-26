@@ -17,7 +17,6 @@ use std::{
     io::{self, Write},
     path::Path,
     process::ExitCode,
-    sync::Arc,
     thread,
 };
 
@@ -25,7 +24,7 @@ use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions
 
 use crate::{
     arguments::Arguments,
-    files::FilesAndLibrary,
+    files::{FilesAndLibrary, StartDirectory},
     permissions::{Grants, SharedGrants},
 };
 
@@ -43,23 +42,13 @@ const MODULES: &[Module] = &[
 ];
 
 const TASK: Module = Module {
-    name: c"@neoc/task",
     functions: task_functions,
-    ..NOTHING
+    ..program::nothing_in(c"@neoc/task")
 };
 
 const VM: Module = Module {
-    name: c"@neoc/vm",
     functions: vm_functions,
-    ..NOTHING
-};
-
-const NOTHING: Module = Module {
-    name: c"",
-    functions: Vec::new,
-    modules: Vec::new,
-    refused: Vec::new,
-    methods_of: None,
+    ..program::nothing_in(c"@neoc/vm")
 };
 
 const USAGE: &str = "\
@@ -136,7 +125,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        files: Arc::new(files.for_other_vms()),
+        start_directory: files.start_directory(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };
@@ -148,7 +137,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
 /// What each VM from `vm.create` gets, however deep they are in each other.
 #[derive(Clone)]
 struct OtherVms {
-    files: Arc<dyn Fn() -> FilesAndLibrary + Send + Sync>,
+    start_directory: StartDirectory,
     permissions: SharedGrants,
     wants_native_code: bool,
 }
@@ -161,7 +150,8 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     };
     vm.add_require(files, MODULES, permissions)?;
     vm.add_child_vms(move || {
-        let files = (other_vms.files)();
+        program::note_created_vm();
+        let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
         let permissions = other_vms.permissions.for_other_vm();
         new_vm(files, permissions, other_vms.clone())
     });

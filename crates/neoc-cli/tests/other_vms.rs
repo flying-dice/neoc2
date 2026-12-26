@@ -1,17 +1,26 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Stdio},
+};
 
 use tempfile::TempDir;
 
-/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
-fn run(folder: &Path) -> (Option<i32>, String) {
+fn neoc(folder: &Path) -> Command {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["-A", "main.luau"]).current_dir(folder);
     neoc.env_remove("NEOC_ALLOW");
-    let output = neoc.output().unwrap();
+    neoc
+}
+
+/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
+fn run(folder: &Path) -> (Option<i32>, String) {
+    let output = neoc(folder).output().unwrap();
     let shown = [output.stdout, output.stderr].concat();
-    (output.status.code(), String::from_utf8(shown).unwrap())
+    let shown = String::from_utf8(shown).unwrap().replace("\r\n", "\n");
+    (output.status.code(), shown)
 }
 
 /// Lute's own test starts them with functions that are not built yet, so this takes the two files out of it.
@@ -47,6 +56,24 @@ fn a_script_can_exit_while_other_vms_are_busy() {
     for _ in 0..20 {
         assert_eq!(run(dir.path()), (Some(3), "closed\n".to_owned()));
     }
+}
+
+/// The other VM waits for somebody to read what it prints, and holds the output meanwhile.
+#[test]
+fn a_script_can_exit_while_nobody_reads_what_another_vm_prints() {
+    let dir = TempDir::new().unwrap();
+    let prints = "return { print = function() while true do print('pears') end end }";
+    fs::write(dir.path().join("prints.luau"), prints).unwrap();
+    let main = "local task = require('@lute/task')
+        task.spawn(require('@lute/vm').create('./prints').print)
+        task.wait(0.5)
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = neoc(dir.path());
+    let mut running = neoc.stdout(Stdio::piped()).spawn().unwrap();
+    let unread = running.stdout.take();
+    assert_eq!(running.wait().unwrap().code(), Some(3));
+    drop(unread);
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.

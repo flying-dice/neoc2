@@ -45,6 +45,8 @@ return {
     work = function() while true do pcall(error) end end,
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
     wait = function() task.wait(3600) end,
+    inner = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
+    late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)
@@ -151,6 +153,10 @@ fn values_are_copied_as_in_lute() {
         copy = shop.same({ twice, twice })
         assert(copy[1] and copy[2] and copy[1] ~= copy[2])
 
+        -- A text is copied once, however often it is there.
+        copy = shop.same(table.create(1000, string.rep('x', 1000000)))
+        assert(#copy == 1000 and #copy[1000] == 1000000)
+
         local bytes = buffer.fromstring('pears')
         assert(buffer.tostring(shop.change(bytes)) == 'cears')
         assert(buffer.tostring(bytes) == 'pears' and buffer.len(shop.same(buffer.create(0))) == 0)",
@@ -167,15 +173,17 @@ fn what_cannot_be_copied_is_an_error_and_changes_nothing() {
         circle[1] = { circle }
         local deep = {}
         for _ = 1, 50000 do deep = { deep } end
-        for _, value in { print, coroutine.running(), newproxy(), circle, deep, { [print] = 1 } } do
+        local many = {}
+        for _ = 1, 64 do many = { many, many } end
+        for _, value in { print, coroutine.running(), newproxy(), circle, deep, { [print] = 1 }, many } do
             local is_ok, problem = pcall(shop.same, 1, value)
             assert(not is_ok and problem == 'Failed to copy arguments between VMs', problem)
             is_ok, problem = pcall(function() shop.same(value) end)
-            assert(problem == '/main.luau:10: Failed to copy arguments between VMs', problem)
+            assert(problem == '/main.luau:12: Failed to copy arguments between VMs', problem)
         end
+        -- Results too, and also if there are more than the stack has room for.
         local is_ok, problem = pcall(shop.many)
         assert(not is_ok and problem == 'Failed to copy arguments between VMs', problem)
-        -- Results too.
         assert(not pcall(shop.results) and shop.same(4) == 4)",
     )
     .unwrap();
@@ -240,19 +248,43 @@ fn a_vm_ends_with_the_one_that_created_it() {
     }
 }
 
+/// A host can keep the VM of the script.
+#[test]
+fn a_vm_ends_with_the_run_that_created_it() {
+    static OPEN: AtomicUsize = AtomicUsize::new(0);
+    thread_local!(static THREAD: Open = Open::new(&OPEN));
+
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        THREAD.with(|_| ());
+        Ok(self::vm())
+    });
+    let source = "task.spawn(create('./shop').work) create('./shop') error('own', 0)";
+    assert_eq!(run(&mut vm, source).unwrap_err(), "own");
+    assert_eq!(OPEN.load(Ordering::Relaxed), 0);
+    run(&mut vm, "assert(create('./shop').same(3) == 3)").unwrap();
+}
+
+/// Counts threads.
+struct Open(&'static AtomicUsize);
+
+impl Open {
+    fn new(count: &'static AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 #[test]
 fn a_vm_ends_once_nothing_can_call_it() {
     static OPEN: AtomicUsize = AtomicUsize::new(0);
-    struct Open;
-    impl Drop for Open {
-        fn drop(&mut self) {
-            OPEN.fetch_sub(1, Ordering::Relaxed);
-        }
-    }
-    thread_local!(static THREAD: Open = {
-        OPEN.fetch_add(1, Ordering::Relaxed);
-        Open
-    });
+    thread_local!(static THREAD: Open = Open::new(&OPEN));
 
     let mut vm = vm();
     vm.offer(c"count", || OPEN.load(Ordering::Relaxed)).unwrap();
@@ -278,6 +310,25 @@ fn a_vm_ends_once_nothing_can_call_it() {
         assert(count() == 0)
         local is_ok, problem = pcall(function() create('./broken') end)
         assert(not is_ok and string.find(problem, 'sold out') and count() == 0)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_module_does_not_reach_what_runs_it() {
+    run(&mut vm_with_children(), "assert(create('./shop').inner())").unwrap();
+}
+
+#[test]
+fn a_call_can_be_cancelled() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local call = task.spawn(shop.late)
+        task.wait(0.01)
+        coroutine.close(call)
+        task.wait(0.1)
+        assert(shop.same(3) == 3)",
     )
     .unwrap();
 }

@@ -346,7 +346,7 @@ impl<'call> State<'call> {
             // Each error has its own metatable, so there is none that scripts could change for all.
             lua_createtable(l, 0, 1);
             push_with_place(l, message);
-            lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+            lua_pushcclosurek(l, Some(show_coded_error), c"__tostring".as_ptr(), 1, None);
             lua_setfield(l, -2, c"__tostring".as_ptr());
             lua_setmetatable(l, -2);
             lua_error(l)
@@ -360,8 +360,9 @@ impl<'call> State<'call> {
     }
 }
 
-/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue.
-unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
+/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue. [`text_of_coded_error`] knows
+/// these errors by it, so nothing else may use it.
+unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
     // SAFETY: the call is running, and has room for this one value.
     unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
     1
@@ -372,15 +373,15 @@ unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
 /// # Safety
 /// `l` must be running a call with a value at this index, and with room for three more.
 pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
-    // SAFETY: as above. Nothing but `raise_with_code` uses `show`, which gives it a text.
+    // SAFETY: as above. Nothing but `raise_with_code` uses that function, which gives it a text.
     unsafe {
         let top = lua_gettop(l);
         let mut text = None;
         if lua_getmetatable(l, index) != 0 {
             lua_rawgetfield(l, -1, c"__tostring".as_ptr());
-            if lua_tocfunction(l, -1)
-                .is_some_and(|function| ptr::fn_addr_eq(function, show as lua_CFunction))
-            {
+            if lua_tocfunction(l, -1).is_some_and(|function| {
+                ptr::fn_addr_eq(function, show_coded_error as lua_CFunction)
+            }) {
                 lua_getupvalue(l, -1, 1);
                 text = Some(bytes_at(l, -1).to_vec());
             }

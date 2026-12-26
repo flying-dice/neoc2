@@ -519,7 +519,7 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
     }
 }
 
-/// What the watchdog sets in place of [`interrupt`]. Nothing takes its place until the script has ended.
+/// What the watchdog sets in place of [`interrupt`]. Only [`must_stop`] can take its place until the script has ended, and the first reason counts.
 unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {
@@ -530,7 +530,7 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     }
 }
 
-/// What a [`StopSwitch`] sets, with the same rule.
+/// What a [`StopSwitch`] sets. Only [`time_is_up`] can take its place, which stops the script too.
 unsafe extern "C-unwind" fn must_stop(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {

@@ -18,12 +18,14 @@ as much code, and its reviews found no end.
 
 - **`vm.create` does what it does in Lute**, with its words for errors. Where Lute's main branch has corrected version 1.0.0, we follow that: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too.
-- **A VM ends as in Lute**: when nothing can call it any more, or the script ends, it is told to stop, and whoever lets go of it waits for its thread. So no thread is ever left behind,
+- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop, and whoever lets go of it waits for its thread. So no thread is ever left behind,
   and nothing has to be counted.
 - **A busy loop stops too.** Lute waits for it for ever. We use what already stops a script at its time limit.
 - **A script with limits cannot use it.** `create` is an error in a VM that has any, so that it is no way around them. `neoc` has none.
 - **The other VM has the permissions of the script**, and cannot ask for more. From the first `create` on, `neoc` asks no questions at all: another thread could print something over them.
-- **`exit` ends the process at once.** What C++ does at a usual end would take away what the other threads still use.
+- **`exit` ends the process at once.** What C++ does at a usual end would take away what the other threads still use. If one of them is printing something that nobody reads,
+  `exit` gives up on the output after 5 seconds.
+- **One copy takes at most 1 GiB.** A few tables that are in each other many times would otherwise need more memory than there is, which ends the process.
 
 ## Consequences
 

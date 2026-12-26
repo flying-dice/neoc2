@@ -1,8 +1,10 @@
 //! Values on their way from one VM to another, which can be on another thread: Rust memory that belongs to neither.
 
 use std::{
+    collections::HashMap,
     ffi::{c_int, c_void},
     ptr, slice,
+    sync::Arc,
 };
 
 use luau_sys::*;
@@ -15,19 +17,25 @@ pub(crate) struct Values {
     count: c_int,
 }
 
+/// How many bytes one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
+/// Luau's largest text and buffer have this size too. A test of what the program holds in all runs beside the tests of this.
+const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
+
 enum Item {
     Nil,
     Boolean(bool),
     Number(f64),
     Vector([f32; 3]),
-    Text(Vec<u8>),
+    /// The same for each time that it occurs, as in Luau.
+    Text(Arc<[u8]>),
     Buffer(Vec<u8>),
     /// Its fields follow, each with the value first and then the key, until [`Item::EndOfTable`].
     Table,
     EndOfTable,
 }
 
-/// A value has another type, a table contains itself, or there is no room on the stack, such as for tables in tables that are about 4,000 deep.
+/// A value has another type, a table contains itself, the copy is too large, or there is no room on the stack, such as for tables in tables that are about 4,000
+/// deep.
 pub(crate) struct CannotCopy;
 
 impl CannotCopy {
@@ -42,30 +50,22 @@ enum Step {
     ReadFieldsFrom(c_int),
 }
 
-impl Values {
-    /// Copies what is on the stack from the index `first` on.
-    ///
-    /// # Safety
-    /// `l` must be running a call, and `first` must be positive and at most one behind the last value.
-    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, CannotCopy> {
-        // SAFETY: as above.
-        let last = unsafe { lua_gettop(l) };
-        let mut values = Self {
-            items: Vec::new(),
-            count: last + 1 - first,
-        };
-        for index in first..=last {
-            // SAFETY: there is a value at this index.
-            unsafe { values.read_one(l, index) }?;
-        }
-        Ok(values)
-    }
+struct Reader {
+    l: *mut lua_State,
+    items: Vec<Item>,
+    /// By where Luau has them. They stay there, because the arguments keep them.
+    texts: HashMap<*const u8, Arc<[u8]>>,
+    /// How much of [`LARGEST_COPY`] is left.
+    room: usize,
+}
 
+impl Reader {
     /// Leaves values on the stack if it fails.
     ///
     /// # Safety
-    /// `l` must be running a call, with a value at this index.
-    unsafe fn read_one(&mut self, l: *mut lua_State, index: c_int) -> Result<(), CannotCopy> {
+    /// The call must be running, with a value at this index.
+    unsafe fn read(&mut self, index: c_int) -> Result<(), CannotCopy> {
+        let l = self.l;
         let mut steps = vec![Step::Read];
         // The tables around the value on top. Only one that contains itself is in them twice.
         let mut open_tables = Vec::new();
@@ -76,7 +76,7 @@ impl Values {
             while let Some(step) = steps.pop() {
                 match step {
                     Step::Read => {
-                        let item = item_at_top(l)?;
+                        let item = self.item_at_top()?;
                         if let Item::Table = item {
                             make_room(l)?;
                             let address = lua_topointer(l, -1);
@@ -88,13 +88,13 @@ impl Values {
                         } else {
                             lua_settop(l, -2);
                         }
-                        self.items.push(item);
+                        self.add(item)?;
                     }
                     Step::ReadFieldsFrom(place) => {
                         // Pushes the key and the value.
                         let next = lua_rawiter(l, -1, place);
                         if next < 0 {
-                            self.items.push(Item::EndOfTable);
+                            self.add(Item::EndOfTable)?;
                             open_tables.pop();
                             lua_settop(l, -2);
                         } else {
@@ -105,6 +105,75 @@ impl Values {
             }
         }
         Ok(())
+    }
+
+    fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
+        self.take_room(size_of::<Item>())?;
+        self.items.push(item);
+        Ok(())
+    }
+
+    fn take_room(&mut self, size: usize) -> Result<(), CannotCopy> {
+        self.room = self.room.checked_sub(size).ok_or(CannotCopy)?;
+        Ok(())
+    }
+
+    /// # Safety
+    /// The call must be running, with something on its stack.
+    unsafe fn item_at_top(&mut self) -> Result<Item, CannotCopy> {
+        let l = self.l;
+        // SAFETY: as above, and each value is read as what it is.
+        unsafe {
+            Ok(match lua_type(l, -1) {
+                LUA_TNIL => Item::Nil,
+                LUA_TBOOLEAN => Item::Boolean(lua_toboolean(l, -1) != 0),
+                LUA_TNUMBER => Item::Number(luaL_checknumber(l, -1)),
+                LUA_TVECTOR => Item::Vector(*lua_tovector(l, -1).cast()),
+                LUA_TSTRING => {
+                    let text = bytes_at(l, -1);
+                    if let Some(copy) = self.texts.get(&text.as_ptr()) {
+                        return Ok(Item::Text(copy.clone()));
+                    }
+                    self.take_room(text.len())?;
+                    let copy: Arc<[u8]> = text.into();
+                    self.texts.insert(text.as_ptr(), copy.clone());
+                    Item::Text(copy)
+                }
+                LUA_TBUFFER => {
+                    let mut size = 0;
+                    let bytes: *mut c_void = lua_tobuffer(l, -1, &mut size);
+                    self.take_room(size)?;
+                    Item::Buffer(slice::from_raw_parts(bytes.cast(), size).to_vec())
+                }
+                LUA_TTABLE => Item::Table,
+                _ => return Err(CannotCopy),
+            })
+        }
+    }
+}
+
+impl Values {
+    /// Copies what is on the stack from the index `first` on. Leaves more there if it fails.
+    ///
+    /// # Safety
+    /// `l` must be running a call, and `first` must be positive and at most one behind the last value.
+    pub unsafe fn read(l: *mut lua_State, first: c_int) -> Result<Self, CannotCopy> {
+        // SAFETY: as above.
+        let last = unsafe { lua_gettop(l) };
+        let mut reader = Reader {
+            l,
+            items: Vec::new(),
+            texts: HashMap::new(),
+            room: LARGEST_COPY,
+        };
+        for index in first..=last {
+            // SAFETY: there is a value at this index.
+            unsafe { reader.read(index) }?;
+        }
+        Ok(Self {
+            items: reader.items,
+            count: last + 1 - first,
+        })
     }
 
     /// Pushes the copies, and returns how many there are.
@@ -159,27 +228,5 @@ unsafe fn make_room(l: *mut lua_State) -> Result<(), CannotCopy> {
     match unsafe { lua_checkstack(l, 3) } {
         0 => Err(CannotCopy),
         _ => Ok(()),
-    }
-}
-
-/// # Safety
-/// `l` must be running a call with something on its stack.
-unsafe fn item_at_top(l: *mut lua_State) -> Result<Item, CannotCopy> {
-    // SAFETY: as above, and each value is read as what it is.
-    unsafe {
-        Ok(match lua_type(l, -1) {
-            LUA_TNIL => Item::Nil,
-            LUA_TBOOLEAN => Item::Boolean(lua_toboolean(l, -1) != 0),
-            LUA_TNUMBER => Item::Number(luaL_checknumber(l, -1)),
-            LUA_TVECTOR => Item::Vector(*lua_tovector(l, -1).cast()),
-            LUA_TSTRING => Item::Text(bytes_at(l, -1).to_vec()),
-            LUA_TBUFFER => {
-                let mut size = 0;
-                let bytes: *mut c_void = lua_tobuffer(l, -1, &mut size);
-                Item::Buffer(slice::from_raw_parts(bytes.cast(), size).to_vec())
-            }
-            LUA_TTABLE => Item::Table,
-            _ => return Err(CannotCopy),
-        })
     }
 }

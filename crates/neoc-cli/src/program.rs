@@ -4,6 +4,12 @@
 use std::{
     ffi::{CStr, c_int},
     io::{self, Write},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
 };
 
 use luau_vm::{Coded, Module, Offer, Refused, flush_output};
@@ -62,7 +68,7 @@ fn changes_in_sync() -> Vec<Module> {
     ]
 }
 
-const fn nothing_in(name: &'static CStr) -> Module {
+pub const fn nothing_in(name: &'static CStr) -> Module {
     Module {
         name,
         functions: Vec::new,
@@ -83,9 +89,38 @@ fn exit(status: i32) {
         safe fn _exit(status: c_int) -> !;
     }
 
+    if has_created_vm() {
+        // Another thread can be in the middle of printing something that nobody reads, and this would wait for that.
+        let (sender, flushed) = mpsc::channel();
+        let _ = thread::Builder::new().spawn(move || {
+            flush();
+            sender.send(())
+        });
+        let _ = flushed.recv_timeout(LONGEST_FLUSH_WITH_OTHER_VMS);
+    } else {
+        flush();
+    }
+    _exit(status)
+}
+
+const LONGEST_FLUSH_WITH_OTHER_VMS: Duration = Duration::from_secs(5);
+
+fn flush() {
     flush_output();
     let _ = io::stdout().flush();
-    _exit(status)
+}
+
+/// Stays set when all others have ended.
+static HAS_CREATED_VM: AtomicBool = AtomicBool::new(false);
+
+/// Whether a script has used `vm.create`, so that other threads can print something.
+pub fn has_created_vm() -> bool {
+    HAS_CREATED_VM.load(Ordering::Relaxed)
+}
+
+/// The script that creates it waits meanwhile, so nothing else that looks at this can be running yet.
+pub fn note_created_vm() {
+    HAS_CREATED_VM.store(true, Ordering::Relaxed);
 }
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.

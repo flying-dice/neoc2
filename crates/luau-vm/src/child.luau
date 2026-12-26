@@ -1,8 +1,9 @@
 -- What a VM from `vm.create` runs: it loads the module, and then runs each call in a coroutine of its own.
 
--- Set by `child.rs`. The module could change them there.
+-- Set by `child.rs`. The module could change or use them, so they do not stay there.
 local path, ready, refuse, next_call, arguments_of, answer, fail, text_of, spawn = path, ready, refuse, next_call, arguments_of, answer, fail, text_of, spawn
-local pcall = pcall
+local pcall, require, type, next, table = pcall, require, type, next, table
+table.clear(getfenv())
 
 -- The errors have Lute's words. No function is running here, so what comes after `stacktrace` is always empty.
 local is_loaded, module_or_problem = pcall(require, path)

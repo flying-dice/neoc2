@@ -273,12 +273,17 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         ln -s real/sub link
         echo '{ "aliases": { "fruit": "./fruit" } }' > .luaurc
         echo 'return 3' > fruit/pears.luau
+        echo 'return { count = function() return 3 end }' > fruit/basket.luau
+        echo 'require("@rust/std").env.set_current_dir("/")
+            local basket = require("@lute/vm").create("./fruit/basket")
+            print(basket.count(), require("./fruit/pears"))' > moves.luau
         echo 'return 4' > real/plums.luau
         echo 'print(require("./fruit/pears"), require("@fruit/pears"))' > main.luau
         echo 'print(require("../fruit/pears"), require("@fruit/pears"))' > shop/main.luau
         echo 'print("open") require("./plums")' > real/main.luau
         "$0" shop/../main.luau
         ! "$0" link/../main.luau
+        "$0" -A moves.luau
         cd shop
         "$0" main.luau"#;
     let mut shell = Command::new("bash");
@@ -286,7 +291,7 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
     let output = shell.current_dir(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.stdout, b"3\t3\nopen\n3\t3\n", "{stderr}");
+    assert_eq!(output.stdout, b"3\t3\nopen\n3\t3\n3\t3\n", "{stderr}");
     // It could find no files of its own, because the system does not say where the link leads.
     assert!(
         stderr.contains("require is not supported in this context"),

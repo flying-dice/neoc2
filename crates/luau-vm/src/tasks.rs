@@ -16,7 +16,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    child::{NewVm, Parent},
+    child::{Children, NewVm, Parent},
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
@@ -39,6 +39,8 @@ pub(crate) struct Tasks {
     start: Instant,
     /// Makes the VMs of `vm.create`, if scripts can have some.
     pub new_child: Option<NewVm>,
+    /// Those of the script that runs.
+    pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
 }
@@ -110,6 +112,7 @@ impl Tasks {
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             start: Instant::now(),
             new_child: None,
+            children: Children::default(),
             parent: None,
         }
     }
@@ -239,11 +242,12 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 unsafe fn release_all(main: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        let (phase, anchors) = with_tasks(main, |tasks| {
+        let (phase, anchors, children) = with_tasks(main, |tasks| {
             tasks.finish = None;
             let phase = mem::take(&mut tasks.phase);
-            (phase, tasks.schedule.end())
+            (phase, tasks.schedule.end(), mem::take(&mut tasks.children))
         });
+        children.end();
         for anchor in anchors {
             release(main, anchor);
         }
