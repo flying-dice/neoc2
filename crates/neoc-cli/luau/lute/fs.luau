@@ -44,10 +44,13 @@ local function check_mode(mode: string)
 	end
 end
 
+-- The handles that `open` gave, with their numbers in Rust. Lute takes nothing else for a handle, not even a table with the same fields.
+local numbers_of_handles: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 -- `close` says that a file is closed in other words.
 local function check_handle(handle: any, if_closed: string): number
-	local fd = if type(handle) == "table" then handle.fd else nil
-	if type(fd) ~= "number" then
+	local fd = numbers_of_handles[handle]
+	if fd == nil then
 		error("Error: expected file handle", 3)
 	elseif not fs.is_open(fd) then
 		error(if_closed, 3)
@@ -65,14 +68,17 @@ local function open(path: string, mode: string): number
 	return open_to_write(path, mode)
 end
 
--- The types are those of Lute's `definitions/fs.luau`. Each function takes `...`, because Lute counts the arguments.
+-- The types are those of Lute's `definitions/fs.luau`. A function takes `...` where Lute counts the arguments or has
+-- another error for a missing one than for `nil`.
 return table.freeze({
 	open = function(...: any): FileHandle
 		check_count(select("#", ...) >= 1, "Error: no file supplied")
 		local path = text_at(1, "open", ...)
 		local mode = if select(2, ...) == nil then "r" else text_at(2, "open", ...)
 		check_mode(mode)
-		return table.freeze({ fd = open(path, mode), err = 0 })
+		local handle = table.freeze({ fd = open(path, mode), err = 0 })
+		numbers_of_handles[handle] = handle.fd
+		return handle
 	end :: (path: string, mode: HandleMode?) -> FileHandle,
 	read = function(handle: FileHandle): string
 		return read(check_handle(handle, "File handle is closed"))

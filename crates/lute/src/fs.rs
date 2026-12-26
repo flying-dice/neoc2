@@ -9,15 +9,7 @@ use std::{
     path::Path,
 };
 
-use crate::{error::Error, system_error::on_windows};
-
-// Of `winerror.h`.
-const ERROR_ACCESS_DENIED: i32 = 5;
-const ERROR_INVALID_PARAMETER: i32 = 87;
-const ERROR_BROKEN_PIPE: i32 = 109;
-const ERROR_BAD_PIPE: i32 = 230;
-const ERROR_NO_DATA: i32 = 232;
-const ERROR_INVALID_FLAGS: i32 = 1004;
+use crate::{error::Error, system_error};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -61,10 +53,7 @@ fn open(path: &[u8], options: &mut OpenOptions) -> Result<usize, Error> {
     let path = path_of(path)?;
     allow_folders(options);
     handles::open_and_keep(|| {
-        let opened = options.open(path).map_err(|error| {
-            // A folder cannot be emptied like a file.
-            on_windows(error, ERROR_INVALID_PARAMETER, io::ErrorKind::IsADirectory)
-        });
+        let opened = options.open(path).map_err(system_error::when_opening);
         opened.map_err(failed("Error opening file", path))
     })
 }
@@ -97,7 +86,7 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
     let file = handles::get(handle)?;
     let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
     let read = up_to_one_too_many.read_to_end(&mut contents);
-    if read.map_err(|error| Error::Reading(if_not_opened_for_it(error)))? > size {
+    if read.map_err(|error| Error::Reading(system_error::when_reading(error)))? > size {
         return Err(Error::Reading(io::ErrorKind::FileTooLarge.into()));
     }
     Ok(contents)
@@ -106,24 +95,12 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let mut file = &*handles::get(handle)?;
-    let failed = |error| {
-        // These have other words for whoever reads.
-        let broken_pipe = || io::Error::from_raw_os_error(ERROR_BAD_PIPE);
-        let error = on_windows(error, ERROR_BROKEN_PIPE, broken_pipe());
-        let error = on_windows(error, ERROR_NO_DATA, broken_pipe());
-        Error::Writing(if_not_opened_for_it(error))
-    };
+    let failed = |error| Error::Writing(system_error::when_writing(error));
     // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
     if contents.is_empty() {
         return file.write(contents).map(|_| ()).map_err(failed);
     }
     file.write_all(contents).map_err(failed)
-}
-
-/// Reading from a file that is only open to write is no question of permission on Unix, and neither is the opposite.
-fn if_not_opened_for_it(error: io::Error) -> io::Error {
-    let bad_file = io::Error::from_raw_os_error(ERROR_INVALID_FLAGS);
-    on_windows(error, ERROR_ACCESS_DENIED, bad_file)
 }
 
 /// Closes what the scripts of this thread have left open. For `neoc`, and hidden so that the bindgen does not offer it to scripts.

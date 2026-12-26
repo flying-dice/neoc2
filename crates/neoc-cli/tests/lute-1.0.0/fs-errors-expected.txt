@@ -67,120 +67,132 @@ symlink(file, file/link) => error: string symlink: Error creating symlink from R
 symlink(file, empty) => error: string symlink: Error creating symlink from ROOT/file to : no such file or directory
 link(missing, link) => error: string link: Error creating link from ROOT/missing to ROOT/link: no such file or directory
 link(folder, link) => error: string link: Error creating link from ROOT/folder to ROOT/link: operation not permitted
-open() => error: fs-errors.luau:80: Error: no file supplied
+open() => error: fs-errors.luau:82: Error: no file supplied
 
-open(nil) => error: fs-errors.luau:81: invalid argument #1 to 'open' (string expected, got nil)
-open({}) => error: fs-errors.luau:82: invalid argument #1 to 'open' (string expected, got table)
-open(true) => error: fs-errors.luau:83: invalid argument #1 to 'open' (string expected, got boolean)
+open(nil) => error: fs-errors.luau:83: invalid argument #1 to 'open' (string expected, got nil)
+open({}) => error: fs-errors.luau:84: invalid argument #1 to 'open' (string expected, got table)
+open({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'open' (string expected, got table)
+open(true) => error: fs-errors.luau:86: invalid argument #1 to 'open' (string expected, got boolean)
 open(missing, nil) => error: Error opening file ROOT/missing: no such file or directory
-open(missing, {}) => error: fs-errors.luau:85: invalid argument #2 to 'open' (string expected, got table)
-open(missing, missing/other, 3) => error: fs-errors.luau:86: Error decoding mode: ROOT/missing/other
+open(missing, {}) => error: fs-errors.luau:88: invalid argument #2 to 'open' (string expected, got table)
+open(missing, missing/other, 3) => error: fs-errors.luau:89: Error decoding mode: ROOT/missing/other
 
-remove() => error: fs-errors.luau:80: Error: no file supplied
+remove() => error: fs-errors.luau:82: Error: no file supplied
 
-remove(nil) => error: fs-errors.luau:81: invalid argument #1 to 'remove' (string expected, got nil)
-remove({}) => error: fs-errors.luau:82: invalid argument #1 to 'remove' (string expected, got table)
-remove(true) => error: fs-errors.luau:83: invalid argument #1 to 'remove' (string expected, got boolean)
-remove(missing, nil) => error: fs-errors.luau:84: Error: too many arguments supplied
+remove(nil) => error: fs-errors.luau:83: invalid argument #1 to 'remove' (string expected, got nil)
+remove({}) => error: fs-errors.luau:84: invalid argument #1 to 'remove' (string expected, got table)
+remove({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'remove' (string expected, got table)
+remove(true) => error: fs-errors.luau:86: invalid argument #1 to 'remove' (string expected, got boolean)
+remove(missing, nil) => error: fs-errors.luau:87: Error: too many arguments supplied
 
-remove(missing, {}) => error: fs-errors.luau:85: Error: too many arguments supplied
+remove(missing, {}) => error: fs-errors.luau:88: Error: too many arguments supplied
 
-remove(missing, missing/other, 3) => error: fs-errors.luau:86: Error: too many arguments supplied
+remove(missing, missing/other, 3) => error: fs-errors.luau:89: Error: too many arguments supplied
 
-type() => error: fs-errors.luau:80: missing argument #1 to 'type' (string expected)
-type(nil) => error: fs-errors.luau:81: invalid argument #1 to 'type' (string expected, got nil)
-type({}) => error: fs-errors.luau:82: invalid argument #1 to 'type' (string expected, got table)
-type(true) => error: fs-errors.luau:83: invalid argument #1 to 'type' (string expected, got boolean)
+type() => error: fs-errors.luau:82: missing argument #1 to 'type' (string expected)
+type(nil) => error: fs-errors.luau:83: invalid argument #1 to 'type' (string expected, got nil)
+type({}) => error: fs-errors.luau:84: invalid argument #1 to 'type' (string expected, got table)
+type({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'type' (string expected, got table)
+type(true) => error: fs-errors.luau:86: invalid argument #1 to 'type' (string expected, got boolean)
 type(missing, nil) => error: Error getting type of file ROOT/missing: no such file or directory
 type(missing, {}) => error: Error getting type of file ROOT/missing: no such file or directory
 type(missing, missing/other, 3) => error: Error getting type of file ROOT/missing: no such file or directory
-exists() => error: fs-errors.luau:80: missing argument #1 to 'exists' (string expected)
-exists(nil) => error: fs-errors.luau:81: invalid argument #1 to 'exists' (string expected, got nil)
-exists({}) => error: fs-errors.luau:82: invalid argument #1 to 'exists' (string expected, got table)
-exists(true) => error: fs-errors.luau:83: invalid argument #1 to 'exists' (string expected, got boolean)
-exists(missing, nil) => error: fs-errors.luau:84: exists: too many arguments supplied
+exists() => error: fs-errors.luau:82: missing argument #1 to 'exists' (string expected)
+exists(nil) => error: fs-errors.luau:83: invalid argument #1 to 'exists' (string expected, got nil)
+exists({}) => error: fs-errors.luau:84: invalid argument #1 to 'exists' (string expected, got table)
+exists({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'exists' (string expected, got table)
+exists(true) => error: fs-errors.luau:86: invalid argument #1 to 'exists' (string expected, got boolean)
+exists(missing, nil) => error: fs-errors.luau:87: exists: too many arguments supplied
 
-exists(missing, {}) => error: fs-errors.luau:85: exists: too many arguments supplied
+exists(missing, {}) => error: fs-errors.luau:88: exists: too many arguments supplied
 
-exists(missing, missing/other, 3) => error: fs-errors.luau:86: exists: too many arguments supplied
+exists(missing, missing/other, 3) => error: fs-errors.luau:89: exists: too many arguments supplied
 
-listdir() => error: fs-errors.luau:80: missing argument #1 to 'listdir' (string expected)
-listdir(nil) => error: fs-errors.luau:81: invalid argument #1 to 'listdir' (string expected, got nil)
-listdir({}) => error: fs-errors.luau:82: invalid argument #1 to 'listdir' (string expected, got table)
-listdir(true) => error: fs-errors.luau:83: invalid argument #1 to 'listdir' (string expected, got boolean)
-listdir(missing, nil) => error: fs-errors.luau:84: listdir: too many arguments supplied
+listdir() => error: fs-errors.luau:82: missing argument #1 to 'listdir' (string expected)
+listdir(nil) => error: fs-errors.luau:83: invalid argument #1 to 'listdir' (string expected, got nil)
+listdir({}) => error: fs-errors.luau:84: invalid argument #1 to 'listdir' (string expected, got table)
+listdir({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'listdir' (string expected, got table)
+listdir(true) => error: fs-errors.luau:86: invalid argument #1 to 'listdir' (string expected, got boolean)
+listdir(missing, nil) => error: fs-errors.luau:87: listdir: too many arguments supplied
 
-listdir(missing, {}) => error: fs-errors.luau:85: listdir: too many arguments supplied
+listdir(missing, {}) => error: fs-errors.luau:88: listdir: too many arguments supplied
 
-listdir(missing, missing/other, 3) => error: fs-errors.luau:86: listdir: too many arguments supplied
+listdir(missing, missing/other, 3) => error: fs-errors.luau:89: listdir: too many arguments supplied
 
-rmdir() => error: fs-errors.luau:80: rmdir: no path supplied
+rmdir() => error: fs-errors.luau:82: rmdir: no path supplied
 
-rmdir(nil) => error: fs-errors.luau:81: invalid argument #1 to 'rmdir' (string expected, got nil)
-rmdir({}) => error: fs-errors.luau:82: invalid argument #1 to 'rmdir' (string expected, got table)
-rmdir(true) => error: fs-errors.luau:83: invalid argument #1 to 'rmdir' (string expected, got boolean)
-rmdir(missing, nil) => error: fs-errors.luau:84: rmdir: too many arguments supplied
+rmdir(nil) => error: fs-errors.luau:83: invalid argument #1 to 'rmdir' (string expected, got nil)
+rmdir({}) => error: fs-errors.luau:84: invalid argument #1 to 'rmdir' (string expected, got table)
+rmdir({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'rmdir' (string expected, got table)
+rmdir(true) => error: fs-errors.luau:86: invalid argument #1 to 'rmdir' (string expected, got boolean)
+rmdir(missing, nil) => error: fs-errors.luau:87: rmdir: too many arguments supplied
 
-rmdir(missing, {}) => error: fs-errors.luau:85: rmdir: too many arguments supplied
+rmdir(missing, {}) => error: fs-errors.luau:88: rmdir: too many arguments supplied
 
-rmdir(missing, missing/other, 3) => error: fs-errors.luau:86: rmdir: too many arguments supplied
+rmdir(missing, missing/other, 3) => error: fs-errors.luau:89: rmdir: too many arguments supplied
 
-mkdir() => error: fs-errors.luau:80: Error: expected 1 argument
+mkdir() => error: fs-errors.luau:82: Error: expected 1 argument
 
-mkdir(nil) => error: fs-errors.luau:81: invalid argument #1 to 'mkdir' (string expected, got nil)
-mkdir({}) => error: fs-errors.luau:82: invalid argument #1 to 'mkdir' (string expected, got table)
-mkdir(true) => error: fs-errors.luau:83: invalid argument #1 to 'mkdir' (string expected, got boolean)
-mkdir(missing, nil) => error: fs-errors.luau:84: Error: expected 1 argument
+mkdir(nil) => error: fs-errors.luau:83: invalid argument #1 to 'mkdir' (string expected, got nil)
+mkdir({}) => error: fs-errors.luau:84: invalid argument #1 to 'mkdir' (string expected, got table)
+mkdir({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'mkdir' (string expected, got table)
+mkdir(true) => error: fs-errors.luau:86: invalid argument #1 to 'mkdir' (string expected, got boolean)
+mkdir(missing, nil) => error: fs-errors.luau:87: Error: expected 1 argument
 
-mkdir(missing, {}) => error: fs-errors.luau:85: Error: expected 1 argument
+mkdir(missing, {}) => error: fs-errors.luau:88: Error: expected 1 argument
 
-mkdir(missing, missing/other, 3) => error: fs-errors.luau:86: Error: expected 1 argument
+mkdir(missing, missing/other, 3) => error: fs-errors.luau:89: Error: expected 1 argument
 
-link() => error: fs-errors.luau:80: missing argument #1 to 'link' (string expected)
-link(nil) => error: fs-errors.luau:81: invalid argument #1 to 'link' (string expected, got nil)
-link({}) => error: fs-errors.luau:82: invalid argument #1 to 'link' (string expected, got table)
-link(true) => error: fs-errors.luau:83: invalid argument #1 to 'link' (string expected, got boolean)
-link(missing, nil) => error: fs-errors.luau:84: invalid argument #2 to 'link' (string expected, got nil)
-link(missing, {}) => error: fs-errors.luau:85: invalid argument #2 to 'link' (string expected, got table)
-link(missing, missing/other, 3) => error: fs-errors.luau:86: link: too many arguments supplied
+link() => error: fs-errors.luau:82: missing argument #1 to 'link' (string expected)
+link(nil) => error: fs-errors.luau:83: invalid argument #1 to 'link' (string expected, got nil)
+link({}) => error: fs-errors.luau:84: invalid argument #1 to 'link' (string expected, got table)
+link({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'link' (string expected, got table)
+link(true) => error: fs-errors.luau:86: invalid argument #1 to 'link' (string expected, got boolean)
+link(missing, nil) => error: fs-errors.luau:87: invalid argument #2 to 'link' (string expected, got nil)
+link(missing, {}) => error: fs-errors.luau:88: invalid argument #2 to 'link' (string expected, got table)
+link(missing, missing/other, 3) => error: fs-errors.luau:89: link: too many arguments supplied
 
-symlink() => error: fs-errors.luau:80: missing argument #1 to 'symlink' (string expected)
-symlink(nil) => error: fs-errors.luau:81: invalid argument #1 to 'symlink' (string expected, got nil)
-symlink({}) => error: fs-errors.luau:82: invalid argument #1 to 'symlink' (string expected, got table)
-symlink(true) => error: fs-errors.luau:83: invalid argument #1 to 'symlink' (string expected, got boolean)
-symlink(missing, nil) => error: fs-errors.luau:84: invalid argument #2 to 'symlink' (string expected, got nil)
-symlink(missing, {}) => error: fs-errors.luau:85: invalid argument #2 to 'symlink' (string expected, got table)
-symlink(missing, missing/other, 3) => error: fs-errors.luau:86: symlink: too many arguments supplied
+symlink() => error: fs-errors.luau:82: missing argument #1 to 'symlink' (string expected)
+symlink(nil) => error: fs-errors.luau:83: invalid argument #1 to 'symlink' (string expected, got nil)
+symlink({}) => error: fs-errors.luau:84: invalid argument #1 to 'symlink' (string expected, got table)
+symlink({ fd = -1, err = 0 }) => error: fs-errors.luau:85: invalid argument #1 to 'symlink' (string expected, got table)
+symlink(true) => error: fs-errors.luau:86: invalid argument #1 to 'symlink' (string expected, got boolean)
+symlink(missing, nil) => error: fs-errors.luau:87: invalid argument #2 to 'symlink' (string expected, got nil)
+symlink(missing, {}) => error: fs-errors.luau:88: invalid argument #2 to 'symlink' (string expected, got table)
+symlink(missing, missing/other, 3) => error: fs-errors.luau:89: symlink: too many arguments supplied
 
-read() => error: fs-errors.luau:80: Error: expected file handle
-read(nil) => error: fs-errors.luau:81: Error: expected file handle
-read({}) => error: fs-errors.luau:82: Error: expected file handle
-read(true) => error: fs-errors.luau:83: Error: expected file handle
-read(missing, nil) => error: fs-errors.luau:84: Error: expected file handle
-read(missing, {}) => error: fs-errors.luau:85: Error: expected file handle
-read(missing, missing/other, 3) => error: fs-errors.luau:86: Error: expected file handle
-write() => error: fs-errors.luau:80: Error: expected file handle
-write(nil) => error: fs-errors.luau:81: Error: expected file handle
-write({}) => error: fs-errors.luau:82: Error: expected file handle
-write(true) => error: fs-errors.luau:83: Error: expected file handle
-write(missing, nil) => error: fs-errors.luau:84: Error: expected file handle
-write(missing, {}) => error: fs-errors.luau:85: Error: expected file handle
-write(missing, missing/other, 3) => error: fs-errors.luau:86: Error: expected file handle
-close() => error: fs-errors.luau:80: Error: expected file handle
-close(nil) => error: fs-errors.luau:81: Error: expected file handle
-close({}) => error: fs-errors.luau:82: Error: expected file handle
-close(true) => error: fs-errors.luau:83: Error: expected file handle
-close(missing, nil) => error: fs-errors.luau:84: Error: expected file handle
-close(missing, {}) => error: fs-errors.luau:85: Error: expected file handle
-close(missing, missing/other, 3) => error: fs-errors.luau:86: Error: expected file handle
+read() => error: fs-errors.luau:82: Error: expected file handle
+read(nil) => error: fs-errors.luau:83: Error: expected file handle
+read({}) => error: fs-errors.luau:84: Error: expected file handle
+read({ fd = -1, err = 0 }) => error: fs-errors.luau:85: Error: expected file handle
+read(true) => error: fs-errors.luau:86: Error: expected file handle
+read(missing, nil) => error: fs-errors.luau:87: Error: expected file handle
+read(missing, {}) => error: fs-errors.luau:88: Error: expected file handle
+read(missing, missing/other, 3) => error: fs-errors.luau:89: Error: expected file handle
+write() => error: fs-errors.luau:82: Error: expected file handle
+write(nil) => error: fs-errors.luau:83: Error: expected file handle
+write({}) => error: fs-errors.luau:84: Error: expected file handle
+write({ fd = -1, err = 0 }) => error: fs-errors.luau:85: Error: expected file handle
+write(true) => error: fs-errors.luau:86: Error: expected file handle
+write(missing, nil) => error: fs-errors.luau:87: Error: expected file handle
+write(missing, {}) => error: fs-errors.luau:88: Error: expected file handle
+write(missing, missing/other, 3) => error: fs-errors.luau:89: Error: expected file handle
+close() => error: fs-errors.luau:82: Error: expected file handle
+close(nil) => error: fs-errors.luau:83: Error: expected file handle
+close({}) => error: fs-errors.luau:84: Error: expected file handle
+close({ fd = -1, err = 0 }) => error: fs-errors.luau:85: Error: expected file handle
+close(true) => error: fs-errors.luau:86: Error: expected file handle
+close(missing, nil) => error: fs-errors.luau:87: Error: expected file handle
+close(missing, {}) => error: fs-errors.luau:88: Error: expected file handle
+close(missing, missing/other, 3) => error: fs-errors.luau:89: Error: expected file handle
 open(3) => error: Error opening file 3: no such file or directory
-open(missing, 3) => error: fs-errors.luau:89: Error decoding mode: 3
+open(missing, 3) => error: fs-errors.luau:92: Error decoding mode: 3
 
-open(missing, a mode with a zero byte) => error: fs-errors.luau:90: Error decoding mode: rq
+open(missing, a mode with a zero byte) => error: fs-errors.luau:93: Error decoding mode: rq
 
-write(file) => error: fs-errors.luau:92: missing argument #2 to 'write' (string expected)
-write(file, nil) => error: fs-errors.luau:93: invalid argument #2 to 'write' (string expected, got nil)
-write(file, {}) => error: fs-errors.luau:94: invalid argument #2 to 'write' (string expected, got table)
+write(file) => error: fs-errors.luau:95: missing argument #2 to 'write' (string expected)
+write(file, nil) => error: fs-errors.luau:96: invalid argument #2 to 'write' (string expected, got nil)
+write(file, {}) => error: fs-errors.luau:97: invalid argument #2 to 'write' (string expected, got table)
 write(file, 3, 4) => ok: nil
 string.find => ok: string true
 .. => ok: string failed: Error opening file ROOT/missing: no such file or directory

@@ -2,12 +2,14 @@
 -- printed, `fs-errors-differences.txt` where neoc differs, and `lute_reference.rs` compares. To make `fs-errors-expected.txt` again, with
 -- Lute 1.0.0 for Linux on x86-64:
 --   lute fs-errors.luau >fs-errors-expected.txt
--- A closed handle is not here: Lute reads freed memory then, and crashes.
+-- A closed handle is not here: Lute reads freed memory then, and crashes. Feature 013 has it.
 local fs = require("@lute/fs")
 local system = require("@lute/system")
 
 local root = `{system.tmpdir()}/neoc_fs_errors_{math.random(2 ^ 30)}`
 fs.mkdir(root)
+-- `string.gsub` looks for a pattern, in which `-` and others have a meaning.
+local root_as_pattern = string.gsub(root, "%p", "%%%0")
 local missing, folder, file = `{root}/missing`, `{root}/folder`, `{root}/file`
 fs.mkdir(folder)
 fs.close(fs.open(`{folder}/inside`, "w"))
@@ -15,7 +17,7 @@ fs.close(fs.open(file, "w"))
 
 local function show(name: string, action: (...any) -> ...any, ...: any)
 	local ok, problem = pcall(action, ...)
-	local text = if type(problem) == "string" then (string.gsub(problem, root, "ROOT")) else ""
+	local text = if type(problem) == "string" then (string.gsub(problem, root_as_pattern, "ROOT")) else ""
 	print(`{name} => {if ok then "ok" else "error"}: {type(problem)} {text}`)
 end
 
@@ -72,7 +74,7 @@ show("link(folder, link)", fs.link, folder, `{root}/link`)
 -- the script.
 local function show_call(name: string, action: () -> ...any)
 	local ok, problem = pcall(action)
-	local text = if type(problem) == "string" then string.gsub(string.gsub(problem, "^%./", ""), root, "ROOT") else type(problem)
+	local text = if type(problem) == "string" then string.gsub(string.gsub(problem, "^%./", ""), root_as_pattern, "ROOT") else type(problem)
 	print(`{name} => {if ok then "ok" else "error"}: {text}`)
 end
 for _, name in { "open", "remove", "type", "exists", "listdir", "rmdir", "mkdir", "link", "symlink", "read", "write", "close" } do
@@ -80,6 +82,7 @@ for _, name in { "open", "remove", "type", "exists", "listdir", "rmdir", "mkdir"
 	show_call(`{name}()`, function() action() end)
 	show_call(`{name}(nil)`, function() action(nil) end)
 	show_call(`{name}(\{})`, function() action({}) end)
+	show_call(`{name}(\{ fd = -1, err = 0 })`, function() action({ fd = -1, err = 0 }) end)
 	show_call(`{name}(true)`, function() action(true) end)
 	show_call(`{name}(missing, nil)`, function() action(missing, nil) end)
 	show_call(`{name}(missing, \{})`, function() action(missing, {}) end)

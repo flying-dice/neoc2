@@ -369,6 +369,24 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is "my own"
 
+  Scenario: A closed file says so, at the line of the script
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local file = fs.open("prices", "w")
+      fs.close(file)
+      print(select(2, pcall(function() fs.read(file) end)))
+      print(select(2, pcall(function() fs.write(file, "pears") end)))
+      print(select(2, pcall(function() fs.close(file) end)))
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      main.luau:4: File handle is closed
+      main.luau:5: File handle is closed
+      main.luau:6: File handle is already closed
+      """
+
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """

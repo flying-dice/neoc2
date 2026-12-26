@@ -1,8 +1,8 @@
 --!strict
--- For the files in `luau/lute`: checks what a script passes, with the errors that `luaL_check...` has in Lute. Each function here is for one
--- that the script calls itself, whose name is `caller`, and an error is at the line of the script.
+-- For the files in `luau/lute`: checks what a script passes, with the errors that `luaL_check...` has in Lute. `caller` is the name
+-- of the function that the script called. That function calls `text_at` itself, so that the error is at the line of the script.
 
--- For another one of these functions, which the caller calls.
+-- Call this only from a check that the function of `@lute` calls, such as `text_at`: the error is for who called that function.
 local function refuse_type(value: unknown, place: number, caller: string, expected: string): never
 	error(`invalid argument #{place} to '{caller}' ({expected} expected, got {typeof(value)})`, 4)
 end

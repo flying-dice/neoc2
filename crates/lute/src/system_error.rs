@@ -17,14 +17,74 @@ pub(crate) fn words(error: &io::Error) -> String {
     }
 }
 
-/// The actual error, if this is the one of Windows with this code. libuv does so where the code alone says too little.
-pub(crate) fn on_windows(error: io::Error, code: i32, actual: impl Into<io::Error>) -> io::Error {
-    if cfg!(windows) && error.raw_os_error() == Some(code) {
-        actual.into()
-    } else {
+// Windows has the same code for several things. libuv tells them apart by what was asked for, so these do too.
+
+/// As `fs__open` in libuv: a folder cannot be emptied like a file.
+#[cfg(windows)]
+pub(crate) fn when_opening(error: io::Error) -> io::Error {
+    use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
+
+    match code_of(&error) {
+        Some(ERROR_INVALID_PARAMETER) => io::ErrorKind::IsADirectory.into(),
+        _ => error,
+    }
+}
+
+/// As `fs__read` in libuv: the file is only open to write, which is no question of permission.
+#[cfg(windows)]
+pub(crate) fn when_reading(error: io::Error) -> io::Error {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_FLAGS};
+
+    match code_of(&error) {
+        Some(ERROR_ACCESS_DENIED) => with_code(ERROR_INVALID_FLAGS),
+        _ => error,
+    }
+}
+
+/// As `fs__write` in libuv: the file is only open to read, or it is a pipe that nobody reads from. While reading from a pipe,
+/// the last two codes mean its end, and that there is nothing in it yet.
+#[cfg(windows)]
+pub(crate) fn when_writing(error: io::Error) -> io::Error {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_BAD_PIPE, ERROR_BROKEN_PIPE, ERROR_INVALID_FLAGS, ERROR_NO_DATA,
+    };
+
+    match code_of(&error) {
+        Some(ERROR_ACCESS_DENIED) => with_code(ERROR_INVALID_FLAGS),
+        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => with_code(ERROR_BAD_PIPE),
+        _ => error,
+    }
+}
+
+#[cfg(windows)]
+fn code_of(error: &io::Error) -> Option<u32> {
+    error.raw_os_error().map(i32::cast_unsigned)
+}
+
+#[cfg(windows)]
+fn with_code(code: u32) -> io::Error {
+    io::Error::from_raw_os_error(code.cast_signed())
+}
+
+/// Other systems have a code for each.
+#[cfg(not(windows))]
+mod unambiguous {
+    use std::io;
+
+    pub(crate) fn when_opening(error: io::Error) -> io::Error {
+        error
+    }
+
+    pub(crate) fn when_reading(error: io::Error) -> io::Error {
+        error
+    }
+
+    pub(crate) fn when_writing(error: io::Error) -> io::Error {
         error
     }
 }
+#[cfg(not(windows))]
+pub(crate) use unambiguous::{when_opening, when_reading, when_writing};
 
 /// `UV_ERRNO_MAP` in libuv's `uv.h`, without what only happens when a name is looked up in the network.
 #[cfg(unix)]
