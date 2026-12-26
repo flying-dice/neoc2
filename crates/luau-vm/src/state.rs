@@ -333,13 +333,6 @@ impl<'call> State<'call> {
     /// Raises a table with the code and the message, which shows as the message at the line of the
     /// call.
     pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
-        /// The `__tostring` of the error. Its text is its first upvalue.
-        unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
-            // SAFETY: the call is running, and has room for this one value.
-            unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
-            1
-        }
-
         let l = self.0;
         // SAFETY: the call is running, and has room for the few values pushed here. Each index is
         // of a table made here.
@@ -364,6 +357,36 @@ impl<'call> State<'call> {
     pub(crate) fn function_name(&self) -> String {
         // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
         unsafe { text_at(self.0, FIRST_UPVALUE) }
+    }
+}
+
+/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue.
+unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
+    // SAFETY: the call is running, and has room for this one value.
+    unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+    1
+}
+
+/// How an error from [`State::raise_with_code`] shows itself. `None` for any other value.
+///
+/// # Safety
+/// `l` must be running a call with a value at this index, and with room for three more.
+pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
+    // SAFETY: as above. Nothing but `raise_with_code` uses `show`, which gives it a text.
+    unsafe {
+        let top = lua_gettop(l);
+        let mut text = None;
+        if lua_getmetatable(l, index) != 0 {
+            lua_rawgetfield(l, -1, c"__tostring".as_ptr());
+            if lua_tocfunction(l, -1)
+                .is_some_and(|function| ptr::fn_addr_eq(function, show as lua_CFunction))
+            {
+                lua_getupvalue(l, -1, 1);
+                text = Some(bytes_at(l, -1).to_vec());
+            }
+        }
+        lua_settop(l, top);
+        text
     }
 }
 

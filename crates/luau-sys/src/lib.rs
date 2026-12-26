@@ -107,6 +107,7 @@ unsafe extern "C-unwind" {
         info: *mut lua_Debug,
     ) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
+    pub fn lua_getmetatable(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;

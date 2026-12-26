@@ -7,7 +7,7 @@ use std::{
     ptr::{self, NonNull},
     sync::{
         Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicPtr, Ordering},
+        atomic::{AtomicPtr, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -398,9 +398,14 @@ unsafe extern "C-unwind" fn allocate(
 
 /// Lets another thread stop the script that runs in a VM. The script cannot catch that. If it waits, it must be woken too.
 #[derive(Default)]
-pub(crate) struct StopSwitch {
-    connected: Mutex<Option<InterruptField>>,
-    was_used: AtomicBool,
+pub(crate) struct StopSwitch(Mutex<Switch>);
+
+#[derive(Default)]
+struct Switch {
+    was_used: bool,
+    connected: Option<InterruptField>,
+    /// What wakes the thread of the VM while it is held up.
+    wake: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// Luau's `interrupt` in one VM.
@@ -409,8 +414,18 @@ struct InterruptField(NonNull<AtomicPtr<()>>);
 // SAFETY: access to it is atomic, and `StopSwitch` has it only while the VM is open.
 unsafe impl Send for InterruptField {}
 
+impl InterruptField {
+    /// # Safety
+    /// The VM must be open.
+    unsafe fn stop_script(&self) {
+        // SAFETY: as above.
+        unsafe { self.0.as_ref() }.store(MUST_STOP, Ordering::Relaxed);
+    }
+}
+
 impl StopSwitch {
-    /// Until the result is dropped, this can stop the scripts of the VM of `l`.
+    /// Until the result is dropped, this can stop the script of the VM of `l`, which must be about to run. If [`stop`](Self::stop) came before, it
+    /// stops as it starts.
     ///
     /// # Safety
     /// The VM must stay open until then, and the result must not be forgotten.
@@ -418,35 +433,58 @@ impl StopSwitch {
         struct Connection<'a>(&'a StopSwitch);
         impl Drop for Connection<'_> {
             fn drop(&mut self) {
-                self.0.set(None);
+                self.0.lock().connected = None;
             }
         }
 
         // SAFETY: as above.
-        let field = unsafe { interrupt_of(l) };
-        self.set(Some(InterruptField(field.into())));
+        let field = InterruptField(unsafe { interrupt_of(l) }.into());
+        let mut switch = self.lock();
+        if switch.was_used {
+            // SAFETY: as above.
+            unsafe { field.stop_script() };
+        }
+        switch.connected = Some(field);
+        drop(switch);
         Connection(self)
     }
 
-    fn set(&self, field: Option<InterruptField>) {
-        *self.connected() = field;
+    /// Runs what holds up the thread of the VM. `wake` must end that. It is called if this is stopped before or meanwhile.
+    pub fn while_held_up<R>(
+        &self,
+        wake: impl FnOnce() + Send + 'static,
+        wait: impl FnOnce() -> R,
+    ) -> R {
+        let mut switch = self.lock();
+        if switch.was_used {
+            wake();
+        } else {
+            switch.wake = Some(Box::new(wake));
+        }
+        drop(switch);
+        let result = wait();
+        self.lock().wake = None;
+        result
     }
 
-    fn connected(&self) -> MutexGuard<'_, Option<InterruptField>> {
-        let connected = self.connected.lock();
-        connected.unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Switch> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn was_used(&self) -> bool {
-        self.was_used.load(Ordering::Relaxed)
+        self.lock().was_used
     }
 
-    /// Does nothing if the script has ended. Must not be called before it runs.
+    /// Does nothing if the script has ended.
     pub fn stop(&self) {
-        self.was_used.store(true, Ordering::Relaxed);
-        if let Some(InterruptField(field)) = &*self.connected() {
+        let mut switch = self.lock();
+        switch.was_used = true;
+        if let Some(field) = &switch.connected {
             // SAFETY: the VM is open, because closing it waits for the lock.
-            unsafe { field.as_ref() }.store(MUST_STOP, Ordering::Relaxed);
+            unsafe { field.stop_script() };
+        }
+        if let Some(wake) = switch.wake.take() {
+            wake();
         }
     }
 }

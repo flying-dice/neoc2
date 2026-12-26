@@ -10,7 +10,9 @@ use std::{
     time::Duration,
 };
 
-use crate::{Error, Everything, Files, Limits, Module, State, Vm, task_functions, vm_functions};
+use crate::{
+    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions, vm_functions,
+};
 
 const MODULES: &[Module] = &[
     Module {
@@ -38,6 +40,7 @@ return {
     change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
     fail = function(problem) error(problem, 0) end,
     results = function() return print end,
+    many = function() return table.unpack(table.create(7998, 1)) end,
     meet = meet,
     work = function() while true do pcall(error) end end,
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
@@ -47,7 +50,8 @@ return {
         task.delay(0.01, collect)
         coroutine.yield()
     end,
-    create = function() return require('@neoc/vm').create('./shop').same(5) end,
+    create = function(path) return require('@neoc/vm').create(path).same(5) end,
+    fail_in_rust = fail_in_rust,
 }";
 
 /// Leaves something running before it fails.
@@ -76,6 +80,8 @@ impl Files for Shop {
         match file.to_str() {
             Some("/shop.luau") => Ok(SHOP.into()),
             Some("/broken.luau") => Ok(BROKEN.into()),
+            Some("/broken_in_rust.luau") => Ok("fail_in_rust()".into()),
+            Some("/endless.luau") => Ok("while true do end".into()),
             _ => Err(io::ErrorKind::NotFound.into()),
         }
     }
@@ -90,6 +96,10 @@ fn collect(state: State<'_>) -> crate::Returned<'_> {
     state.return_nothing()
 }
 
+fn fail_in_rust() -> Result<(), Coded> {
+    Err(Coded::new(&io::Error::other("no pears"), "sold_out"))
+}
+
 /// Returns once two threads have called it.
 fn meet() {
     static BOTH: Barrier = Barrier::new(2);
@@ -101,6 +111,7 @@ fn vm() -> Vm {
     vm.add_require(Shop, MODULES, Everything).unwrap();
     vm.register(c"collect", collect).unwrap();
     vm.offer(c"meet", meet).unwrap();
+    vm.offer(c"fail_in_rust", fail_in_rust).unwrap();
     vm
 }
 
@@ -162,6 +173,8 @@ fn what_cannot_be_copied_is_an_error_and_changes_nothing() {
             is_ok, problem = pcall(function() shop.same(value) end)
             assert(problem == '/main.luau:10: Failed to copy arguments between VMs', problem)
         end
+        local is_ok, problem = pcall(shop.many)
+        assert(not is_ok and problem == 'Failed to copy arguments between VMs', problem)
         -- Results too.
         assert(not pcall(shop.results) and shop.same(4) == 4)",
     )
@@ -185,6 +198,19 @@ fn an_error_in_a_call_is_a_text_for_the_caller() {
     .unwrap();
 }
 
+/// For scripts it is a table. It has no line if no script calls the function.
+#[test]
+fn an_error_of_rust_is_a_text_for_the_caller() {
+    run(
+        &mut vm_with_children(),
+        "local is_ok, problem = pcall(create('./shop').fail_in_rust)
+        assert(not is_ok and problem == 'no pears', problem)
+        is_ok, problem = pcall(function() create('./broken_in_rust') end)
+        assert(problem == '/main.luau:4: Failed to spawn, target module error: /broken_in_rust.luau:1: no pears\\nstacktrace:\\n', problem)",
+    )
+    .unwrap();
+}
+
 #[test]
 fn two_vms_run_at_the_same_time() {
     run(
@@ -199,7 +225,7 @@ fn two_vms_run_at_the_same_time() {
 fn a_vm_can_create_others() {
     run(
         &mut vm_with_children(),
-        "assert(create('./shop').create() == 5)",
+        "assert(create('./shop').create('./shop') == 5)",
     )
     .unwrap();
 }
@@ -208,7 +234,7 @@ fn a_vm_can_create_others() {
 #[test]
 fn a_vm_ends_with_the_one_that_created_it() {
     let mut vm = vm_with_children();
-    for call in ["work", "wait"] {
+    for call in ["work", "wait", "create, './endless'"] {
         let source = format!("task.spawn(create('./shop').{call}) task.wait(0.01) error('own', 0)");
         assert_eq!(run(&mut vm, &source).unwrap_err(), "own");
     }
@@ -250,7 +276,8 @@ fn a_vm_ends_once_nothing_can_call_it() {
         call = nil
         collect()
         assert(count() == 0)
-        assert(not pcall(create, './broken') and count() == 0)",
+        local is_ok, problem = pcall(function() create('./broken') end)
+        assert(not is_ok and string.find(problem, 'sold out') and count() == 0)",
     )
     .unwrap();
 }

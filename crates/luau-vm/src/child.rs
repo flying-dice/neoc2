@@ -22,7 +22,10 @@ use tokio::sync::{
 use crate::{
     limits::StopSwitch,
     schedule::Finish,
-    state::{NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function},
+    state::{
+        NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function,
+        text_of_coded_error,
+    },
     tags::userdata::CALL,
     tasks::{check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
@@ -85,6 +88,8 @@ pub(crate) struct Parent {
     requests: RefCell<UnboundedReceiver<Request>>,
     /// Gets the names of the functions, in a table, or why there are none.
     ready: mpsc::Sender<Result<Values, Failure>>,
+    /// Stops the scripts of this VM.
+    stop: Arc<StopSwitch>,
 }
 
 /// The upvalues of the functions that [`create`] makes.
@@ -107,8 +112,13 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     abort_on_panic(|| unsafe {
         luaL_checklstring(l, 1, &mut 0);
         let path = bytes_at(l, 1).to_vec();
-        let (new_vm, has_limits) = with_tasks(l, |tasks| {
-            (tasks.new_child.clone(), tasks.limiter.has_limits())
+        let (new_vm, has_limits, own_stop) = with_tasks(l, |tasks| {
+            let own_stop = tasks.parent.as_ref().map(|parent| parent.stop.clone());
+            (
+                tasks.new_child.clone(),
+                tasks.limiter.has_limits(),
+                own_stop,
+            )
         });
         if has_limits {
             raise(l, "a script with limits cannot create a VM");
@@ -125,7 +135,7 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         let handle = handle.cast::<Option<Child>>();
         handle.write(None);
 
-        match start(new_vm, script, path, &mut *handle) {
+        match start(new_vm, script, path, own_stop.as_deref(), &mut *handle) {
             Ok(names) => push(l, &names),
             Err(failure) => {
                 // Now, and not when Luau collects it: the module can have started something.
@@ -168,21 +178,27 @@ unsafe fn script_of_caller(l: *mut lua_State) -> CString {
     }
 }
 
-/// Returns the names of the module's functions once it is loaded. Whenever there is a thread then, `child` has it.
+/// Returns the names of the module's functions once it is loaded. Whenever there is a thread then, `child` has it. `own_stop` is that of the VM that waits for
+/// this, if it has one.
 fn start(
     new_vm: NewVm,
     script: CString,
     path: Vec<u8>,
+    own_stop: Option<&StopSwitch>,
     child: &mut Option<Child>,
 ) -> Result<Values, Failure> {
     let (requests, receiver) = unbounded_channel();
     let (ready, names) = mpsc::channel();
+    // Only the thread keeps this, so that there is an end to wait for if it ends without a word.
+    let ready = Arc::new(ready);
+    let ready_if_running = Arc::downgrade(&ready);
     let stop = Arc::new(StopSwitch::default());
     let stop_of_thread = stop.clone();
     let thread = move || {
         let parent = Parent {
             requests: receiver.into(),
-            ready: ready.clone(),
+            ready: (*ready).clone(),
+            stop: stop_of_thread.clone(),
         };
         let vm = new_vm();
         let result = vm.and_then(|mut vm| vm.run_as_child(&script, &path, parent, &stop_of_thread));
@@ -200,9 +216,19 @@ fn start(
         stop,
         thread,
     });
-    names
-        .recv()
-        .unwrap_or_else(|_| Err("the other VM has ended".into()))
+    let wait = || {
+        let names = names.recv();
+        names.unwrap_or_else(|_| Err("the other VM has ended".into()))
+    };
+    let Some(own_stop) = own_stop else {
+        return wait();
+    };
+    let wake = move || {
+        if let Some(ready) = ready_if_running.upgrade() {
+            let _ = ready.send(Err("this VM has to end".into()));
+        }
+    };
+    own_stop.while_held_up(wake, wait)
 }
 
 /// Runs a function in the other VM.
@@ -279,6 +305,7 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
             (c"arguments_of", function(arguments_of)),
             (c"answer", function(answer)),
             (c"fail", function(fail)),
+            (c"text_of", function(text_of)),
             (c"spawn", function(spawn)),
         ] {
             set_function(l, LUA_GLOBALSINDEX, name, function);
@@ -312,7 +339,7 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        let _ = parent_of(l).ready.send(Err(failure_at(l, 1)));
+        let _ = parent_of(l).ready.send(Err(text_argument(l, 1)));
         0
     })
 }
@@ -397,7 +424,7 @@ unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        send_answer(accepted_call(l), Err(failure_at(l, 2)));
+        send_answer(accepted_call(l), Err(text_argument(l, 2)));
         0
     })
 }
@@ -409,18 +436,31 @@ fn send_answer(call: &AcceptedCall, result: Result<Values, Failure>) {
     }
 }
 
-/// An error as Lute hands it on.
-///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn failure_at(l: *mut lua_State, index: c_int) -> Failure {
-    // SAFETY: as above. A number becomes a text in its place.
+unsafe fn text_argument(l: *mut lua_State, index: c_int) -> Failure {
+    // SAFETY: as above.
     unsafe {
-        match lua_type(l, index) {
-            LUA_TSTRING | LUA_TNUMBER => bytes_at(l, index).to_vec(),
-            _ => "cross-VM call failed".into(),
-        }
+        luaL_checklstring(l, index, &mut 0);
+        bytes_at(l, index).to_vec()
     }
+}
+
+/// `text_of(problem)` returns what a VM can tell another of an error, as in Lute: a text, also a number, or else `nil`. Errors of Rust functions are texts in Lute.
+/// Here they are tables, of which this returns what they show.
+unsafe extern "C-unwind" fn text_of(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau, which gives each call room for a few values. A number becomes a text in its place.
+    abort_on_panic(|| unsafe {
+        lua_settop(l, 1);
+        match lua_type(l, 1) {
+            LUA_TSTRING | LUA_TNUMBER => drop(bytes_at(l, 1)),
+            _ => match text_of_coded_error(l, 1) {
+                Some(text) => push_text(l, &text),
+                None => lua_pushnil(l),
+            },
+        }
+        1
+    })
 }
 
 /// # Safety

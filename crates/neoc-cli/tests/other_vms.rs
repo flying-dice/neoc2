@@ -63,3 +63,23 @@ fn a_script_that_changes_its_directory_still_finds_its_modules() {
     fs::write(dir.path().join("main.luau"), main).unwrap();
     assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
 }
+
+/// A file belongs to the VM that opened it. Its handle is a table with a number, which can be copied.
+#[test]
+fn a_file_handle_from_another_vm_is_no_other_file() {
+    let dir = TempDir::new().unwrap();
+    let writer = "local fs = require('@lute/fs')
+        local log = fs.open('log', 'w')
+        return { write = function(file) fs.write(file, 'pears') end }";
+    fs::write(dir.path().join("writer.luau"), writer).unwrap();
+    let main = "local write = require('@lute/vm').create('./writer').write
+        print(pcall(write, require('@lute/fs').open('report', 'w')))";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let (status, shown) = run(dir.path());
+    assert_eq!(status, Some(0), "{shown}");
+    assert!(
+        shown.starts_with("false\t") && shown.contains("closed"),
+        "{shown}"
+    );
+    assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
+}

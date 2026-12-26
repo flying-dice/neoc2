@@ -30,6 +30,8 @@ as much code, and its reviews found no end.
 - As in Lute, a script can start as many VMs as there is memory for, `create` holds up all tasks until the module is loaded, and lines that two VMs print at the same time can mix.
 - A Rust function that takes long in another VM, or one of Luau's own, holds up the end of the script. `exit` does not wait for it.
 - As in Lute, a call whose coroutine in the other VM is closed gets no answer. Here it is an error for the caller once Luau has collected that coroutine.
+- An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
+- An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
 - Each VM takes about 1.3 ms to start.
 - Threads of Rust's standard library are a decision of their own.

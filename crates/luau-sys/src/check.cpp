@@ -77,6 +77,7 @@ CHECK(lua_getallocf, lua_Alloc (*)(lua_State*, void**));
 CHECK(lua_getfield, int (*)(lua_State*, int, const char*));
 CHECK(lua_getinfo, int (*)(lua_State*, int, const char*, lua_Debug*));
 CHECK(lua_getlightuserdataname, const char* (*)(lua_State*, int));
+CHECK(lua_getmetatable, int (*)(lua_State*, int));
 CHECK(lua_getthreaddata, void* (*)(lua_State*));
 CHECK(lua_gettop, int (*)(lua_State*));
 CHECK(lua_getupvalue, const char* (*)(lua_State*, int, int));
