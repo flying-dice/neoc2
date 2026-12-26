@@ -49,6 +49,16 @@ pub struct lua_Debug {
     pub ssbuf: [c_char; LUA_IDSIZE],
 }
 
+/// How the host counts what Luau's own tools take for a script. Neither function may unwind, or call anything in C++
+/// that uses `operator new`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct lute_NativeMemory {
+    /// False if there cannot be as much more.
+    pub take: unsafe extern "C" fn(*mut lua_State, size: usize) -> bool,
+    pub give_back: unsafe extern "C" fn(*mut lua_State, size: usize),
+}
+
 pub const LUA_GCRESTART: c_int = 1;
 pub const LUA_GCCOLLECT: c_int = 2;
 pub const LUA_GCCOUNT: c_int = 3;
@@ -62,6 +72,7 @@ pub const LUA_OK: c_int = 0;
 pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
+pub const LUA_TLIGHTUSERDATA: c_int = 2;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
@@ -98,6 +109,7 @@ unsafe extern "C-unwind" {
     pub fn lua_costatus(l: *mut lua_State, coroutine: *mut lua_State) -> c_int;
     pub fn lua_cpcall(l: *mut lua_State, f: Option<lua_CFunction>, data: *mut c_void) -> c_int;
     pub fn lua_createtable(l: *mut lua_State, items: c_int, fields: c_int);
+    pub fn lua_encodepointer(l: *mut lua_State, pointer: usize) -> usize;
     pub fn lua_error(l: *mut lua_State) -> !;
     pub fn lua_gc(l: *mut lua_State, what: c_int, data: c_int) -> c_int;
     pub fn lua_getallocf(l: *mut lua_State, data: *mut *mut c_void) -> Option<lua_Alloc>;
@@ -226,6 +238,16 @@ unsafe extern "C-unwind" {
         size: usize,
         environment: c_int,
     ) -> c_int;
+
+    // From `syntax.cpp` and `compile.cpp`, and named after the functions of Lute that they are like. Unlike `luau_compile` and
+    // `luau_load`, these are for scripts to call, and check what a script passes. Those with only `l` can be
+    // given to a script directly, but the host has to remember the names that scripts give to `lute_load`, see `luau.rs` of `luau-vm`. The others need
+    // a Rust function that passes the rest.
+    pub fn lute_compile(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    pub fn lute_create_span(l: *mut lua_State) -> c_int;
+    pub fn lute_load(l: *mut lua_State) -> c_int;
+    pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
 }
 
 unsafe extern "C" {

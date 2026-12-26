@@ -1,0 +1,7 @@
+# Where neoc gives something else than Lute 1.0.0.
+#
+# The words are those of the newer Luau in neoc. Lute's Luau 0.716 only says that a comma is missing if the next item starts in the same column as the
+# last one. To have that, neoc would need a parser of its own beside that of Luau. Both refuse the same sources.
+the table {a=1 b=2} => parsing failed: (0, 5) - (0, 6): Expected ',' after table constructor element 
+the table {a=1, b=2 [3]=c} => parsing failed: (0, 10) - (0, 11): Expected ',' after table constructor element 
+the table {a b} => parsing failed: (0, 3) - (0, 4): Expected ',' after table constructor element 

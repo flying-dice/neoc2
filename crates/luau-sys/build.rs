@@ -59,9 +59,12 @@ fn main() {
     build
         .files([
             "src/check.cpp",
+            "src/compile.cpp",
             "src/continuation.cpp",
             "src/finalizers.cpp",
+            "src/native_memory.cpp",
             "src/stdout.cpp",
+            "src/syntax.cpp",
         ])
         .compile("luau");
 }
