@@ -34,7 +34,8 @@ use crate::{
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
-/// take away. Only [`Self::read`] and [`Self::native_library`] get another kind, the one from [`Self::real_path`].
+/// take away. Only [`Self::read`], [`Self::native_library`] and
+/// [`Self::module_to_allow`] get another kind, the one from [`Self::real_path`]. [`Self::load_native`] gets the one from [`Self::native_library`].
 ///
 /// A path that [`Self::locate`] or [`Self::alias`] returns must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
@@ -450,19 +451,19 @@ unsafe extern "C-unwind" fn load(
     // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
-        // The library found this module just before, and has gone nowhere since.
+        // Luau's library found this module just before, and has gone nowhere since.
         let native = with_navigator(context, |navigator| navigator.native_library());
         let native = native.unwrap_or_else(|message| raise(l, &message));
         let module = match &native {
-            Some(library) => Some(library.module_to_allow.clone()),
+            Some(native_library) => Some(native_library.module_to_allow.clone()),
             None => with_navigator(context, |navigator| navigator.module_to_allow()),
         };
         if let Some(module) = module {
             let permissions = with_navigator(context, |navigator| navigator.permissions());
             allow_or_raise(l, &*permissions, &module);
         }
-        if let Some(library) = native {
-            match with_navigator(context, |navigator| navigator.load_native(&library)) {
+        if let Some(native_library) = native {
+            match with_navigator(context, |navigator| navigator.load_native(&native_library)) {
                 Ok(module) => module.push(l),
                 Err(message) => raise(l, &message),
             }

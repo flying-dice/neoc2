@@ -10,8 +10,8 @@ use std::{
 };
 
 use crate::{
-    data::{Data, KeptData, text_as_data},
-    interface::{DEEPEST_DATA, List, NamedData, Payload, Returned, Text, kind},
+    data::{Data, KeptData, text_as_data, too_deep},
+    interface::{List, NamedData, Payload, Returned, Text, kind},
 };
 
 /// An error with a code, so that scripts need not match its text to know what failed.
@@ -140,7 +140,7 @@ macro_rules! function {
 
             #[allow(non_snake_case)]
             unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned) {
-                // SAFETY: as above. `neoc` passes arguments of these kinds, which stay until this returns, and has room for
+                // SAFETY: as above. `neoc` passes arguments of these kinds, which stay until it has freed the result, and has room for
                 // the result.
                 unsafe {
                     $(let $Argument = $Argument::read(&*arguments.add($index));)*
@@ -263,9 +263,7 @@ impl Value for Data {
         let mut kept = KeptData::default();
         let Some(data) = value.to_interface(&mut kept, 0) else {
             value.drop_flat();
-            let message =
-                format!("the native module made more than {DEEPEST_DATA} tables in each other");
-            return give_text(kind::PANIC, message);
+            return give_text(kind::PANIC, too_deep());
         };
         let data = kept.pointer_to(data);
         // Moving a text, a list or a map does not move what it has.

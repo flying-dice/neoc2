@@ -46,7 +46,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 
 - A new version of `neoc`, Rust or Luau needs no new build of a module.
 - A call takes about 150 instructions more than one of `neoc`'s own functions, and loading a library about 80,000, once.
-- `neoc` is about 25 KB larger, and a script without a native module starts with 0.1% more instructions.
+- `neoc` is about 70 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind.
 - A function that waits blocks the whole script today, also its other coroutines, and nothing can stop it: a limit, or the end of its VM, only comes once it has returned. Functions
   that let the script go on meanwhile come next, before a first release: they get a flag, which can also say that `call` is a C function of another type. A module without the flag stays as it is.

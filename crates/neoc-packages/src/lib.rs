@@ -20,7 +20,8 @@ pub fn path_from_packages(release: &str) -> String {
     format!("{HOST}/{release}")
 }
 
-/// The same path for each version of a package, from the path of its folder. No folder has it. `None` if [`is_package`] says that it is no package.
+/// The same path for each version of a package, from the path of its folder. It only tells packages from each other: neoc never makes a folder
+/// with this path. `None` if [`is_package`] says that it is no package.
 pub fn path_without_version(folder: &Path) -> Option<PathBuf> {
     let name = is_package(folder).then(|| folder.file_name()?.to_str())??;
     let (name, _version) = name.split_once('@')?;

@@ -11,6 +11,7 @@ Feature: Use a native module
   name of the repository. The module can do whatever a program can, so allow only one that you trust like a program. A mistake in its unsafe code can end `neoc`.
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
+  All versions of a package in one project are one module, so one permission is for all of them.
 
   A call holds up the whole script until it returns, and nothing can stop it meanwhile: no limit, and no end of another VM.
 
@@ -136,7 +137,7 @@ Feature: Use a native module
 
   Rule: A script loads only the native modules that I allow
 
-    Scenario Outline: A refusal names the module and where it is from, before the library is opened
+    Scenario Outline: A refusal names the module and where it is from
       Given the folder `<folder>` has the native module
       And a file `main.luau` containing:
         """
@@ -153,6 +154,21 @@ Feature: Use a native module
         | pears                                                  | --allow @lute/fs,@rust/std  | pears      | pears/native.luau           | --allow pears                         |
         | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | neoc_packages/github.com/example/pears@v1.2.0/pears/native.luau | --allow pears                         |
         | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
+        | -pears                                                 | --allow pears               | -pears     | -pears/native.luau          | --allow=-pears                        |
+
+    Scenario: What I have not allowed is not even opened
+      Given a file `plums/native.luau` containing:
+        """
+        return nil
+        """
+      And the library `plums/native` is damaged
+      And a file `main.luau` containing:
+        """
+        require("./plums/native")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:1: permission denied for module `plums`"
 
     Scenario Outline: One name does not allow two modules
       Given the folder `other/pears` has the native module
@@ -170,7 +186,7 @@ Feature: Use a native module
         | --allow pears |
         | -A            |
 
-    Scenario: Only one folder has the packages of a project
+    Scenario: The same package in two projects is two modules
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
       And the folder `plums/neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
       And a file `main.luau` containing:

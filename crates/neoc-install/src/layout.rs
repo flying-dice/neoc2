@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use neoc_module::files::library;
+use neoc_module::files as native_files;
 pub use neoc_packages::{DEPTH, PACKAGES};
 
 use crate::{
@@ -48,7 +48,7 @@ fn name_of_files(release: &Release) -> &str {
 }
 
 pub fn library_in(folder: &Path, release: &Release) -> PathBuf {
-    files_in(folder, release).join(library())
+    files_in(folder, release).join(native_files::library())
 }
 
 /// Says what is in the folder for a package, once everything is.

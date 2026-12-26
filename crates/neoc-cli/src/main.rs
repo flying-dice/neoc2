@@ -125,7 +125,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(
         permissions.sources_to_show(),
-        permissions.of_all_vms().native_modules(),
+        permissions.of_all_vms().native_origins(),
     );
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
     let (sign, name) = match files.path_of_script(file) {
@@ -168,7 +168,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(
             other_vms.start_directory.clone(),
-            other_vms.permissions.native_modules(),
+            other_vms.permissions.native_origins(),
         );
         let permissions = other_vms.permissions.for_other_vm();
         new_vm(files, permissions, other_vms.clone())

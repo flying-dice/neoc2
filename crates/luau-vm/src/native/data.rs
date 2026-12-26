@@ -10,6 +10,7 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{self, DEEPEST_DATA, NamedData, Payload, Text, kind},
+    too_deep,
 };
 
 use crate::state::{self, State, bytes_at, push_text, raise};
@@ -34,7 +35,7 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
         l,
         kept,
         values: 0,
-        text: 0,
+        text_bytes: 0,
         deepest: 0,
         tables: HashMap::new(),
     };
@@ -90,7 +91,7 @@ struct Reader<'a> {
     /// How many there are up to now.
     values: usize,
     /// How many bytes the texts have up to now.
-    text: usize,
+    text_bytes: usize,
     /// How many tables were around the innermost one up to now, with itself.
     deepest: usize,
     /// Each table by its address, and `None` while it is being read. One that is there again is not read again: a large one without
@@ -98,29 +99,30 @@ struct Reader<'a> {
     tables: HashMap<*const c_void, Option<ReadTable>>,
 }
 
+#[derive(Clone, Copy)]
 struct ReadTable {
     data: interface::Data,
     /// How many tables are in each other inside of it.
     height: usize,
     /// With all that is in it, as in [`Reader`].
     values: usize,
-    text: usize,
+    text_bytes: usize,
 }
 
 impl Reader<'_> {
     fn copy(&mut self, text: &[u8]) -> Result<Text, String> {
-        self.count(0, text.len())?;
+        self.add_to_totals(0, text.len())?;
         Ok(self.kept.text(text))
     }
 
     /// The module copies a value as often as it is there, so each time counts.
-    fn count(&mut self, values: usize, text: usize) -> Result<(), String> {
+    fn add_to_totals(&mut self, values: usize, text_bytes: usize) -> Result<(), String> {
         self.values += values;
-        self.text += text;
+        self.text_bytes += text_bytes;
         if self.values > MOST_VALUES {
             return Err(format!("more than {MOST_VALUES} values"));
         }
-        if self.text > MOST_TEXT {
+        if self.text_bytes > MOST_TEXT {
             return Err(format!("more than {MOST_TEXT} bytes of text"));
         }
         Ok(())
@@ -132,7 +134,7 @@ impl Reader<'_> {
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
     /// stack.
     unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
-        self.count(1, 0)?;
+        self.add_to_totals(1, 0)?;
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -172,7 +174,8 @@ impl Reader<'_> {
     ) -> Result<interface::Data, String> {
         // SAFETY: as above. Luau frees nothing while this reads, so no other table gets the same address.
         let address = unsafe { lua_topointer(self.l, table) };
-        let height = match self.tables.get(&address) {
+        let known = self.tables.get(&address).copied();
+        let height = match known {
             Some(Some(read)) => read.height,
             // It is inside of itself, so there is no end to it.
             Some(None) => DEEPEST_DATA,
@@ -181,16 +184,13 @@ impl Reader<'_> {
         if depth + height > DEEPEST_DATA {
             return Err(format!("more than {DEEPEST_DATA} tables in each other"));
         }
-        if let Some(Some(read)) = self.tables.get(&address) {
-            let ReadTable {
-                data, values, text, ..
-            } = *read;
+        if let Some(Some(read)) = known {
             self.deepest = self.deepest.max(depth + height);
-            self.count(values, text)?;
-            return Ok(data);
+            self.add_to_totals(read.values, read.text_bytes)?;
+            return Ok(read.data);
         }
         self.tables.insert(address, None);
-        let (values, text) = (self.values, self.text);
+        let (values, text_bytes) = (self.values, self.text_bytes);
         let deepest = mem::replace(&mut self.deepest, depth);
         // SAFETY: as above.
         let data = unsafe { self.read_table(table, depth) }?;
@@ -198,7 +198,7 @@ impl Reader<'_> {
             data,
             height: self.deepest - depth,
             values: self.values - values,
-            text: self.text - text,
+            text_bytes: self.text_bytes - text_bytes,
         };
         self.deepest = self.deepest.max(deepest);
         self.tables.insert(address, Some(read));
@@ -278,13 +278,10 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
             kind::BOOL => lua_pushboolean(l, (payload.unsigned != 0).into()),
             kind::F64 => lua_pushnumber(l, payload.number),
             kind::TEXT | kind::BYTES => push_text(l, payload.text.items()),
-            kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(
-                l,
-                &format!("the native module made more than {DEEPEST_DATA} tables in each other"),
-            ),
+            kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(l, &too_deep()),
             kind::LIST => {
                 let items = payload.list.items();
-                lua_createtable(l, count(l, items), 0);
+                lua_createtable(l, table_size_or_raise(l, items), 0);
                 for (place, item) in (1..).zip(items) {
                     push(l, item, depth + 1);
                     lua_rawseti(l, -2, place);
@@ -292,7 +289,7 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
             }
             kind::MAP => {
                 let named = payload.map.items();
-                lua_createtable(l, 0, count(l, named));
+                lua_createtable(l, 0, table_size_or_raise(l, named));
                 set_fields(l, named, depth + 1);
             }
             _ => raise(l, "the native module needs a newer version of neoc"),
@@ -315,8 +312,8 @@ unsafe fn set_fields(l: *mut lua_State, fields: &[NamedData], depth: usize) {
 
 /// # Safety
 /// `l` must be running a call, with room for two values.
-unsafe fn count<T>(l: *mut lua_State, values: &[T]) -> c_int {
-    let count = values.len().try_into();
+unsafe fn table_size_or_raise<T>(l: *mut lua_State, values: &[T]) -> c_int {
+    let size = values.len().try_into();
     // SAFETY: as above.
-    count.unwrap_or_else(|_| unsafe { raise(l, "the native module made too large a table") })
+    size.unwrap_or_else(|_| unsafe { raise(l, "the native module made too large a table") })
 }

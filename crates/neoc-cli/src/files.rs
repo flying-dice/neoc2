@@ -6,7 +6,7 @@ use std::{
 use luau_vm::{Files, NativeLibrary, NativeModule};
 
 use crate::{
-    native::{self, NativeModules},
+    native::{self, NativeOrigins},
     sources::Sources,
     start_directory::StartDirectory,
 };
@@ -19,24 +19,24 @@ pub struct FilesAndLibrary {
     start_directory: StartDirectory,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
-    native_modules: NativeModules,
+    native_origins: NativeOrigins,
 }
 
 impl FilesAndLibrary {
-    pub fn new(sources: Option<Sources>, native_modules: NativeModules) -> Self {
+    pub fn new(sources: Option<Sources>, native_origins: NativeOrigins) -> Self {
         Self {
             start_directory: StartDirectory::of_process(),
             sources,
-            native_modules,
+            native_origins,
         }
     }
 
     /// For a VM from `vm.create`. neoc never asks there, so no question needs the sources.
-    pub fn without_sources(start_directory: StartDirectory, native_modules: NativeModules) -> Self {
+    pub fn without_sources(start_directory: StartDirectory, native_origins: NativeOrigins) -> Self {
         Self {
             start_directory,
             sources: None,
-            native_modules,
+            native_origins,
         }
     }
 
@@ -162,7 +162,7 @@ impl Files for FilesAndLibrary {
             return Ok(None);
         }
         let shown = self.name(file);
-        native::find_next_to(file, &shown, &self.start_directory, &self.native_modules)
+        native::find_next_to(file, &shown, &self.start_directory, &self.native_origins)
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {

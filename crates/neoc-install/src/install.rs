@@ -160,7 +160,7 @@ fn check_native_names(packages: &Packages) -> Result<(), Error> {
         let other = by_name.insert(repository.name(), repository);
         if let Some(other) = other.filter(|other| *other != repository) {
             return Err(format!(
-                "`{other}` and `{repository}` both have native code, and `--allow {}` would be for both",
+                "`{other}` and `{repository}` both have native code, and a permission for `{}` would be for both",
                 repository.name()
             ));
         }
