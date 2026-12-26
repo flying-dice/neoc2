@@ -273,9 +273,41 @@ fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
     match value.kind() {
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
+        _ if let Some(owned) = without_references(value) => Returns::TextInside(owned),
         // The short name can be one that only the crate has for it.
         ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
         _ => Returns::Other(value.to_string()),
+    }
+}
+
+/// Makes a `value` with texts in it own them, if it has any. All that `luau-vm` gives beside texts has no references.
+fn without_references(of: Ty<'_>) -> Option<String> {
+    match *of.kind() {
+        ty::Ref(..) => Some("::std::borrow::ToOwned::to_owned(value)".to_owned()),
+        // No other type with parameters can have a reference here.
+        ty::Adt(_, arguments) => {
+            let inside = without_references(arguments.types().next()?)?;
+            Some(format!(
+                "::std::option::Option::map(value, |value| {inside})"
+            ))
+        }
+        ty::Tuple(members) => {
+            let owned: Vec<_> = members.iter().map(without_references).collect();
+            owned.iter().any(Option::is_some).then(|| {
+                let names: Vec<_> = (0..owned.len()).map(|place| format!("v{place}")).collect();
+                let owned = owned.iter().zip(&names).map(|(owned, name)| match owned {
+                    Some(owned) => format!("{{ let value = {name}; {owned} }}"),
+                    None => name.clone(),
+                });
+                let owned: Vec<_> = owned.collect();
+                format!(
+                    "{{ let ({}) = value; ({}) }}",
+                    names.join(", "),
+                    owned.join(", ")
+                )
+            })
+        }
+        _ => None,
     }
 }
 
@@ -707,12 +739,33 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
             ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
-                self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
+                let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
+                is_text.then_some(LuauType::Texts)
+            }
+            ty::Adt(option, arguments)
+                if self.tcx.is_diagnostic_item(sym::Option, option.did()) =>
+            {
+                let inner = self.luau_type_inside(arguments.type_at(0))?;
+                Some(LuauType::Optional(Box::new(inner)))
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
+            ty::Tuple(members) => {
+                let members = members.iter().map(|member| self.luau_type_inside(member));
+                Some(LuauType::Several(members.collect::<Option<_>>()?))
+            }
             ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
             _ => self.held_type(of).map(LuauType::Held),
         }
+    }
+
+    /// A single value. Bindings do not have one that a script holds in an `Option` or a tuple yet.
+    fn luau_type_inside(&self, of: Ty<'tcx>) -> Option<LuauType> {
+        self.luau_type(of).filter(|luau| {
+            !matches!(
+                luau,
+                LuauType::Held(_) | LuauType::Nothing | LuauType::Several(_)
+            )
+        })
     }
 
     /// `[u8]`.

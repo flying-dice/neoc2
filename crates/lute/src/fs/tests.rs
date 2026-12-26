@@ -1,4 +1,4 @@
-use std::io::ErrorKind;
+use std::{io::ErrorKind, time::Duration};
 
 use tempfile::TempDir;
 
@@ -144,6 +144,24 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
 }
 
 #[test]
+fn an_error_names_both_paths() {
+    let folder = TempDir::new().unwrap();
+    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
+    let message = link(&source, &target).unwrap_err().to_string();
+    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
+    assert!(message.contains(&paths[0]) && message.contains(&paths[1]));
+}
+
+#[test]
+fn a_thread_does_not_get_at_the_files_of_another() {
+    let folder = TempDir::new().unwrap();
+    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
+    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
+    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
+    close(file).unwrap();
+}
+
+#[test]
 fn a_folder_lists_names_and_types_in_order() {
     let folder = TempDir::new().unwrap();
     put(&within(&folder, "c"), b"");
@@ -189,19 +207,16 @@ fn links_and_names_that_are_not_utf_8_work() {
 }
 
 #[test]
-fn an_error_names_both_paths() {
-    let folder = TempDir::new().unwrap();
-    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
-    let message = link(&source, &target).unwrap_err().to_string();
-    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
-    assert!(message.contains(&paths[0]) && message.contains(&paths[1]));
-}
-
-#[test]
-fn a_thread_does_not_get_at_the_files_of_another() {
-    let folder = TempDir::new().unwrap();
-    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
-    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
-    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
-    close(file).unwrap();
+fn a_time_goes_from_1970_as_far_as_its_number() {
+    // Windows counts in steps of 100 nanoseconds.
+    let step = Duration::from_nanos(100);
+    let limit = Duration::from_nanos(i64::MAX.unsigned_abs());
+    for (time, expected) in [
+        (UNIX_EPOCH - step, 0),
+        (UNIX_EPOCH, 0),
+        (UNIX_EPOCH + step, 100),
+        (UNIX_EPOCH + limit + step, i64::MAX),
+    ] {
+        assert_eq!(nanoseconds_since_1970(time), expected);
+    }
 }

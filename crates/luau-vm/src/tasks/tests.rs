@@ -488,6 +488,7 @@ fn what_cannot_be_scheduled_is_an_error() {
         why(task.delay, 1, 'soon')
         why(task.resume, print)
         why(task.delay, 'soon', print)
+        why(task.delay, setmetatable({}, { __seconds = function() return 'soon' end }), print)
         why(task.deferSelf, 1)
         why(table.sort, { 2, 1 }, function() task.wait() end)
         why(function() return setmetatable({}, { __index = never }).x end)";
@@ -502,6 +503,7 @@ fn what_cannot_be_scheduled_is_an_error() {
         "can only pass threads or functions to task.spawn",
         "Expected a thread as the first argument.",
         "invalid type string passed into task.delay",
+        "invalid type table passed into task.delay",
         "task.deferSelf does not take any arguments",
         waits_here,
         waits_here,

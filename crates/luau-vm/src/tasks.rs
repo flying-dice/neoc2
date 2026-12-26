@@ -126,7 +126,9 @@ impl<T: ?Sized> KeptText<T> {
     }
 }
 
-/// The functions of Lute's `task`, except that times are only numbers of seconds. For a [`Module`](crate::Module).
+/// The functions of Lute's `task`. For a [`Module`](crate::Module).
+///
+/// A time is a number of seconds, or a duration: a table whose metatable has a function `__seconds`, which gives them for it.
 ///
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
@@ -727,11 +729,11 @@ unsafe extern "C-unwind" fn finish_defer_self(_: *mut lua_State, _: c_int) -> c_
 unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
-        if lua_type(l, 1) != LUA_TNUMBER {
+        let Some(seconds) = seconds_in_first_argument(l) else {
             let name = CStr::from_ptr(luaL_typename(l, 1)).to_string_lossy();
             raise(l, &format!("invalid type {name} passed into task.delay"));
-        }
-        let duration = clamped_duration(luaL_checknumber(l, 1));
+        };
+        let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
         let (coroutine, anchor) =
             prepare_to_schedule(l, 2, "can only pass threads or functions to task.spawn");
@@ -745,11 +747,7 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         // As in Lute, anything else is no time.
-        let duration = clamped_duration(if lua_type(l, 1) == LUA_TNUMBER {
-            luaL_checknumber(l, 1)
-        } else {
-            0.0
-        });
+        let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         let anchor = prepare_to_wait(l);
         let now = Instant::now();
         let start = with_tasks(l, |tasks| {
@@ -792,6 +790,25 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     };
     // SAFETY: as above. Nothing else uses this, and nobody follows the pointer.
     unsafe { lua_setthreaddata(coroutine, mark) };
+}
+
+/// Nothing if it is neither a number nor a duration.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
+    // SAFETY: as above. Luau gives each call room for a few values.
+    unsafe {
+        if lua_type(l, 1) == LUA_TNUMBER {
+            return Some(luaL_checknumber(l, 1));
+        }
+        if lua_type(l, 1) != LUA_TTABLE || luaL_callmeta(l, 1, c"__seconds".as_ptr()) == 0 {
+            return None;
+        }
+        let seconds = (lua_type(l, -1) == LUA_TNUMBER).then(|| luaL_checknumber(l, -1));
+        lua_settop(l, -2);
+        seconds
+    }
 }
 
 /// 30 years is as good as for ever, and still a time that every system has.

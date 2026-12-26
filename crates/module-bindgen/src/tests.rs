@@ -399,10 +399,10 @@ fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
     assert!(!functions.contains("copy:"), "{types}");
 }
 
-/// As with C's `long`. A script that is right on one system only is not right.
+/// As with C's `long`. A script gets a type that holds for both, or the documentation says which is where.
 #[test]
 fn what_a_call_gives_can_differ_between_systems() {
-    let on = |os, takes, gives| {
+    let on = |os, takes: Vec<LuauType>, gives| {
         let mut plan = plan(os, &[], &["shop::price"]);
         let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
             unreachable!()
@@ -411,30 +411,63 @@ fn what_a_call_gives_can_differ_between_systems() {
             rust: "_".to_owned(),
             luau,
         };
-        bindings[0].parameters = vec![Parameter {
-            name: None,
-            of: of(takes),
-        }];
+        let parameter = |of| Parameter { name: None, of };
+        bindings[0].parameters = takes.into_iter().map(|one| parameter(of(one))).collect();
         bindings[0].result = of(gives);
         plan
     };
     let types_of = |plans: [Plan; 2]| Plan::merge(plans).unwrap().luau_types();
     let types = types_of([
-        on("linux", LuauType::I64, LuauType::I64),
-        on("windows", LuauType::Number, LuauType::Number),
+        on("linux", vec![LuauType::I64], LuauType::I64),
+        on("windows", vec![LuauType::Number], LuauType::Number),
     ]);
     assert!(
         types.contains("price: (number) -> (number | i64),"),
         "{types}"
     );
     let types = types_of([
-        on("linux", LuauType::U64, LuauType::Nothing),
-        on("windows", LuauType::U64, LuauType::Text),
+        on("linux", vec![LuauType::U64], LuauType::Nothing),
+        on("windows", vec![LuauType::U64], LuauType::Text),
     ]);
     assert!(
         types.contains("price: (number | u64) -> (nil | string),"),
         "{types}"
     );
+    let optional = |of| LuauType::Optional(Box::new(of));
+    let types = types_of([
+        on(
+            "linux",
+            vec![optional(LuauType::I64)],
+            optional(LuauType::I64),
+        ),
+        on(
+            "windows",
+            vec![optional(LuauType::Number)],
+            LuauType::Number,
+        ),
+    ]);
+    assert!(
+        types.contains("price: (number?) -> (number | i64?),"),
+        "{types}"
+    );
+    let types = types_of([
+        on("linux", vec![optional(LuauType::Text)], LuauType::Text),
+        on("windows", vec![LuauType::Text], LuauType::Text),
+    ]);
+    assert!(
+        types.contains("price: ((string) -> string) & ((string?) -> string),"),
+        "{types}"
+    );
+    assert!(
+        types.contains("`(string?) -> string` is only there on linux."),
+        "{types}"
+    );
+    let several = LuauType::Several(vec![LuauType::Text, optional(LuauType::Text)]);
+    let types = types_of([
+        on("linux", vec![LuauType::Text], several),
+        on("windows", vec![LuauType::Text], LuauType::Text),
+    ]);
+    assert!(types.contains("price: (string) -> ...any,"), "{types}");
 }
 
 #[test]

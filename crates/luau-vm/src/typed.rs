@@ -7,6 +7,7 @@
 
 use std::{
     any::Any,
+    collections::HashMap,
     ffi::c_int,
     fmt::Display,
     mem,
@@ -34,11 +35,14 @@ pub trait ErrorCode: Display {
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
-            bits, and of a type of your own `&T`, `&mut T` or `luau_vm::Object<T>`",
-    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
-            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or a \
-            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
+            bits, a `Vec` of `&str` or `&[u8]`, of a type of your own `&T`, `&mut T` or \
+            `luau_vm::Object<T>`, and an `Option` of one of these",
+    note = "a single value it can return is `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
+            arguments, a whole number of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or an \
+            `Option` of one of these",
+    note = "it can return a single value, `()`, a tuple of two to eight single values, or a `Result` of one of \
+            these and an error with a `luau_vm::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, A: Arguments, R> {
@@ -582,6 +586,80 @@ impl Argument for &[u8] {
     }
 }
 
+impl Argument for Vec<&[u8]> {
+    type During<'call> = Vec<&'call [u8]>;
+    type Held<'state> = Vec<&'state [u8]>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state [u8]> {
+        state.texts(argument, |_, text| text)
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&[u8]>) -> Vec<&'call [u8]> {
+        mem::take(held)
+    }
+}
+
+impl Argument for Vec<&str> {
+    type During<'call> = Vec<&'call str>;
+    type Held<'state> = Vec<&'state str>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state str> {
+        /// Checking such a text again takes no longer than looking it up.
+        const SHORT: usize = 256;
+
+        // A table can name the same text at each place, and to check a long one so often would take hours.
+        let mut known_texts: HashMap<_, &'state str> = HashMap::new();
+        state.texts(argument, |place, text| {
+            let check = || {
+                str::from_utf8(text).unwrap_or_else(|_| {
+                    state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+                })
+            };
+            if text.len() <= SHORT {
+                check()
+            } else {
+                state.expect_memory(known_texts.try_reserve(1));
+                known_texts.entry(text.as_ptr()).or_insert_with(check)
+            }
+        })
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&str>) -> Vec<&'call str> {
+        mem::take(held)
+    }
+}
+
+/// What a script can leave out.
+impl<T: Argument> Argument for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    type Held<'state> = Option<T::Held<'state>>;
+
+    #[inline]
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_missing(argument) || T::fits(state, argument)
+    }
+
+    #[inline]
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Option<T::Held<'state>> {
+        (!state.is_missing(argument)).then(|| T::hold(state, argument))
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Option<T::Held<'_>>) -> Option<T::During<'call>> {
+        held.as_mut().map(T::lend)
+    }
+}
+
 impl Value for f64 {
     type During<'call> = f64;
 
@@ -688,6 +766,31 @@ impl Value for () {
         state.return_nothing()
     }
 }
+
+/// More results than two, given as pairs of pairs.
+macro_rules! several {
+    ($($Before:ident $before:ident),+; $Last:ident $last:ident) => {
+        impl<$($Before: Value,)+ $Last: Value> Value for ($($Before,)+ $Last) {
+            type During<'call> = ($($Before::During<'call>,)+ $Last::During<'call>);
+            const NEEDS_INTEGER_TYPES: bool = <(($($Before),+), $Last)>::NEEDS_INTEGER_TYPES;
+
+            #[inline]
+            fn give<'call>(
+                ($($before,)+ $last): Self::During<'call>,
+                state: State<'call>,
+            ) -> Returned<'call> {
+                <(($($Before),+), $Last)>::give((($($before),+), $last), state)
+            }
+        }
+    };
+}
+
+several!(A a, B b; C c);
+several!(A a, B b, C c; D d);
+several!(A a, B b, C c, D d; E e);
+several!(A a, B b, C c, D d, E e; G g);
+several!(A a, B b, C c, D d, E e, G g; H h);
+several!(A a, B b, C c, D d, E e, G g, H h; I i);
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {

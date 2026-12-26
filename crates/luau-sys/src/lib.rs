@@ -59,10 +59,13 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
+/// There is no value at this index.
+pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
+pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
@@ -173,6 +176,7 @@ unsafe extern "C-unwind" {
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);
+    pub fn luaL_callmeta(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
     pub fn luaL_openlibs(l: *mut lua_State);
     pub fn luaL_sandbox(l: *mut lua_State);

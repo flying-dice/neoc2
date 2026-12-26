@@ -11,12 +11,13 @@ Feature: Decide what a script may reach
   | module          | what a script can do with it                                                                                      |
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
-  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
+  | `@lute/system`  | see what computer it runs on, with its name, memory and processors, and the folder for temporary files            |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
 
-  These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/time` and `@lute/crypto`, which only read a clock,
+  get random bytes and calculate, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
@@ -126,7 +127,8 @@ Feature: Decide what a script may reach
     Scenario: What reaches nothing outside of the script needs no permission
       Given a file `main.luau` containing:
         """
-        require("@lute/task").wait(0)
+        require("@lute/task").wait(require("@lute/time").duration.nanoseconds(1))
+        assert(buffer.len(require("@lute/crypto").secretbox.keygen()) == 32)
         print(require("@rust/std").primitive.f64.sqrt(16))
         """
       When I run `neoc main.luau`

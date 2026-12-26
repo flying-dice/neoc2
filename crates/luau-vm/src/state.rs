@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    collections::TryReserveError,
     ffi::{CStr, c_int},
     marker::PhantomData,
     mem, process,
@@ -88,6 +89,59 @@ impl<'call> State<'call> {
         }
     }
 
+    /// Whether a script passed `nil`, or nothing at all.
+    #[inline]
+    pub(crate) fn is_missing(&self, argument: c_int) -> bool {
+        matches!(self.luau_type(argument), LUA_TNONE | LUA_TNIL)
+    }
+
+    /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,
+    /// is an error. Other keys do not count. `read` makes the result of each, and gets its place too.
+    pub(crate) fn texts<T>(
+        &self,
+        argument: c_int,
+        mut read: impl FnMut(c_int, &'call [u8]) -> T,
+    ) -> Vec<T> {
+        if !self.is_table(argument) {
+            self.refuse_type(argument, c"table");
+        }
+        // SAFETY: it is a table.
+        let count = unsafe { lua_objlen(self.0, argument) };
+        let mut results = Vec::new();
+        self.expect_memory(results.try_reserve_exact(count as usize));
+        results.extend((1..=count).map(|place| read(place, self.text_in_table(argument, place))));
+        results
+    }
+
+    /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
+    pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
+        if reserved.is_err() {
+            self.raise("not enough memory");
+        }
+    }
+
+    /// The argument must be a table.
+    fn text_in_table(&self, argument: c_int, place: c_int) -> &'call [u8] {
+        // SAFETY: it is a table, and the call has room for this one value.
+        if unsafe { lua_rawgeti(self.0, argument, place) } != LUA_TSTRING {
+            // SAFETY: the value is there, and Luau's names of types are texts that end in 0.
+            let found = unsafe { CStr::from_ptr(luaL_typename(self.0, -1)) };
+            let found = found.to_string_lossy();
+            self.refuse(
+                argument,
+                &format!("string expected at {place}, got {found}"),
+            )
+        }
+        let mut size = 0;
+        // SAFETY: it is a text, so this changes nothing. No script runs during the call, so the
+        // table keeps the text, which never moves or changes, until the call ends.
+        unsafe {
+            let text = lua_tolstring(self.0, -1, &mut size);
+            lua_settop(self.0, -2);
+            slice::from_raw_parts(text.cast(), size)
+        }
+    }
+
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
@@ -113,6 +167,11 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn is_text(&self, argument: c_int) -> bool {
         self.luau_type(argument) == LUA_TSTRING
+    }
+
+    #[inline]
+    pub(crate) fn is_table(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TTABLE
     }
 
     #[inline]

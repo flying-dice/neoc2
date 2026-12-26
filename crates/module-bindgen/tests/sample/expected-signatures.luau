@@ -56,6 +56,11 @@ type errors_KindOfMoreFunctions = {
 }
 export type errors_KindOfMore = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOfMore", __index: errors_KindOfMoreFunctions }))
 
+type errors_KindOrNoneFunctions = {
+    kind: (self: errors_KindOrNone) -> string?,
+}
+export type errors_KindOrNone = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOrNone", __index: errors_KindOrNoneFunctions }))
+
 type errors_KindThatChangesFunctions = {
     kind: (self: errors_KindThatChanges) -> string,
 }
@@ -155,6 +160,7 @@ return (nil :: any) :: {
         KindAsNumber: errors_KindAsNumberFunctions,
         KindAsText: errors_KindAsTextFunctions,
         KindOfMore: errors_KindOfMoreFunctions,
+        KindOrNone: errors_KindOrNoneFunctions,
         KindThatChanges: errors_KindThatChangesFunctions,
         KindWithWords: errors_KindWithWordsFunctions,
         KindWithoutDebug: errors_KindWithoutDebugFunctions,
@@ -278,9 +284,12 @@ return (nil :: any) :: {
         },
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
+        optional: (value: number?) -> number?,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
+        several_results: (text: string) -> (string, u64?),
         several_texts: () -> {string},
+        takes_several_texts: ({string}, {string}) -> (),
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,

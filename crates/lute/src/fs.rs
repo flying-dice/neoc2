@@ -3,13 +3,17 @@
 mod handles;
 
 use std::{
-    ffi::{OsStr, OsString},
     fs::{self, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::error::Error;
+use crate::{
+    MAX_TEXT_SIZE,
+    error::{Error, shown},
+    os_text,
+};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -23,7 +27,7 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let options = write_options_for_mode(mode);
-    let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    let options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
     open(path, &options)
 }
 
@@ -34,7 +38,7 @@ pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
         return open(path, OpenOptions::new().read(true).write(true));
     }
     let options = mode.strip_suffix('+').and_then(write_options_for_mode);
-    let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    let mut options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
     open(path, options.read(true))
 }
 
@@ -57,10 +61,6 @@ fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
             .map_err(failed("Error opening file", path))
     })
 }
-
-/// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
-/// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.
-const MAX_TEXT_SIZE: usize = 1 << 30;
 
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.
@@ -116,6 +116,35 @@ pub fn file_type(path: &[u8]) -> Result<String, Error> {
     Ok(type_label(found.file_type()).to_owned())
 }
 
+/// What the system knows of the file or folder that a path leads to.
+pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
+    let path = path_of(path)?;
+    let found = fs::metadata(path).and_then(|found| {
+        Ok((
+            type_label(found.file_type()).to_owned(),
+            // Exact up to 9 petabytes.
+            found.len() as f64,
+            found.permissions().readonly(),
+            found.created().ok().map(nanoseconds_since_1970),
+            nanoseconds_since_1970(found.accessed()?),
+            nanoseconds_since_1970(found.modified()?),
+        ))
+    });
+    found.map_err(failed("Error getting metadata of file", path))
+}
+
+/// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
+/// times in nanoseconds since 1970, or for one before that or after 2262 the closest that there is. `read_only` is what
+/// the file system has noted for it, and does not say whether this program may write to it. Not every system says when it
+/// was created.
+pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
+
+/// As far as an `i64` reaches, but not below 0, because no duration in Lute is.
+fn nanoseconds_since_1970(time: SystemTime) -> i64 {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
+}
+
 /// Makes a folder in one that is there.
 pub fn create_directory(path: &[u8]) -> Result<(), Error> {
     let path = path_of(path)?;
@@ -144,7 +173,7 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let mut names_and_types = Vec::with_capacity(2 * entries.len());
     for (name, kind) in entries {
-        names_and_types.push(bytes_of(name)?);
+        names_and_types.push(os_text::into_bytes(name)?);
         names_and_types.push(type_label(kind).into());
     }
     Ok(names_and_types)
@@ -210,30 +239,8 @@ fn failed_between(
     }
 }
 
-#[cfg(unix)]
 fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    let path: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(bytes);
-    Ok(Path::new(path))
-}
-
-#[cfg(not(unix))]
-fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    let path = std::str::from_utf8(bytes);
-    let path = path.map_err(|_| Error::NotUtf8(String::from_utf8_lossy(bytes).as_ref().into()))?;
-    Ok(Path::new(OsStr::new(path)))
-}
-
-#[cfg(unix)]
-fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
-    Ok(std::os::unix::ffi::OsStringExt::into_vec(name))
-}
-
-/// A name that is no UTF-8 is an error, because [`path_of`] does not take it either.
-#[cfg(not(unix))]
-fn bytes_of(name: OsString) -> Result<Vec<u8>, Error> {
-    let name = name.into_string();
-    name.map(String::into_bytes)
-        .map_err(|name| Error::NotUtf8(name.into()))
+    os_text::from_bytes(bytes).map(Path::new)
 }
 
 fn type_label(kind: FileType) -> &'static str {
