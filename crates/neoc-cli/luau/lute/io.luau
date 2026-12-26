@@ -1,7 +1,7 @@
 --!strict
 -- `@lute/io`.
 local io = require("@rust/lute").io
-local program = require("@neoc/program")
+local output = require("@neoc/output")
 
 return table.freeze({
 	write = function(...: string)
@@ -13,11 +13,11 @@ return table.freeze({
 			end
 		end
 		-- `print` has a buffer of its own, which goes first to keep the order.
-		program.flush_output()
+		output.flush()
 		io.write(texts :: any)
 	end,
 	read = function(): string
-		program.flush_output()
+		output.flush()
 		return io.read()
 	end,
 })

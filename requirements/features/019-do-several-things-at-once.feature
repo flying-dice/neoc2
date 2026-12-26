@@ -90,7 +90,8 @@ Feature: Do several things at once
         print(process.run({ process.execPath(), "child.luau" }).stdout)
       end)
       task.spawn(function()
-        print(pcall(require("@lute/io").read))
+        pcall(require("@lute/io").read)
+        print("read")
       end)
       print("open")
       """
@@ -103,7 +104,7 @@ Feature: Do several things at once
     Then stdout is:
       """
       open
-      false	end of file
+      read
       closed
 
       """

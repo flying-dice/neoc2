@@ -254,6 +254,9 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
+    // The flag does not hold for the programs that a test starts.
+    let of_programs = "@lute/fs,@lute/io,@lute/process,@lute/system".to_owned();
+    world.variables.push(("NEOC_ALLOW".to_owned(), of_programs));
     world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
