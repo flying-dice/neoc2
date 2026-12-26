@@ -147,15 +147,8 @@ return (nil :: any) :: {
         known_later: ((number, number) -> ()) & ((number, string) -> ()),
         --- Here the last argument tells it as the inside of an `Option`.
         known_later_inside_an_option: ((number, number) -> ()) & ((number, string) -> ()),
-        --- `luau-vm` takes no list of numbers.
-        list: (list: {string}) -> number,
         number: (value: number) -> number,
         one_of_each: (number, string) -> (),
-        optional: ((value: number?) -> boolean) & ((value: string?) -> boolean),
-        --- Of a number and a text, only a number fits, so nil says the type too.
-        optional_number: (value: number?) -> number?,
-        --- The other argument is never nil.
-        optional_or: ((value: number?, default: number) -> number) & ((value: string?, default: string) -> string),
         text: (string) -> (),
         --- Only `str` fits behind the reference.
         text_behind_a_reference: (text: string) -> number,
@@ -302,14 +295,42 @@ return (nil :: any) :: {
         never_later: () -> (),
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
-        optional: (value: number?) -> number?,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
-        several_results: (text: string) -> (string, u64?),
         several_texts: () -> {string},
-        takes_several_texts: ({string}, {string}) -> (),
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,
+    },
+    --- A script passes a value or `nil`, or a table of texts.
+    optional_and_lists: {
+        --- Numbers do not come in a list yet.
+        any_list: ({string}) -> (),
+        any_or: ((value: number?, otherwise: number) -> number) & ((value: string?, otherwise: string) -> string),
+        bytes: ({string}) -> (),
+        is_there: ((value: number?) -> boolean) & ((value: string?) -> boolean),
+        maybe_texts: ({string}?) -> (),
+        number: (number?) -> (),
+        --- Only rustc finds out that no text fits, and then `nil` can only be for a number.
+        or_default_of_eight_bytes: (value: number?) -> number,
+        text: (text: string?) -> string?,
+        texts: ({string}) -> (),
+        whole_number: ((number | u64)?) -> (),
+    },
+    --- A script gets what is inside, or `nil`, or several results.
+    parts: {
+        borrowed: (text: string) -> string?,
+        eight: () -> (number, number, number, number, number, number, number, number),
+        either: ((value: number) -> number?) & ((value: string) -> string?),
+        fixed: () -> string?,
+        held: () -> std_time_Duration?,
+        list: () -> {string}?,
+        number: () -> u64?,
+        --- If it fails, the `code` of the error is `error`.
+        or_error: () -> (std_time_Duration?, number?),
+        three: () -> (number, std_time_Duration, string?),
+        two: () -> (number, boolean),
+        two_kinds: (text: string) -> (std_time_Duration, string),
+        two_or_none: (text: string) -> (string?, std_time_Duration?),
     },
 }

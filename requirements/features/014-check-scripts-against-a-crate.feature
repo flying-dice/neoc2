@@ -37,9 +37,7 @@ Feature: Check scripts against a crate
 
         pub fn swap(bytes: &[u8]) -> Vec<u8> { bytes.iter().rev().copied().collect() }
         pub fn names() -> Vec<String> { Vec::new() }
-        pub fn pick(names: Vec<&str>, limit: Option<u64>) -> (String, Option<u32>) {
-            (names.concat(), limit.map(|limit| limit as u32))
-        }
+        pub fn pick(names: Vec<&str>, limit: Option<u64>) {}
 
         #[derive(Debug)]
         pub struct NoPears;
@@ -80,15 +78,15 @@ Feature: Check scripts against a crate
     Scenario: A function with a choice of types has a signature for each
       Then the types have the line "label: ((value: number) -> string) & ((value: string) -> string),"
 
-    Scenario Outline: Yes or no, bytes, lists of texts, what can be nil and several results have a type too
+    Scenario Outline: Yes or no, bytes, lists of texts and what can be nil have a type too
       Then the types have the line "<line>"
 
       Examples:
-        | line                                                                   |
-        | is_open: () -> boolean,                                                |
-        | swap: (bytes: string) -> string,                                       |
-        | names: () -> {string},                                                 |
-        | pick: (names: {string}, limit: (number \| u64)?) -> (string, number?), |
+        | line                                                     |
+        | is_open: () -> boolean,                                  |
+        | swap: (bytes: string) -> string,                         |
+        | names: () -> {string},                                   |
+        | pick: (names: {string}, limit: (number \| u64)?) -> (),  |
 
     Scenario: What scripts cannot have is not in the types
       Then the types do not mention "initial"
@@ -167,6 +165,8 @@ Feature: Check scripts against a crate
             pub fn new() -> Self { Self(Vec::new()) }
             pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
             pub fn count(&self) -> usize { self.0.len() }
+            pub fn first(&self) -> Option<String> { self.0.first().cloned() }
+            pub fn sizes(&self) -> (usize, usize) { (self.0.len(), self.0.capacity()) }
             pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
         }
         pub struct Till(());
@@ -189,7 +189,10 @@ Feature: Check scripts against a crate
         mine:pour(shop.Basket.new())
         local count: number = mine:count() + shop.Basket.count(mine)
         shop.wait(shop.age(mine))
-        print(count, mine)
+        local first = mine:first()
+        if first then print(first:upper()) end
+        local used, capacity = mine:sizes()
+        print(count, mine, capacity - used)
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing
@@ -210,6 +213,8 @@ Feature: Check scripts against a crate
         | mine:push("pear")          |
         | mine:put(5)                |
         | mine:count():upper()       |
+        | mine:first():upper()       |
+        | mine:sizes():upper()       |
         | mine:pour(shop.Till.new()) |
         | mine:pour({})              |
         | mine:pour(shop.age(mine))  |

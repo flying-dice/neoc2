@@ -10,7 +10,19 @@ fn time_gives_what_it_gives_in_lute() {
     compare("time");
 }
 
-/// Each line is `expression => result`.
+#[test]
+fn crypto_gives_what_it_gives_in_lute() {
+    compare("crypto");
+}
+
+/// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn errors_of_fs_are_those_of_lute() {
+    compare("fs-errors");
+}
+
+/// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
@@ -22,7 +34,7 @@ fn compare(name: &str) {
 
     let read = |file: String| fs::read_to_string(dir.join(file)).unwrap();
     let (in_lute, differences) = (
-        read(format!("{name}.txt")),
+        read(format!("{name}-expected.txt")),
         read(format!("{name}-differences.txt")),
     );
     let mut differences: HashMap<_, _> = (differences.lines())

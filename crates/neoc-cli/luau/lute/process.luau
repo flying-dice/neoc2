@@ -6,6 +6,7 @@
 -- - What the system or the crate refuses is an error with a code, see `requirements/features/013-run-my-lute-project.feature`.
 local lute = require("@rust/lute")
 local program = require("@neoc/program")
+local with_text_errors = require("@internal/errors").with_text_errors
 local environment, process = lute.environment, lute.process
 
 export type StdioKind = "default" | "inherit" | "none"
@@ -121,9 +122,9 @@ local env = setmetatable({}, {
 return table.freeze({
 	args = table.freeze(args),
 	env = env,
-	cwd = process.current_directory,
-	homedir = process.home_directory,
-	execPath = process.executable_path,
+	cwd = with_text_errors(process.current_directory, 1),
+	homedir = with_text_errors(process.home_directory, 1),
+	execPath = with_text_errors(process.executable_path, 1),
 	exit = function(code: number?): never
 		return program.exit(if code == nil then 0 else code)
 	end,

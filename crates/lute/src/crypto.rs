@@ -1,6 +1,6 @@
 //! Hashes, secret boxes and passwords, in the formats of Lute, which has them from BoringSSL and libsodium.
 
-use argon2::{Algorithm, Argon2, Params, Version};
+use argon2::{Algorithm, Argon2, MIN_SALT_LEN, Params, Version};
 use base64ct::{Base64Unpadded, Encoding};
 use blake2::{Blake2b, digest::consts::U32};
 use crypto_secretbox::{Key, KeyInit, Nonce, Tag, XSalsa20Poly1305, aead::AeadInPlace};
@@ -37,33 +37,32 @@ pub fn new_key() -> Result<Vec<u8>, Error> {
     random::<KEY_SIZE>().map(Vec::from)
 }
 
-/// Encrypts a message, so that [`open`] also notices any change to it. Gives what it has become, and the nonce, which
-/// is random and no secret.
-pub fn seal(message: &[u8], key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let cipher = cipher(key)?;
-    let nonce = random::<NONCE_SIZE>()?;
+/// Random bytes for [`seal`]. They are no secret, but no two messages with the same key may have the same ones.
+pub fn new_nonce() -> Result<Vec<u8>, Error> {
+    random::<NONCE_SIZE>().map(Vec::from)
+}
+
+/// Encrypts a message, so that [`open`] also notices any change to it. [`open`] needs the same nonce and key.
+pub fn seal(message: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
+    let (nonce, cipher) = (read_nonce(nonce)?, cipher(key)?);
     let mut sealed = copied(&[&[0; TAG_SIZE], message])?;
     let (place_of_tag, message) = sealed.split_at_mut(TAG_SIZE);
-    let tag = cipher.encrypt_in_place_detached(&Nonce::from(nonce), b"", message);
+    let tag = cipher.encrypt_in_place_detached(&nonce, b"", message);
     // It only fails for a message that is longer than any memory.
     place_of_tag.copy_from_slice(&tag.map_err(|_| Error::CannotSealBox)?);
-    Ok((sealed, nonce.into()))
+    Ok(sealed)
 }
 
 /// The message that [`seal`] got. [`Error::CannotOpenBox`] if the sealed bytes, the nonce or the key are not
 /// those of it, and [`Error::WrongLength`] if a nonce or a key cannot have this length.
 pub fn open(sealed: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, Error> {
-    let nonce: [u8; NONCE_SIZE] = nonce.try_into().map_err(|_| Error::WrongLength {
-        what: "nonce",
-        expected: NONCE_SIZE,
-    })?;
-    let cipher = cipher(key)?;
+    let (nonce, cipher) = (read_nonce(nonce)?, cipher(key)?);
     let (tag, message) = sealed
         .split_first_chunk::<TAG_SIZE>()
         .ok_or(Error::CannotOpenBox)?;
     let mut message = copied(&[message])?;
     cipher
-        .decrypt_in_place_detached(&Nonce::from(nonce), b"", &mut message, &Tag::from(*tag))
+        .decrypt_in_place_detached(&nonce, b"", &mut message, &Tag::from(*tag))
         .map_err(|_| Error::CannotOpenBox)?;
     Ok(message)
 }
@@ -122,8 +121,8 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> bool {
     hashed.is_ok() && calculated.ct_eq(&expected).into()
 }
 
-/// The function with its costs, the salt and the hash in a text of libsodium. `None` for what libsodium refuses, which is all that it would
-/// not write itself, and if there is no memory. So this is no reader for other texts of this kind.
+/// The function with its costs, the salt and the hash in a text that libsodium takes. That is the form in which it writes one, but with any costs, and
+/// with a salt and a hash of other lengths too. `None` for anything else, and if there is no memory.
 fn read_hash(text: &str) -> Option<(Argon2<'static>, Vec<u8>, Vec<u8>)> {
     /// `ARGON2_MIN_OUTLEN`.
     const MIN_SIZE: usize = 16;
@@ -140,7 +139,8 @@ fn read_hash(text: &str) -> Option<(Argon2<'static>, Vec<u8>, Vec<u8>)> {
     };
     let salt = from_base64(salt)?;
     let hash = from_base64(hash)?;
-    if hash.len() < MIN_SIZE {
+    // `argon2` would only look at the salt after it has the memory that the text asks for.
+    if hash.len() < MIN_SIZE || salt.len() < MIN_SALT_LEN {
         return None;
     }
     let numbers: Vec<_> = (costs.split(','))
@@ -175,6 +175,14 @@ fn zeros(count: usize) -> Option<Vec<u8>> {
 
 fn argon2(algorithm: Algorithm, costs: Params) -> Argon2<'static> {
     Argon2::new(algorithm, Version::V0x13, costs)
+}
+
+fn read_nonce(nonce: &[u8]) -> Result<Nonce, Error> {
+    let nonce: [u8; NONCE_SIZE] = nonce.try_into().map_err(|_| Error::WrongLength {
+        what: "nonce",
+        expected: NONCE_SIZE,
+    })?;
+    Ok(Nonce::from(nonce))
 }
 
 fn cipher(key: &[u8]) -> Result<XSalsa20Poly1305, Error> {

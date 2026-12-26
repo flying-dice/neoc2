@@ -11,9 +11,15 @@ Feature: Run my Lute project
   loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
 
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
-  none, because a number has no room in an integer, it is the error `duration is too large`. A test compares it with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line, with a
-  [list of the differences](../../crates/neoc-cli/tests/lute-1.0.0/time-differences.txt).
+  none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
+  `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
+  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
+  of Lute wherever Lute has an error too.
+
+  Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them. The files that end in
+  `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  prints for it.
 
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
@@ -95,11 +101,10 @@ Feature: Run my Lute project
   Scenario: A script can tell why a file does not open
     Given a file `main.luau` containing:
       """
-      local ok, problem = pcall(require("@lute/fs").open, "no such file")
-      print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
+      print(pcall(require("@lute/fs").open, "shop"))
       """
     When I run `neoc --allow @lute/fs main.luau`
-    Then stdout is "false	not_found	true"
+    Then stdout is "false	Error opening file shop: no such file or directory"
 
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:
@@ -492,6 +497,24 @@ Feature: Run my Lute project
       """
     When I run `neoc main.luau`
     Then stdout is "my own"
+
+  Scenario: A closed file says so, at the line of the script
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local file = fs.open("prices", "w")
+      fs.close(file)
+      print(select(2, pcall(function() fs.read(file) end)))
+      print(select(2, pcall(function() fs.write(file, "pears") end)))
+      print(select(2, pcall(function() fs.close(file) end)))
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      main.luau:4: File handle is closed
+      main.luau:5: File handle is closed
+      main.luau:6: File handle is already closed
+      """
 
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:

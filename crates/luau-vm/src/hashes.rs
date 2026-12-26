@@ -25,12 +25,13 @@ pub fn hash_functions() -> Vec<Offer> {
         offer(
             c"hash_of_name",
             c_function(|state| {
-                let is_meant = |name: &str| state.is_text(1) && state.text(1) == name.as_bytes();
-                match (0_usize..)
-                    .zip(HASHES)
-                    .find(|(_, (name, _))| is_meant(name))
-                {
-                    Some((place, (_, key))) => state.return_kept_userdata(HASH, key, place),
+                let name = if state.is_text(1) { state.text(1) } else { b"" };
+                let mut hashes = HASHES.iter().enumerate();
+                match hashes.find(|(_, (hash, _))| hash.as_bytes() == name) {
+                    // SAFETY: nothing else makes any with this tag. It has no destructor, and `place` is always a `usize`.
+                    Some((place, (_, key))) => unsafe {
+                        state.return_kept_userdata(HASH, key, place)
+                    },
                     None => state.return_nil(),
                 }
             }),

@@ -48,22 +48,14 @@ fn std_offers() {
     // Each system and each processor has its own functions there.
     let is_everywhere =
         |line: &&str| !line.contains("`std::os::") && !line.contains("`std::arch::");
-    // In a file of their own, because Barricade reviews no change to a file that is as long as both.
-    let has_optional_or_several_values =
-        |line: &&str| line.contains("Option<") || line.replace("-> ()", "").contains("-> (");
     let offers = report
         .lines()
         .filter(|line| line.contains("`: offered as `"))
         .filter(is_everywhere);
-    let (optional_or_several, single): (Vec<_>, Vec<_>) =
-        offers.partition(has_optional_or_several_values);
-    for (name, offers) in [
-        ("std", single),
-        ("std-optional-or-several", optional_or_several),
-    ] {
-        let lines = offers.iter().map(|line| format!("{line}\n"));
-        check(name, &lines.collect::<String>());
-    }
+    check(
+        "std",
+        &offers.map(|line| format!("{line}\n")).collect::<String>(),
+    );
 }
 
 /// Each path that is listed for one of these two has the same signatures in std. So a signature that is lost in
@@ -144,30 +136,41 @@ fn signature_in_luau(binding: &Binding) -> String {
 }
 
 fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
-    if let LuauType::Held(HeldType { path, .. }) = luau {
-        // The report has the short name.
-        let name = rust.trim_start_matches(['&', ' ']);
-        assert!(path.ends_with(name.trim_start_matches("mut ")));
-        return path.trim_start_matches("std::").replace("::", "_");
-    }
-    type_in_luau(rust, is_parameter)
-}
-
-/// Of a type that is not held.
-fn type_in_luau(of: &str, is_parameter: bool) -> String {
-    if let Some(of) = inside(of, "Option<", ">") {
-        let of = type_in_luau(of, is_parameter);
-        return if of.contains('|') {
-            format!("({of})?")
-        } else {
-            format!("{of}?")
-        };
-    }
-    if let Some(several) = inside(of, "(", ")").filter(|several| !several.is_empty()) {
-        let several = several.split(", ").map(|of| type_in_luau(of, is_parameter));
-        return format!("({})", several.collect::<Vec<_>>().join(", "));
-    }
-    let luau = match (of, is_parameter) {
+    let inside = |rust: &str, start, end| {
+        let inside = rust.strip_prefix(start)?.strip_suffix(end)?;
+        Some(inside.to_owned())
+    };
+    let of = match (rust, is_parameter) {
+        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
+            // The report has the short name.
+            let name = rust.trim_start_matches(['&', ' ']);
+            assert!(path.ends_with(name.trim_start_matches("mut ")));
+            return path.trim_start_matches("std::").replace("::", "_");
+        }
+        _ if let LuauType::Optional(of) = luau => {
+            let rust = inside(rust, "Option<", ">").unwrap();
+            let inside = in_luau(&rust, of, is_parameter);
+            return if inside.contains('|') {
+                format!("({inside})?")
+            } else {
+                format!("{inside}?")
+            };
+        }
+        _ if let LuauType::Several(all) = luau => {
+            let optional = inside(rust, "Option<", ">");
+            let rust = inside(optional.as_deref().unwrap_or(rust), "(", ")").unwrap();
+            let (one, other) = rust.split_once(", ").unwrap();
+            let all = [one, other]
+                .into_iter()
+                .zip(all)
+                .map(|(rust, of)| match of {
+                    LuauType::Optional(of) if optional.is_some() => {
+                        format!("{}?", in_luau(rust, of, false))
+                    }
+                    of => in_luau(rust, of, false),
+                });
+            return format!("({})", all.collect::<Vec<_>>().join(", "));
+        }
         ("()", false) => "()",
         ("bool", _) => "boolean",
         ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
@@ -177,13 +180,9 @@ fn type_in_luau(of: &str, is_parameter: bool) -> String {
         ("u64", false) => "u64",
         ("i64", false) => "i64",
         ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
-        _ => panic!("std has no such type for scripts yet: {of}"),
+        _ => panic!("std has no such type for scripts yet: {rust}"),
     };
-    luau.to_owned()
-}
-
-fn inside<'a>(of: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    of.strip_prefix(start)?.strip_suffix(end)
+    of.to_owned()
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.

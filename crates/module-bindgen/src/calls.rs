@@ -144,14 +144,10 @@ impl<'tcx> Calls<'tcx> {
             }
         }
         if found.is_empty() {
-            return Err(reasons.best());
+            Err(reasons.best())
+        } else {
+            Ok(found)
         }
-        if has_ambiguous_result(&found) {
-            let reason =
-                "what a script can pass, such as nil, does not always say the type of the result";
-            return Err(reason.to_owned());
-        }
-        Ok(found)
     }
 
     /// Why nobody can call it, whatever the types are. `luau-vm` limits the number of arguments, and so
@@ -273,82 +269,26 @@ fn refused<'tcx, T>(reason: String) -> Result<T, Stop<'tcx>> {
     Err(Stop::Refused(Stage::Whole, reason))
 }
 
-fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
-    if let LuauType::Held(_) = luau {
-        return Returns::Object;
-    }
-    match value.kind() {
-        ty::Never => Returns::Never,
-        ty::Ref(..) => Returns::Text,
-        _ if let Some(owned) = without_references(value) => Returns::TextInside(owned),
-        ty::Adt(..) => Returns::Other(format!("::{}", with_whole_paths(value))),
-        _ => Returns::Other(with_whole_paths(value)),
-    }
-}
+/// More than a script would want, and as many as the arguments that `luau-vm` passes.
+const MOST_RESULTS: usize = 8;
 
-/// The short name of a type can be one that only the crate has for it. The whole one starts with the name of a crate, without `::` in front, also
-/// inside of others. Rust finds that too, since nothing in the bindings has the name of a crate.
-fn with_whole_paths(of: Ty<'_>) -> String {
-    with_no_trimmed_paths!(of.to_string())
-}
-
-/// Makes a `value` with texts in it own them, if it has any. All that `luau-vm` gives beside texts has no references.
-fn without_references(of: Ty<'_>) -> Option<String> {
-    match *of.kind() {
-        ty::Ref(..) => Some("::std::borrow::ToOwned::to_owned(value)".to_owned()),
-        // It is an `Option`: `luau-vm` gives no other type with a reference inside, and `result` has checked that it gives this one.
-        ty::Adt(_, arguments) => {
-            let inside = without_references(arguments.types().next()?)?;
-            Some(format!(
-                "::std::option::Option::map(value, |value| {inside})"
-            ))
+/// What a script has for an `Option` of this type. Each of several results can be `nil` then.
+///
+/// `None` if the first or only result is an `Option` itself or `()`: a script could not tell its `nil` from that for no result.
+fn or_nil(of: LuauType) -> Option<LuauType> {
+    match of {
+        LuauType::Nothing | LuauType::Optional(_) => None,
+        LuauType::Several(all) => {
+            // A script finds out from the first result whether there is any.
+            let mut all = all.into_iter();
+            let first = or_nil(all.next()?)?;
+            let others = all.map(|one| match one {
+                LuauType::Optional(_) => one,
+                one => LuauType::Optional(Box::new(one)),
+            });
+            Some(LuauType::Several(iter::once(first).chain(others).collect()))
         }
-        ty::Tuple(members) => {
-            let owned: Vec<_> = members.iter().map(without_references).collect();
-            owned.iter().any(Option::is_some).then(|| {
-                let names: Vec<_> = (0..owned.len()).map(|place| format!("v{place}")).collect();
-                let owned = owned.iter().zip(&names).map(|(owned, name)| match owned {
-                    Some(owned) => format!("{{ let value = {name}; {owned} }}"),
-                    None => name.clone(),
-                });
-                let owned: Vec<_> = owned.collect();
-                format!(
-                    "{{ let ({}) = value; ({}) }}",
-                    names.join(", "),
-                    owned.join(", ")
-                )
-            })
-        }
-        _ => None,
-    }
-}
-
-/// Whether two of these can get the same arguments, but have results of different types. That is mostly so because those that differ can be
-/// nil in both. A script would get the result of the first one, whatever its own types say.
-fn has_ambiguous_result(found: &[Alternatives]) -> bool {
-    found.iter().enumerate().any(|(place, one)| {
-        found[..place].iter().any(|other| {
-            let (one, other) = (&one.best, &other.best);
-            let mut parameters = one.parameters.iter().zip(&other.parameters);
-            one.result.luau != other.result.luau
-                && parameters
-                    .all(|(one, other)| have_a_value_in_common(&one.of.luau, &other.of.luau))
-        })
-    })
-}
-
-/// Whether `luau-vm` takes some value of a script for both.
-fn have_a_value_in_common(one: &LuauType, other: &LuauType) -> bool {
-    use LuauType::{I64, Number, Optional, U64};
-
-    match (one, other) {
-        (Optional(_), Optional(_)) => true,
-        (Optional(inside), other) | (other, Optional(inside)) => {
-            have_a_value_in_common(inside, other)
-        }
-        // A number does for an integer.
-        (Number | U64 | I64, Number | U64 | I64) => true,
-        (one, other) => one == other,
+        of => Some(LuauType::Optional(Box::new(of))),
     }
 }
 
@@ -447,12 +387,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
-        let result = self.result(value, written_value)?;
+        let (result, result_in_source) = self.result(value, written_value)?;
         let fitting = Fitting {
             function: self.tcx.def_path_hash(self.id),
             path: self.path,
             parameters,
-            result_in_source: result_in_source(value, &result.luau),
+            result_in_source,
             result,
             code: error
                 .map(|error| self.code(error, written_error))
@@ -559,13 +499,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let to = self.infcx.shallow_resolve(to);
                 to.is_ty_var().then(|| (to, vec![types.str_]))
             }
-            // A choice that `luau-vm` does not take there, such as a list of numbers, does not get far.
-            ty::Adt(of, arguments)
+            // A choice that `luau-vm` does not take there, such as a list of numbers, is refused later.
+            ty::Adt(of, inside)
                 if [sym::Option, sym::Vec]
                     .iter()
                     .any(|&name| self.tcx.is_diagnostic_item(name, of.did())) =>
             {
-                self.open_type(arguments.type_at(0))
+                self.open_type(inside.type_at(0))
             }
             _ => None,
         }
@@ -620,7 +560,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let during_call = ty::fold_regions(self.tcx, input, |_, _| self.during);
                 let passed = self.passed(input);
                 if let Some(passed) = passed
-                    && let Some(of) = self.type_in_both_languages(input, written)
+                    && let Some(luau) = self.luau_type(input)
                     && self
                         .ocx
                         .sub(&self.cause, self.env, during_call, input)
@@ -628,6 +568,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 {
                     let name = name.filter(|name| name.name != kw::Underscore);
                     let name = name.map(|name| name.as_str().to_owned());
+                    let of = self.in_both_languages(input, written, luau);
                     return Ok((Parameter { name, of }, passed));
                 }
                 let reason = format!("it takes `{}`", self.short(input, written));
@@ -660,7 +601,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
-            _ => with_whole_paths(self.tcx.erase_and_anonymize_regions(input)),
+            _ => with_no_trimmed_paths!(self.tcx.erase_and_anonymize_regions(input).to_string()),
         }))
     }
 
@@ -717,21 +658,96 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<Type, Stop<'tcx>> {
+    fn result(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Result<(Type, Returns), Stop<'tcx>> {
         // For a script, a function that never returns is one that returns nothing.
         if value.is_never() {
-            return Ok(Type {
+            let nothing = Type {
                 rust: "()".to_owned(),
                 luau: LuauType::Nothing,
-            });
+            };
+            return Ok((nothing, Returns::Never));
         }
-        if (self.held_definition(value).is_some() || self.implements(self.calls.value, value))
-            && let Some(of) = self.type_in_both_languages(value, written)
-        {
-            return Ok(of);
+        if self.has_too_many_results(value) {
+            let reason = format!("it gives more than {MOST_RESULTS} results");
+            return Err(Stop::Refused(Stage::Result, reason));
         }
-        let reason = format!("it gives `{}`", self.short(value, written));
-        Err(Stop::Refused(Stage::Result, reason))
+        let Some((luau, returns)) = self.given(value) else {
+            let reason = format!("it gives `{}`", self.short(value, written));
+            return Err(Stop::Refused(Stage::Result, reason));
+        };
+        Ok((self.in_both_languages(value, written, luau), returns))
+    }
+
+    /// Whether the pairs in it have more parts than [`MOST_RESULTS`]. It stops there, since a short name can be for a type with
+    /// millions of them: a pair of twice the pair before, and so on.
+    fn has_too_many_results(&self, value: Ty<'tcx>) -> bool {
+        let mut results = 0;
+        let mut pending = vec![value];
+        while let Some(part) = pending.pop() {
+            match *part.kind() {
+                ty::Tuple(both) if both.len() == 2 => pending.extend(both),
+                _ if let Some(inside) = self.inside_option(part) => pending.push(inside),
+                _ => results += 1,
+            }
+            if results > MOST_RESULTS {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The `T` of an `Option<T>`.
+    fn inside_option(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        match *of.kind() {
+            ty::Adt(option, inside) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
+                Some(inside.type_at(0))
+            }
+            _ => None,
+        }
+    }
+
+    /// What a script gets for a value, and how. `None` if it cannot have it.
+    fn given(&self, value: Ty<'tcx>) -> Option<(LuauType, Returns)> {
+        if let Some(of) = self.held_type(value) {
+            return Some((LuauType::Held(of), Returns::Object));
+        }
+        Some(match *value.kind() {
+            _ if let Some(inside) = self.inside_option(value) => {
+                let (inside, returns) = self.given(inside)?;
+                (or_nil(inside)?, Returns::Optional(Box::new(returns)))
+            }
+            ty::Tuple(both) if let [one, other] = both[..] => {
+                let (one, one_returns) = self.given(one)?;
+                let (other, other_returns) = self.given(other)?;
+                // For `None`, an `Option` of a pair gives one `nil` and not two, so what comes behind it would move forward by one.
+                if one_returns.can_be_shorter() {
+                    return None;
+                }
+                let several = [one, other].into_iter().flat_map(|of| match of {
+                    LuauType::Several(all) => all,
+                    of => vec![of],
+                });
+                let several: Vec<_> = several.collect();
+                if several.contains(&LuauType::Nothing) {
+                    return None;
+                }
+                (
+                    LuauType::Several(several),
+                    Returns::Pair(Box::new([one_returns, other_returns])),
+                )
+            }
+            _ if !self.implements(self.calls.value, value) => return None,
+            ty::Ref(..) => (self.luau_type(value)?, Returns::Text),
+            _ => {
+                // The short name can be one that only the crate has for it.
+                let start = if value.is_adt() { "::" } else { "" };
+                let of = with_no_trimmed_paths!(value.to_string());
+                (
+                    self.luau_type(value)?,
+                    Returns::AsItIs(format!("{start}{of}")),
+                )
+            }
+        })
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
@@ -785,20 +801,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .must_apply_modulo_regions()
     }
 
-    /// A type that `luau-vm` takes or gives, as a signature has it. `None` for one that `luau_type` does not know, such as a
-    /// `&Label<T>` of the crate.
-    fn type_in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Option<Type> {
-        let luau = self.luau_type(inferred)?;
-        Some(Type {
-            rust: match luau {
-                LuauType::Held(_) => self.short(inferred, written),
-                _ => self.inferred_or_written(inferred, written).to_string(),
-            },
-            luau,
-        })
+    /// As a signature has it.
+    fn in_both_languages(&self, inferred: Ty<'tcx>, written: Ty<'tcx>, luau: LuauType) -> Type {
+        let rust = if luau.held().is_empty() {
+            self.inferred_or_written(inferred, written).to_string()
+        } else {
+            self.short(inferred, written)
+        };
+        Type { rust, luau }
     }
 
-    /// What `luau-vm` makes of a type, if bindings can have it.
+    /// What a script has for a type, if bindings can have it. An `Option` here is one of a parameter: `given` takes those of results apart.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
@@ -813,30 +826,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
                 is_text.then_some(LuauType::Texts)
             }
-            ty::Adt(option, arguments)
-                if self.tcx.is_diagnostic_item(sym::Option, option.did()) =>
-            {
-                let inner = self.luau_type_inside(arguments.type_at(0))?;
-                Some(LuauType::Optional(Box::new(inner)))
-            }
+            _ if let Some(inside) = self.inside_option(of) => match self.luau_type(inside)? {
+                LuauType::Nothing | LuauType::Optional(_) | LuauType::Held(_) => None,
+                inside => Some(LuauType::Optional(Box::new(inside))),
+            },
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            ty::Tuple(members) => {
-                let members = members.iter().map(|member| self.luau_type_inside(member));
-                Some(LuauType::Several(members.collect::<Option<_>>()?))
-            }
             ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
             _ => self.held_type(of).map(LuauType::Held),
         }
-    }
-
-    /// A single value. Bindings do not have one that a script holds in an `Option` or a tuple yet.
-    fn luau_type_inside(&self, of: Ty<'tcx>) -> Option<LuauType> {
-        self.luau_type(of).filter(|luau| {
-            !matches!(
-                luau,
-                LuauType::Held(_) | LuauType::Nothing | LuauType::Several(_)
-            )
-        })
     }
 
     /// `[u8]`.

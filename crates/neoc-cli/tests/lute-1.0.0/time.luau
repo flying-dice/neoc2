@@ -1,7 +1,6 @@
--- Prints what `@lute/time` gives, a line for each expression. `time.txt` is what Lute 1.0.0 printed, `time-differences.txt` where neoc
--- differs, and `lute_reference.rs` compares. No line depends on the clock. To make `time.txt` again, with Lute 1.0.0 for Linux on x86-64:
---   lute time.luau >time.txt
-local crypto = require("@lute/crypto")
+-- Prints what `@lute/time` gives, a line for each expression. `time-expected.txt` is what Lute 1.0.0 printed, `time-differences.txt` where neoc
+-- differs, and `lute_reference.rs` compares. No line depends on the clock. To make `time-expected.txt` again, with Lute 1.0.0 for Linux on x86-64:
+--   lute time.luau >time-expected.txt
 local task = require("@lute/task")
 local time = require("@lute/time")
 
@@ -74,7 +73,7 @@ end
 show("create(2147483648, 0)", duration.create, 2147483648, 0)
 show("create(0, 2147483648)", duration.create, 0, 2147483648)
 
--- Wrong arguments, and values of other modules.
+-- Arguments and operands of any type.
 local now = time.now()
 local ARGUMENTS_OF_ANY_TYPE = {
 	{ "nil", nil },
@@ -84,7 +83,6 @@ local ARGUMENTS_OF_ANY_TYPE = {
 	{ "newproxy(true)", newproxy(true) },
 	{ "a duration", duration.seconds(3) },
 	{ "an instant", now },
-	{ "md5", crypto.hash.md5 },
 } :: { { any } }
 local OPERATORS: { [string]: (any, any) -> any } = {
 	["+"] = function(a, b) return a + b end,
@@ -121,11 +119,9 @@ for _, one in ARGUMENTS_OF_ANY_TYPE do
 		show(`now {operator} {name}`, OPERATORS[operator], now, value)
 		show(`{name} {operator} now`, OPERATORS[operator], value, now)
 	end
-	if name == "newproxy(true)" or name == "md5" or is_clock then
+	if name == "newproxy(true)" or is_clock then
 		show(`task.delay({name}, print)`, task.delay, value, print)
 	end
-	show(`digest(md5, {name})`, crypto.digest, crypto.hash.md5, value)
-	show(`digest({name}, 'text')`, crypto.digest, value, "text")
 end
 for _, unit in UNITS do
 	show(`{unit}()`, duration[unit])
@@ -168,7 +164,7 @@ for _, one in DURATIONS_AT_LIMITS do
 	end
 end
 for _, one in DURATIONS_AT_LIMITS do
-	-- With longer ones, C++ defines none of these results. One of them is below.
+	-- The three longest have more nanoseconds than an `int64_t`, so C++ defines no result. The limit itself is below.
 	if one[2] > duration.seconds(1000000) then continue end
 	for _, factor in { 0, -0, 1, 0.1, 1.5, 3, 1e-9, 1e9, -1, -1e300 } do
 		show(`{one[1]} * {factor}`, OPERATORS["*"], one[2], factor)

@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2261 | 29349 |
+| all | 2299 | 29311 |
 | associated constant | 0 | 350 |
-| associated function | 117 | 2531 |
+| associated function | 119 | 2529 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -13,9 +13,9 @@
 | enum | 30 | 33 |
 | field | 0 | 419 |
 | foreign type | 0 | 1 |
-| function | 79 | 16656 |
+| function | 82 | 16653 |
 | macro | 0 | 80 |
-| method | 1363 | 7593 |
+| method | 1396 | 7560 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -137,7 +137,7 @@
 - method `std::alloc::Layout::alignment`: not available: it is not in stable Rust (`ptr_alignment_type`)
 - associated function `std::alloc::Layout::array`: not available: nothing in a call tells rustc its type parameter `T`
 - method `std::alloc::Layout::dangling_ptr`: not available: it gives `NonNull<u8>`
-- method `std::alloc::Layout::extend`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::extend`: offered as `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`
 - method `std::alloc::Layout::extend_packed`: offered as `(&Layout, Layout) -> Layout, or the error 'layout_error'`
 - associated function `std::alloc::Layout::for_value`: offered as `(&str) -> Layout`
 - associated function `std::alloc::Layout::for_value_raw`: not available: it is unsafe
@@ -148,7 +148,7 @@
 - associated function `std::alloc::Layout::new`: not available: nothing in a call tells rustc its type parameter `T`
 - method `std::alloc::Layout::pad_to_align`: offered as `(&Layout) -> Layout`
 - method `std::alloc::Layout::padding_needed_for`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- method `std::alloc::Layout::repeat`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::repeat`: offered as `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`, which a script writes as `["repeat"]`
 - method `std::alloc::Layout::repeat_packed`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
 - method `std::alloc::Layout::size`: offered as `(&Layout) -> usize`
 - type alias `std::alloc::LayoutErr`: not available: scripts only get functions
@@ -18305,7 +18305,7 @@
 - constant `std::env::consts::OS`: not available: scripts only get functions
 - function `std::env::current_dir`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
 - function `std::env::current_exe`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
-- function `std::env::home_dir`: not available: it gives `Option<PathBuf>`
+- function `std::env::home_dir`: offered as `() -> Option<PathBuf>`
 - function `std::env::join_paths`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - function `std::env::remove_var`: not available: it is unsafe
 - function `std::env::set_current_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
@@ -18313,7 +18313,7 @@
 - function `std::env::split_paths`: not available: it gives `SplitPaths<'_>`
 - function `std::env::temp_dir`: offered as `() -> PathBuf`
 - function `std::env::var`: offered as `(&str) -> String, or the error 'var_error'`
-- function `std::env::var_os`: not available: it gives `Option<OsString>`
+- function `std::env::var_os`: offered as `(&str) -> Option<OsString>`
 - function `std::env::vars`: offered as `() -> Vars`
 - function `std::env::vars_os`: offered as `() -> VarsOs`
 - macro `std::eprint`: not available: scripts only get functions
@@ -19608,7 +19608,7 @@
 - macro `std::io::const_error`: not available: it is not in stable Rust (`io_const_error`)
 - function `std::io::copy`: not available: it takes `&mut R`
 - function `std::io::empty`: offered as `() -> std::io::Empty`
-- function `std::io::pipe`: not available: it gives `(PipeReader, PipeWriter)`
+- function `std::io::pipe`: offered as `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`
 - module `std::io::prelude`: a table
 - function `std::io::read_to_string`: not available: none of these holds: `f64: std::io::Read`, `&str: std::io::Read`
 - function `std::io::repeat`: offered as `(u8) -> std::io::Repeat`, which a script writes as `["repeat"]`
@@ -20059,8 +20059,8 @@
 - method `std::net::Ipv6Addr::segments`: not available: it gives `[u16; 8]`
 - method `std::net::Ipv6Addr::to_bits`: not available: it gives `u128`
 - method `std::net::Ipv6Addr::to_canonical`: offered as `(&Ipv6Addr) -> IpAddr`
-- method `std::net::Ipv6Addr::to_ipv4`: not available: it gives `Option<Ipv4Addr>`
-- method `std::net::Ipv6Addr::to_ipv4_mapped`: not available: it gives `Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4_mapped`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
 - enum `std::net::Ipv6MulticastScope`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::AdminLocal`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::Global`: not available: it is not in stable Rust (`ip`)
@@ -20113,7 +20113,7 @@
 - method `std::net::SocketAddrV6::set_port`: offered as `(&mut SocketAddrV6, u16) -> ()`
 - method `std::net::SocketAddrV6::set_scope_id`: offered as `(&mut SocketAddrV6, u32) -> ()`
 - struct `std::net::TcpListener`: a table
-- method `std::net::TcpListener::accept`: not available: it gives `(TcpStream, std::net::SocketAddr)`
+- method `std::net::TcpListener::accept`: offered as `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`
 - associated function `std::net::TcpListener::bind`: offered as `(&str) -> TcpListener, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::incoming`: not available: it gives `std::net::Incoming<'_>`
 - method `std::net::TcpListener::into_incoming`: not available: it is not in stable Rust (`tcplistener_into_incoming`)
@@ -20122,7 +20122,7 @@
 - method `std::net::TcpListener::set_nonblocking`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpListener::set_only_v6`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpListener::set_ttl`: offered as `(&TcpListener, u32) -> (), or an error by its kind, else 'error'`
-- method `std::net::TcpListener::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpListener::take_error`: offered as `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::try_clone`: offered as `(&TcpListener) -> TcpListener, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::ttl`: offered as `(&TcpListener) -> u32, or an error by its kind, else 'error'`
 - struct `std::net::TcpStream`: a table
@@ -20134,7 +20134,7 @@
 - method `std::net::TcpStream::nodelay`: offered as `(&TcpStream) -> bool, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::peek`: not available: it takes `&mut [u8]`
 - method `std::net::TcpStream::peer_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
-- method `std::net::TcpStream::read_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::TcpStream::read_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::set_keepalive`: not available: it is not in stable Rust (`tcp_keepalive`)
 - method `std::net::TcpStream::set_linger`: not available: it is not in stable Rust (`tcp_linger`)
 - method `std::net::TcpStream::set_nodelay`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
@@ -20143,10 +20143,10 @@
 - method `std::net::TcpStream::set_ttl`: offered as `(&TcpStream, u32) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpStream::set_write_timeout`: not available: it takes `Option<Duration>`
 - method `std::net::TcpStream::shutdown`: offered as `(&TcpStream, Shutdown) -> (), or an error by its kind, else 'error'`
-- method `std::net::TcpStream::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpStream::take_error`: offered as `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::try_clone`: offered as `(&TcpStream) -> TcpStream, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::ttl`: offered as `(&TcpStream) -> u32, or an error by its kind, else 'error'`
-- method `std::net::TcpStream::write_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::TcpStream::write_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
 - trait `std::net::ToSocketAddrs`: not available: scripts only get functions
 - associated type `std::net::ToSocketAddrs::Iter`: not available: scripts only get functions
 - method `std::net::ToSocketAddrs::to_socket_addrs`: not available: it belongs to a trait
@@ -20165,7 +20165,7 @@
 - method `std::net::UdpSocket::peek`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::peek_from`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::peer_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
-- method `std::net::UdpSocket::read_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::UdpSocket::read_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::recv`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::recv_from`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::send`: offered as `(&UdpSocket, &[u8]) -> usize, or an error by its kind, else 'error'`
@@ -20178,10 +20178,10 @@
 - method `std::net::UdpSocket::set_read_timeout`: not available: it takes `Option<Duration>`
 - method `std::net::UdpSocket::set_ttl`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::set_write_timeout`: not available: it takes `Option<Duration>`
-- method `std::net::UdpSocket::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::UdpSocket::take_error`: offered as `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
-- method `std::net::UdpSocket::write_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
 - function `std::net::hostname`: not available: it is not in stable Rust (`gethostname`)
 - module `std::num`: a table
 - struct `std::num::Complex`: not available: it is not in stable Rust (`complex_numbers`)
@@ -21854,7 +21854,7 @@
 - variant `std::option::Option::None`: not available: scripts only get functions
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - field `std::option::Option::Some::0`: not available: scripts only get functions
-- method `std::option::Option::and`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::and`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::and_then`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
 - method `std::option::Option::as_deref`: not available: it takes `&Option<T>`
 - method `std::option::Option::as_deref_mut`: not available: it takes `&mut Option<T>`
@@ -21868,9 +21868,9 @@
 - method `std::option::Option::cloned`: not available: it takes `Option<&mut T>`
 - method `std::option::Option::copied`: not available: `str: Sized` does not hold
 - method `std::option::Option::copied`: not available: it takes `Option<&mut T>`
-- method `std::option::Option::expect`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::expect`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::filter`: not available: none of these holds: `for<'a> f64: FnOnce(&'a f64)`, `for<'a> &str: FnOnce(&'a f64)`, `for<'a> f64: FnOnce(&'a &str)`, `for<'a> &str: FnOnce(&'a &str)`
-- method `std::option::Option::flatten`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::flatten`: not available: it takes `Option<Option<f64>>`
 - method `std::option::Option::flatten_mut`: not available: it is not in stable Rust (`option_reference_flattening`)
 - method `std::option::Option::flatten_ref`: not available: it is not in stable Rust (`option_reference_flattening`)
 - method `std::option::Option::flatten_ref`: not available: it is not in stable Rust (`option_reference_flattening`)
@@ -21893,21 +21893,21 @@
 - method `std::option::Option::map_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `std::option::Option::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::option::Option::or`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::or`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::reduce`: not available: it is not in stable Rust (`option_reduce`)
 - method `std::option::Option::replace`: not available: it takes `&mut Option<f64>`
 - method `std::option::Option::take`: not available: it takes `&mut Option<T>`
 - method `std::option::Option::take_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
 - method `std::option::Option::transpose`: not available: it takes `Option<Result<T, E>>`
-- method `std::option::Option::unwrap`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::unwrap`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
-- method `std::option::Option::unwrap_or_default`: not available: what a script can pass, such as nil, does not always say the type of the result
+- method `std::option::Option::unwrap_or_default`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::unwrap_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::unwrap_unchecked`: not available: it is unsafe
 - method `std::option::Option::unzip`: not available: it takes `Option<(T, U)>`
-- method `std::option::Option::xor`: not available: what a script can pass, such as nil, does not always say the type of the result
-- method `std::option::Option::zip`: not available: it gives `Option<(f64, f64)>`
+- method `std::option::Option::xor`: not available: what a script passes, such as nil, does not always say the type of the result
+- method `std::option::Option::zip`: not available: what a script passes, such as nil, does not always say the type of the result
 - method `std::option::Option::zip_with`: not available: it is not in stable Rust (`option_zip`)
 - struct `std::option::OptionFlatten`: not available: it is not in stable Rust (`option_into_flat_iter`)
 - macro `std::option_env`: not available: scripts only get functions
@@ -22198,11 +22198,11 @@
 - method `std::os::unix::net::UnixDatagram::connect`: offered as `(&UnixDatagram, &str) -> (), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::connect_addr`: offered as `(&UnixDatagram, &std::os::unix::net::SocketAddr) -> (), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::local_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- associated function `std::os::unix::net::UnixDatagram::pair`: not available: it gives `(UnixDatagram, UnixDatagram)` (only on linux and macos)
+- associated function `std::os::unix::net::UnixDatagram::pair`: offered as `() -> (UnixDatagram, UnixDatagram), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek_from`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peer_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::read_timeout`: offered as `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv`: not available: it takes `&mut [u8]` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv_from`: not available: it takes `&mut [u8]` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
@@ -22217,28 +22217,28 @@
 - method `std::os::unix::net::UnixDatagram::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::shutdown`: offered as `(&UnixDatagram, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::take_error`: offered as `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::try_clone`: offered as `(&UnixDatagram) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixDatagram::unbound`: offered as `() -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::write_timeout`: offered as `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - struct `std::os::unix::net::UnixListener`: a table (only on linux and macos)
-- method `std::os::unix::net::UnixListener::accept`: not available: it gives `(UnixStream, std::os::unix::net::SocketAddr)` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::accept`: offered as `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind`: offered as `(&str) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::incoming`: not available: it gives `std::os::unix::net::Incoming<'_>` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::local_addr`: offered as `(&UnixListener) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::set_nonblocking`: offered as `(&UnixListener, bool) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::take_error`: offered as `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::try_clone`: offered as `(&UnixListener) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - struct `std::os::unix::net::UnixStream`: a table (only on linux and macos)
 - associated function `std::os::unix::net::UnixStream::connect`: offered as `(&str) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixStream::connect_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::local_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- associated function `std::os::unix::net::UnixStream::pair`: not available: it gives `(UnixStream, UnixStream)` (only on linux and macos)
+- associated function `std::os::unix::net::UnixStream::pair`: offered as `() -> (UnixStream, UnixStream), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peer_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peer_cred`: not available: it is not in stable Rust (`peer_credentials_unix_socket`) (only on linux and macos)
-- method `std::os::unix::net::UnixStream::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::read_timeout`: offered as `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::send_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::set_mark`: not available: it is not in stable Rust (`unix_set_mark`) (only on linux)
@@ -22246,9 +22246,9 @@
 - method `std::os::unix::net::UnixStream::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::shutdown`: offered as `(&UnixStream, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::take_error`: offered as `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::try_clone`: offered as `(&UnixStream) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::write_timeout`: offered as `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - module `std::os::unix::prelude`: a table (only on linux and macos)
 - trait `std::os::unix::prelude::ChildExt`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
 - method `std::os::unix::prelude::ChildExt::kill_process_group`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
@@ -23881,7 +23881,7 @@
 - method `std::primitive::str::rmatch_indices`: not available: it gives `RMatchIndices<'_, &str>`
 - method `std::primitive::str::rmatches`: not available: it gives `RMatches<'_, &str>`
 - method `std::primitive::str::rsplit`: not available: it gives `std::str::RSplit<'_, &str>`
-- method `std::primitive::str::rsplit_once`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::rsplit_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
 - method `std::primitive::str::rsplit_terminator`: not available: it gives `RSplitTerminator<'_, &str>`
 - method `std::primitive::str::rsplitn`: not available: it gives `std::str::RSplitN<'_, &str>`
 - method `std::primitive::str::slice_mut_unchecked`: not available: it is unsafe
@@ -23889,11 +23889,11 @@
 - method `std::primitive::str::split`: not available: it gives `std::str::Split<'_, &str>`
 - method `std::primitive::str::split_ascii_whitespace`: not available: it gives `SplitAsciiWhitespace<'_>`
 - method `std::primitive::str::split_at`: offered as `(&str, usize) -> (&str, &str)`
-- method `std::primitive::str::split_at_checked`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::split_at_checked`: offered as `(&str, usize) -> Option<(&str, &str)>`
 - method `std::primitive::str::split_at_mut`: not available: it takes `&mut str`
 - method `std::primitive::str::split_at_mut_checked`: not available: it takes `&mut str`
 - method `std::primitive::str::split_inclusive`: not available: it gives `std::str::SplitInclusive<'_, &str>`
-- method `std::primitive::str::split_once`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::split_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
 - method `std::primitive::str::split_terminator`: not available: it gives `SplitTerminator<'_, &str>`
 - method `std::primitive::str::split_whitespace`: not available: it gives `SplitWhitespace<'_>`
 - method `std::primitive::str::splitn`: not available: it gives `std::str::SplitN<'_, &str>`
@@ -24897,7 +24897,7 @@
 - field `std::process::Child::stderr`: not available: scripts only get functions
 - field `std::process::Child::stdin`: not available: scripts only get functions
 - field `std::process::Child::stdout`: not available: scripts only get functions
-- method `std::process::Child::try_wait`: not available: it gives `Option<ExitStatus>`
+- method `std::process::Child::try_wait`: offered as `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`
 - method `std::process::Child::wait`: offered as `(&mut Child) -> ExitStatus, or an error by its kind, else 'error'`
 - method `std::process::Child::wait_with_output`: offered as `(Child) -> Output, or an error by its kind, else 'error'`
 - struct `std::process::ChildStderr`: a table
@@ -31465,10 +31465,10 @@
 - method `std::time::Duration::as_secs`: offered as `(&Duration) -> u64`
 - method `std::time::Duration::as_secs_f32`: not available: it gives `f32`
 - method `std::time::Duration::as_secs_f64`: offered as `(&Duration) -> f64`
-- method `std::time::Duration::checked_add`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_div`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_mul`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_sub`: not available: it gives `Option<Duration>`
+- method `std::time::Duration::checked_add`: offered as `(Duration, Duration) -> Option<Duration>`
+- method `std::time::Duration::checked_div`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_mul`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_sub`: offered as `(Duration, Duration) -> Option<Duration>`
 - method `std::time::Duration::div_duration_ceil`: not available: it is not in stable Rust (`duration_integer_division`)
 - method `std::time::Duration::div_duration_f32`: not available: it gives `f32`
 - method `std::time::Duration::div_duration_f64`: offered as `(Duration, Duration) -> f64`
@@ -31499,9 +31499,9 @@
 - associated function `std::time::Duration::try_from_secs_f32`: not available: it takes `f32`
 - associated function `std::time::Duration::try_from_secs_f64`: offered as `(f64) -> Duration, or the error 'try_from_float_secs_error'`
 - struct `std::time::Instant`: a table
-- method `std::time::Instant::checked_add`: not available: it gives `Option<Instant>`
-- method `std::time::Instant::checked_duration_since`: not available: it gives `Option<Duration>`
-- method `std::time::Instant::checked_sub`: not available: it gives `Option<Instant>`
+- method `std::time::Instant::checked_add`: offered as `(&Instant, Duration) -> Option<Instant>`
+- method `std::time::Instant::checked_duration_since`: offered as `(&Instant, Instant) -> Option<Duration>`
+- method `std::time::Instant::checked_sub`: offered as `(&Instant, Duration) -> Option<Instant>`
 - method `std::time::Instant::duration_since`: offered as `(&Instant, Instant) -> Duration`
 - method `std::time::Instant::elapsed`: offered as `(&Instant) -> Duration`
 - associated function `std::time::Instant::now`: offered as `() -> Instant`
@@ -31510,8 +31510,8 @@
 - associated constant `std::time::SystemTime::MAX`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::MIN`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::UNIX_EPOCH`: not available: scripts only get functions
-- method `std::time::SystemTime::checked_add`: not available: it gives `Option<SystemTime>`
-- method `std::time::SystemTime::checked_sub`: not available: it gives `Option<SystemTime>`
+- method `std::time::SystemTime::checked_add`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
+- method `std::time::SystemTime::checked_sub`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
 - method `std::time::SystemTime::duration_since`: offered as `(&SystemTime, SystemTime) -> Duration, or the error 'system_time_error'`
 - method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
 - associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`

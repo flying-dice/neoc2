@@ -1,5 +1,7 @@
 use std::{fmt, io, path::PathBuf};
 
+use crate::system_error::{words, words_when_reading, words_when_writing};
+
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
@@ -14,6 +16,11 @@ pub enum Error {
     EndOfInput,
     ExecutablePath(io::Error),
     HandlesExhausted,
+    /// For [`fs::list_directory`](crate::fs::list_directory).
+    Listing {
+        path: PathBuf,
+        error: io::Error,
+    },
     NoHomeDirectory,
     NotEnoughMemory,
     /// Windows cannot have it in a path.
@@ -24,7 +31,7 @@ pub enum Error {
         path: PathBuf,
         error: io::Error,
     },
-    /// The same between two paths, with the word that is between them in a sentence.
+    /// The same from one path to another.
     Paths {
         action: &'static str,
         path: PathBuf,
@@ -69,6 +76,7 @@ impl Error {
             | Self::ExecutablePath(error)
             | Self::Stdin(error)
             | Self::Stdout(error)
+            | Self::Listing { error, .. }
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
@@ -110,19 +118,21 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "failed to get current working directory: {}",
-                    in_words_of_lute(error)
+                    words(error)
                 )
             }
             Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => {
-                write!(
-                    f,
-                    "Failed to get executable path: {}",
-                    in_words_of_lute(error)
-                )
+                write!(f, "Failed to get executable path: {}", words(error))
             }
             Self::HandlesExhausted => f.write_str(
                 "This program has no number left for another file, even after closing some",
+            ),
+            Self::Listing { path, error } => write!(
+                f,
+                "listdir: Error listing directory {} ({})",
+                path.display(),
+                words(error)
             ),
             Self::NoHomeDirectory => {
                 f.write_str("failed to get home directory: no such file or directory")
@@ -133,7 +143,7 @@ impl fmt::Display for Error {
                 action,
                 path,
                 error,
-            } => write!(f, "{action} {}: {error}", path.display()),
+            } => write!(f, "{action} {}: {}", path.display(), words(error)),
             Self::Paths {
                 action,
                 path,
@@ -141,26 +151,22 @@ impl fmt::Display for Error {
                 error,
             } => write!(
                 f,
-                "{action} {} at {}: {error}",
+                "{action} from {} to {}: {}",
                 path.display(),
-                other.display()
+                other.display(),
+                words(error)
             ),
             Self::ProgramOutput(error) => {
                 write!(f, "Failed to read what the process wrote: {error}")
             }
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
-            Self::Reading(error) => write!(f, "Error reading file: {error}"),
+            Self::Reading(error) => write!(f, "Error reading file: {}", words_when_reading(error)),
             Self::Spawning(error) => {
-                write!(f, "Failed to spawn process: {}", in_words_of_lute(error))
+                write!(f, "Failed to spawn process: {}", words(error))
             }
-            Self::Stdin(error) => write!(f, "Error reading input: {error}"),
-            Self::Stdout(error) => write!(f, "Error writing output: {error}"),
+            Self::Stdin(error) | Self::Stdout(error) => f.write_str(&words(error)),
             Self::TemporaryDirectory(error) => {
-                write!(
-                    f,
-                    "failed to get temporary directory: {}",
-                    in_words_of_lute(error)
-                )
+                write!(f, "failed to get temporary directory: {}", words(error))
             }
             Self::VariablesTooLarge => {
                 f.write_str("the changed environment variables are too long together")
@@ -169,7 +175,8 @@ impl fmt::Display for Error {
                 "the paths, arguments and variables of the program are too long together",
             ),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
-            Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
+            // Lute's text ends with a line break.
+            Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
             Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
             Self::UnknownVariable(_) => {
                 f.write_str("Failed to get environment variable: invalid argument")
@@ -184,49 +191,15 @@ impl fmt::Display for Error {
                 write!(f, "the environment variable {name} has no value")
             }
             Self::Waiting(error) => write!(f, "Failed to wait for the process: {error}"),
-            Self::Writing(error) => write!(f, "Error writing file: {error}"),
+            Self::Writing(error) => write!(f, "Error writing file: {}", words_when_writing(error)),
             Self::WrongLength { what, expected } => {
-                // Also for a key of `seal`, as in Lute.
-                write!(f, "open: {what} buffer should be {expected} bytes")
+                write!(f, "the {what} does not have {expected} bytes")
             }
         }
     }
 }
 
 impl std::error::Error for Error {}
-
-/// What the system says, as Lute's libuv writes it: with a small letter in front, and no number behind.
-fn in_words_of_lute(error: &io::Error) -> String {
-    if let Some(words) = words_of_lute_on_windows(error) {
-        return words.to_owned();
-    }
-    let text = error.to_string();
-    let words = text.split(" (os error").next().unwrap_or_default();
-    let mut letters = words.chars();
-    let first = letters.next().map(|first| first.to_ascii_lowercase());
-    first.into_iter().chain(letters).collect()
-}
-
-/// libuv has the words of Unix there too. These are for what happens when a program starts, by the numbers of `winerror.h`.
-fn words_of_lute_on_windows(error: &io::Error) -> Option<&'static str> {
-    if !cfg!(windows) {
-        return None;
-    }
-    match error.raw_os_error() {
-        // No file, no folder, or no name of a folder.
-        Some(2 | 3 | 267) => Some("no such file or directory"),
-        Some(5) => Some("operation not permitted"),
-        Some(193) => Some("inappropriate file type or format"),
-        Some(740) => Some("permission denied"),
-        // Without words of Rust in it.
-        None if error.get_ref().is_none() => match error.kind() {
-            io::ErrorKind::InvalidInput => Some("invalid argument"),
-            io::ErrorKind::NotFound => Some("no such file or directory"),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 
 /// What a script has passed, for an error: only the start if it is long, so that the error takes no memory to speak of.
 pub(crate) fn shown(text: &[u8]) -> String {

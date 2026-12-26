@@ -90,13 +90,25 @@ that they use.
 A line of the report says one of these:
 
 - **a table**: a module or a type, with what is inside. If nothing there is for scripts, the name is refused in the bindings.
-- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail,
-  its error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
+- **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
+  error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
   An `async fn` is offered with what it gives in the end: the script waits for that, and its other tasks go on meanwhile.
+  If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
+  and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
+  `nil` after a `None`, and the first one says whether there is any.
+  If it takes an `Option`, a script can pass `nil`. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. Bindings do not take an
+  object in an `Option` yet.
+  A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
+  - "it gives `Option<Option<u32>>`", as an example of a result that a script cannot have. These are more of them:
+    - an `Option` of `()`, or of a pair that starts with `()` or an `Option`: a script could not tell `None` from what is inside.
+    - `(Option<(u32, bool)>, u32)`: with `None`, the last number would come second.
+    - a pair with `()` in it: there is no result that could have its place.
+    - `(u32, u32, u32)`: only pairs are for scripts, so `((u32, u32), u32)` gives three results.
+  - "it gives more than 8 results": as with pairs of pairs of pairs of pairs.
   - "a call does not meet its conditions for lifetimes": as with an argument `&'static str`. A script's text only lives for the call.
     A function can return one.
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
@@ -138,8 +150,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-  A function that gets this type only in an `Option` can leave it open. An example is `fn or_default<T: Default>(value: Option<T>) -> T`: for nil it
-  could return the number 0 or an empty text, and nothing says which. So it is refused.
+  A function that gets this type only in an `Option` can leave it open. An example is `fn or_default<T: Default>(value: Option<T>) -> T`: for `nil` it
+  could return the number 0 or an empty text, and nothing says which. So it is refused, unless rustc only accepts one of the types.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
   which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
   `process.exit` writes the output first. The types do not know of that.
@@ -207,13 +219,12 @@ functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
-- An `Option` of a single value is a type that can be nil, as in `number?`. A tuple of two to eight single values is several results, as in
-  `(string, number?)`. It cannot be a parameter, and `()` is no single value. Bindings do not have an object in either yet.
-- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`. If one
-  gives several results, as `(string, number)`, and another something else, as `string`, it is `...any`, because Luau has no type for that. The
-  documentation says which is where.
-- A parameter that is an integer on one system and a number on another is a number, which both take. If a call takes something else on another
-  system, there is a signature for each. The checker takes both, and the documentation says which is where.
+- What can be `nil` has a `?`, as in `number?`.
+- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
+  documentation says which is where. If the number of results differs too, it is `...any`, because Luau has no type for that.
+- A parameter that is an integer on one system and a number on another is a number, which both take. If a function takes something else on another
+  system, it has a signature for each, and the documentation says which is where. Luau's checker takes the first one that fits. So if a script can
+  pass the same to several, as with `nil` for `number?` and `string?`, each of them gives what any of them does, such as `number | string`.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.

@@ -126,7 +126,8 @@ pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau, or in one of its own that no script can reach, such as the copy that `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
+    /// The text must be an argument of the running call of Luau, or in one that no script can reach, such as the copy that
+    /// `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
     /// future of [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())
@@ -762,7 +763,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
-        // As in Lute, anything else is no time.
+        // As in Lute, a value that is no time and no userdata is a time of 0.
         let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         let anchor = prepare_to_wait(l);
         let now = Instant::now();
@@ -808,8 +809,8 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`,
-/// which are no userdata for Lute here.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`:
+/// in Lute they are light userdata, and it only refuses full ones.
 ///
 /// # Safety
 /// `l` must be running a call.

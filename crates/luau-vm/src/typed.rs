@@ -38,12 +38,11 @@ pub trait ErrorCode: Display {
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
             bits, a `Vec` of `&str` or `&[u8]`, of a type of your own `&T`, `&mut T` or \
             `luau_vm::Object<T>`, and an `Option` of one of these",
-    note = "a single value it can return is `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
-            arguments, a whole number of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or an \
-            `Option` of one of these",
-    note = "it can return a single value, `()`, a tuple of two to eight single values, or a `Result` of one of \
-            these and an error with a `luau_vm::ErrorCode`",
-    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
+    note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
+            arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or a \
+            `Result` of one of these and an error with a `luau_vm::ErrorCode`",
+    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can. \
+            `luau_vm::copied` makes a copy to return"
 )]
 pub trait Function<'call, A: Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -507,8 +506,10 @@ macro_rules! async_texts_in_table {
             type Kept = Vec<KeptText<$Type>>;
 
             unsafe fn keep(state: &State<'_>, argument: c_int) -> Vec<KeptText<$Type>> {
-                state.replace_table_by_copy(argument);
+                // First, so that a list with something else in it is not copied.
                 let texts = Self::hold(state, argument);
+                // SAFETY: `hold` raises an error if it is no table. The copy has the same texts, so they stay where they are.
+                unsafe { state.replace_table_by_copy(argument) };
                 let mut kept = Vec::new();
                 state.expect_memory(kept.try_reserve_exact(texts.len()));
                 // SAFETY: the texts are in the argument, and the rest is as for this function.
@@ -761,6 +762,40 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
+/// A copy of a text, which [`copied`] makes. Without enough memory for it, a script gets an error once it is given the result: a panic in
+/// the function could meet another one, of a value that is dropped then, and end the program.
+pub struct Copied(pub(crate) Option<Vec<u8>>);
+
+/// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
+/// there is too little memory. This gives the script an error.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"first_line", |text: &str| text.lines().next().map(luau_vm::copied))?;
+/// vm.run(c"=example", br#"assert(first_line("pears\nplums") == "pears")"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
+    let text = text.as_ref();
+    let mut copy = Vec::new();
+    let has_room = copy.try_reserve_exact(text.len()).is_ok();
+    Copied(has_room.then(|| {
+        copy.extend_from_slice(text);
+        copy
+    }))
+}
+
+impl Value for Copied {
+    type During<'call> = Self;
+
+    fn give(value: Self, state: State<'_>) -> Returned<'_> {
+        match value.0 {
+            Some(text) => state.return_text(&text),
+            None => state.raise("not enough memory"),
+        }
+    }
+}
+
 /// `nil` in place of `None`.
 impl<T: Value> Value for Option<T> {
     type During<'call> = Option<T::During<'call>>;
@@ -809,31 +844,6 @@ impl Value for () {
         state.return_nothing()
     }
 }
-
-/// More results than two, given as pairs of pairs.
-macro_rules! several {
-    ($($Before:ident $before:ident),+; $Last:ident $last:ident) => {
-        impl<$($Before: Value,)+ $Last: Value> Value for ($($Before,)+ $Last) {
-            type During<'call> = ($($Before::During<'call>,)+ $Last::During<'call>);
-            const NEEDS_INTEGER_TYPES: bool = <(($($Before),+), $Last)>::NEEDS_INTEGER_TYPES;
-
-            #[inline]
-            fn give<'call>(
-                ($($before,)+ $last): Self::During<'call>,
-                state: State<'call>,
-            ) -> Returned<'call> {
-                <(($($Before),+), $Last)>::give((($($before),+), $last), state)
-            }
-        }
-    };
-}
-
-several!(A a, B b; C c);
-several!(A a, B b, C c; D d);
-several!(A a, B b, C c, D d; E e);
-several!(A a, B b, C c, D d, E e; G g);
-several!(A a, B b, C c, D d, E e, G g; H h);
-several!(A a, B b, C c, D d, E e, G g, H h; I i);
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {

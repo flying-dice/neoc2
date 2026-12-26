@@ -63,16 +63,6 @@ pub mod offered {
         vec!["pears".to_owned(), "apples".to_owned()]
     }
 
-    pub fn takes_several_texts(_: Vec<&str>, _: Vec<&[u8]>) {}
-
-    pub fn optional(value: Option<u32>) -> Option<u32> {
-        value
-    }
-
-    pub fn several_results(text: &str) -> (&str, Option<u64>) {
-        (text, None)
-    }
-
     pub fn text_for_ever() -> &'static str {
         ""
     }
@@ -140,6 +130,135 @@ pub mod offered {
         pub fn count() -> u32 {
             0
         }
+    }
+}
+
+/// A script passes a value or `nil`, or a table of texts.
+pub mod optional_and_lists {
+    pub fn number(_: Option<u32>) {}
+
+    pub fn whole_number(_: Option<u64>) {}
+
+    pub fn text(text: Option<&str>) -> Option<&str> {
+        text
+    }
+
+    pub fn texts(_: Vec<&str>) {}
+
+    pub fn bytes(_: Vec<&[u8]>) {}
+
+    pub fn maybe_texts(_: Option<Vec<&str>>) {}
+
+    /// Numbers do not come in a list yet.
+    pub fn any_list<T>(_: Vec<T>) {}
+
+    pub fn any_or<T>(value: Option<T>, otherwise: T) -> T {
+        value.unwrap_or(otherwise)
+    }
+
+    pub fn is_there<T>(value: Option<T>) -> bool {
+        value.is_some()
+    }
+
+    /// For `nil`, nothing says whether it is a number or a text.
+    pub fn or_default<T: Default>(value: Option<T>) -> T {
+        value.unwrap_or_default()
+    }
+
+    /// Only rustc finds out that no text fits, and then `nil` can only be for a number.
+    pub fn or_default_of_eight_bytes<T: Default>(value: Option<T>) -> T {
+        const { assert!(size_of::<T>() == 8) }
+        value.unwrap_or_default()
+    }
+}
+
+/// A script gets what is inside, or `nil`, or several results.
+pub mod parts {
+    use std::time::Duration;
+
+    pub fn number() -> Option<u64> {
+        None
+    }
+
+    pub fn borrowed(text: &str) -> Option<&str> {
+        Some(text)
+    }
+
+    pub fn fixed() -> Option<&'static str> {
+        None
+    }
+
+    pub fn held() -> Option<Duration> {
+        None
+    }
+
+    pub fn list() -> Option<Vec<String>> {
+        None
+    }
+
+    pub fn either<T>(value: T) -> Option<T> {
+        Some(value)
+    }
+
+    pub fn two() -> (u32, bool) {
+        (0, true)
+    }
+
+    pub fn two_kinds(text: &str) -> (Duration, &str) {
+        (Duration::ZERO, text)
+    }
+
+    type Two = (u8, u8);
+    type Four = (Two, Two);
+    type Eight = (Four, Four);
+
+    pub fn eight() -> Eight {
+        loop {}
+    }
+
+    pub fn nine() -> (Eight, Option<u8>) {
+        loop {}
+    }
+
+    // The number says how often it was doubled, so the last one has more than 2^25 values.
+    type Doubled4 = Option<(Eight, Eight)>;
+    type Doubled5 = Option<(Doubled4, Doubled4)>;
+    type Doubled6 = Option<(Doubled5, Doubled5)>;
+    type Doubled7 = Option<(Doubled6, Doubled6)>;
+    type Doubled8 = Option<(Doubled7, Doubled7)>;
+    type Doubled9 = Option<(Doubled8, Doubled8)>;
+    type Doubled10 = Option<(Doubled9, Doubled9)>;
+    type Doubled11 = Option<(Doubled10, Doubled10)>;
+    type Doubled12 = Option<(Doubled11, Doubled11)>;
+    type Doubled13 = Option<(Doubled12, Doubled12)>;
+    type Doubled14 = Option<(Doubled13, Doubled13)>;
+    type Doubled15 = Option<(Doubled14, Doubled14)>;
+    type Doubled16 = Option<(Doubled15, Doubled15)>;
+    type Doubled17 = Option<(Doubled16, Doubled16)>;
+    type Doubled18 = Option<(Doubled17, Doubled17)>;
+    type Doubled19 = Option<(Doubled18, Doubled18)>;
+    type Doubled20 = Option<(Doubled19, Doubled19)>;
+    type Doubled21 = Option<(Doubled20, Doubled20)>;
+    type Doubled22 = Option<(Doubled21, Doubled21)>;
+    type Doubled23 = Option<(Doubled22, Doubled22)>;
+    type Doubled24 = Option<(Doubled23, Doubled23)>;
+    type Doubled25 = Option<(Doubled24, Doubled24)>;
+
+    /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
+    pub fn millions() -> Doubled25 {
+        None
+    }
+
+    pub fn three() -> ((u32, Duration), Option<&'static str>) {
+        ((0, Duration::ZERO), None)
+    }
+
+    pub fn two_or_none(text: &str) -> Option<(&str, Option<Duration>)> {
+        Some((text, None))
+    }
+
+    pub fn or_error() -> Result<Option<(Duration, u32)>, std::fmt::Error> {
+        Ok(None)
     }
 }
 
@@ -570,44 +689,6 @@ pub mod chosen {
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
 
-    pub fn optional<T>(value: Option<T>) -> bool {
-        value.is_some()
-    }
-
-    /// A script gets a `T` for `None` too, but nobody knows which.
-    pub fn optional_or_default<T: Default>(value: Option<T>) -> T {
-        value.unwrap_or_default()
-    }
-
-    /// A script can pass nil and a number to both choices: for `f64`, and for `&str`.
-    pub fn optional_or_default_with<T: Default + Paired>(value: Option<T>, _: T::Other) -> T {
-        value.unwrap_or_default()
-    }
-    pub trait Paired {
-        type Other;
-    }
-    impl Paired for f64 {
-        type Other = f64;
-    }
-    impl Paired for &str {
-        type Other = Option<f64>;
-    }
-
-    /// The other argument is never nil.
-    pub fn optional_or<T>(value: Option<T>, default: T) -> T {
-        value.unwrap_or(default)
-    }
-
-    /// Of a number and a text, only a number fits, so nil says the type too.
-    pub fn optional_number<T: Into<f64>>(value: Option<T>) -> Option<T> {
-        value
-    }
-
-    /// `luau-vm` takes no list of numbers.
-    pub fn list<T>(list: Vec<T>) -> usize {
-        list.len()
-    }
-
     /// The same type each time, and it comes back.
     pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
         if a < b { a } else { b }
@@ -812,6 +893,8 @@ pub mod never {
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 
+    pub fn numbers(_: Vec<u32>) {}
+
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
     }
@@ -848,11 +931,34 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple(_: (u32, u32)) {}
+    pub fn three() -> (u32, u32, u32) {
+        (0, 0, 0)
+    }
 
-    pub fn nothing_or_nothing() -> Option<()> {
+    /// For `None`, a script would get the number in the second place.
+    pub fn maybe_two_and_one() -> (Option<(u32, bool)>, u32) {
+        (None, 5)
+    }
+
+    pub fn one_maybe_two_and_one() -> ((u32, Option<(u32, bool)>), u32) {
+        ((1, None), 5)
+    }
+
+    /// In a script, two of the values would be `nil`.
+    pub fn maybe_maybe() -> Option<Option<u32>> {
         None
     }
+
+    pub fn maybe_nothing() -> Option<()> {
+        None
+    }
+
+    pub fn optional_held(_: Option<std::time::Duration>) {}
+
+    pub fn optional_borrowed(_: Option<&std::time::Duration>) {}
+
+    /// A script has one `nil` for both.
+    pub fn optional_twice(_: Option<Option<u32>>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 

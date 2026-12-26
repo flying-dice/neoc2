@@ -25,7 +25,7 @@ use crate::{
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
 const VARIABLE: &str = "NEOC_ALLOW";
 
-/// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
+/// The modules that reach nothing outside of the script but a clock and random bytes, and so need no permission. To add one, look at what each of its
 /// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
 /// shows the functions that a new Rust adds.
 const REACH_NOTHING: [&str; 12] = [

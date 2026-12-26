@@ -164,7 +164,8 @@ impl Vm {
     ///
     /// The script gets an error for an `Err`, and for a panic. When Rust itself runs out of memory, the process ends.
     ///
-    /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can.
+    /// A closure must name the types of its arguments, and cannot return a `&str`: only a `fn` can. It can return a
+    /// [copy](crate::copied).
     ///
     /// In scripts, `u64` and `i64` are types of their own that keep every digit. The other whole
     /// numbers are numbers there, and a `usize` or `isize` beyond 2^53 is an error. Whole numbers of

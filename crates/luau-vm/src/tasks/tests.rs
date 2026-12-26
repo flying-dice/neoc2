@@ -539,40 +539,56 @@ fn odd_times_are_no_time_or_a_very_long_one() {
 /// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.
 #[test]
 fn a_time_has_whole_milliseconds() {
-    let milliseconds = |seconds| super::clamped_duration(seconds).as_micros() as f64 / 1000.0;
     for (seconds, expected) in [
-        (0.000_999, 0.0),
-        (0.001, 1.0),
-        (0.001_999, 1.0),
-        (-1.0, 0.0),
-        (f64::NAN, 0.0),
-        (f64::INFINITY, 1e12),
+        (0.000_999, 0),
+        (0.001, 1),
+        (0.001_999, 1),
+        (-1.0, 0),
+        (f64::NAN, 0),
+        (f64::INFINITY, 1_000_000_000_000),
     ] {
-        assert_eq!(milliseconds(seconds), expected, "{seconds}");
+        let expected = Duration::from_millis(expected);
+        assert_eq!(super::clamped_duration(seconds), expected, "{seconds}");
     }
 }
 
-/// In Lute a hash function is a light userdata, which `wait` takes for no time. Ours is no light one, and does the same.
 #[test]
 fn a_duration_is_a_time_and_other_userdata_is_not() {
     let source = "
-        local time, crypto = require('@neoc/time'), require('@neoc/crypto')
+        local time = require('@neoc/time')
         assert(task.wait(time.milliseconds(30)) >= 0.03)
-        local md5 = crypto.hash_of_name('md5')
-        assert(task.wait(md5) < 10 and crypto.name_of_hash(md5) == 'md5')
-        assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
-        assert(crypto.hash_of_name() == nil and crypto.hash_of_name(nil) == nil and crypto.hash_of_name(false) == nil)
-        assert(crypto.hash_of_name('md5') == md5)
         local function why(...) note((select(2, pcall(...)))) end
-        why(task.delay, md5, print)
         why(task.wait, time.now())
         why(task.delay, newproxy(true), print)";
     let expected = [
-        "invalid type userdata passed into task.delay",
         "invalid argument #1 to 'wait' (duration expected, got instant)",
         "invalid argument #1 to 'delay' (duration expected, got userdata)",
     ];
     assert_eq!(notes(source), expected.join(" "));
+}
+
+/// In Lute a hash function is a light userdata, which `wait` takes for no time. Ours is no light one, and does the same.
+#[test]
+fn a_hash_function_is_no_time() {
+    let source = "
+        local md5 = require('@neoc/crypto').hash_of_name('md5')
+        assert(task.wait(md5) < 10)
+        note((select(2, pcall(task.delay, md5, print))))";
+    let expected = "invalid type userdata passed into task.delay";
+    assert_eq!(notes(source), expected);
+}
+
+#[test]
+fn a_hash_function_is_always_the_same_value_and_nothing_else_is_one() {
+    let source = "
+        local crypto = require('@neoc/crypto')
+        local md5 = crypto.hash_of_name('md5')
+        assert(crypto.name_of_hash(md5) == 'md5' and crypto.hash_of_name('md5') == md5)
+        assert(crypto.hash_of_name('sha1') ~= md5)
+        assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
+        assert(crypto.hash_of_name() == nil and crypto.hash_of_name(nil) == nil and crypto.hash_of_name(false) == nil)
+        note('checked')";
+    assert_eq!(notes(source), "checked");
 }
 
 #[test]
@@ -798,6 +814,32 @@ fn the_texts_that_a_call_keeps_take_no_more_memory_than_there_are() {
         for _ = 1, 8 do task.spawn(wait, texts) end
         note('kept')";
     assert_eq!(run_in(&mut vm, source), ("kept".into(), Ok(())));
+}
+
+/// The copy alone would take more than the script may have.
+#[test]
+fn a_list_with_something_else_in_it_is_not_copied() {
+    async fn wait(_: Vec<&str>) {}
+    let mut vm = vm();
+    vm.offer_async(c"wait", wait).unwrap();
+    vm.limit(memory_limit(24 << 20));
+    let source = "
+        local texts = table.create(2 ^ 20, 'pears')
+        texts[1] = 5
+        note(select(2, pcall(wait, texts)))
+        texts[1] = 'pears'
+        wait(texts)";
+    let (noted, result) = run_in(&mut vm, source);
+    assert_eq!(
+        noted,
+        "invalid argument #1 to 'wait' (string expected at 1, got number)"
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("more memory than its limit")
+    );
 }
 
 /// The loop has no chance to tidy up, because the script does not wait after the call.

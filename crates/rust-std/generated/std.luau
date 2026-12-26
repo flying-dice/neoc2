@@ -64,6 +64,54 @@ type alloc_LayoutFunctions = {
     --- If it fails, the `code` of the error is `layout_error`.
     align_to: (self: alloc_Layout, align: number) -> alloc_Layout,
     --- Creates a layout describing the record for `self` followed by
+    --- `next`, including any necessary padding to ensure that `next`
+    --- will be properly aligned, but *no trailing padding*.
+    ---
+    --- In order to match C representation layout `repr(C)`, you should
+    --- call `pad_to_align` after extending the layout with all fields.
+    --- (There is no way to match the default Rust representation
+    --- layout `repr(Rust)`, as it is unspecified.)
+    ---
+    --- Note that the alignment of the resulting layout will be the maximum of
+    --- those of `self` and `next`, in order to ensure alignment of both parts.
+    ---
+    --- Returns `Ok((k, offset))`, where `k` is layout of the concatenated
+    --- record and `offset` is the relative location, in bytes, of the
+    --- start of the `next` embedded within the concatenated record
+    --- (assuming that the record itself starts at offset 0).
+    ---
+    --- On arithmetic overflow, returns `LayoutError`.
+    ---
+    --- # Examples
+    ---
+    --- To calculate the layout of a `#[repr(C)]` structure and the offsets of
+    --- the fields from its fields' layouts:
+    ---
+    --- ```rust
+    --- # use std::alloc::{Layout, LayoutError};
+    --- pub fn repr_c(fields: &[Layout]) -> Result<(Layout, Vec<usize>), LayoutError> {
+    ---     let mut offsets = Vec::new();
+    ---     let mut layout = Layout::from_size_align(0, 1)?;
+    ---     for &field in fields {
+    ---         let (new_layout, offset) = layout.extend(field)?;
+    ---         layout = new_layout;
+    ---         offsets.push(offset);
+    ---     }
+    ---     // Remember to finalize with `pad_to_align`!
+    ---     Ok((layout.pad_to_align(), offsets))
+    --- }
+    --- # // test that it works
+    --- # #[repr(C)] struct S { a: u64, b: u32, c: u16, d: u32 }
+    --- # let s = Layout::new::<S>();
+    --- # let u16 = Layout::new::<u16>();
+    --- # let u32 = Layout::new::<u32>();
+    --- # let u64 = Layout::new::<u64>();
+    --- # assert_eq!(repr_c(&[u64, u32, u16, u32]), Ok((s, vec![0, 8, 12, 16])));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    extend: (self: alloc_Layout, next: alloc_Layout) -> (alloc_Layout, number),
+    --- Creates a layout describing the record for `self` followed by
     --- `next` with no additional padding between the two. Since no
     --- padding is inserted, the alignment of `next` is irrelevant,
     --- and is not incorporated *at all* into the resulting layout.
@@ -96,6 +144,43 @@ type alloc_LayoutFunctions = {
     --- This is equivalent to adding the result of `padding_needed_for`
     --- to the layout's current size.
     pad_to_align: (self: alloc_Layout) -> alloc_Layout,
+    --- Creates a layout describing the record for `n` instances of
+    --- `self`, with a suitable amount of padding between each to
+    --- ensure that each instance is given its requested size and
+    --- alignment. On success, returns `(k, offs)` where `k` is the
+    --- layout of the array and `offs` is the distance between the start
+    --- of each element in the array.
+    ---
+    --- Does not include padding after the trailing element.
+    ---
+    --- (That distance between elements is sometimes known as "stride".)
+    ---
+    --- On arithmetic overflow, returns `LayoutError`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::alloc::Layout;
+    ---
+    --- // All rust types have a size that's a multiple of their alignment.
+    --- let normal = Layout::from_size_align(12, 4).unwrap();
+    --- let repeated = normal.repeat(3).unwrap();
+    --- assert_eq!(repeated, (Layout::from_size_align(36, 4).unwrap(), 12));
+    ---
+    --- // But you can manually make layouts which don't meet that rule.
+    --- let padding_needed = Layout::from_size_align(6, 4).unwrap();
+    --- let repeated = padding_needed.repeat(3).unwrap();
+    --- assert_eq!(repeated, (Layout::from_size_align(22, 4).unwrap(), 8));
+    ---
+    --- // Repeating an element zero times has zero size, but keeps the alignment (like `[T; 0]`)
+    --- let repeated = normal.repeat(0).unwrap();
+    --- assert_eq!(repeated, (Layout::from_size_align(0, 4).unwrap(), 12));
+    --- let repeated = padding_needed.repeat(0).unwrap();
+    --- assert_eq!(repeated, (Layout::from_size_align(0, 4).unwrap(), 8));
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `layout_error`.
+    ["repeat"]: (self: alloc_Layout, n: number) -> (alloc_Layout, number),
     --- Creates a layout describing the record for `n` instances of
     --- `self`, with no padding between each instance.
     ---
@@ -2729,6 +2814,56 @@ type net_Ipv6AddrFunctions = {
     --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x1).to_canonical().is_loopback(), true);
     --- ```
     to_canonical: (self: net_Ipv6Addr) -> net_IpAddr,
+    --- Converts this address to an [`IPv4` address] if it is either
+    --- an [IPv4-compatible] address as defined in [IETF RFC 4291 section 2.5.5.1],
+    --- or an [IPv4-mapped] address as defined in [IETF RFC 4291 section 2.5.5.2],
+    --- otherwise returns [`None`].
+    ---
+    --- Note that this will return an [`IPv4` address] for the IPv6 loopback address `::1`. Use
+    --- [`Ipv6Addr::to_ipv4_mapped`] to avoid this.
+    ---
+    --- `::a.b.c.d` and `::ffff:a.b.c.d` become `a.b.c.d`. `::1` becomes `0.0.0.1`.
+    --- All addresses *not* starting with either all zeroes or `::ffff` will return `None`.
+    ---
+    --- [`IPv4` address]: Ipv4Addr
+    --- [IPv4-compatible]: Ipv6Addr#ipv4-compatible-ipv6-addresses
+    --- [IPv4-mapped]: Ipv6Addr#ipv4-mapped-ipv6-addresses
+    --- [IETF RFC 4291 section 2.5.5.1]: https://tools.ietf.org/html/rfc4291#section-2.5.5.1
+    --- [IETF RFC 4291 section 2.5.5.2]: https://tools.ietf.org/html/rfc4291#section-2.5.5.2
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0).to_ipv4(), None);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).to_ipv4(),
+    ---            Some(Ipv4Addr::new(192, 10, 2, 255)));
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1).to_ipv4(),
+    ---            Some(Ipv4Addr::new(0, 0, 0, 1)));
+    --- ```
+    to_ipv4: (self: net_Ipv6Addr) -> net_Ipv4Addr?,
+    --- Converts this address to an [`IPv4` address] if it's an [IPv4-mapped] address,
+    --- as defined in [IETF RFC 4291 section 2.5.5.2], otherwise returns [`None`].
+    ---
+    --- `::ffff:a.b.c.d` becomes `a.b.c.d`.
+    --- All addresses *not* starting with `::ffff` will return `None`.
+    ---
+    --- [`IPv4` address]: Ipv4Addr
+    --- [IPv4-mapped]: Ipv6Addr
+    --- [IETF RFC 4291 section 2.5.5.2]: https://tools.ietf.org/html/rfc4291#section-2.5.5.2
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{Ipv4Addr, Ipv6Addr};
+    ---
+    --- assert_eq!(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0).to_ipv4_mapped(), None);
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc00a, 0x2ff).to_ipv4_mapped(),
+    ---            Some(Ipv4Addr::new(192, 10, 2, 255)));
+    --- assert_eq!(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1).to_ipv4_mapped(), None);
+    --- ```
+    to_ipv4_mapped: (self: net_Ipv6Addr) -> net_Ipv4Addr?,
 }
 export type net_Ipv6Addr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::ip_addr::Ipv6Addr", __index: net_Ipv6AddrFunctions }))
 
@@ -3007,6 +3142,49 @@ type net_SocketAddrV6Functions = {
 export type net_SocketAddrV6 = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::socket_addr::SocketAddrV6", __index: net_SocketAddrV6Functions }))
 
 type net_TcpListenerFunctions = {
+    --- Accept a new incoming connection from this listener.
+    ---
+    --- This function will block the calling thread until a new TCP connection
+    --- is established. When established, the corresponding [`TcpStream`] and the
+    --- remote peer's address will be returned.
+    ---
+    --- # Errors
+    ---
+    --- Some errors this function returns do not indicate a problem with the
+    --- listener itself, and a program serving a long-lived listener will
+    --- usually want to handle them and keep accepting connections rather than
+    --- treat them as fatal. These include, but are not limited to:
+    ---
+    --- - An error specific to a single incoming connection that failed before
+    ---   it could be accepted, such as one aborted by the peer
+    ---   ([`ConnectionAborted`]). A later call may succeed immediately.
+    --- - An error from reaching the per-process or system-wide open file
+    ---   descriptor limit. The call can be retried once other file descriptors
+    ---   have been closed, typically after a short delay.
+    --- - An error from failing to allocate memory while accepting a connection
+    ---   ([`OutOfMemory`]).
+    ---
+    --- Which errors can occur is platform-specific. On Unix, [`Interrupted`]
+    --- errors are retried internally rather than being returned.
+    ---
+    --- [`ConnectionAborted`]: io::ErrorKind::ConnectionAborted
+    --- [`OutOfMemory`]: io::ErrorKind::OutOfMemory
+    --- [`Interrupted`]: io::ErrorKind::Interrupted
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:8080").unwrap();
+    --- match listener.accept() {
+    ---     Ok((_socket, addr)) => println!("new client: {addr:?}"),
+    ---     Err(e) => println!("couldn't get client: {e:?}"),
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    accept: (self: net_TcpListener) -> (net_TcpStream, net_SocketAddr),
     --- Creates a new `TcpListener` which will be bound to the specified
     --- address.
     ---
@@ -3137,6 +3315,23 @@ type net_TcpListenerFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     set_ttl: (self: net_TcpListener, ttl: number) -> (),
+    --- Gets the value of the `SO_ERROR` option on this socket.
+    ---
+    --- This will retrieve the stored error in the underlying socket, clearing
+    --- the field in the process. This can be useful for checking errors between
+    --- calls.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpListener;
+    ---
+    --- let listener = TcpListener::bind("127.0.0.1:80").unwrap();
+    --- listener.take_error().expect("`take_error` should succeed");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: net_TcpListener) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned [`TcpListener`] is a reference to the same socket that this
@@ -3279,6 +3474,29 @@ type net_TcpStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     peer_addr: (self: net_TcpStream) -> net_SocketAddr,
+    --- Returns the read timeout of this socket.
+    ---
+    --- If the timeout is [`None`], then [`read`] calls will block indefinitely.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- Some platforms do not provide access to the current timeout.
+    ---
+    --- [`read`]: Read::read
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_read_timeout(None).expect("set_read_timeout should succeed");
+    --- assert_eq!(stream.read_timeout().unwrap(), None);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    read_timeout: (self: net_TcpStream) -> time_Duration?,
     --- Sets the value of the `TCP_NODELAY` option on this socket.
     ---
     --- If set, this option disables the Nagle algorithm. This means that
@@ -3384,6 +3602,24 @@ type net_TcpStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     shutdown: (self: net_TcpStream, how: net_Shutdown) -> (),
+    --- Gets the value of the `SO_ERROR` option on this socket.
+    ---
+    --- This will retrieve the stored error in the underlying socket, clearing
+    --- the field in the process. This can be useful for checking errors between
+    --- calls.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.take_error().expect("No error was expected...");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: net_TcpStream) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned `TcpStream` is a reference to the same stream that this
@@ -3420,6 +3656,29 @@ type net_TcpStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     ttl: (self: net_TcpStream) -> number,
+    --- Returns the write timeout of this socket.
+    ---
+    --- If the timeout is [`None`], then [`write`] calls will block indefinitely.
+    ---
+    --- # Platform-specific behavior
+    ---
+    --- Some platforms do not provide access to the current timeout.
+    ---
+    --- [`write`]: Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::TcpStream;
+    ---
+    --- let stream = TcpStream::connect("127.0.0.1:8080")
+    ---                        .expect("Couldn't connect to the server...");
+    --- stream.set_write_timeout(None).expect("set_write_timeout should succeed");
+    --- assert_eq!(stream.write_timeout().unwrap(), None);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    write_timeout: (self: net_TcpStream) -> time_Duration?,
 }
 export type net_TcpStream = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::tcp::TcpStream", __index: net_TcpStreamFunctions }))
 
@@ -3648,6 +3907,24 @@ type net_UdpSocketFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     peer_addr: (self: net_UdpSocket) -> net_SocketAddr,
+    --- Returns the read timeout of this socket.
+    ---
+    --- If the timeout is [`None`], then [`read`] calls will block indefinitely.
+    ---
+    --- [`read`]: io::Read::read
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_read_timeout(None).expect("set_read_timeout should succeed");
+    --- assert_eq!(socket.read_timeout().unwrap(), None);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    read_timeout: (self: net_UdpSocket) -> time_Duration?,
     --- Sends data on the socket to the remote address to which it is connected.
     --- On success, returns the number of bytes written. Note that the operating
     --- system may refuse buffers larger than 65507. However, partial writes are
@@ -3826,6 +4103,27 @@ type net_UdpSocketFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     set_ttl: (self: net_UdpSocket, ttl: number) -> (),
+    --- Gets the value of the `SO_ERROR` option on this socket.
+    ---
+    --- This will retrieve the stored error in the underlying socket, clearing
+    --- the field in the process. This can be useful for checking errors between
+    --- calls.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- match socket.take_error() {
+    ---     Ok(Some(error)) => println!("UdpSocket error: {error:?}"),
+    ---     Ok(None) => println!("No error"),
+    ---     Err(error) => println!("UdpSocket.take_error failed: {error:?}"),
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: net_UdpSocket) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned `UdpSocket` is a reference to the same socket that this
@@ -3859,6 +4157,24 @@ type net_UdpSocketFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     ttl: (self: net_UdpSocket) -> number,
+    --- Returns the write timeout of this socket.
+    ---
+    --- If the timeout is [`None`], then [`write`] calls will block indefinitely.
+    ---
+    --- [`write`]: io::Write::write
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::net::UdpSocket;
+    ---
+    --- let socket = UdpSocket::bind("127.0.0.1:34254").expect("bind should succeed");
+    --- socket.set_write_timeout(None).expect("set_write_timeout should succeed");
+    --- assert_eq!(socket.write_timeout().unwrap(), None);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    write_timeout: (self: net_UdpSocket) -> time_Duration?,
 }
 export type net_UdpSocket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::udp::UdpSocket", __index: net_UdpSocketFunctions }))
 
@@ -4050,6 +4366,26 @@ type os_unix_net_UnixDatagramFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     local_addr: (self: os_unix_net_UnixDatagram) -> os_unix_net_SocketAddr,
+    --- Creates an unnamed pair of connected sockets.
+    ---
+    --- Returns two `UnixDatagrams`s which are connected to each other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- let (sock1, sock2) = match UnixDatagram::pair() {
+    ---     Ok((sock1, sock2)) => (sock1, sock2),
+    ---     Err(e) => {
+    ---         println!("Couldn't unbound: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    pair: () -> (os_unix_net_UnixDatagram, os_unix_net_UnixDatagram),
     --- Returns the address of this socket's peer.
     ---
     --- The [`connect`] method will connect the socket to a peer.
@@ -4072,6 +4408,25 @@ type os_unix_net_UnixDatagramFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     peer_addr: (self: os_unix_net_UnixDatagram) -> os_unix_net_SocketAddr,
+    --- Returns the read timeout of this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::os::unix::net::UnixDatagram;
+    --- use std::time::Duration;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.set_read_timeout(Some(Duration::new(1, 0)))
+    ---         .expect("set_read_timeout function failed");
+    ---     assert_eq!(sock.read_timeout()?, Some(Duration::new(1, 0)));
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    read_timeout: (self: os_unix_net_UnixDatagram) -> time_Duration?,
     --- Sends data on the socket to the socket's peer.
     ---
     --- The peer address may be set by the `connect` method, and this method
@@ -4170,6 +4525,24 @@ type os_unix_net_UnixDatagramFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     shutdown: (self: os_unix_net_UnixDatagram, how: net_Shutdown) -> (),
+    --- Returns the value of the `SO_ERROR` option.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixDatagram;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     if let Ok(Some(err)) = sock.take_error() {
+    ---         println!("Got error: {err:?}");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: os_unix_net_UnixDatagram) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned `UnixDatagram` is a reference to the same socket that this
@@ -4208,10 +4581,55 @@ type os_unix_net_UnixDatagramFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     unbound: () -> os_unix_net_UnixDatagram,
+    --- Returns the write timeout of this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::os::unix::net::UnixDatagram;
+    --- use std::time::Duration;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let sock = UnixDatagram::unbound()?;
+    ---     sock.set_write_timeout(Some(Duration::new(1, 0)))
+    ---         .expect("set_write_timeout function failed");
+    ---     assert_eq!(sock.write_timeout()?, Some(Duration::new(1, 0)));
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    write_timeout: (self: os_unix_net_UnixDatagram) -> time_Duration?,
 }
 export type os_unix_net_UnixDatagram = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::datagram::UnixDatagram", __index: os_unix_net_UnixDatagramFunctions }))
 
 type os_unix_net_UnixListenerFunctions = {
+    --- Accepts a new incoming connection to this listener.
+    ---
+    --- This function will block the calling thread until a new Unix connection
+    --- is established. When established, the corresponding [`UnixStream`] and
+    --- the remote peer's address will be returned.
+    ---
+    --- [`UnixStream`]: crate::os::unix::net::UnixStream
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/path/to/the/socket")?;
+    ---
+    ---     match listener.accept() {
+    ---         Ok((socket, addr)) => println!("Got a client: {addr:?}"),
+    ---         Err(e) => println!("accept function failed: {e:?}"),
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    accept: (self: os_unix_net_UnixListener) -> (os_unix_net_UnixStream, os_unix_net_SocketAddr),
     --- Creates a new `UnixListener` bound to the specified socket.
     ---
     --- # Examples
@@ -4294,6 +4712,28 @@ type os_unix_net_UnixListenerFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     set_nonblocking: (self: os_unix_net_UnixListener, nonblocking: boolean) -> (),
+    --- Returns the value of the `SO_ERROR` option.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixListener;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let listener = UnixListener::bind("/tmp/sock")?;
+    ---
+    ---     if let Ok(Some(err)) = listener.take_error() {
+    ---         println!("Got error: {err:?}");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- # Platform specific
+    --- On Redox this always returns `None`.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: os_unix_net_UnixListener) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned `UnixListener` is a reference to the same socket that this
@@ -4378,6 +4818,26 @@ type os_unix_net_UnixStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     local_addr: (self: os_unix_net_UnixStream) -> os_unix_net_SocketAddr,
+    --- Creates an unnamed pair of connected sockets.
+    ---
+    --- Returns two `UnixStream`s which are connected to each other.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- let (sock1, sock2) = match UnixStream::pair() {
+    ---     Ok((sock1, sock2)) => (sock1, sock2),
+    ---     Err(e) => {
+    ---         println!("Couldn't create a pair of sockets: {e:?}");
+    ---         return
+    ---     }
+    --- };
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    pair: () -> (os_unix_net_UnixStream, os_unix_net_UnixStream),
     --- Returns the socket address of the remote half of this connection.
     ---
     --- # Examples
@@ -4394,6 +4854,24 @@ type os_unix_net_UnixStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     peer_addr: (self: os_unix_net_UnixStream) -> os_unix_net_SocketAddr,
+    --- Returns the read timeout of this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    --- use std::time::Duration;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     socket.set_read_timeout(Some(Duration::new(1, 0))).expect("Couldn't set read timeout");
+    ---     assert_eq!(socket.read_timeout()?, Some(Duration::new(1, 0)));
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    read_timeout: (self: os_unix_net_UnixStream) -> time_Duration?,
     --- Moves the socket into or out of nonblocking mode.
     ---
     --- # Examples
@@ -4431,6 +4909,27 @@ type os_unix_net_UnixStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     shutdown: (self: os_unix_net_UnixStream, how: net_Shutdown) -> (),
+    --- Returns the value of the `SO_ERROR` option.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     if let Ok(Some(err)) = socket.take_error() {
+    ---         println!("Got error: {err:?}");
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- # Platform specific
+    --- On Redox this always returns `None`.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    take_error: (self: os_unix_net_UnixStream) -> io_Error?,
     --- Creates a new independently owned handle to the underlying socket.
     ---
     --- The returned `UnixStream` is a reference to the same stream that this
@@ -4452,6 +4951,25 @@ type os_unix_net_UnixStreamFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     try_clone: (self: os_unix_net_UnixStream) -> os_unix_net_UnixStream,
+    --- Returns the write timeout of this socket.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::os::unix::net::UnixStream;
+    --- use std::time::Duration;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let socket = UnixStream::connect("/tmp/sock")?;
+    ---     socket.set_write_timeout(Some(Duration::new(1, 0)))
+    ---         .expect("Couldn't set write timeout");
+    ---     assert_eq!(socket.write_timeout()?, Some(Duration::new(1, 0)));
+    ---     Ok(())
+    --- }
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    write_timeout: (self: os_unix_net_UnixStream) -> time_Duration?,
 }
 export type os_unix_net_UnixStream = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::os::unix::net::stream::UnixStream", __index: os_unix_net_UnixStreamFunctions }))
 
@@ -4766,6 +5284,42 @@ type process_ChildFunctions = {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `error`.
     kill: (self: process_Child) -> (),
+    --- Attempts to collect the exit status of the child if it has already
+    --- exited.
+    ---
+    --- This function will not block the calling thread and will only
+    --- check to see if the child process has exited or not. If the child has
+    --- exited then on Unix the process ID is reaped. This function is
+    --- guaranteed to repeatedly return a successful exit status so long as the
+    --- child has already exited.
+    ---
+    --- If the child has exited, then `Ok(Some(status))` is returned. If the
+    --- exit status is not available at this time then `Ok(None)` is returned.
+    --- If an error occurs, then that error is returned.
+    ---
+    --- Note that unlike `wait`, this function will not attempt to drop stdin.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::process::Command;
+    ---
+    --- let mut child = Command::new("ls").spawn()?;
+    ---
+    --- match child.try_wait() {
+    ---     Ok(Some(status)) => println!("exited with: {status}"),
+    ---     Ok(None) => {
+    ---         println!("status not ready yet, let's really wait");
+    ---         let res = child.wait();
+    ---         println!("result: {res:?}");
+    ---     }
+    ---     Err(e) => println!("error attempting to wait: {e}"),
+    --- }
+    --- # std::io::Result::Ok(())
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+    try_wait: (self: process_Child) -> process_ExitStatus?,
     --- Waits for the child to exit completely, returning the status that it
     --- exited with. This function will continue to have the same return value
     --- after it has been called at least once.
@@ -5899,6 +6453,55 @@ type time_DurationFunctions = {
     --- assert_eq!(dur.as_secs_f64(), 2.7);
     --- ```
     as_secs_f64: (self: time_Duration) -> number,
+    --- Checked `Duration` addition. Computes `self + other`, returning [`None`]
+    --- if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 0).checked_add(Duration::new(0, 1)), Some(Duration::new(0, 1)));
+    --- assert_eq!(Duration::new(1, 0).checked_add(Duration::new(u64::MAX, 0)), None);
+    --- ```
+    checked_add: (self: time_Duration, rhs: time_Duration) -> time_Duration?,
+    --- Checked `Duration` division. Computes `self / other`, returning [`None`]
+    --- if `other == 0`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(2, 0).checked_div(2), Some(Duration::new(1, 0)));
+    --- assert_eq!(Duration::new(1, 0).checked_div(2), Some(Duration::new(0, 500_000_000)));
+    --- assert_eq!(Duration::new(2, 0).checked_div(0), None);
+    --- ```
+    checked_div: (self: time_Duration, rhs: number) -> time_Duration?,
+    --- Checked `Duration` multiplication. Computes `self * other`, returning
+    --- [`None`] if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 500_000_001).checked_mul(2), Some(Duration::new(1, 2)));
+    --- assert_eq!(Duration::new(u64::MAX - 1, 0).checked_mul(2), None);
+    --- ```
+    checked_mul: (self: time_Duration, rhs: number) -> time_Duration?,
+    --- Checked `Duration` subtraction. Computes `self - other`, returning [`None`]
+    --- if the result would be negative or if overflow occurred.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::time::Duration;
+    ---
+    --- assert_eq!(Duration::new(0, 1).checked_sub(Duration::new(0, 0)), Some(Duration::new(0, 1)));
+    --- assert_eq!(Duration::new(0, 0).checked_sub(Duration::new(0, 1)), None);
+    --- ```
+    checked_sub: (self: time_Duration, rhs: time_Duration) -> time_Duration?,
     --- Divides `Duration` by `Duration` and returns `f64`.
     ---
     --- # Examples
@@ -6315,6 +6918,35 @@ type time_DurationFunctions = {
 export type time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: time_DurationFunctions }))
 
 type time_InstantFunctions = {
+    --- Returns `Some(t)` where `t` is the time `self + duration` if `t` can be represented as
+    --- `Instant` (which means it's inside the bounds of the underlying data structure), `None`
+    --- otherwise.
+    checked_add: (self: time_Instant, duration: time_Duration) -> time_Instant?,
+    --- Returns the amount of time elapsed from another instant to this one,
+    --- or None if that instant is later than this one.
+    ---
+    --- Due to [monotonicity bugs], even under correct logical ordering of the passed `Instant`s,
+    --- this method can return `None`.
+    ---
+    --- [monotonicity bugs]: Instant#monotonicity
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::time::{Duration, Instant};
+    --- use std::thread::sleep;
+    ---
+    --- let now = Instant::now();
+    --- sleep(Duration::new(1, 0));
+    --- let new_now = Instant::now();
+    --- println!("{:?}", new_now.checked_duration_since(now));
+    --- println!("{:?}", now.checked_duration_since(new_now)); // None
+    --- ```
+    checked_duration_since: (self: time_Instant, earlier: time_Instant) -> time_Duration?,
+    --- Returns `Some(t)` where `t` is the time `self - duration` if `t` can be represented as
+    --- `Instant` (which means it's inside the bounds of the underlying data structure), `None`
+    --- otherwise.
+    checked_sub: (self: time_Instant, duration: time_Duration) -> time_Instant?,
     --- Returns the amount of time elapsed from another instant to this one,
     --- or zero duration if that instant is later than this one.
     ---
@@ -6391,6 +7023,20 @@ type time_InstantFunctions = {
 export type time_Instant = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::Instant", __index: time_InstantFunctions }))
 
 type time_SystemTimeFunctions = {
+    --- Returns `Some(t)` where `t` is the time `self + duration` if `t` can be represented as
+    --- `SystemTime` (which means it's inside the bounds of the underlying data structure), `None`
+    --- otherwise.
+    ---
+    --- In the case that the `duration` is smaller than the time precision of the operating
+    --- system, `Some(self)` will be returned.
+    checked_add: (self: time_SystemTime, duration: time_Duration) -> time_SystemTime?,
+    --- Returns `Some(t)` where `t` is the time `self - duration` if `t` can be represented as
+    --- `SystemTime` (which means it's inside the bounds of the underlying data structure), `None`
+    --- otherwise.
+    ---
+    --- In the case that the `duration` is smaller than the time precision of the operating
+    --- system, `Some(self)` will be returned.
+    checked_sub: (self: time_SystemTime, duration: time_Duration) -> time_SystemTime?,
     --- Returns the amount of time elapsed from an earlier point in time.
     ---
     --- This function may fail because measurements taken earlier are not
@@ -7869,6 +8515,48 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         current_exe: () -> path_PathBuf,
+        --- Returns the path of the current user's home directory if known.
+        ---
+        --- This may return `None` if getting the directory fails or if the platform does not have user home directories.
+        ---
+        --- For storing user data and configuration it is often preferable to use more specific directories.
+        --- For example, [XDG Base Directories] on Unix or the `LOCALAPPDATA` and `APPDATA` environment variables on Windows.
+        ---
+        --- [XDG Base Directories]: https://specifications.freedesktop.org/basedir-spec/latest/
+        ---
+        --- # Unix
+        ---
+        --- - Returns the value of the 'HOME' environment variable if it is set
+        ---   (and not an empty string).
+        --- - Otherwise, it tries to determine the home directory by invoking the `getpwuid_r` function
+        ---   using the UID of the current user. An empty home directory field returned from the
+        ---   `getpwuid_r` function is considered to be a valid value.
+        --- - Returns `None` if the current user has no entry in the /etc/passwd file.
+        ---
+        --- # Windows
+        ---
+        --- - Returns the value of the 'USERPROFILE' environment variable if it is set, and is not an empty string.
+        --- - Otherwise, [`GetUserProfileDirectory`][msdn] is used to return the path. This may change in the future.
+        ---
+        --- [msdn]: https://docs.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-getuserprofiledirectorya
+        ---
+        --- In UWP (Universal Windows Platform) targets this function is unimplemented and always returns `None`.
+        ---
+        --- Before Rust 1.85.0, this function used to return the value of the 'HOME' environment variable
+        --- on Windows, which in Cygwin or Mingw environments could return non-standard paths like `/home/you`
+        --- instead of `C:\Users\you`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- match env::home_dir() {
+        ---     Some(path) => println!("Your home directory, probably: {}", path.display()),
+        ---     None => println!("Impossible to get your home dir!"),
+        --- }
+        --- ```
+        home_dir: () -> path_PathBuf?,
         --- Changes the current working directory to the specified path.
         ---
         --- # Platform-specific behavior
@@ -7975,6 +8663,31 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is `var_error`.
         var: (key: string) -> string,
+        --- Fetches the environment variable `key` from the current process, returning
+        --- [`None`] if the variable isn't set or if there is another error.
+        ---
+        --- It may return `None` if the environment variable's name contains
+        --- the equal sign character (`=`) or the NUL character.
+        ---
+        --- Note that this function will not check if the environment variable
+        --- is valid Unicode. If you want to have an error on invalid UTF-8,
+        --- use the [`var`] function instead.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::env;
+        ---
+        --- let key = "HOME";
+        --- match env::var_os(key) {
+        ---     Some(val) => println!("{key}: {val:?}"),
+        ---     None => println!("{key} is not defined in the environment.")
+        --- }
+        --- ```
+        ---
+        --- If expecting a delimited variable (such as `PATH`), [`split_paths`]
+        --- can be used to separate items.
+        var_os: (key: string) -> ffi_OsString?,
         --- Returns an iterator of (variable, value) pairs of strings, for all the
         --- environment variables of the current process.
         ---
@@ -10267,6 +10980,86 @@ return (nil :: any) :: {
         --- assert!(buffer.is_empty());
         --- ```
         empty: () -> io_Empty,
+        --- Creates an anonymous pipe.
+        ---
+        --- # Behavior
+        ---
+        --- A pipe is a one-way data channel provided by the OS, which works across processes. A pipe is
+        --- typically used to communicate between two or more separate processes, as there are better,
+        --- faster ways to communicate within a single process.
+        ---
+        --- In particular:
+        ---
+        --- * A read on a [`PipeReader`] blocks until the pipe is non-empty.
+        --- * A write on a [`PipeWriter`] blocks when the pipe is full.
+        --- * When all copies of a [`PipeWriter`] are closed, a read on the corresponding [`PipeReader`]
+        ---   returns EOF.
+        --- * [`PipeWriter`] can be shared, and multiple processes or threads can write to it at once, but
+        ---   writes (above a target-specific threshold) may have their data interleaved.
+        --- * [`PipeReader`] can be shared, and multiple processes or threads can read it at once. Any
+        ---   given byte will only get consumed by one reader. There are no guarantees about data
+        ---   interleaving.
+        --- * Portable applications cannot assume any atomicity of messages larger than a single byte.
+        ---
+        --- # Platform-specific behavior
+        ---
+        --- This function currently corresponds to the `pipe` function on Unix and the
+        --- `CreatePipe` function on Windows.
+        ---
+        --- Note that this [may change in the future][changes].
+        ---
+        --- # Capacity
+        ---
+        --- Pipe capacity is platform dependent. To quote the Linux [man page]:
+        ---
+        --- > Different implementations have different limits for the pipe capacity. Applications should
+        --- > not rely on a particular capacity: an application should be designed so that a reading process
+        --- > consumes data as soon as it is available, so that a writing process does not remain blocked.
+        ---
+        --- # Example
+        ---
+        --- ```no_run
+        --- # fn main() -> std::io::Result<()> {
+        --- use std::io::{Read, Write, pipe};
+        --- use std::process::Command;
+        --- let (ping_reader, mut ping_writer) = pipe()?;
+        --- let (mut pong_reader, pong_writer) = pipe()?;
+        ---
+        --- // Spawn a child process that echoes its input.
+        --- let mut echo_command = Command::new("cat");
+        --- echo_command.stdin(ping_reader);
+        --- echo_command.stdout(pong_writer);
+        --- let mut echo_child = echo_command.spawn()?;
+        ---
+        --- // Send input to the child process. Note that because we're writing all the input before we
+        --- // read any output, this could deadlock if the child's input and output pipe buffers both
+        --- // filled up. Those buffers are usually at least a few KB, so "hello" is fine, but for longer
+        --- // inputs we'd need to read and write at the same time, e.g. using threads.
+        --- ping_writer.write_all(b"hello")?;
+        ---
+        --- // `cat` exits when it reads EOF from stdin, but that can't happen while any ping writer
+        --- // remains open. We need to drop our ping writer, or read_to_string will deadlock below.
+        --- drop(ping_writer);
+        ---
+        --- // The pong reader can't report EOF while any pong writer remains open. Our Command object is
+        --- // holding a pong writer, and again read_to_string will deadlock if we don't drop it.
+        --- drop(echo_command);
+        ---
+        --- let mut buf = String::new();
+        --- // Block until `cat` closes its stdout (a pong writer).
+        --- pong_reader.read_to_string(&mut buf)?;
+        --- assert_eq!(&buf, "hello");
+        ---
+        --- // At this point we know `cat` has exited, but we still need to wait to clean up the "zombie".
+        --- echo_child.wait()?;
+        --- # Ok(())
+        --- # }
+        --- ```
+        --- [changes]: io#platform-specific-behavior
+        --- [man page]: https://man7.org/linux/man-pages/man7/pipe.7.html
+        ---
+        --- If it fails, the `code` of the error is the name of its kind, or else `error`.
+        pipe: () -> (io_PipeReader, io_PipeWriter),
         --- Creates an instance of a reader that infinitely repeats one byte.
         ---
         --- All reads from this reader will succeed by filling the specified buffer with
@@ -22403,6 +23196,18 @@ return (nil :: any) :: {
             --- assert_eq!(s.rfind(x), None);
             --- ```
             rfind: (self: string, pat: string) -> number?,
+            --- Splits the string on the last occurrence of the specified delimiter and
+            --- returns prefix before delimiter and suffix after delimiter.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("cfg".rsplit_once('='), None);
+            --- assert_eq!("cfg=".rsplit_once('='), Some(("cfg", "")));
+            --- assert_eq!("cfg=foo".rsplit_once('='), Some(("cfg", "foo")));
+            --- assert_eq!("cfg=foo=bar".rsplit_once('='), Some(("cfg=foo", "bar")));
+            --- ```
+            rsplit_once: (self: string, delimiter: string) -> (string?, string?),
             --- Divides one string slice into two at a byte offset.
             ---
             --- The argument, `mid`, should be a byte offset from the start of the
@@ -22433,6 +23238,45 @@ return (nil :: any) :: {
             --- assert_eq!(" Martin-Löf", last);
             --- ```
             split_at: (self: string, mid: number) -> (string, string),
+            --- Divides one string slice into two at a byte offset.
+            ---
+            --- The argument, `mid`, should be a valid byte offset from the start of the
+            --- string. It must also be on the boundary of a UTF-8 code point. The
+            --- method returns `None` if that’s not the case.
+            ---
+            --- The first returned slice contains exactly the first `mid` bytes, and the
+            --- second contains all remaining bytes.
+            ---
+            --- To get mutable string slices instead, see the [`split_at_mut_checked`]
+            --- method.
+            ---
+            --- [`split_at_mut_checked`]: str::split_at_mut_checked
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let s = "Per Martin-Löf";
+            ---
+            --- let (first, last) = s.split_at_checked(3).unwrap();
+            --- assert_eq!("Per", first);
+            --- assert_eq!(" Martin-Löf", last);
+            ---
+            --- assert_eq!(None, s.split_at_checked(13));  // Inside “ö”
+            --- assert_eq!(None, s.split_at_checked(16));  // Beyond the string length
+            --- ```
+            split_at_checked: (self: string, mid: number) -> (string?, string?),
+            --- Splits the string on the first occurrence of the specified delimiter and
+            --- returns prefix before delimiter and suffix after delimiter.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!("cfg".split_once('='), None);
+            --- assert_eq!("cfg=".split_once('='), Some(("cfg", "")));
+            --- assert_eq!("cfg=foo".split_once('='), Some(("cfg", "foo")));
+            --- assert_eq!("cfg=foo=bar".split_once('='), Some(("cfg", "foo=bar")));
+            --- ```
+            split_once: (self: string, delimiter: string) -> (string?, string?),
             --- Returns `true` if the given pattern matches a prefix of this
             --- string slice.
             ---

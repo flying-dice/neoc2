@@ -121,19 +121,20 @@ impl<'call> State<'call> {
     }
 
     /// Puts a copy in place of a list that a script passed, so that it cannot change what a call has read from there. The copy only has the
-    /// items, because a table can have room for many more. Other values stay.
-    pub(crate) fn replace_table_by_copy(&self, argument: c_int) {
-        if self.is_table(argument) {
-            // SAFETY: it is a table, and the call has room for two more values. An error of Luau has nothing to drop here.
-            unsafe {
-                let count = lua_objlen(self.0, argument);
-                lua_createtable(self.0, count, 0);
-                for place in 1..=count {
-                    lua_rawgeti(self.0, argument, place);
-                    lua_rawseti(self.0, -2, place);
-                }
-                lua_replace(self.0, argument);
+    /// items, because a table can have room for many more.
+    ///
+    /// # Safety
+    /// The argument must be a table.
+    pub(crate) unsafe fn replace_table_by_copy(&self, argument: c_int) {
+        // SAFETY: it is a table, and the call has room for two more values.
+        unsafe {
+            let count = lua_objlen(self.0, argument);
+            lua_createtable(self.0, count, 0);
+            for place in 1..=count {
+                lua_rawgeti(self.0, argument, place);
+                lua_rawseti(self.0, -2, place);
             }
+            lua_replace(self.0, argument);
         }
     }
 
@@ -311,9 +312,12 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The one userdata with this tag that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// The one userdata that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
     /// metatable, and gets this value when it is first asked for.
-    pub(crate) fn return_kept_userdata<T: Copy>(
+    ///
+    /// # Safety
+    /// Only this may make userdata with this tag, always with the same `T`, and the tag may have no destructor.
+    pub(crate) unsafe fn return_kept_userdata<T: Copy>(
         self,
         tag: c_int,
         key: &CStr,
