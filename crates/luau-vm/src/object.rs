@@ -488,6 +488,8 @@ pub(crate) unsafe fn push_loop(l: *mut lua_State, of: ObjectType) {
 /// Takes two values off the stack, and gives them to a type until [`forget_methods`]: a table, so that scripts can write `value:name()` for
 /// its functions, and on top of it what [`push_loop`] pushed. With `nil` and `false` there are no methods and no loops. Raises no error,
 /// because the metatable has room for both fields, whose names Luau keeps.
+/// That holds however often it is called, since in a table of this size no two of the three names begin their search at the same place
+/// (`luaS_hash & 3`). Otherwise a field that was removed and collected could make Luau grow the table. Check it when you update Luau.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a value. On its stack must be a metatable from
