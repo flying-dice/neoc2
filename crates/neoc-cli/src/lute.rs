@@ -24,7 +24,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownHash UnknownMode" },
-                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed HandlesExhausted NoHomeDirectory NotEnoughMemory Path Paths WrongLength" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed HandlesExhausted Listing NoHomeDirectory NotEnoughMemory Path Paths WrongLength" },
             ],
         },
         ::luau_vm::Module {

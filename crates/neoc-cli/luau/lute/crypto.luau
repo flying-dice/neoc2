@@ -2,9 +2,19 @@
 -- `@lute/crypto`. Buffers cross to Rust as texts.
 local crypto = require("@rust/lute").crypto
 local native = require("@neoc/crypto")
+local with_texts = require("@internal/errors").with_texts
 
 export type Hash<T> = { __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
+
+-- An error is for the caller of the function of Lute that uses these.
+local digest = with_texts(crypto.digest, 2)
+local new_key = with_texts(crypto.new_key, 2)
+local new_nonce = with_texts(crypto.new_nonce, 2)
+local seal = with_texts(crypto.seal, 2)
+local open = with_texts(crypto.open, 2)
+local hash_password = with_texts(crypto.hash_password, 2)
+local is_password = with_texts(crypto.is_password, 2)
 
 -- As in `crates/lute/src/crypto.rs`, which checks the sizes too. They are also checked here, so that errors come in the order of Lute.
 local NONCE_SIZE = 24
@@ -93,8 +103,17 @@ local function text_of_message(message: string | buffer): string
 	return if type(message) == "buffer" then buffer.tostring(message) else message
 end
 
-local function new_key(): buffer
-	return buffer.fromstring(crypto.new_key())
+-- Lute reads all of them before it checks the first one. What has no fields is Luau's error, but without a line, as from C++.
+local function read_box(box: SecretBox): (any, any, any)
+	local ok, ciphertext, nonce, key = pcall(function()
+		return box.ciphertext, box.nonce, box.key
+	end)
+	if ok then
+		return ciphertext, nonce, key
+	end
+	local problem: any = ciphertext
+	-- An `__index` of the script can raise anything, and names another file.
+	error(if type(problem) == "string" then (string.gsub(problem, "^@lute/crypto%.luau:%d+: ", "")) else problem, 0)
 end
 
 return table.freeze({
@@ -104,13 +123,13 @@ return table.freeze({
 		check_count(count == 2, "digest", "2 arguments", count)
 		local hash, message = ...
 		local name = name_of_hash(hash, 1, "digest")
-		return buffer.fromstring(crypto.digest(name, text_of_message(check_message(message, 2, "digest"))))
+		return buffer.fromstring(digest(name, text_of_message(check_message(message, 2, "digest"))))
 	end :: (hash: Hash<any>, message: string | buffer) -> buffer,
 	secretbox = table.freeze({
 		keygen = function(...: any): buffer
 			local count = select("#", ...)
 			check_count(count == 0, "keygen", "no arguments", count)
-			return new_key()
+			return buffer.fromstring(new_key())
 		end :: () -> buffer,
 		seal = function(...: any): SecretBox
 			local count = select("#", ...)
@@ -119,10 +138,10 @@ return table.freeze({
 			local message = check_message(given_message, 1, "seal")
 			local size = if type(message) == "buffer" then buffer.len(message) else #message
 			check_size_of_result(size + TAG_SIZE)
-			local key = if count == 1 then new_key() else check_buffer(given_key, 2, "seal")
+			local key = if count == 1 then buffer.fromstring(new_key()) else check_buffer(given_key, 2, "seal")
 			check_size(key, "key", KEY_SIZE)
-			local nonce = crypto.new_nonce()
-			local ciphertext = crypto.seal(text_of_message(message), nonce, buffer.tostring(key))
+			local nonce = new_nonce()
+			local ciphertext = seal(text_of_message(message), nonce, buffer.tostring(key))
 			return table.freeze({
 				ciphertext = buffer.fromstring(ciphertext),
 				nonce = buffer.fromstring(nonce),
@@ -135,15 +154,15 @@ return table.freeze({
 			local count = select("#", ...)
 			check_count(count == 1, "open", "1 argument", count)
 			local box: SecretBox = ...
-			-- Lute reads all of them before it checks the first one. Then it has them behind the one argument.
-			local given_ciphertext, given_nonce, given_key = box.ciphertext, box.nonce, box.key
+			-- Lute has these behind the one argument.
+			local given_ciphertext, given_nonce, given_key = read_box(box)
 			local ciphertext = check_buffer(given_ciphertext, 2, "open")
 			local nonce = check_buffer(given_nonce, 3, "open")
 			check_size(nonce, "nonce", NONCE_SIZE)
 			local key = check_buffer(given_key, 4, "open")
 			check_size(key, "key", KEY_SIZE)
 			check_size_of_result(buffer.len(ciphertext) - TAG_SIZE)
-			return buffer.fromstring(crypto.open(buffer.tostring(ciphertext), buffer.tostring(nonce), buffer.tostring(key)))
+			return buffer.fromstring(open(buffer.tostring(ciphertext), buffer.tostring(nonce), buffer.tostring(key)))
 		end :: (box: SecretBox) -> buffer,
 	}),
 	password = table.freeze({
@@ -151,14 +170,14 @@ return table.freeze({
 			local count = select("#", ...)
 			-- "1 arguments" is what Lute says.
 			check_count(count == 1, "hash", "1 arguments", count)
-			return buffer.fromstring(crypto.hash_password(text_of((...), 1, "hash")))
+			return buffer.fromstring(hash_password(text_of((...), 1, "hash")))
 		end :: (password: string) -> buffer,
 		verify = function(...: any): boolean
 			local count = select("#", ...)
 			-- The name is Lute's.
 			check_count(count == 2, "hash", "2 arguments", count)
 			local password_hash, password = ...
-			return crypto.is_password(
+			return is_password(
 				buffer.tostring(check_buffer(password_hash, 1, "verify")),
 				text_of(password, 2, "verify")
 			)

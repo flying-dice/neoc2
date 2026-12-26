@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::system_error::words;
+
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
@@ -16,6 +18,11 @@ pub enum Error {
     CurrentDirectory(io::Error),
     ExecutablePath(io::Error),
     HandlesExhausted,
+    /// For [`fs::list_directory`](crate::fs::list_directory).
+    Listing {
+        path: PathBuf,
+        error: io::Error,
+    },
     NoHomeDirectory,
     NotEnoughMemory,
     NotUtf8(PathBuf),
@@ -25,7 +32,7 @@ pub enum Error {
         path: PathBuf,
         error: io::Error,
     },
-    /// The same between two paths, with the word that is between them in a sentence.
+    /// The same from one path to another.
     Paths {
         action: &'static str,
         path: PathBuf,
@@ -50,6 +57,7 @@ impl Error {
         match self {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
+            | Self::Listing { error, .. }
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
@@ -77,20 +85,34 @@ impl fmt::Display for Error {
             Self::CannotSealBox => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
-                write!(f, "failed to get current working directory: {error}")
+                write!(
+                    f,
+                    "failed to get current working directory: {}",
+                    words(error)
+                )
             }
-            Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
+            Self::ExecutablePath(error) => {
+                write!(f, "Failed to get executable path: {}", words(error))
+            }
             Self::HandlesExhausted => f.write_str(
                 "This program has no number left for another file, even after closing some",
             ),
-            Self::NoHomeDirectory => f.write_str("failed to get home directory"),
+            Self::Listing { path, error } => write!(
+                f,
+                "listdir: Error listing directory {} ({})",
+                path.display(),
+                words(error)
+            ),
+            Self::NoHomeDirectory => {
+                f.write_str("failed to get home directory: no such file or directory")
+            }
             Self::NotEnoughMemory => f.write_str("not enough memory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
             Self::Path {
                 action,
                 path,
                 error,
-            } => write!(f, "{action} {}: {error}", path.display()),
+            } => write!(f, "{action} {}: {}", path.display(), words(error)),
             Self::Paths {
                 action,
                 path,
@@ -98,15 +120,16 @@ impl fmt::Display for Error {
                 error,
             } => write!(
                 f,
-                "{action} {} at {}: {error}",
+                "{action} from {} to {}: {}",
                 path.display(),
-                other.display()
+                other.display(),
+                words(error)
             ),
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
-            Self::Reading(error) => write!(f, "Error reading file: {error}"),
+            Self::Reading(error) => write!(f, "Error reading file: {}", words(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
-            Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
-            Self::Writing(error) => write!(f, "Error writing file: {error}"),
+            Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
+            Self::Writing(error) => write!(f, "Error writing file: {}", words(error)),
             Self::WrongLength { what, expected } => {
                 write!(f, "the {what} does not have {expected} bytes")
             }

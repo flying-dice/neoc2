@@ -13,11 +13,10 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
-  `@lute/crypto` gives what it gives in Lute, except for some errors: a few have another text, and those of the native layer are a table with a code,
-  [as decided](../../decisions/2026-12-23-run-lutes-library-on-a-crate.md).
+  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words of Lute.
 
-  A test compares both, line by line, with [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files `time-differences.txt` and
-  `crypto-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  A test compares both, line by line, with [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files that end in
+  `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
   Scenario Outline: Lute's own tests pass
@@ -98,11 +97,10 @@ Feature: Run my Lute project
   Scenario: A script can tell why a file does not open
     Given a file `main.luau` containing:
       """
-      local ok, problem = pcall(require("@lute/fs").open, "no such file")
-      print(ok, problem.code, string.find(problem.message, "Error opening file no such file", 1, true) == 1)
+      print(pcall(require("@lute/fs").open, "shop"))
       """
     When I run `neoc --allow @lute/fs main.luau`
-    Then stdout is "false	not_found	true"
+    Then stdout is "false	Error opening file shop: no such file or directory"
 
   Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:
