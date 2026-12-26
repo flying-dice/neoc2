@@ -80,6 +80,7 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
         // Without a deadline, a mistake would hold up all tests.
         let mut neoc = Command::new("timeout");
         neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+        neoc.env_remove("NEOC_ALLOW");
         let output = neoc.current_dir(path).output().unwrap();
         let shown = String::from_utf8(output.stderr).unwrap();
         assert_eq!(
@@ -105,6 +106,7 @@ fn a_busy_vm_does_not_keep_the_arguments_of_calls_that_were_closed() {
         require('@lute/process').exit(3)";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let mut shell = Command::new("bash");
+    shell.env_remove("NEOC_ALLOW");
     shell.args([
         "-c",
         "ulimit -v 3000000; exec \"$0\" -A main.luau",

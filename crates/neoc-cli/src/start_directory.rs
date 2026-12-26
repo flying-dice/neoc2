@@ -194,12 +194,17 @@ mod unix {
             Err(io::ErrorKind::Unsupported.into())
         }
 
-        /// Opens each folder on the way from the one before, so that the system never gets the whole path.
+        /// If the path is too long for the system, opens each folder on the way from the one before.
         fn at_end_of<T>(
             &self,
             path: &Path,
-            ask: impl FnOnce(&OwnedFd, &OsStr) -> io::Result<T>,
+            ask: impl Fn(&OwnedFd, &OsStr) -> io::Result<T>,
         ) -> io::Result<T> {
+            let found = ask(&self.0, path.as_os_str());
+            let Err(io::ErrorKind::InvalidFilename) = found.as_ref().map_err(io::Error::kind)
+            else {
+                return found;
+            };
             let mut parts = path.iter();
             let last = parts.next_back().unwrap_or(OsStr::new("."));
             let mut folder = None;

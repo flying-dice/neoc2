@@ -18,7 +18,7 @@ pub(crate) struct Values {
 }
 
 /// How much memory one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
-/// Each value counts each time that it occurs, but is looked through only once, so this bounds the work as well. Luau's largest text and buffer have this size
+/// Each value counts each time that it occurs. Each table is looked through only once, and then its items are repeated, so this bounds the work as well. Luau's largest text and buffer have this size
 /// too. It is small in tests, because another test measures the memory of the whole process at the same time.
 const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 

@@ -50,7 +50,10 @@ return {
     wait = function() task.wait(3600) end,
     has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
-    expect = function(value) if value ~= 5 then missing += 1 end end,
+    expect = function(value, bytes, size)
+        if value ~= 5 or buffer.len(bytes) ~= size then missing += 1 end
+        task.wait()
+    end,
     missing = function() return missing end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
@@ -291,6 +294,7 @@ impl Drop for Open {
 #[test]
 fn vms_that_wait_for_each_other_can_be_collected() {
     static IS_RELEASED: AtomicBool = AtomicBool::new(false);
+    static IS_WAITING: AtomicBool = AtomicBool::new(false);
     struct Held;
     impl Drop for Held {
         fn drop(&mut self) {
@@ -299,6 +303,7 @@ fn vms_that_wait_for_each_other_can_be_collected() {
     }
     thread_local!(static HELD: RefCell<Option<Held>> = const { RefCell::new(None) });
     fn wait_until_released() {
+        IS_WAITING.store(true, Ordering::Relaxed);
         while !IS_RELEASED.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(1));
         }
@@ -306,8 +311,11 @@ fn vms_that_wait_for_each_other_can_be_collected() {
 
     for order in ["wait() hold()", "hold() wait()"] {
         IS_RELEASED.store(false, Ordering::Relaxed);
+        IS_WAITING.store(false, Ordering::Relaxed);
         let mut vm = vm();
         vm.offer(c"wait_until_released", wait_until_released)
+            .unwrap();
+        vm.offer(c"is_waiting", || IS_WAITING.load(Ordering::Relaxed))
             .unwrap();
         vm.add_child_vms(|| {
             let mut vm = self::vm();
@@ -318,7 +326,7 @@ fn vms_that_wait_for_each_other_can_be_collected() {
         let source = format!(
             "local function wait()
                 local call = task.spawn(create('./shop').wait_until_released)
-                task.wait(0.05)
+                while not is_waiting() do task.wait(0.001) end
                 coroutine.close(call)
             end
             local function hold() create('./shop').hold() end
@@ -394,17 +402,24 @@ fn a_call_can_be_cancelled() {
     .unwrap();
 }
 
-/// The other VM can have taken the call already.
+/// At any moment: before the other VM takes the call, while it copies the arguments, and while the function runs. Others wait behind it.
 #[test]
-fn a_closed_call_never_runs_without_its_arguments() {
+fn a_closed_call_runs_with_its_arguments_or_not_at_all() {
     run(
         &mut vm_with_children(),
         "local shop = create('./shop')
-        for turn = 1, 3000 do
-            local call = task.spawn(shop.expect, 5)
-            for _ = 1, turn % 300 * 10 do end
-            coroutine.close(call)
+        for _, bytes in { 0, 1000000 } do
+            local value = buffer.create(bytes)
+            for turn = 1, 1500 do
+                local calls = {}
+                for place = 1, 3 do calls[place] = task.spawn(shop.expect, 5, value, bytes) end
+                for _ = 1, turn % 300 * 10 do end
+                coroutine.close(calls[turn % 3 + 1])
+                if turn % 2 == 0 then task.wait() end
+                for _, call in calls do coroutine.close(call) end
+            end
         end
+        -- It still answers, and all others are gone.
         assert(shop.missing() == 0, shop.missing())",
     )
     .unwrap();
