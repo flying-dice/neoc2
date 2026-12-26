@@ -59,6 +59,8 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
+/// There is no value at this index.
+pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
