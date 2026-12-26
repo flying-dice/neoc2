@@ -9,6 +9,7 @@ pub mod crypto;
 pub mod environment;
 mod error;
 pub mod fs;
+mod handles;
 pub mod io;
 mod os_text;
 pub mod process;

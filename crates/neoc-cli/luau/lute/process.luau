@@ -1,12 +1,10 @@
 --!strict
--- `@lute/process`, as in Lute 1.0.0 but for these points:
---
--- - A program that reads its standard input gets none, and so goes on. With `default` in Lute it waits for ever.
--- - `env` of `run` and `system` can have numbers as names. In Lute, a loop over them fails.
--- - What the system or the crate refuses is an error with a code, see `requirements/features/013-run-my-lute-project.feature`.
+-- `@lute/process`. A program that reads its standard input gets none, and so goes on. In Lute 1.0.0 it waits for ever, which Lute has
+-- corrected since.
 local lute = require("@rust/lute")
 local program = require("@neoc/program")
-local with_text_errors = require("@internal/errors").with_text_errors
+local errors = require("@internal/errors")
+local with_text_errors = errors.with_text_errors
 local environment, process = lute.environment, lute.process
 
 export type StdioKind = "default" | "inherit" | "none"
@@ -62,13 +60,17 @@ end
 
 type NormalizedOptions = { cwd: string?, shell: string?, stdio: string, variables: { string } }
 
--- All variables of the new program, as they are now: each name, and behind it the value. Of two with one name, the later one counts.
+-- What the script changes in the environment for the new program: each name, and behind it the value.
 local function read_environment(env: unknown, caller: string): { string }
-	local names_and_values = environment.all()
+	local names_and_values = {}
 	if type(env) == "table" then
-		for name, value in env :: { [unknown]: unknown } do
-			table.insert(names_and_values, to_text(name, caller, BELOW_TOP_OF_STACK))
+		local name, value = next(env)
+		while name ~= nil do
+			local text = to_text(name, caller, BELOW_TOP_OF_STACK)
+			table.insert(names_and_values, text)
 			table.insert(names_and_values, to_text(value, caller, TOP_OF_STACK))
+			-- As in Lute, a number has become a text, which `next` does not find.
+			name, value = next(env, if type(name) == "number" then tostring(name) else name)
 		end
 	elseif env ~= nil then
 		refuse("process option 'env' must be a table")
@@ -100,14 +102,21 @@ local function to_process_result(status: number?, signal: number?, stdout: strin
 	}
 end
 
+-- Lute reports what goes wrong after the start without the line of the script.
+local finish = with_text_errors(process.finish, errors.NO_LINE)
+local start = with_text_errors(process.start, 2)
+local start_in_shell = with_text_errors(process.start_in_shell, 2)
+local get_variable = with_text_errors(environment.get, 2)
+local set_variable = with_text_errors(environment.set, 2)
+
 -- What a script changes here holds for all scripts of this program and the programs that they start. A loop goes over the variables as they are
 -- when it begins.
 local env = setmetatable({}, {
 	__index = function(_, name: string): string?
-		return environment.get(to_text(name, "__index", 2))
+		return get_variable(to_text(name, "__index", 2))
 	end,
 	__newindex = function(_, name: string, value: string?)
-		environment.set(to_text(name, "__newindex", 2), if value == nil then nil else to_text(value, "__newindex", 3))
+		set_variable(to_text(name, "__newindex", 2), if value == nil then nil else to_text(value, "__newindex", 3))
 	end,
 	__iter = function()
 		local names_and_values = environment.all()
@@ -126,19 +135,26 @@ return table.freeze({
 	homedir = with_text_errors(process.home_directory, 1),
 	execPath = with_text_errors(process.executable_path, 1),
 	exit = function(code: number?): never
-		return program.exit(if code == nil then 0 else code)
+		local status = if code == nil then 0 else tonumber(code)
+		if status == nil then
+			refuse(`invalid argument #1 to 'exit' (number expected, got {typeof(code)})`)
+		end
+		-- C has no result for a number that is no `int`. With Lute 1.0.0, the program ends with 0.
+		local is_int = status > -(2 ^ 31) - 1 and status < 2 ^ 31
+		return program.exit(if is_int then (math.modf(status)) else 0)
 	end,
 	run = function(command: { string }, options: ProcessRunOptions?): ProcessResult
 		if type(command) ~= "table" then
 			refuse("process.run expects a table of arguments as the first parameter")
 		end
-		if #command == 0 then
+		local count = rawlen(command)
+		if count == 0 then
 			refuse("process.run requires a non-empty table of arguments")
 		end
-		local name = to_text(command[1], "run", TOP_OF_STACK)
+		local name = to_text(rawget(command, 1), "run", TOP_OF_STACK)
 		local arguments = {}
-		for place = 2, #command do
-			table.insert(arguments, to_text(command[place], "run", TOP_OF_STACK))
+		for place = 2, count do
+			table.insert(arguments, to_text(rawget(command, place), "run", TOP_OF_STACK))
 		end
 		if name == "" then
 			refuse("process.run requires a non-empty command as the first argument")
@@ -146,7 +162,8 @@ return table.freeze({
 		local settings = read_options(options, "run")
 		-- The program can write to the same place, after what this script has printed so far.
 		program.flush_output()
-		return to_process_result(process.run(name, arguments, settings.cwd, settings.variables, settings.stdio))
+		local number = start(name, arguments, settings.cwd, settings.variables, settings.stdio)
+		return to_process_result(finish(number))
 	end,
 	system = function(...: any): ProcessResult
 		local command, options = ...
@@ -160,6 +177,7 @@ return table.freeze({
 		local settings = read_options(options, "system")
 		local shell = settings.shell or environment.shell()
 		program.flush_output()
-		return to_process_result(process.run_in_shell(text, shell, settings.cwd, settings.variables, settings.stdio))
+		local number = start_in_shell(text, shell, settings.cwd, settings.variables, settings.stdio)
+		return to_process_result(finish(number))
 	end :: (command: string, options: ProcessSystemOptions?) -> ProcessResult,
 })

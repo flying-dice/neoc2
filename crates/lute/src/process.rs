@@ -1,20 +1,26 @@
-//! The program that runs, and others that it starts. Those that wait for one need tokio around them.
+//! The program that runs, and others that it starts.
 
 use std::{
     borrow::Cow,
+    cell::RefCell,
+    collections::BTreeMap,
     env,
     ffi::OsStr,
     fs, io,
-    panic::resume_unwind,
     process::{Command, ExitStatus, Stdio},
+    sync::LazyLock,
 };
 
 use output::output_of;
+use tokio::{
+    process::Child,
+    runtime::{Builder, Runtime},
+};
 
 use crate::{
     MAX_TEXT_SIZE, environment,
     error::{Error, shown},
-    os_text,
+    handles, os_text,
 };
 
 mod output;
@@ -54,41 +60,39 @@ pub fn executable_path() -> Result<Vec<u8>, Error> {
 }
 
 /// How a program ended: its status, or the signal that ended it, then what it wrote to stdout and to stderr.
-pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
+pub type Finished = ((Option<i32>, Option<i32>), (Vec<u8>, Vec<u8>));
 
-/// Runs a program, and finishes when that has ended. Others that it has started can go on.
+/// Starts a program, and gives a number for [`finish`]. As in Lute, it runs from here on, whatever the script does next.
 ///
-/// It runs in `directory`, or else where this program does. `variables` is its whole environment: the name of each, and its value
-/// behind it. Of two with one name, the later one counts.
+/// It runs in `directory`, or else where this program does. Its environment is the one of [`crate::environment`] with `variables` on top:
+/// the name of each, and its value behind it. Of two with one name, the later one counts.
 ///
-/// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`,
+/// `stdio` is as in Lute: with `default`, [`finish`] gives what the program writes, with `\r\n` as `\n`,
 /// and its stdin is empty.
 /// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` all three
 /// lead nowhere.
-///
-/// As in Lute, the program goes on if nobody waits for this any more. The end of tokio's runtime ends it.
-pub async fn run(
+pub fn start(
     program: &[u8],
     arguments: Vec<&[u8]>,
     directory: Option<&[u8]>,
     variables: Vec<&[u8]>,
     stdio: &str,
-) -> Result<Finished, Error> {
+) -> Result<usize, Error> {
     refuse_too_long(&[&[program], &*arguments, directory.as_slice(), &variables])?;
     let arguments: Vec<_> =
         (arguments.into_iter().map(text_for_program)).collect::<Result<_, _>>()?;
     let program = text_for_program(program)?;
-    finish(&program, &arguments, directory, &variables, stdio).await
+    start_with(&program, &arguments, directory, &variables, stdio)
 }
 
-/// As [`run`], but has a shell run the command: `shell`, or else the one that every such system has.
-pub async fn run_in_shell(
+/// As [`start`], but has a shell run the command: `shell`, or else the one that every such system has.
+pub fn start_in_shell(
     command: &[u8],
     shell: Option<&[u8]>,
     directory: Option<&[u8]>,
     variables: Vec<&[u8]>,
     stdio: &str,
-) -> Result<Finished, Error> {
+) -> Result<usize, Error> {
     refuse_too_long(&[
         shell.as_slice(),
         &[command],
@@ -102,8 +106,36 @@ pub async fn run_in_shell(
     };
     let shell = text_for_program(shell.unwrap_or(default_shell.as_bytes()))?;
     let arguments = [OsStr::new(option).into(), text_for_program(command)?];
-    finish(&shell, &arguments, directory, &variables, stdio).await
+    start_with(&shell, &arguments, directory, &variables, stdio)
 }
+
+/// Waits until the program has ended. Others that it has started can go on. It can be waited for once, and only on the thread that has started it.
+///
+/// If this is dropped before, the program is ended too. A script cannot do that, but the end of its VM does.
+pub async fn finish(program: usize) -> Result<Finished, Error> {
+    let started = STARTED.with_borrow_mut(|started| started.remove(&program));
+    let mut started = started.ok_or(Error::Closed)?;
+    let (status, [stdout, stderr]) = if started.stdout.is_some() {
+        output_of(started, MAX_TEXT_SIZE).await?
+    } else {
+        let status = started.wait().await.map_err(Error::Waiting)?;
+        (status, [Vec::new(), Vec::new()])
+    };
+    let [stdout, stderr] = [stdout, stderr].map(with_unix_lines);
+    Ok(((status.code(), signal(status)), (stdout, stderr)))
+}
+
+thread_local! {
+    /// Those that [`finish`] was not called for yet.
+    static STARTED: RefCell<BTreeMap<usize, Child>> = RefCell::default();
+}
+
+/// Tokio only starts a program where a runtime is around, but a script starts one before it waits for anything. So there is one beside it, which
+/// notices the ends of programs and what they write.
+static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
+    let mut builder = Builder::new_multi_thread();
+    builder.worker_threads(1).enable_io().enable_time().build()
+});
 
 /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
 const MAX_SIZE_OF_COMMAND: usize = 8 << 20;
@@ -120,42 +152,44 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
         size.checked_add(more)
             .filter(|&size| size <= MAX_SIZE_OF_COMMAND)
     });
-    size.map(|_| ()).ok_or(Error::TooLongCommand)
+    size.map(|_| ())
+        .ok_or_else(|| Error::Spawning(io::ErrorKind::ArgumentListTooLong.into()))
 }
 
 fn text_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
     os_text::from_bytes(bytes).ok_or_else(|| Error::Spawning(io::ErrorKind::InvalidInput.into()))
 }
 
-async fn finish(
+fn start_with(
     program: &OsStr,
     arguments: &[Cow<'_, OsStr>],
     directory: Option<&[u8]>,
     variables: &[&[u8]],
     stdio: &str,
-) -> Result<Finished, Error> {
-    let given_stdio: Option<fn() -> Stdio> = match stdio {
-        "default" => None,
-        "inherit" => Some(Stdio::inherit),
-        "none" => Some(Stdio::null),
+) -> Result<usize, Error> {
+    let [stdin, stdout, stderr] = match stdio {
+        "default" => [Stdio::null(), Stdio::piped(), Stdio::piped()],
+        "inherit" => [(); 3].map(|()| Stdio::inherit()),
+        "none" => [(); 3].map(|()| Stdio::null()),
         _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
     };
     let directory = directory.map(text_for_program).transpose()?;
-    let variables = read_variables(variables)?;
-    let mut command = new_command(program, directory.as_deref(), &variables)?;
-    command.args(arguments).env_clear().envs(variables);
+    let mut command = new_command(program, directory.as_deref(), &read_variables(variables)?)?;
+    command.args(arguments);
     if let Some(directory) = directory {
         command.current_dir(&*directory);
     }
+    command.stdin(stdin).stdout(stdout).stderr(stderr);
     let mut command = tokio::process::Command::from(command);
     command.kill_on_drop(true);
-    let work = match given_stdio {
-        None => tokio::spawn(finish_with_output(command)),
-        Some(stdio) => tokio::spawn(finish_without_output(command, stdio)),
-    };
-    // Nobody cancels it but the runtime at its end, and then nobody waits here either.
-    work.await
-        .unwrap_or_else(|error| resume_unwind(error.into_panic()))
+    let runtime = RUNTIME.as_ref();
+    let _entered = runtime
+        .map_err(|error| Error::Spawning(error.kind().into()))?
+        .enter();
+    let number = handles::next_number()?;
+    let program = command.spawn().map_err(Error::Spawning)?;
+    STARTED.with_borrow_mut(|started| started.insert(number, program));
+    Ok(number)
 }
 
 /// The name and the value of a variable.
@@ -175,8 +209,17 @@ fn read_variables<'a>(variables: &[&'a [u8]]) -> Result<Vec<Variable<'a>>, Error
 
 /// Rust looks for the program as Lute does: in the `PATH` that the program will have.
 #[cfg(not(windows))]
-fn new_command(program: &OsStr, _: Option<&OsStr>, _: &[Variable]) -> Result<Command, Error> {
-    Ok(Command::new(program))
+fn new_command(
+    program: &OsStr,
+    _: Option<&OsStr>,
+    variables: &[Variable],
+) -> Result<Command, Error> {
+    let mut command = Command::new(program);
+    // Otherwise the program has them in the order in which this one has them.
+    if let Some(all) = environment::changed_with(variables) {
+        command.env_clear().envs(all);
+    }
+    Ok(command)
 }
 
 #[cfg(windows)]
@@ -189,37 +232,22 @@ fn new_command(
         Some(directory) => directory.into(),
         None => env::current_dir().map_err(Error::Spawning)?,
     };
-    let paths = variables.iter().rev();
-    let mut paths = paths.filter(|(name, _)| name.eq_ignore_ascii_case("PATH"));
-    let path = paths.next().map_or(OsStr::new(""), |(_, path)| path);
-    let program = search::find(program, &directory, path);
+    let changed = environment::changed_with(variables);
+    let path = match &changed {
+        Some(all) => {
+            let mut paths =
+                (all.iter().rev()).filter(|(name, _)| name.eq_ignore_ascii_case("PATH"));
+            paths.next().map(|(_, path)| path.clone())
+        }
+        None => env::var_os("PATH"),
+    };
+    let program = search::find(program, &directory, &path.unwrap_or_default());
     let program = program.ok_or_else(|| Error::Spawning(io::ErrorKind::NotFound.into()))?;
-    Ok(Command::new(program))
-}
-
-async fn finish_without_output(
-    mut command: tokio::process::Command,
-    kind_of_stdio: fn() -> Stdio,
-) -> Result<Finished, Error> {
-    command
-        .stdin(kind_of_stdio())
-        .stdout(kind_of_stdio())
-        .stderr(kind_of_stdio());
-    let mut program = command.spawn().map_err(Error::Spawning)?;
-    let status = program.wait().await.map_err(Error::Waiting)?;
-    Ok((status.code(), signal(status), Vec::new(), Vec::new()))
-}
-
-/// The program finds nothing in its stdin.
-async fn finish_with_output(mut command: tokio::process::Command) -> Result<Finished, Error> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let program = command.spawn().map_err(Error::Spawning)?;
-    let (status, output) = output_of(program, MAX_TEXT_SIZE).await?;
-    let [stdout, stderr] = output.map(with_unix_lines);
-    Ok((status.code(), signal(status), stdout, stderr))
+    let mut command = Command::new(program);
+    if let Some(all) = changed {
+        command.env_clear().envs(all);
+    }
+    Ok(command)
 }
 
 /// In place, because the text can be most of the memory that there is.

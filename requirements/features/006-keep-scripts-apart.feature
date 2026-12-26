@@ -16,19 +16,19 @@ Feature: Keep scripts apart
     Then it prints "5"
 
     Examples:
-      | script                                                                              |
-      | own = 1                                                                             |
-      | setfenv(0, {})                                                                      |
-      | error(setmetatable({}, { __tostring = function() setfenv(0, {}) return "no" end })) |
+      | script                                                                                 |
+      | own = 1                                                                                |
+      | add, assert = nil                                                                      |
+      | error(setmetatable({}, { __tostring = function() add, own = nil, 1 return "no" end })) |
 
   Scenario Outline: A script cannot change what all scripts share
     When a script runs `<script>`
     Then it fails with "readonly"
 
     Examples:
-      | script                                      |
-      | math.abs = nil                              |
-      | getmetatable(getfenv()).__index.print = nil |
+      | script         |
+      | math.abs = nil |
+      | _G.print = nil |
 
   Scenario: Source nested too deeply does not end my program
     Given a file `main.luau` with 2000 functions inside each other

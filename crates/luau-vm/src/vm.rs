@@ -12,7 +12,7 @@ use luau_sys::*;
 use crate::{
     child::{self, EndingVms, Parent},
     integer::add_types,
-    limits::{Limiter, Limits, StopSwitch},
+    limits::{Limiter, Limits},
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
@@ -51,12 +51,16 @@ impl Vm {
     /// It compiles each script to native code before it runs. What Luau cannot compile, such as
     /// everything on an x86-64 processor without AVX, its interpreter runs.
     pub fn new() -> Result<Self, Error> {
-        Self::without_native_code()?.with_native_code()
+        Self::create(Self::supports_native_code())
     }
 
     /// Like [`new`](Self::new), but the interpreter runs everything. A large script starts sooner,
     /// and a busy one takes longer.
     pub fn without_native_code() -> Result<Self, Error> {
+        Self::create(false)
+    }
+
+    fn create(makes_native_code: bool) -> Result<Self, Error> {
         let limiter = Rc::new(Limiter::new());
         // SAFETY: the `Rc` keeps the limiter in place, and the VM drops it after the state is closed.
         let l = unsafe { limiter.new_state() };
@@ -76,8 +80,16 @@ impl Vm {
             protect(l, |l| {
                 object::prepare(l);
                 luaL_openlibs(l);
+                // As in Lute, scripts have neither.
+                for name in [c"getfenv", c"setfenv"] {
+                    lua_pushnil(l);
+                    lua_rawsetfield(l, LUA_GLOBALSINDEX, name.as_ptr());
+                }
                 tasks::install(l, vm.tasks);
                 luaL_sandbox(l);
+                if makes_native_code {
+                    luau_codegen_create(l);
+                }
             })?;
         }
         Ok(vm)
@@ -87,18 +99,6 @@ impl Vm {
     pub fn supports_native_code() -> bool {
         // SAFETY: it only looks at the processor.
         unsafe { luau_codegen_supported() != 0 }
-    }
-
-    fn with_native_code(self) -> Result<Self, Error> {
-        // SAFETY: the VM is open, and owning it means it is idle. `l` is running a protected call.
-        unsafe {
-            protect(self.main, |l| {
-                if Self::supports_native_code() {
-                    luau_codegen_create(l);
-                }
-            })?;
-        }
-        Ok(self)
     }
 
     /// Limits every script that runs from now on. Without this, there is no limit.
@@ -330,7 +330,7 @@ impl Vm {
         }
     }
 
-    /// Calls `report` with each error that ends a task but not the script, when it happens. Without this, they go to stderr. A
+    /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. Without this, they go to stderr. A
     /// panic in `report` ends the process.
     ///
     /// ```
@@ -343,13 +343,26 @@ impl Vm {
         unsafe { (*self.tasks).report = Rc::new(report) };
     }
 
-    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do.
+    /// Adds the lines of the stack to the text of each error that nothing in a script catches, as Lute does.
     ///
-    /// An error that nothing in the script catches ends it. It still runs what it left for its end, until that waits. Its tasks
-    /// just stop where they wait, and what they left for their end does not run.
+    /// ```
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// vm.show_stack();
+    /// let error = vm.run(c"=example", b"local function buy() error('no pears') end buy()").unwrap_err();
+    /// assert_eq!(error, "example:1: no pears\nstacktrace:\n[C] function error\nexample:1 function buy\nexample:1\n");
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn show_stack(&mut self) {
+        // SAFETY: as above.
+        unsafe { (*self.tasks).shows_stack = true };
+    }
+
+    /// Runs a script with globals and modules of its own, until neither it nor any of its tasks has something left to do.
+    /// The VMs that it has created can go on after that: [`close`](Self::close) tells how to wait for them.
     ///
-    /// An error that nothing in a task catches ends only that task. It is [reported](Self::report_failed_tasks), and the
-    /// script and its other tasks go on. The result is an error then too.
+    /// An error that nothing catches ends its coroutine, and all others go on. As in Lute, it is the result only if the coroutine had its turn from the schedule, not from `task.spawn` or the like, and
+    /// nothing at all was left to do then. Any other goes to what [`report_failed_tasks`](Self::report_failed_tasks) got, and does not count for the result.
+    /// One in a VM that the script has created does not either.
     ///
     /// On a thread of tokio, a script fails when an `async` function that it called is to start, or when all
     /// that is left of it waits for a time, because tokio cannot wait inside itself.
@@ -403,28 +416,24 @@ impl Vm {
         }
     }
 
-    /// Runs what [`vm_functions`](crate::vm_functions) starts, until `stop` is used. If it ends before that, it reports the error as that of a task.
+    /// Runs what [`vm_functions`](crate::vm_functions) starts, until nothing can call it and nothing is left to do.
+    /// An error that is the result has been reported too when this returns.
     pub(crate) fn run_as_child(
         &mut self,
         script: &CStr,
         path: &[u8],
         parent: Parent,
-        stop: &StopSwitch,
     ) -> Result<(), Error> {
-        // SAFETY: the VM is open and idle, and stays open until the connection is dropped. The globals are set in a protected call.
+        // SAFETY: the VM is open and idle. The globals are set in a protected call.
         unsafe {
             (*self.tasks).parent = Some(Rc::new(parent));
             protect(self.main, |l| child::prepare(l))?;
-            let _connection = stop.connect(self.main);
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
-            match result {
-                Err(error) if !StopSwitch::has_caused(&error) => {
-                    abort_on_panic(|| ((*self.tasks).report)(&error));
-                    Err(error)
-                }
-                _ => Ok(()),
+            if let Err(error) = &result {
+                abort_on_panic(|| ((*self.tasks).report)(error));
             }
+            result
         }
     }
 
@@ -453,7 +462,7 @@ impl Vm {
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
-        // SAFETY: as above. `reference` keeps the script alive, which is new. `protect` gets an idle state each time.
+        // SAFETY: as above. `reference` keeps the script alive, which is new, until that ends. `protect` gets an idle state each time.
         unsafe {
             protect(self.main, |main| {
                 // Modules are kept for the VM, and this script must not find what others did to them.
@@ -462,11 +471,16 @@ impl Vm {
                 script = lua_newthread(main);
                 reference = lua_ref(main, -1);
             })?;
-            self.limiter.start_script(script);
-            let result = load_script(self.main, script, name, source, &self.limiter, set_globals)
-                .and_then(|()| tasks::run(self.main, script));
+            self.limiter.start_script();
+            let loaded = load_script(self.main, script, name, source, &self.limiter, set_globals);
+            let result = match loaded {
+                Ok(()) => tasks::run(self.main, script, reference),
+                Err(error) => {
+                    lua_unref(self.main, reference);
+                    Err(error)
+                }
+            };
             self.limiter.end_script();
-            lua_unref(self.main, reference);
             if self.limiter.was_stopped() {
                 // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;

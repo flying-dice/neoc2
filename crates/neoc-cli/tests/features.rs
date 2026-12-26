@@ -324,6 +324,11 @@ fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
 }
 
+#[then("stderr contains:")]
+fn stderr_contains_text(world: &mut World, step: &Step) {
+    stderr_contains(world, normalized_output(text_of(step)));
+}
+
 #[then(regex = "^stderr does not contain \"(.+)\"$")]
 fn stderr_does_not_contain(world: &mut World, text: String) {
     assert!(!world.stderr().contains(&text), "{world:?}");

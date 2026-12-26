@@ -3,6 +3,7 @@
 use std::{
     ffi::{CStr, c_int},
     mem::MaybeUninit,
+    slice,
 };
 
 use luau_sys::*;
@@ -25,6 +26,64 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
         }
     }
     found
+}
+
+/// The lines that Lute shows with an error: the functions that the coroutine is in, or was in when it failed. Of a deep stack only the ends.
+/// Luau's own `lua_debugtrace` writes to memory that all threads share.
+///
+/// # Safety
+/// `l` must be alive.
+pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
+    const AT_EACH_END: c_int = 10;
+    /// As in Luau. A name can be of any length.
+    const MOST_BYTES: usize = 4095;
+
+    // SAFETY: as above.
+    let depth = unsafe { lua_stackdepth(l) };
+    let skipped = depth - 2 * AT_EACH_END;
+    let mut text = String::new();
+    let mut level = 0;
+    while level < depth
+        && let Some(room @ 1..) = MOST_BYTES.checked_sub(text.len())
+    {
+        if skipped > 0 && level == AT_EACH_END {
+            text += &format!("... (+{skipped} frames)\n");
+            level += skipped;
+        }
+        // SAFETY: as above.
+        text += &unsafe { stack_line(l, level, room) }.unwrap_or_default();
+        level += 1;
+    }
+    text.truncate(text.floor_char_boundary(MOST_BYTES));
+    text
+}
+
+/// The line for the function at this level, or nothing if there is none. Of its name, only this many bytes are read. The rest comes on top, so the caller has to cut the text.
+///
+/// # Safety
+/// `l` must be alive.
+unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Option<String> {
+    let mut function = MaybeUninit::<lua_Debug>::zeroed();
+    // SAFETY: as in `function_at`. A name lives as long as its function, which is on the stack.
+    unsafe {
+        if lua_getinfo(l, level, c"sln".as_ptr(), function.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let function = function.assume_init_ref();
+        let mut line = CStr::from_ptr(function.short_src)
+            .to_string_lossy()
+            .into_owned();
+        if function.currentline > 0 {
+            line += &format!(":{}", function.currentline);
+        }
+        if !function.name.is_null() {
+            let is_in_name = |place: &usize| *function.name.add(*place) != 0;
+            let length = (0..most_bytes).take_while(is_in_name).count();
+            let name = slice::from_raw_parts(function.name.cast(), length);
+            line += &format!(" function {}", String::from_utf8_lossy(name));
+        }
+        Some(line + "\n")
+    }
 }
 
 /// # Safety

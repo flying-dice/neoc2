@@ -7,7 +7,10 @@ Feature: Do several things at once
   nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
   A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
-  as soon as the coroutine waits. Nothing but the end of its wait lets that go on.
+  as soon as the coroutine waits. If something else resumes that then, the wait returns too early, and once more when it is over.
+
+  The main part of a script is a task as any other. An error that nothing catches is told at once. neoc exits with status 1 only if nothing else was left to do then, as in Lute. A time
+  that has just run out counts as something left, so a script that fails right after `task.wait` exits with status 0.
 
   Scenario: Others go on while one waits
     Given a file `main.luau` containing:
@@ -60,7 +63,7 @@ Feature: Do several things at once
       print("closed")
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
+    Then it exits with status 0
     And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
@@ -109,73 +112,93 @@ Feature: Do several things at once
 
       """
 
-  Scenario: An error of the script ends it, whatever its tasks still wait for
+  Scenario: Tasks go on also after an error of the script itself
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
-      task.delay(60, print, "closed")
+      task.delay(0.05, print, "closed")
       error("no pears")
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stdout is empty
+    Then it exits with status 0
+    And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
-  Scenario: Nothing else can resume a coroutine while it waits
+  Scenario Outline: The last thing to run decides the status
+    Given a file `main.luau` containing:
+      """
+      local task = require("@std/task")
+      <script>
+      """
+    When I run `neoc main.luau`
+    Then it exits with status <status>
+    And stderr contains "no pears"
+
+    Examples:
+      | script                                | status |
+      | task.defer(error, "no pears")         | 1      |
+      | task.defer(print) error("no pears")   | 0      |
+      | task.wait(0.01) error("no pears")     | 0      |
+
+  Scenario: A coroutine that something else resumes goes on early
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
       local waiting = task.spawn(function()
-        print(task.wait(0.05) >= 0.05)
+        print(task.wait(0.05))
+        print(coroutine.yield() >= 0.05)
       end)
-      print(select(2, coroutine.resume(waiting)))
-      task.spawn(waiting)
+      coroutine.resume(waiting, "early")
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stdout is "cannot resume waiting coroutine"
-    And stderr contains "cannot resume thread with status waiting"
+    Then it exits with status 0
+    And stdout is:
+      """
+      early
+      true
+      """
 
-  Scenario: What is cancelled does not hold up the end
+  Scenario: What is cancelled does not go on
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
       local waiting = task.spawn(function()
         coroutine.finally(coroutine.running(), function(how) print(how) end)
-        task.wait(60)
+        task.wait(0.05)
+        print("never")
       end)
       task.cancel(waiting)
       print("closed")
       """
     When I run `neoc main.luau`
-    Then it finishes within 1000 ms
-    And stdout is:
+    Then stdout is:
       """
       cancelled
       closed
       """
 
-  Scenario: A script that can never go on says so
+  Scenario: What waits for nothing does not hold up the end
     Given a file `main.luau` containing:
       """
+      print("open")
       coroutine.yield()
+      print("closed")
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "the script waits for something that never happens"
+    Then it exits with status 0
+    And stdout is "open"
 
   Scenario: Waiting is refused where Luau cannot wait
     Given a file `main.luau` containing:
       """
       local task = require("@std/task")
-      table.sort({ 2, 1 }, function(a, b)
+      print(pcall(table.sort, { 2, 1 }, function(a, b)
         task.wait()
         return a < b
-      end)
+      end))
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "cannot wait here"
+    Then stdout is "false	attempt to yield across metamethod/C-call boundary"
 
   Rule: A Rust developer offers async functions as they are
 

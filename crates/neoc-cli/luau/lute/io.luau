@@ -1,7 +1,11 @@
 --!strict
 -- `@lute/io`.
 local io = require("@rust/lute").io
+local errors = require("@internal/errors")
 local output = require("@neoc/output")
+
+local read = errors.with_text_errors(io.read, errors.NO_LINE)
+local write = errors.with_text_errors(io.write, errors.NO_LINE)
 
 return table.freeze({
 	write = function(...: string)
@@ -14,12 +18,17 @@ return table.freeze({
 			end
 			texts[place] = tostring(text)
 		end
+		local text = table.concat(texts)
+		if text == "" then
+			return
+		end
 		-- `print` has a buffer of its own, which goes first to keep the order.
 		output.flush()
-		io.write(texts :: any)
+		write(text)
+		io.give_way()
 	end,
 	read = function(): string
 		output.flush()
-		return io.read()
+		return read()
 	end,
 })

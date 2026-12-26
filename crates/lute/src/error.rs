@@ -47,8 +47,6 @@ pub enum Error {
     Stdout(io::Error),
     /// The path of the folder for temporary files.
     TemporaryDirectory(io::Error),
-    /// A program would get more in its paths, arguments and variables than any system allows.
-    TooLongCommand,
     /// The variables that a script has changed would take too much memory.
     VariablesTooLarge,
     UnknownHash(String),
@@ -92,7 +90,6 @@ impl Error {
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::CannotHashPassword | Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
-            Self::TooLongCommand => io::ErrorKind::ArgumentListTooLong,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
@@ -169,11 +166,8 @@ impl fmt::Display for Error {
                 write!(f, "failed to get temporary directory: {}", words(error))
             }
             Self::VariablesTooLarge => {
-                f.write_str("the changed environment variables are too long together")
+                f.write_str("Failed to set environment variable: not enough memory")
             }
-            Self::TooLongCommand => f.write_str(
-                "the paths, arguments and variables of the program are too long together",
-            ),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
@@ -201,11 +195,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What a script has passed, for an error: only the start if it is long, so that the error takes no memory to speak of.
+/// What a script has passed, for an error.
 pub(crate) fn shown(text: &[u8]) -> String {
-    const MAX_SIZE: usize = 256;
-
-    let start = &text[..text.len().min(MAX_SIZE)];
-    let dots = if start.len() < text.len() { "..." } else { "" };
-    String::from_utf8_lossy(start).into_owned() + dots
+    String::from_utf8_lossy(text).into_owned()
 }

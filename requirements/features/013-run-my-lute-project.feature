@@ -16,8 +16,8 @@ Feature: Run my Lute project
   `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
   of Lute wherever Lute has an error too.
 
-  Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them. The files that end in
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process` and the errors of `@lute/fs`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The last two only on Linux, because the system decides some of it. The files that end in
   `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
@@ -187,14 +187,14 @@ Feature: Run my Lute project
       process.env.PEARS = "3\0 kg"
       print(process.env["PEARS\0"], process.system("exit 5\0 or not").exitcode)
       print(select(2, pcall(process.run, { "\0neoc" })))
-      print(select(2, pcall(function() process.env["A=B"] = "1" end)).message)
+      print(select(2, pcall(function() process.env["A=B"] = "1" end)))
       """
     When I run `neoc --allow @lute/process main.luau`
     Then stdout is:
       """
       3	5
       process.run requires a non-empty command as the first argument
-      Failed to set environment variable: invalid argument
+      main.luau:5: Failed to set environment variable: invalid argument
       """
 
   Scenario: An empty option is none, and a number counts as its text, as in Lute
@@ -223,14 +223,31 @@ Feature: Run my Lute project
       invalid argument #-1 to 'run' (string expected, got table)
       """
 
-  Scenario: A program that does not start is an error with a code
+  Scenario: A program that does not start is an error at the line of the script
     Given a file `main.luau` containing:
       """
-      local ok, problem = pcall(require("@lute/process").run, { "./no such program" })
-      print(ok, problem.code)
+      print(pcall(function() require("@lute/process").run({ "./no such program" }) end))
       """
     When I run `neoc --allow @lute/process main.luau`
-    Then stdout is "false	not_found"
+    Then stdout is "false	main.luau:1: Failed to spawn process: no such file or directory"
+
+  Scenario: A program runs to its end, even if the script no longer waits for it, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local process, task = require("@lute/process"), require("@lute/task")
+      local buyer = task.spawn(function()
+        process.run({ process.execPath(), "child.luau" }, { stdio = "inherit" })
+        print("never")
+      end)
+      coroutine.close(buyer)
+      """
+    And a file `child.luau` containing:
+      """
+      require("@lute/task").wait(0.2)
+      print("sold")
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is "sold"
 
   Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:

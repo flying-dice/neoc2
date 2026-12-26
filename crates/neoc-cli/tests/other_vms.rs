@@ -35,24 +35,24 @@ fn a_script_can_exit_while_other_vms_are_busy() {
 /// of Lute or of Rust.
 #[cfg(target_os = "linux")]
 #[test]
-fn vms_that_wait_for_each_other_end_with_the_script() {
+fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     let dir = TempDir::new().unwrap();
     let path = dir.path();
     let made = Command::new("mkfifo").arg(path.join("pipe")).status();
     assert!(made.unwrap().success());
     let pipe = "local fs, task = require('@lute/fs'), require('@lute/task')
         return {
-            read = function() fs.read(fs.open('pipe')) end,
-            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(3600) fs.close(pipe) end,
+            read_later = function() task.defer(function() fs.read(fs.open('pipe')) end) end,
+            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(0.5) fs.close(pipe) end,
             read_from_own = function() task.spawn(require('@lute/vm').create('./pipe').hold) fs.read(fs.open('pipe')) end,
         }";
     fs::write(path.join("pipe.luau"), pipe).unwrap();
-    let sibling_writer = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
+    let sibling_writer = "create('./pipe').read_later() task.spawn(create('./pipe').hold)";
     let hold = "fs.write(fs.open('held', 'w'), 'yes')";
     let creator_with_file_of_lute =
-        format!("task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
+        format!("create('./pipe').read_later() KEPT = fs.open('pipe', 'w') {hold}");
     let creator_with_file_of_rust = format!(
-        "task.spawn(create('./pipe').read) KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
+        "create('./pipe').read_later() KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
     );
     let own_child_writer = "task.spawn(create('./pipe').read_from_own)";
     for start in [
@@ -78,36 +78,13 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
         let output = neoc.current_dir(path).output().unwrap();
         let shown = String::from_utf8(output.stderr).unwrap();
         assert_eq!(
-            (output.status.code(), &*shown),
-            (Some(1), "own\n"),
+            (output.status.code(), shown.lines().next()),
+            (Some(0), Some("own")),
             "{start}"
         );
+        // Nothing failed in another VM.
+        assert_eq!(shown.matches("stacktrace:").count(), 1, "{shown}");
     }
-}
-
-/// It would need 5 GB for all of them.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_busy_vm_does_not_keep_the_arguments_of_calls_that_were_closed() {
-    let dir = TempDir::new().unwrap();
-    let busy = "return { work = function() while true do end end, take = function() end }";
-    fs::write(dir.path().join("busy.luau"), busy).unwrap();
-    let main = "local task = require('@lute/task')
-        local busy = require('@lute/vm').create('./busy')
-        task.spawn(busy.work)
-        local bytes = buffer.create(64 * 1024 * 1024)
-        for _ = 1, 80 do coroutine.close(task.spawn(busy.take, bytes)) end
-        require('@lute/process').exit(3)";
-    fs::write(dir.path().join("main.luau"), main).unwrap();
-    let mut shell = Command::new("bash");
-    shell.env_remove("NEOC_ALLOW");
-    shell.args([
-        "-c",
-        "ulimit -v 3000000; exec \"$0\" -A main.luau",
-        env!("CARGO_BIN_EXE_neoc"),
-    ]);
-    let output = shell.current_dir(dir.path()).output().unwrap();
-    assert_eq!(output.status.code(), Some(3), "{output:?}");
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.
@@ -143,4 +120,29 @@ fn a_file_handle_from_another_vm_is_no_other_file() {
         "{shown}"
     );
     assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
+}
+
+/// It is more than fits into the pipe of stderr, and who reads that waits first for the end of a file that the script has left open.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_error_of_a_script_comes_after_the_end_of_its_files() {
+    let dir = TempDir::new().unwrap();
+    let pipe = dir.path().join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let main = "KEPT = require('@lute/fs').open('pipe', 'w') error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    // Without a deadline, a mistake would hold up all tests.
+    let mut neoc = Command::new("timeout");
+    neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+    neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+    let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let reader = Command::new("timeout")
+        .args(["20", "cat"])
+        .arg(&pipe)
+        .output();
+    assert!(reader.unwrap().status.success());
+    let output = neoc.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.len() > 200_000);
 }

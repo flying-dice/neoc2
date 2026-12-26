@@ -5,6 +5,7 @@
 //! can read it meanwhile.
 
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
@@ -61,9 +62,22 @@ pub fn all() -> Vec<Vec<u8>> {
     with_changes(|changes| changes.all())
 }
 
-/// The shell that the variables name, if they do: `COMSPEC` does on Windows, and elsewhere `SHELL`.
+/// The shell that the variables name, if they do: `COMSPEC` does on Windows, and elsewhere `SHELL`. As in Lute, one with a path of 1024 bytes or more
+/// does not count.
 pub fn shell() -> Result<Option<Vec<u8>>, Error> {
-    get(if cfg!(windows) { b"COMSPEC" } else { b"SHELL" })
+    let shell = get(if cfg!(windows) { b"COMSPEC" } else { b"SHELL" })?;
+    Ok(shell.filter(|path| path.len() < 1024))
+}
+
+/// Every variable for a program that also gets these, or nothing if it has the same ones as this program.
+pub(crate) fn changed_with(more: &[(Cow<OsStr>, Cow<OsStr>)]) -> Option<Vec<(OsString, OsString)>> {
+    let mut all = with_changes(|changes| {
+        let is_unchanged = changes.variables.is_empty() && more.is_empty();
+        (!is_unchanged).then(|| changes.pairs().collect::<Vec<_>>())
+    })?;
+    let more = more.iter();
+    all.extend(more.map(|(name, value)| (name.clone().into_owned(), value.clone().into_owned())));
+    Some(all)
 }
 
 impl Changes {
@@ -113,14 +127,17 @@ impl Changes {
     }
 
     fn all(&self) -> Vec<Vec<u8>> {
+        self.pairs()
+            .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
+            .collect()
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (OsString, OsString)> {
         let unchanged =
             env::vars_os().filter(|(name, _)| !self.variables.contains_key(&Name(name.clone())));
         let changed = self.variables.iter();
         let changed = changed.filter_map(|(name, value)| Some((name.0.clone(), value.clone()?)));
-        unchanged
-            .chain(changed)
-            .flat_map(|(name, value)| [name, value].map(os_text::into_bytes))
-            .collect()
+        unchanged.chain(changed)
     }
 }
 

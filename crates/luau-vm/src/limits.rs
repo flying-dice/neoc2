@@ -4,12 +4,8 @@
 use std::{
     cell::{Cell, RefCell},
     ffi::{c_int, c_void},
-    ptr::{self, NonNull},
-    sync::{
-        Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicPtr, Ordering},
-    },
-    task::{Context, Waker},
+    ptr,
+    sync::atomic::{AtomicPtr, Ordering},
     time::{Duration, Instant},
 };
 
@@ -43,7 +39,7 @@ pub(crate) struct Limiter {
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
-    /// The coroutine that runs, or the script between two turns. Null if no script runs, or without a limit of the memory.
+    /// The coroutine that runs, or the main state between two turns. Null if no script runs, or without a limit of the memory.
     memory_limited_coroutine: Cell<*mut lua_State>,
     deadline: Cell<Option<Instant>>,
     /// Whether `stopped` is for memory that was refused, and nothing has shown yet who asked for it.
@@ -145,23 +141,23 @@ impl Limiter {
         Err(format!("{prefix}{reason}"))
     }
 
-    /// Limits the memory from here on, and names the line of `script` if it needs more.
+    /// Limits the memory from here on, and names the line of the coroutine that runs if it needs more.
     ///
     /// # Safety
-    /// `script` must be a new state that is about to run, and alive until [`end_script`](Self::end_script).
-    /// Nothing else may run in the VM.
-    pub unsafe fn start_script(&self, script: *mut lua_State) {
+    /// An idle main state must be [attached](Self::attach).
+    pub unsafe fn start_script(&self) {
+        let main = self.main.get();
         let Some(limit) = self.limits.get().memory else {
             return;
         };
         // Nearly all of it is what an earlier script has left.
         if self.used.get() > least_between_collections(limit) {
             // SAFETY: nothing runs yet.
-            unsafe { self.collect(script) };
+            unsafe { self.collect(main) };
         }
-        self.memory_limited_coroutine.set(script);
+        self.memory_limited_coroutine.set(main);
         if self.used.get() > limit {
-            // SAFETY: `script` is that state.
+            // SAFETY: the main state is alive.
             unsafe { self.stop_for_memory(limit) };
         }
     }
@@ -397,145 +393,9 @@ unsafe extern "C-unwind" fn allocate(
     }
 }
 
-/// Lets another thread stop the script that runs in a VM. The script cannot catch that. This wakes a VM that waits for a call or for another VM
-/// to start, and stops the VMs that it has created too: its own thread could be waiting for one of them, such as for the end of a pipe.
-#[derive(Default)]
-pub(crate) struct StopSwitch(Mutex<Switch>);
-
-#[derive(Default)]
-struct Switch {
-    was_used: bool,
-    connected: Option<InterruptField>,
-    /// What wakes the thread of the VM while it is held up.
-    wake_startup: Option<Box<dyn FnOnce() + Send>>,
-    /// What wakes the VM while it waits for a call.
-    request_waker: Option<Waker>,
-    /// Those of the VMs that this one has created.
-    children: Vec<Weak<StopSwitch>>,
-}
-
-/// Luau's `interrupt` in one VM.
-struct InterruptField(NonNull<AtomicPtr<()>>);
-
-// SAFETY: access to it is atomic, and `StopSwitch` has it only while the VM is open.
-unsafe impl Send for InterruptField {}
-
-impl InterruptField {
-    /// # Safety
-    /// The VM must be open.
-    unsafe fn stop_script(&self) {
-        // SAFETY: as above.
-        unsafe { self.0.as_ref() }.store(MUST_STOP, Ordering::Relaxed);
-    }
-}
-
-impl StopSwitch {
-    /// Until the result is dropped, this can stop the script of the VM of `l`, which must be about to run. If [`stop`](Self::stop) came before, it
-    /// stops as it starts.
-    ///
-    /// # Safety
-    /// The VM must stay open until then, and the result must not be forgotten.
-    pub unsafe fn connect(&self, l: *mut lua_State) -> impl Drop {
-        struct Connection<'a>(&'a StopSwitch);
-        impl Drop for Connection<'_> {
-            fn drop(&mut self) {
-                self.0.lock().connected = None;
-            }
-        }
-
-        // SAFETY: as above.
-        let field = InterruptField(unsafe { interrupt_of(l) }.into());
-        let mut switch = self.lock();
-        if switch.was_used {
-            // SAFETY: as above.
-            unsafe { field.stop_script() };
-        }
-        switch.connected = Some(field);
-        drop(switch);
-        Connection(self)
-    }
-
-    /// Runs what holds up the thread of the VM. `wake` must end that. It is called if this is stopped before or meanwhile.
-    pub fn while_held_up<R>(
-        &self,
-        wake: impl FnOnce() + Send + 'static,
-        wait: impl FnOnce() -> R,
-    ) -> R {
-        let mut switch = self.lock();
-        if switch.was_used {
-            wake();
-        } else {
-            switch.wake_startup = Some(Box::new(wake));
-        }
-        drop(switch);
-        let result = wait();
-        self.lock().wake_startup = None;
-        result
-    }
-
-    /// Whether the VM has to end, instead of waiting for a call. If not, this wakes it once it has.
-    pub fn poll_stop(&self, context: &Context) -> bool {
-        let mut switch = self.lock();
-        switch.request_waker = Some(context.waker().clone());
-        switch.was_used
-    }
-
-    /// From here on, stopping this stops `child` too.
-    pub fn add_child(&self, child: &Arc<StopSwitch>) {
-        let mut switch = self.lock();
-        if switch.was_used {
-            child.stop();
-        }
-        switch.children.retain(|child| child.strong_count() > 0);
-        switch.children.push(Arc::downgrade(child));
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Switch> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn was_used(&self) -> bool {
-        self.lock().was_used
-    }
-
-    /// Whether a script ended with this error because a switch has stopped it. [`was_used`](Self::was_used) does not tell: a script can fail by itself just before the switch is used.
-    pub fn has_caused(error: &Error) -> bool {
-        error.ends_with(STOPPED_BY_SWITCH)
-    }
-
-    /// Does nothing if the script has ended.
-    pub fn stop(&self) {
-        let mut switch = self.lock();
-        if switch.was_used {
-            return;
-        }
-        switch.was_used = true;
-        if let Some(field) = &switch.connected {
-            // SAFETY: the VM is open, because closing it waits for the lock.
-            unsafe { field.stop_script() };
-        }
-        if let Some(wake) = switch.wake_startup.take() {
-            wake();
-        }
-        if let Some(waker) = switch.request_waker.take() {
-            waker.wake();
-        }
-        // No VM has created one of those that it comes from, so nothing waits for this lock in turn.
-        switch
-            .children
-            .iter()
-            .filter_map(Weak::upgrade)
-            .for_each(|child| child.stop());
-    }
-}
-
-/// Why a script ended that a [`StopSwitch`] has stopped.
-const STOPPED_BY_SWITCH: &str = "another thread has stopped the script";
-
-/// [`interrupt`] and what other threads set in its place, as Luau holds them.
+/// [`interrupt`] and what the watchdog sets in its place, as Luau holds them.
 const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
-const MUST_STOP: *mut () = must_stop as *mut ();
 
 /// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
 /// each step of a collection. It is set while a collection is due, and from when a script is to stop
@@ -562,23 +422,12 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
     }
 }
 
-/// What the watchdog sets in place of [`interrupt`]. Only [`must_stop`] can take its place until the script has ended, and the first reason counts.
+/// What the watchdog sets in place of [`interrupt`]. Nothing takes its place until the script has ended.
 unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {
         if phase < 0 {
             limiter_of(l).record_time_stop(l);
-        }
-        interrupt(l, phase);
-    }
-}
-
-/// What a [`StopSwitch`] sets. Only [`time_is_up`] can take its place, which stops the script too.
-unsafe extern "C-unwind" fn must_stop(l: *mut lua_State, phase: c_int) {
-    // SAFETY: as in `interrupt`.
-    unsafe {
-        if phase < 0 {
-            limiter_of(l).record_stop(l, STOPPED_BY_SWITCH.into());
         }
         interrupt(l, phase);
     }

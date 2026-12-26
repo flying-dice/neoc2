@@ -520,6 +520,32 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
     }
 }
 
+/// What scripts and people are told of an error, as in Lute: a text, also a number. Errors of Rust functions are texts in Lute. Here they are tables, of which this returns what they show.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values. The index must be positive.
+pub(crate) unsafe fn text_of_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
+    // SAFETY: as above.
+    unsafe {
+        match lua_type(l, index) {
+            // Puts the text of a number in its place.
+            LUA_TSTRING | LUA_TNUMBER => Some(text_argument(l, index)),
+            LUA_TTABLE => text_of_coded_error(l, index),
+            _ => None,
+        }
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+pub(crate) unsafe fn text_argument(l: *mut lua_State, index: c_int) -> Vec<u8> {
+    // SAFETY: as above.
+    unsafe {
+        luaL_checklstring(l, index, &mut 0);
+        bytes_at(l, index).to_vec()
+    }
+}
+
 /// # Safety
 /// `l` must be running a call, with room for this one value.
 #[inline]

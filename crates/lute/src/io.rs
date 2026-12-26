@@ -5,18 +5,20 @@ use std::{
     panic::resume_unwind,
 };
 
-use tokio::task::spawn_blocking;
+use tokio::task::{spawn_blocking, yield_now};
 
 use crate::error::Error;
 
-/// Writes the texts to stdout, one right after the other, and all of them before it returns.
-pub fn write(texts: Vec<&[u8]>) -> Result<(), Error> {
+/// Writes the text to stdout, and all of it before it returns. Lute does the same if nobody has to read some of it first.
+pub fn write(text: &[u8]) -> Result<(), Error> {
     let mut output = io::stdout().lock();
-    texts
-        .iter()
-        .try_for_each(|text| output.write_all(text))
-        .and_then(|()| output.flush())
-        .map_err(Error::Stdout)
+    let written = output.write_all(text).and_then(|()| output.flush());
+    written.map_err(Error::Stdout)
+}
+
+/// Finishes when the other tasks of the script have had a turn. In Lute, a script waits for that after [`write`].
+pub async fn give_way() {
+    yield_now().await;
 }
 
 /// What one read of stdin gives, up to 64 KiB: a line from a terminal, and from a pipe or a file what is there. The next call

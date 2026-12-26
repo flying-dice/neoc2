@@ -84,6 +84,21 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 
+/// The system ends a program that writes to a pipe after its reader is gone, such as `head`. That is how Lute ends too, but Rust switches it off for each program. Without it, a script
+/// that never stops printing would go on for ever.
+#[cfg(unix)]
+pub fn end_when_nobody_reads() {
+    /// `SIG_DFL` on each system.
+    const DEFAULT: usize = 0;
+
+    unsafe extern "C" {
+        /// With [`DEFAULT`], nothing of this program runs when the signal comes.
+        safe fn signal(signal: c_int, handler: usize) -> usize;
+    }
+
+    signal(rustix::process::Signal::PIPE.as_raw(), DEFAULT);
+}
+
 fn exit(status: i32) {
     unsafe extern "C" {
         /// Of the C library on each system. Unlike `exit`, it does not first run what C++ has left for the end: that would take away what other

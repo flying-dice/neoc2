@@ -10,30 +10,23 @@ fn only_the_end_of_a_line_loses_its_carriage_return() {
 
 #[test]
 fn an_unknown_output_starts_nothing() {
-    let refused = wait_for(run(b"no such program", vec![], None, vec![], "pears")).unwrap_err();
+    let refused = start(b"no such program", vec![], None, vec![], "pears").unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
-    let long = "pears".repeat(1000);
-    let refused = wait_for(run(b"no such program", vec![], None, vec![], &long)).unwrap_err();
-    assert!(refused.to_string().len() < 1000);
-}
-
-/// Every variable that this program has.
-#[cfg(unix)]
-fn variables() -> Vec<Vec<u8>> {
-    crate::environment::all()
 }
 
 #[cfg(unix)]
 fn in_shell(command: &str) -> Result<Finished, Error> {
-    let variables = variables();
-    let variables = variables.iter().map(Vec::as_slice).collect();
-    wait_for(run_in_shell(
+    run(start_in_shell(
         command.as_bytes(),
         Some(b"/bin/sh"),
         None,
-        variables,
+        vec![],
         "default",
     ))
+}
+
+fn run(started: Result<usize, Error>) -> Result<Finished, Error> {
+    wait_for(finish(started?))
 }
 
 fn wait_for<T>(work: impl Future<Output = T>) -> T {
@@ -82,36 +75,34 @@ fn nobody_waits_for_what_a_program_leaves_behind() {
     let start = std::time::Instant::now();
     for left_behind in ["sleep 30", "yes"] {
         let command = format!("head -c 60000 /dev/zero; {left_behind} & exit 3");
-        let (status, _, stdout, _) = in_shell(&command).unwrap();
+        let ((status, _), (stdout, _)) = in_shell(&command).unwrap();
         assert_eq!(status, Some(3));
         assert!(stdout.iter().filter(|byte| **byte == 0).count() == 60_000);
     }
     assert!(start.elapsed().as_secs() < 20);
 }
 
-/// As in Lute, a script that no longer waits does not end the program. But its runtime does.
+/// A script cannot stop waiting for a program that it has started, but it can come to its end.
 #[cfg(unix)]
 #[test]
-fn a_program_goes_on_until_the_runtime_ends() {
+fn a_program_runs_at_once_and_ends_with_its_vm() {
     let folder = tempfile::TempDir::new().unwrap();
     let place = |name: &str| folder.path().join(name);
-    let start = |name: &str| {
-        let command = format!("sleep 0.2; : > '{}'", place(name).display());
-        async move {
-            let run = run_in_shell(command.as_bytes(), None, None, vec![], "none");
-            let short = std::time::Duration::from_millis(50);
-            assert!(tokio::time::timeout(short, run).await.is_err());
-        }
+    let start = |delay: &str, name: &str| {
+        let command = format!("sleep {delay}; : > '{}'", place(name).display());
+        start_in_shell(command.as_bytes(), None, None, vec![], "none").unwrap()
     };
-    let runtime = runtime();
-    runtime.block_on(async {
-        start("goes on").await;
-        while !place("goes on").exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        start("ends").await;
+    let program = start("0", "runs at once");
+    while !place("runs at once").exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    drop(finish(program));
+    let ended = wait_for(async {
+        let program = finish(start("0.3", "ends"));
+        let short = std::time::Duration::from_millis(50);
+        tokio::time::timeout(short, program).await
     });
-    drop(runtime);
+    assert!(ended.is_err());
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(!place("ends").exists());
 }
@@ -127,13 +118,13 @@ fn a_program_gets_no_name_without_a_value() {
 fn a_zero_byte_starts_no_program() {
     let variables: Vec<&[u8]> = vec![b"A", b"3\0"];
     let program = executable_path().unwrap();
-    let refused = wait_for(run(&program, vec![], None, variables, "none"));
+    let refused = start(&program, vec![], None, variables, "none");
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidInput);
 }
 
 #[test]
 fn an_error_of_the_system_has_the_words_of_lute() {
-    let refused = wait_for(run(b"no such program", vec![], None, vec![], "none")).unwrap_err();
+    let refused = start(b"no such program", vec![], None, vec![], "none").unwrap_err();
     let text = refused.to_string();
     let reason = text.strip_prefix("Failed to spawn process: ").unwrap();
     assert!(reason.starts_with(|first: char| first.is_ascii_lowercase()));
@@ -143,42 +134,30 @@ fn an_error_of_the_system_has_the_words_of_lute() {
 #[test]
 fn a_command_that_no_system_takes_is_not_copied() {
     let long = vec![b'x'; 1 << 20];
-    let refused = wait_for(run(
+    let refused = start(
         b"no such program",
         vec![&long; 1 << 16],
         None,
         vec![],
         "default",
-    ));
+    );
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
-    let refused = wait_for(run(
+    let refused = start(
         b"no such program",
         vec![b""; MAX_SIZE_OF_COMMAND / size_of::<usize>()],
         None,
         vec![],
         "default",
-    ));
+    );
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
-    let refused = wait_for(run_in_shell(
-        b"exit",
-        None,
-        None,
-        vec![&long; 1 << 16],
-        "default",
-    ));
+    let refused = start_in_shell(b"exit", None, None, vec![&long; 1 << 16], "default");
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
     let path = vec![b'x'; MAX_SIZE_OF_COMMAND];
     for (shell, directory) in [(Some(&*path), None), (None, Some(&*path))] {
-        let refused = wait_for(run_in_shell(b"exit", shell, directory, vec![], "default"));
+        let refused = start_in_shell(b"exit", shell, directory, vec![], "default");
         assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
     }
-    let refused = wait_for(run(
-        b"no such program",
-        vec![],
-        Some(&path),
-        vec![],
-        "default",
-    ));
+    let refused = start(b"no such program", vec![], Some(&path), vec![], "default");
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::ArgumentListTooLong);
 }
 
@@ -186,7 +165,7 @@ fn a_command_that_no_system_takes_is_not_copied() {
 #[test]
 fn a_program_says_how_it_ended() {
     let ended = |command: &[u8]| {
-        wait_for(run_in_shell(
+        run(start_in_shell(
             command,
             Some(b"/bin/sh"),
             Some(b"/"),
@@ -195,18 +174,18 @@ fn a_program_says_how_it_ended() {
         ))
         .unwrap()
     };
-    let (status, signal, stdout, stderr) = ended(b"pwd; echo $PEARS >&2; exit 41");
+    let ((status, signal), (stdout, stderr)) = ended(b"pwd; echo $PEARS >&2; exit 41");
     assert_eq!((status, signal), (Some(41), None));
     assert_eq!((&*stdout, &*stderr), (&b"/\n"[..], &b"3\n"[..]));
-    let (status, signal, ..) = ended(b"kill -9 $$");
+    let ((status, signal), _) = ended(b"kill -9 $$");
     assert_eq!((status, signal), (None, Some(9)));
 }
 
-/// Otherwise a program that reads would wait for ever.
+/// Otherwise a program that reads would wait for ever, as with Lute 1.0.0.
 #[cfg(unix)]
 #[test]
 fn a_program_whose_output_is_taken_finds_nothing_to_read() {
-    let (status, _, stdout, _) = wait_for(run(b"cat", vec![], None, vec![], "default")).unwrap();
+    let ((status, _), (stdout, _)) = run(start(b"cat", vec![], None, vec![], "default")).unwrap();
     assert_eq!((status, &*stdout), (Some(0), &b""[..]));
 }
 
