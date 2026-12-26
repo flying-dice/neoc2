@@ -596,7 +596,8 @@ pub(crate) unsafe fn text_at(l: *mut lua_State, index: c_int) -> String {
 }
 
 /// # Safety
-/// There must be a string at this index of `l`, which must stay there while the bytes are in use.
+/// There must be a string at this index of `l`. Something that Luau's collector sees, such as this index or a table that is
+/// in use, must have it while the bytes are in use.
 pub(crate) unsafe fn bytes_at<'a>(l: *mut lua_State, index: c_int) -> &'a [u8] {
     let mut size = 0;
     // SAFETY: it is a string, so this neither changes it nor returns null.

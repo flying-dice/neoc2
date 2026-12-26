@@ -875,7 +875,7 @@ pub mod never {
     }
 }
 
-/// `luau-vm` has no way yet to pass these.
+/// The bindgen has no way yet to offer these.
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 

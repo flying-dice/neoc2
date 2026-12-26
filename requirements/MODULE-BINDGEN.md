@@ -221,7 +221,8 @@ functions from the program that offers them, and nothing from here.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
 - What can be `nil` has a `?`, as in `number?`.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
-  documentation says which is where. If the number of results differs too, it is `...any`, because Luau has no type for that.
+  documentation says which is where. No result is `nil` then, as in `nil | string`. If the number of
+  results differs in another way, it is `...any`, because Luau has no type for that.
 - A parameter that is an integer on one system and a number on another is a number, which both take. If a function takes something else on another
   system, it has a signature for each, and the documentation says which is where. Luau's checker takes the first one that fits. So if a script can
   pass the same to several, as with `nil` for `number?` and `string?`, each of them gives what any of them does, such as `number | string`.

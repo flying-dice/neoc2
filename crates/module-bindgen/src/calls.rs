@@ -833,7 +833,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 }
 
-/// A type of `std` or of Rust itself with its whole path, because the short one can be the name of something else in the crate.
+/// A type of `std` or of Rust itself with its whole path, and a `::` in front of the outermost one, because the short one can be the name of something else in the crate.
 fn in_source(of: Ty<'_>) -> String {
     let start = if of.is_adt() { "::" } else { "" };
     let of = with_no_trimmed_paths!(of.to_string());
