@@ -1,41 +1,94 @@
 //! Loads the libraries of native modules.
 
 use std::{
+    collections::BTreeMap,
     error::Error as _,
-    io::{self, ErrorKind},
     mem::ManuallyDrop,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use libloading::Library;
-use luau_vm::NativeModule;
+use luau_vm::{NativeLibrary, NativeModule};
 use neoc_module::{
     files,
     interface::{ENTRY, Entry},
 };
 
-/// The library for this file with types, if it is one. Without any library, it is a file as any other.
+use crate::start_directory::StartDirectory;
+
+/// Which native module each name means, for all VMs of this run. People allow a module by its name, so no other one may have that
+/// too.
+#[derive(Clone, Default)]
+pub struct NativeModules(Arc<Mutex<BTreeMap<String, String>>>);
+
+impl NativeModules {
+    /// Fails if the name means a module from somewhere else already, whether or not scripts were allowed that one.
+    fn add(&self, name: &str, origin: String) -> Result<(), String> {
+        let mut origins = self.origins();
+        let known = origins.entry(name.to_owned()).or_insert(origin.clone());
+        if *known == origin {
+            return Ok(());
+        }
+        Err(format!(
+            "this one is from {origin}, but there is a native module `{name}` from {known} already, and a permission is \
+             for one of them only"
+        ))
+    }
+
+    /// Where the module with this name comes from, such as `github.com/example/pears`. `None` if no script has asked for one.
+    pub fn origin_of(&self, name: &str) -> Option<String> {
+        self.origins().get(name).cloned()
+    }
+
+    fn origins(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The library for this file with types, if it is one. Without any library, it is a file as any other. The module is called like
+/// its folder, which for a package is the name of its repository.
 ///
-/// `find` gives the path by which the system finds a file.
+/// `types` must be a path without links, and `shown` is how errors name it.
 pub fn find_next_to(
     types: &Path,
-    find: impl Fn(&Path) -> io::Result<PathBuf>,
-) -> Result<Option<PathBuf>, String> {
+    shown: &Path,
+    directory: &StartDirectory,
+    modules: &NativeModules,
+) -> Result<Option<NativeLibrary>, String> {
     if types.file_name().is_none_or(|name| name != files::TYPES) {
         return Ok(None);
     }
-    match find(&types.with_file_name(files::library())) {
-        Ok(library) => return Ok(Some(library)),
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
+    let path = types.with_file_name(files::library());
+    match directory.look_for_file(&path) {
+        Ok(true) => {}
+        Ok(false) => {
+            let mut libraries = files::LIBRARIES.iter();
+            if libraries.any(|library| directory.is_file(&types.with_file_name(library))) {
+                return Err(
+                    "it is for another system. `neoc install` gets the one for this system".into(),
+                );
+            }
+            return Ok(None);
+        }
         Err(error) => return Err(error.to_string()),
     }
-    let mut libraries = files::LIBRARIES.iter();
-    if libraries.any(|library| find(&types.with_file_name(library)).is_ok()) {
-        return Err("it is for another system. `neoc install` gets the one for this system".into());
-    }
-    Ok(None)
+    let folder = types.parent();
+    let name = folder.and_then(Path::file_name).unwrap_or_default();
+    let name = name.to_string_lossy().into_owned();
+    let repository = folder
+        .and_then(Path::parent)
+        .and_then(neoc_packages::repository_of);
+    let origin = repository.unwrap_or_else(|| shown.display().to_string());
+    modules.add(&name, origin)?;
+    Ok(Some(NativeLibrary {
+        path,
+        module_to_allow: name,
+    }))
 }
 
+/// Limit: unlike other files, a library is not found by a path that is too long for the system, or through a folder that the user may
+/// not search. The error says so.
 pub fn load(file: &Path) -> Result<NativeModule, String> {
     // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {

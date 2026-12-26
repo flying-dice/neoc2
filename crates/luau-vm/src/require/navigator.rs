@@ -12,7 +12,7 @@ use luau_sys::{
     NAVIGATE_AMBIGUOUS, NAVIGATE_NOT_FOUND, NAVIGATE_SUCCESS, NavigateResult,
 };
 
-use super::{Files, Module};
+use super::{Files, Module, NativeLibrary};
 use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
@@ -26,7 +26,7 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
-    permissions: Rc<Permissions>,
+    permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     /// Configurations outside of this folder are not for the script that the way started at.
@@ -70,8 +70,10 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     /// All modules with this name. Each changes those before it.
-    Rust(Vec<&'static Module>, Rc<Permissions>),
-    Native(NativeModule),
+    Rust {
+        name: &'static CStr,
+        layers: Vec<&'static Module>,
+    },
     File(Vec<u8>),
 }
 
@@ -79,12 +81,12 @@ impl Navigator {
     pub(crate) fn new(
         files: Box<dyn Files>,
         modules: &'static [Module],
-        permissions: Permissions,
+        permissions: Rc<dyn Permissions>,
     ) -> Self {
         Self {
             files,
             modules,
-            permissions: Rc::new(permissions),
+            permissions,
             path: PathBuf::new(),
             outermost_configuration_folder: None,
             place: Place::Files,
@@ -336,41 +338,60 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(found) => {
-                let same = self.modules.iter().filter(|other| other.name == found.name);
-                Ok(ModuleSource::Rust(
-                    same.collect(),
-                    Rc::clone(&self.permissions),
-                ))
-            }
+            Found::Rust(found) => Ok(ModuleSource::Rust {
+                name: found.name,
+                layers: self.modules_named(found.name),
+            }),
             Found::File(File { path, real_path }) => {
-                let native = self.native_module(real_path).map_err(|error| {
-                    let name = self.files.name(path);
-                    format!(
-                        "could not load the native module of '{}': {error}",
-                        name.display()
-                    )
-                })?;
-                if let Some(module) = native {
-                    return Ok(ModuleSource::Native(module));
-                }
-                let source = self.files.read(real_path).map(ModuleSource::File);
-                source.map_err(|error| format!("could not read '{}': {error}", path.display()))
+                let source = self.files.read(real_path);
+                let source = source
+                    .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
+                self.files.note_source(&self.files.name(path), &source);
+                Ok(ModuleSource::File(source))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
         }
     }
 
-    /// `None` if this file is no native module.
-    fn native_module(&self, file: &Path) -> Result<Option<NativeModule>, String> {
-        let Some(library) = self.files.native_library(file)? else {
+    /// The library that takes the place of the file that was found.
+    pub(super) fn native_library(&self) -> Result<Option<NativeLibrary>, String> {
+        let Found::File(file) = &self.found else {
             return Ok(None);
         };
-        // Before the library is opened, because that already runs its code.
-        if let Some(denial) = self.permissions.denial_of_native_code() {
-            return Err(denial);
+        let library = self.files.native_library(&file.real_path);
+        library.map_err(|error| self.native_failure(&error))
+    }
+
+    /// Only for a library that scripts are allowed to load.
+    pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
+        let module = self.files.load_native(&library.path);
+        module.map_err(|error| self.native_failure(&error))
+    }
+
+    fn native_failure(&self, error: &str) -> String {
+        let name = match &self.found {
+            Found::File(file) => self.files.name(&file.path),
+            _ => PathBuf::new(),
+        };
+        let name = name.display();
+        format!("could not load the native module of '{name}': {error}")
+    }
+
+    fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
+        let modules = self.modules.iter();
+        modules.filter(|module| module.name == name).collect()
+    }
+
+    pub(super) fn permissions(&self) -> Rc<dyn Permissions> {
+        Rc::clone(&self.permissions)
+    }
+
+    /// The module that scripts must be allowed before they get the file that was found.
+    pub(super) fn module_to_allow(&self) -> Option<String> {
+        match &self.found {
+            Found::File(file) => self.files.module_to_allow(&file.real_path),
+            _ => None,
         }
-        self.files.load_native(&library).map(Some)
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library

@@ -76,6 +76,7 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     } else {
         choose_again(&old_lock, &manifest, &mut downloads)?
     };
+    check_native_names(&lock.packages)?;
     let missing = missing_packages(&project, &lock.packages);
 
     // Nothing in the project changes before all of it is ready.
@@ -123,16 +124,14 @@ fn change_project(
         changes.put(new, place)?;
     }
     let report = remove_unneeded(project, packages, &mut changes);
-    // Fails if somebody has made the other file with aliases since: Luau does not take both.
-    Settings::read(project)?;
-    changes.keep();
+    changes.keep()?;
     Ok(report)
 }
 
 fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
     let missing = packages
         .values()
-        .filter(|package| !project.has_matching_record(package));
+        .filter(|package| !project.is_installed(package));
     missing.map(|package| &package.release).collect()
 }
 
@@ -148,6 +147,25 @@ fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> R
         dependencies: manifest.dependencies.clone(),
         packages,
     })
+}
+
+/// Scripts are allowed a native module by the name of its repository, so two owners cannot have the same.
+fn check_native_names(packages: &Packages) -> Result<(), Error> {
+    let mut by_name = BTreeMap::new();
+    for package in packages
+        .values()
+        .filter(|package| !package.native.is_empty())
+    {
+        let repository = &package.release.repository;
+        let other = by_name.insert(repository.name(), repository);
+        if let Some(other) = other.filter(|other| *other != repository) {
+            return Err(format!(
+                "`{other}` and `{repository}` both have native code, and `--allow {}` would be for both",
+                repository.name()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A line for each package with native code that is there in several versions. Two of a library in one process can get in each

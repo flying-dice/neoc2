@@ -58,7 +58,8 @@ pub struct Function {
     pub parameters: List<u32>,
     /// The [kind] of what it returns, if it neither fails nor panics.
     pub result: u32,
-    /// What else `neoc` must know to call it. Zero: there is nothing yet. `neoc` refuses a bit that it does not know.
+    /// What else `neoc` must know to call it. Zero: there is nothing yet. `neoc` refuses a bit that it does not know, so one can also
+    /// say that `call` is a function of another type.
     pub flags: u32,
     pub call: Call,
 }

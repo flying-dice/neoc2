@@ -32,8 +32,7 @@ impl FromStr for Repository {
                 "`{text}` is not a repository on GitHub, such as `example/pears`"
             ));
         };
-        // neoc has files of its own next to the folder.
-        if name.starts_with('.') {
+        if !neoc_packages::can_be_package(name) {
             return Err(format!(
                 "`{text}` cannot be a package, because its name starts with a dot"
             ));

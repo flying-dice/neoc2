@@ -7,7 +7,8 @@ use super::{Mistake, Reader};
 /// The names of all aliases that the file gives to `require` as a constant text, as in `require("@pears/seeds")`. What it
 /// computes stays unknown, and so does everything behind a mistake.
 ///
-/// Limit: this finds calls as people write them, and not each that Luau takes, such as `(require)("@pears")`. It is for a warning, which
+/// Limit: this finds calls as people write them, and not each that Luau takes, such as `(require)("@pears")`. A function of the
+/// file that is called `require` too counts as well. It is for a warning, which
 /// helps an author who has forgotten something, and promises nothing.
 pub fn required_names(file: &str) -> impl Iterator<Item = String> {
     let mut search = Search {

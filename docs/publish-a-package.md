@@ -83,7 +83,7 @@ return (nil :: any) :: {
 ```
 
 To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`, and load it with `require("./native")`
-and `neoc --allow=all`. Do not commit it: `neoc install` refuses a package that has one among its files.
+and `neoc --allow pears`, if the folder that they are in is called `pears`. Do not commit it: `neoc install` refuses a package that has one among its files.
 What a function prints without a line ending is lost unless it flushes it.
 
 To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:

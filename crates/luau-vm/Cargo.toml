@@ -8,3 +8,4 @@ publish.workspace = true
 heck = "0.5"
 luau-sys = { path = "../luau-sys" }
 neoc-module = { path = "../neoc-module" }
+tokio = { version = "1.55", default-features = false, features = ["rt", "sync", "time"] }

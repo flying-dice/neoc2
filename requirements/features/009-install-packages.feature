@@ -156,6 +156,19 @@ Feature: Install packages
         | init.luau | return { count = 3 } |
       And I ran `neoc install example/pears`
 
+    Scenario: A package whose files are gone comes back
+      Given I deleted `neoc_packages/github.com/example/pears@v1.2.0/pears`
+      When I run `neoc install`
+      Then `@pears` has the entry "return { count = 3 }"
+
+    Scenario: So does one that starts in its folder `src`
+      Given `example/figs` has released `v1.0.0` with the files:
+        | src/init.luau | return "figs" |
+      And I ran `neoc install example/figs`
+      And I deleted `neoc_packages/github.com/example/figs@v1.0.0/figs/src`
+      When I run `neoc install`
+      Then `@figs` has the entry "return "figs""
+
     Scenario: A project keeps the versions that it was made with
       Given `example/pears` has released `v1.3.0` with the files:
         | init.luau | return { count = 4 } |
@@ -395,7 +408,7 @@ Feature: Install packages
         print(require("@pears").count())
         """
       When I run `neoc install example/pears`
-      And I run `neoc --allow=all main.luau`
+      And I run `neoc --allow pears main.luau`
       Then stdout is "3"
 
     @next
@@ -438,6 +451,20 @@ Feature: Install packages
       Then it prints a line containing "of the same native code: `example/pears@v1.2.0` for `example/figs@v1.0.0`, `example/pears@v2.0.0` for this project"
       When I run `neoc install`
       Then stdout is "everything is installed"
+
+    Scenario: Two native modules with one name are refused
+      A script is allowed a native module by the name of its repository, so that would allow both.
+
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And `another/pears` has released `v1.0.0` with the files:
+        | native.luau      | return nil                                                                          |
+        | loom.config.luau | return { package = { name = "others" }, native = { systems = { "<my system>" } } } |
+      And the release `v1.0.0` of `another/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
+      When I run `neoc install another/pears`
+      Then it exits with status 1
+      And stderr contains "`another/pears` and `example/pears` both have native code, and `--allow pears` would be for both"
+      And my project is as it was
 
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:

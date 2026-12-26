@@ -1,6 +1,9 @@
 //! The native module that the tests load.
 
-use std::fmt;
+use std::{
+    fmt,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 use neoc_module::{Data, ErrorCode, Module};
 
@@ -52,6 +55,12 @@ fn size_of(name: &str) -> Option<f64> {
     (name == "Conference").then_some(3.0)
 }
 
+/// How often anyone has called this, from whichever VM.
+fn visit() -> u32 {
+    static VISITS: AtomicU32 = AtomicU32::new(0);
+    VISITS.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 fn broken() {
     panic!("a bug");
 }
@@ -68,6 +77,7 @@ neoc_module::export!(|| {
         .function("sell", sell)
         .function("list", list)
         .function("size_of", size_of)
+        .function("visit", visit)
         .function("broken", broken)
         .module("numbers", numbers)
 });

@@ -52,12 +52,17 @@ impl UserFiles {
         })
     }
 
-    /// By their places in the project.
-    pub fn contents(&self) -> [(&'static str, Option<&str>); 3] {
+    /// By their places in the project. Both files that can have the aliases are there, because Luau takes only one of them.
+    pub fn contents(&self) -> [(&'static str, Option<&str>); 4] {
+        let settings = |file: ConfigurationFile| {
+            let text = self.settings.text.as_deref();
+            (file.name(), text.filter(|_| file == self.settings.file))
+        };
         [
             (manifest::FILE, self.manifest.as_deref()),
             (lock::FILE, self.lock.as_deref()),
-            (self.settings.file.name(), self.settings.text.as_deref()),
+            settings(ConfigurationFile::Json),
+            settings(ConfigurationFile::Luau),
         ]
     }
 

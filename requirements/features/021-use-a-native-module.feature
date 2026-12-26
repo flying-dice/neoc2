@@ -7,7 +7,12 @@ Feature: Use a native module
 
   The library and `neoc` are built apart. What both rely on follows the decision "Let native modules only describe themselves", so a new version of `neoc`, Rust or Luau does not break a library.
 
-  A native module can do whatever a program can, so a script needs the permission `all` to load one. A mistake in its unsafe code can end `neoc`.
+  A script needs the [permission](017-decide-what-a-script-may-reach.feature) for the module, by its name: that of its folder, which for a package is the
+  name of the repository. The module can do whatever a program can, so allow only one that you trust like a program. A mistake in its unsafe code can end `neoc`.
+
+  A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
+
+  A call holds up the whole script until it returns, and nothing can stop it meanwhile: no limit, and no end of another VM.
 
   Background:
     Given the folder `pears` has the native module with these functions:
@@ -19,6 +24,7 @@ Feature: Use a native module
       fn sell(count: u32) -> Result<u32, SoldOut>       // of 3 pears
       fn list(options: Data) -> Data                    // the name and size of each pear, from the size `smallest` on
       fn size_of(name: &str) -> Option<f64>
+      fn visit() -> u32                                 // how often it was called
       fn broken()                                       // panics with "a bug"
       mod numbers {
           fn largest() -> u64
@@ -32,7 +38,7 @@ Feature: Use a native module
       local pears = require("./pears/native")
       print(<call>)
       """
-    When I run `neoc --allow=all main.luau`
+    When I run `neoc --allow pears main.luau`
     Then stdout is "<result>"
 
     Examples:
@@ -57,7 +63,7 @@ Feature: Use a native module
       local pears = require("./pears/native")
       <call>
       """
-    When I run `neoc --allow=all main.luau`
+    When I run `neoc --allow pears main.luau`
     Then it exits with status 1
     And stderr contains "<error>"
 
@@ -80,7 +86,7 @@ Feature: Use a native module
       return nil
       """
     And the library `plums/native` is <library>
-    When I run `neoc --allow=all main.luau`
+    When I run `neoc --allow plums main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:1: could not load the native module of 'plums/native.luau'"
     And stderr contains "<error>"
@@ -113,21 +119,77 @@ Feature: Use a native module
       """
       require("./plums/native")
       """
-    When I run `neoc --allow=all main.luau`
+    When I run `neoc --allow plums main.luau`
     Then it exits with status 1
     And stderr says what the system has against it
 
-  Scenario Outline: Without the permission for everything, no library is loaded
+  Scenario: Several VMs share a library
     Given a file `main.luau` containing:
       """
-      require("./pears/native")
+      local pears = require("./pears/native")
+      local others = require("@lute/vm").create("./pears/native")
+      pears.visit()
+      print(others.visit())
       """
-    When I run `neoc <arguments> main.luau`
-    Then it exits with status 1
-    And stderr contains "main.luau:1: could not load the native module of 'pears/native.luau': it needs a permission"
-    And stderr contains "--allow=all"
+    When I run `neoc --allow pears main.luau`
+    Then stdout is "2"
 
-    Examples:
-      | arguments                                          |
-      | --no-native                                        |
-      | --allow=read,write,network,environment,programs |
+  Rule: A script loads only the native modules that I allow
+
+    Scenario Outline: A refusal names the module and where it is from, before the library is opened
+      Given the folder `<folder>` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./<folder>/native")
+        """
+      When I run `neoc <arguments> main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:1: permission denied for module `<name>` from <origin>. "
+      And stderr contains "<how to allow it>"
+
+      Examples:
+        | folder                                                 | arguments                   | name       | origin                      | how to allow it                       |
+        | pears                                                  | --no-native                 | pears      | pears/native.luau           | --allow pears                         |
+        | pears                                                  | --allow @lute/fs,@rust/std  | pears      | pears/native.luau           | --allow pears                         |
+        | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | github.com/example/pears    | --allow pears                         |
+        | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
+
+    Scenario Outline: One name does not allow two modules
+      Given the folder `other/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./pears/native")
+        require("./other/pears/native")
+        """
+      When I run `neoc <arguments> main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: could not load the native module of 'other/pears/native.luau': this one is from other/pears/native.luau"
+      And stderr contains "`pears` from pears/native.luau"
+
+      Examples:
+        | arguments     |
+        | --allow pears |
+        | -A            |
+
+    Scenario: Another VM cannot bring in a second module by the same name
+      Given the folder `other/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./pears/native")
+        require("@lute/vm").create("./other/pears/native")
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it exits with status 1
+      And stderr contains "`pears` from pears/native.luau"
+
+    Scenario: Two versions of a package are one module
+      Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
+      And the folder `neoc_packages/github.com/example/pears@v2.0.0/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        local old = require("./neoc_packages/github.com/example/pears@v1.2.0/pears/native")
+        local new = require("./neoc_packages/github.com/example/pears@v2.0.0/pears/native")
+        print(old.count() + new.count())
+        """
+      When I run `neoc --allow pears main.luau`
+      Then stdout is "6"

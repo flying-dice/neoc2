@@ -12,8 +12,10 @@ compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
 );
 
+mod child;
 mod coded;
 mod integer;
+mod item;
 mod limits;
 mod memory;
 mod native;
@@ -21,23 +23,29 @@ mod object;
 mod permissions;
 mod place;
 mod require;
+mod schedule;
 mod state;
 mod tags;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod typed;
+mod values;
 mod vm;
 mod watchdog;
 
+pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
+pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use memory::CountingAllocator;
 pub use native::NativeModule;
 /// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
 pub use object::{Object, ObjectType};
-pub use permissions::{Permission, Permissions};
-pub use require::{Files, Module, Refused};
+pub use permissions::{Everything, Permissions};
+pub use require::{Files, Module, NativeLibrary, Refused};
 pub use state::{Returned, State, flush_output};
+pub use tasks::task_functions;
 pub use typed::Either;
 pub use vm::{Error, Offer, Vm};

@@ -1,4 +1,5 @@
-//! Changes a project completely or not at all.
+//! Changes a project completely, or puts everything back as it was. What cannot be put back stays in the temporary folder, and the user is
+//! told where that is.
 //!
 //! Limit: neoc notices what somebody else has changed since it prepared, but not a save in the moment between two system calls
 //! that follow each other: between keeping the old file and putting the new one in its place, and between looking at a file and
@@ -29,7 +30,8 @@ pub struct Changes {
     temporary: Option<TempDir>,
     old: PathBuf,
     undone: PathBuf,
-    /// What was in the files of the user when the changes were prepared, or `None` for a file that was not there. A path that
+    /// What must be in the files of the user, or `None` for a file that must not be there: what was there when the changes were
+    /// prepared, and once neoc has changed a file, what it has written. A path that
     /// is no key here is of neoc, and nothing is expected of it.
     expected: BTreeMap<PathBuf, Option<Vec<u8>>>,
     undo: Vec<Undo>,
@@ -115,6 +117,9 @@ impl Changes {
                 fs::rename(new, place)?;
             }
         }
+        if let Some(content) = &content {
+            self.expect(place, content);
+        }
         let path = place.to_owned();
         self.undo.push(match content {
             Some(content) => Undo::RemoveFile { path, content },
@@ -126,11 +131,12 @@ impl Changes {
     /// In one step, so that the files of the user are there at every moment, also if this program is killed.
     fn replace_file(&mut self, new: &Path, content: &[u8], place: &Path) -> io::Result<()> {
         if has_content(place, content)? {
+            self.expect(place, content);
             return Ok(());
         }
         let kept = self.next_backup();
         back_up(place, &kept)?;
-        fs::set_permissions(new, fs::metadata(place)?.permissions())?;
+        copy_permissions(place, new)?;
         fs::rename(new, place)?;
         self.undo.push(Undo::MoveFileBack {
             from: kept.clone(),
@@ -140,9 +146,18 @@ impl Changes {
         // Checked now, because nobody finds the old one in its place any more. An error here puts it back.
         match self.expected.get(place) {
             Some(Some(expected)) if !has_content(&kept, expected)? => {
-                Err(changed_in_the_meantime())
+                return Err(changed_in_the_meantime());
             }
-            _ => Ok(()),
+            _ => {}
+        }
+        self.expect(place, content);
+        Ok(())
+    }
+
+    /// From now on, a file of the user must have this content.
+    fn expect(&mut self, place: &Path, content: &[u8]) {
+        if let Some(expected) = self.expected.get_mut(place) {
+            *expected = Some(content.to_owned());
         }
     }
 
@@ -183,10 +198,27 @@ impl Changes {
         Ok(())
     }
 
-    /// Nothing is taken back from here on.
-    pub fn keep(mut self) {
+    /// Nothing is taken back from here on. `Err`, and all of it is taken back, if somebody has changed a file of the user since, also
+    /// one that stays as it is: what is installed would not fit it.
+    pub fn keep(mut self) -> Result<(), Error> {
+        for (path, expected) in &self.expected {
+            check_expected(path, expected.as_deref()).map_err(|error| in_file(path, &error))?;
+        }
         self.undo.clear();
+        Ok(())
     }
+}
+
+/// `None` for no file.
+fn check_expected(path: &Path, expected: Option<&[u8]>) -> io::Result<()> {
+    let is_expected = match expected {
+        Some(content) => has_content(path, content)?,
+        None => !has_file(path)?,
+    };
+    if is_expected {
+        return Ok(());
+    }
+    Err(changed_in_the_meantime())
 }
 
 /// `Err` if something is there, however late it came.
@@ -209,8 +241,35 @@ fn back_up(file: &Path, kept: &Path) -> io::Result<()> {
         if error.kind() == ErrorKind::TooManyLinks || has_other_names(file)? {
             return Err(error);
         }
-        fs::copy(file, kept).map(drop)
+        fs::copy(file, kept)?;
+        copy_permissions(file, kept)
     })
+}
+
+/// With the owner and the group, which the permissions are about. `Err` if this user cannot give the file to them, and only an
+/// administrator can give one to somebody else: then others could read or change it than before.
+///
+/// Limit: not with access lists, which Rust's library does not know. The decision on packages tells users so.
+#[cfg(unix)]
+fn copy_permissions(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, chown};
+
+    let wanted = fs::metadata(from)?;
+    let found = fs::metadata(to)?;
+    if (found.uid(), found.gid()) != (wanted.uid(), wanted.gid()) {
+        chown(to, Some(wanted.uid()), Some(wanted.gid())).map_err(|error| {
+            io::Error::other(format!(
+                "neoc cannot keep its owner and group: {error}. Let its owner run `neoc install`"
+            ))
+        })?;
+    }
+    fs::set_permissions(to, wanted.permissions())
+}
+
+/// Without access lists on Windows, as [`Project::temporary_folder`] says.
+#[cfg(not(unix))]
+fn copy_permissions(from: &Path, to: &Path) -> io::Result<()> {
+    fs::set_permissions(to, fs::metadata(from)?.permissions())
 }
 
 #[cfg(unix)]
@@ -373,11 +432,67 @@ mod tests {
         // A link in a folder of neoc is replaced itself.
         put("file", "neoc_packages/.gitignore").unwrap();
         put("new", "neoc_packages/pears").unwrap();
-        changes.keep();
+        changes.keep().unwrap();
         assert_eq!(fs::read(path("mine/a")).unwrap(), b"mine");
         assert!(!path("project/neoc_packages/pears").is_symlink());
         assert!(!path("project/neoc_packages/.gitignore").is_symlink());
         assert!(path("project/.luaurc").is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_file_keeps_its_owner_group_and_permissions() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        for (file, content) in [("project/file", "old"), ("new", "new")] {
+            fs::write(path(file), content).unwrap();
+        }
+        let file = path("project/file");
+        // Only an administrator can choose them. For others, this is about the permissions.
+        let _ = chown(&file, Some(1), Some(1));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let about = || {
+            let found = fs::metadata(&file).unwrap();
+            (found.uid(), found.gid(), found.mode())
+        };
+        let before = about();
+        let project = Project::in_folder(path("project"));
+        let temporary = project.temporary_folder().unwrap();
+        let mut changes = Changes::new(&project, temporary, []).unwrap();
+        changes.put(&path("new"), Path::new("file")).unwrap();
+        changes.keep().unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(about(), before);
+    }
+
+    #[test]
+    fn a_file_that_stays_must_be_as_it_was_until_the_end() {
+        let folder = TempDir::new().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::create_dir(path("project")).unwrap();
+        let project = Project::in_folder(path("project"));
+        for changed_by_somebody in [false, true] {
+            fs::write(path("project/manifest"), "old").unwrap();
+            fs::write(path("project/lock"), "old").unwrap();
+            fs::write(path("new"), "new").unwrap();
+            let temporary = project.temporary_folder().unwrap();
+            let expected = [
+                ("manifest", Some("old")),
+                ("lock", Some("old")),
+                ("settings", None),
+            ];
+            let mut changes = Changes::new(&project, temporary, expected).unwrap();
+            changes.put(&path("new"), Path::new("lock")).unwrap();
+            if changed_by_somebody {
+                fs::write(path("project/manifest"), "newer").unwrap();
+            }
+            assert_eq!(changes.keep().is_err(), changed_by_somebody);
+            let lock = fs::read_to_string(path("project/lock")).unwrap();
+            assert_eq!(lock, if changed_by_somebody { "old" } else { "new" });
+        }
     }
 
     #[test]

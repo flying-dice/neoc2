@@ -32,7 +32,7 @@ and goes on. Three things differ:
 
 - **The program that runs the scripts sets limits**, with `Vm::limit`. There are none by default. `neoc` has no flags for them: it runs your own
   scripts, and the operating system can limit a program.
-- **Time** is elapsed time, for one run. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
+- **Time** is elapsed time, for one run with all its tasks. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
   failed too, so a host can rely on the time of what succeeds.
 - **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
   not limited.
@@ -79,7 +79,6 @@ and goes on. Three things differ:
 - How much a script may print has no limit.
 - How many files, connections and tasks a script may have open has none either. [Permissions](2026-12-25-refuse-what-a-script-was-not-allowed.md)
   say what it may reach, not how much. Each kind can get a limit with the module that opens it.
-- Whether tasks that wait share the deadline of their run: with [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
 - What an app gets by default, and how many VMs: with NeoCloud. The original has 10 seconds for a call, 64 MiB for a VM and 2 VMs for an app on a node
   ([its decision 028](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc/-/blob/main/crates/neocloud/requirements/decisions/028-set-fixed-default-limits.md)).
 - A kind of error that a program can read, instead of the text: when a program needs to tell the limits apart. Until then, none should rely on the

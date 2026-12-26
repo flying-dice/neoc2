@@ -57,6 +57,7 @@ pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state:
         state.return_pushed(|l| {
             reserve_stack(l);
             push(l, data, 0);
+            1
         })
     }
 }

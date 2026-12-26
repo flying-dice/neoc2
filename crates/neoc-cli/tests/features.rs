@@ -29,6 +29,8 @@ struct World {
     dir: TempDir,
     /// Which functions the example `program` gives its scripts.
     functions: &'static str,
+    /// Environment variables for the next program.
+    variables: Vec<(String, String)>,
     /// Flags of the example that limit its scripts.
     limits: Vec<String>,
     command: Command,
@@ -40,6 +42,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             functions: "low-level",
+            variables: Vec::new(),
             limits: Vec::new(),
             command: Command::new(""),
             output: None,
@@ -68,7 +71,14 @@ impl World {
         let program = Path::new(TARGET).join("release").join(program);
         self.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
         self.command.args(arguments).current_dir(folder);
+        self.isolate_command();
+        self.command.envs(self.variables.drain(..));
         self.output = Some(self.command.output().unwrap());
+    }
+
+    /// What the one who runs the tests has allowed does not count.
+    fn isolate_command(&mut self) {
+        self.command.env_remove("NEOC_ALLOW");
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
@@ -103,6 +113,11 @@ fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
 }
 
+#[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]
+fn an_environment_variable(world: &mut World, name: String, value: String) {
+    world.variables.push((name, value));
+}
+
 fn text_of(step: &Step) -> &str {
     let text = step.docstring().expect("the step has no text");
     // The parser keeps the line ending after the opening quotes.
@@ -128,7 +143,7 @@ fn a_long_file(world: &mut World, file: String, count: usize) {
 }
 
 /// The example `pears` of `neoc-module` has these functions.
-#[given(regex = "^the folder `(.+)` has the native module with these functions:$")]
+#[given(regex = "^the folder `(.+)` has the native module(?: with these functions:)?$")]
 fn a_native_module(world: &mut World, folder: String) {
     world.write(&format!("{folder}/native.luau"), "return nil");
     world.copy_library("pears", &format!("{folder}/native"));
@@ -156,10 +171,10 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell)\\(.*$"
+    regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell))\\(.*$"
 )]
-fn an_ordinary_function(world: &mut World) {
-    world.functions = "ordinary";
+fn a_typed_function(world: &mut World) {
+    world.functions = "typed";
 }
 
 #[given("the Rust type `Basket`, which holds the names of fruits")]
@@ -213,14 +228,18 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     world.run_in(&folder, "neoc", &all);
 }
 
-#[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
+#[when(
+    "I run `neoc --allow @lute/process main.luau` with an argument that is not UTF-8, and then `pears`"
+)]
 fn run_neoc_with_an_odd_argument(world: &mut World) {
     #[cfg(unix)]
     let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
     #[cfg(windows)]
     let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
     let folder = world.dir.path().to_path_buf();
-    let arguments = ["main.luau".as_ref(), odd.as_os_str(), "pears".as_ref()];
+    let [allow, module, script, pears] =
+        ["--allow", "@lute/process", "main.luau", "pears"].map(OsStr::new);
+    let arguments = [allow, module, script, &odd, pears];
     world.run_in(&folder, "neoc", &arguments);
 }
 
@@ -245,6 +264,7 @@ fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
         .args(["-c", command])
         .args([neoc.unwrap(), script]);
     world.command.current_dir(world.dir.path());
+    world.isolate_command();
     world.output = Some(world.command.output().unwrap());
 }
 
@@ -264,7 +284,7 @@ fn run_lutes_tests(world: &mut World, file: String) {
     let runner = include_str!("lute-test.luau").replace("FILE", module);
     world.write("lute-test.luau", &runner);
     let runner = world.dir.path().join("lute-test.luau");
-    world.run_in(&lute, "neoc", &["--allow=all", runner.to_str().unwrap()]);
+    world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]
@@ -337,6 +357,11 @@ fn stderr_has_a_reason(world: &mut World) {
     let (_, reason) = stderr.split_once("native.luau': ").expect(&stderr);
     // Without a reason, only the name of the system's function would be there, as in `dlopen failed`.
     assert!(!reason.trim_end().ends_with("failed"), "{reason}");
+}
+
+#[then(regex = "^stderr does not contain \"(.+)\"$")]
+fn stderr_does_not_contain(world: &mut World, text: String) {
+    assert!(!world.stderr().contains(&text), "{world:?}");
 }
 
 #[then(regex = "^it finishes within ([0-9]+) ms$")]
