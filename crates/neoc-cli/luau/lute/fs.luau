@@ -30,6 +30,7 @@ local write = waiting(fs.write)
 
 -- These are for a function that a script calls: an error is at the line of the script, and says what Lute says.
 
+-- Lute's texts for this and for a wrong mode end with a line break.
 local function check_count(is_right: boolean, problem: string)
 	if not is_right then
 		error(`{problem}\n`, 3)

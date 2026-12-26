@@ -128,6 +128,7 @@ impl fmt::Display for Error {
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {}", words(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
+            // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
             Self::Writing(error) => write!(f, "Error writing file: {}", words(error)),
             Self::WrongLength { what, expected } => {

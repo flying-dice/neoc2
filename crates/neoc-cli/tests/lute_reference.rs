@@ -15,6 +15,8 @@ fn crypto_gives_what_it_gives_in_lute() {
     compare("crypto");
 }
 
+/// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn errors_of_fs_are_those_of_lute() {
     compare("fs-errors");

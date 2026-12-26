@@ -12,7 +12,7 @@ local function pass_on(level: number, ok: boolean, ...: any): ...any
 	if type(problem) == "table" then
 		error(problem.message, if level == NO_LINE then 0 else level + 2)
 	end
-	-- That there is no memory. These files check all arguments, so it is nothing else.
+	-- That there is no memory, or a panic in the crate. These files check all arguments, so it is no wrong argument.
 	error(problem, 0)
 end
 

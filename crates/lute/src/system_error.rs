@@ -9,6 +9,7 @@ pub(crate) fn words(error: &io::Error) -> String {
         None => match error.kind() {
             // Rust refuses a path with a zero byte before it asks the system.
             io::ErrorKind::InvalidInput => "invalid argument".into(),
+            io::ErrorKind::BrokenPipe => "broken pipe".into(),
             io::ErrorKind::FileTooLarge => "file too large".into(),
             io::ErrorKind::IsADirectory => "illegal operation on a directory".into(),
             io::ErrorKind::NotADirectory => "not a directory".into(),
@@ -46,12 +47,12 @@ pub(crate) fn when_reading(error: io::Error) -> io::Error {
 #[cfg(windows)]
 pub(crate) fn when_writing(error: io::Error) -> io::Error {
     use windows_sys::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_BAD_PIPE, ERROR_BROKEN_PIPE, ERROR_INVALID_FLAGS, ERROR_NO_DATA,
+        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_INVALID_FLAGS, ERROR_NO_DATA,
     };
 
     match code_of(&error) {
         Some(ERROR_ACCESS_DENIED) => with_code(ERROR_INVALID_FLAGS),
-        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => with_code(ERROR_BAD_PIPE),
+        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => io::ErrorKind::BrokenPipe.into(),
         _ => error,
     }
 }

@@ -13,7 +13,8 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
-  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words of Lute.
+  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
+  of Lute wherever Lute has an error too.
 
   Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files that end in
