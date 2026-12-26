@@ -26,8 +26,10 @@ as much code, and its reviews found no end.
 - **`exit` waits for the output, as in Lute**, which [calls C's `exit`](https://github.com/luau-lang/lute/blob/a4fbce2b78fe307878c2dfe594e753c33a574836/lute/process/src/process.cpp#L492-L498). If nobody reads what a VM is printing, that takes until somebody does. We looked at
   giving up after some time, which loses output of a script whose reader is slow. After the output, the process ends at once: what C++ does at a usual end would take away what the
   other threads still use.
+- **Modules load from where `neoc` has started**, in every VM. The current directory belongs to the whole process, and any VM can change it. So `neoc` keeps the directory open in which it
+  has started, and goes from there where the system does not take a full path, such as a very long one.
 - **Copies are Lute's, with one bound.** [Lute](https://github.com/luau-lang/lute/blob/a4fbce2b78fe307878c2dfe594e753c33a574836/lute/vm/src/spawn.cpp#L23-L70) copies each value each time that it occurs, however much that is. So do we, up to 1 GiB for one copy, because Rust ends the
-  process when there is no more memory. A copy also stops when its caller or its VM does.
+  process when there is no more memory. A table that occurs many times is looked through only once, or a few huge empty ones could keep a VM busy for hours. A copy also stops when its caller or its VM does.
 
 ## Consequences
 
@@ -38,5 +40,4 @@ as much code, and its reviews found no end.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
 - Each VM takes about 1.3 ms to start.
-- A script that changes its current directory, and runs from inside of a folder whose path is too long for the system, finds no modules after that, or those with the same relative path in the new directory. That is so without other VMs too (#26).
 - Threads of Rust's standard library are a decision of their own.

@@ -1,7 +1,9 @@
 //! Values on their way from one VM to another, which can be on another thread: Rust memory that belongs to neither.
 
 use std::{
+    collections::HashMap,
     ffi::{c_int, c_void},
+    ops::Range,
     ptr, slice,
 };
 
@@ -16,10 +18,11 @@ pub(crate) struct Values {
 }
 
 /// How much memory one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
-/// Each value counts each time that it occurs, so this bounds the work for values as well. For the empty places of tables, which count nothing, there is `is_needed`. Luau's largest text and buffer have this size too. It is small in tests, because
-/// another test measures the memory of the whole process at the same time.
+/// Each value counts each time that it occurs, but is looked through only once, so this bounds the work as well. Luau's largest text and buffer have this size
+/// too. It is small in tests, because another test measures the memory of the whole process at the same time.
 const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 
+#[derive(Clone)]
 enum Item {
     Nil,
     Boolean(bool),
@@ -48,9 +51,18 @@ enum Step {
     ReadFieldsFrom(c_int),
 }
 
+enum FoundTable {
+    /// The value on top is in it.
+    Open,
+    /// It is at these places of the items.
+    Read(Range<usize>),
+}
+
 struct Reader<'a> {
     l: *mut lua_State,
     items: Vec<Item>,
+    /// By where Luau has them. They stay there, because the values that are copied keep them.
+    tables: HashMap<*const c_void, FoundTable>,
     is_needed: &'a dyn Fn() -> bool,
     /// How much of [`LARGEST_COPY`] is left.
     room: usize,
@@ -64,7 +76,7 @@ impl Reader<'_> {
     unsafe fn read(&mut self, index: c_int) -> Result<(), CannotCopy> {
         let l = self.l;
         let mut steps = vec![Step::Read];
-        // The tables around the value on top. Only one that contains itself is in them twice.
+        // Where the tables around the value on top begin in the items.
         let mut open_tables = Vec::new();
         // SAFETY: as above. Before anything is pushed, there is room for it.
         unsafe {
@@ -76,29 +88,38 @@ impl Reader<'_> {
                     return Err(CannotCopy);
                 }
                 match step {
-                    Step::Read => {
-                        self.charge_item()?;
-                        let item = self.item_at_top()?;
-                        if let Item::Table = item {
-                            ensure_stack_space(l)?;
-                            let address = lua_topointer(l, -1);
-                            if open_tables.contains(&address) {
-                                return Err(CannotCopy);
+                    Step::Read if lua_type(l, -1) == LUA_TTABLE => {
+                        let address = lua_topointer(l, -1);
+                        match self.tables.get(&address) {
+                            Some(FoundTable::Open) => return Err(CannotCopy),
+                            Some(FoundTable::Read(items)) => {
+                                self.repeat(items.clone())?;
+                                lua_settop(l, -2);
                             }
-                            open_tables.push(address);
-                            steps.push(Step::ReadFieldsFrom(0));
-                        } else {
-                            lua_settop(l, -2);
+                            None => {
+                                ensure_stack_space(l)?;
+                                self.charge_table()?;
+                                self.tables.insert(address, FoundTable::Open);
+                                open_tables.push((address, self.items.len()));
+                                self.add(Item::Table)?;
+                                steps.push(Step::ReadFieldsFrom(0));
+                            }
                         }
+                    }
+                    Step::Read => {
+                        let item = self.plain_item_at_top()?;
                         self.items.push(item);
+                        lua_settop(l, -2);
                     }
                     Step::ReadFieldsFrom(place) => {
                         // Pushes the key and the value.
                         let next = lua_rawiter(l, -1, place);
                         if next < 0 {
-                            self.charge_item()?;
-                            self.items.push(Item::EndOfTable);
-                            open_tables.pop();
+                            self.add(Item::EndOfTable)?;
+                            if let Some((address, start)) = open_tables.pop() {
+                                let items = start..self.items.len();
+                                self.tables.insert(address, FoundTable::Read(items));
+                            }
                             lua_settop(l, -2);
                         } else {
                             steps.extend([Step::ReadFieldsFrom(next), Step::Read, Step::Read]);
@@ -110,18 +131,48 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// For one more item, before it is there.
-    fn charge_item(&mut self) -> Result<(), CannotCopy> {
-        // While a full `Vec` moves to one of twice the size, there are both.
-        self.charge(3 * size_of::<Item>())
+    fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
+        self.charge_item()?;
+        self.items.push(item);
+        Ok(())
+    }
+
+    /// Adds what is at these places once more.
+    fn repeat(&mut self, places: Range<usize>) -> Result<(), CannotCopy> {
+        for place in places {
+            if !(self.is_needed)() {
+                return Err(CannotCopy);
+            }
+            self.charge_item()?;
+            if let Item::Text(bytes) | Item::Buffer(bytes) = &self.items[place] {
+                self.charge_bytes(bytes.len())?;
+            }
+            self.items.push(self.items[place].clone());
+        }
+        Ok(())
     }
 
     fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
+        self.charge_bytes(bytes.len())?;
+        Ok(bytes.to_vec())
+    }
+
+    // Each of these comes before the memory is taken. While a full collection moves to one of twice the size, there are both.
+
+    fn charge_item(&mut self) -> Result<(), CannotCopy> {
+        self.charge(3 * size_of::<Item>())
+    }
+
+    fn charge_table(&mut self) -> Result<(), CannotCopy> {
+        // A `HashMap` leaves some room free, and has one more byte for each place.
+        self.charge(4 * size_of::<(*const c_void, FoundTable)>())
+    }
+
+    fn charge_bytes(&mut self, count: usize) -> Result<(), CannotCopy> {
         /// Enough for what the system adds to each piece of memory.
         const OVERHEAD: usize = 32;
 
-        self.charge(OVERHEAD + bytes.len())?;
-        Ok(bytes.to_vec())
+        self.charge(OVERHEAD + count)
     }
 
     fn charge(&mut self, size: usize) -> Result<(), CannotCopy> {
@@ -129,10 +180,13 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Of a value that is no table.
+    ///
     /// # Safety
     /// The call must be running, with something on its stack.
-    unsafe fn item_at_top(&mut self) -> Result<Item, CannotCopy> {
+    unsafe fn plain_item_at_top(&mut self) -> Result<Item, CannotCopy> {
         let l = self.l;
+        self.charge_item()?;
         // SAFETY: as above, and each value is read as what it is.
         unsafe {
             Ok(match lua_type(l, -1) {
@@ -146,7 +200,6 @@ impl Reader<'_> {
                     let bytes: *mut c_void = lua_tobuffer(l, -1, &mut size);
                     Item::Buffer(self.copy(slice::from_raw_parts(bytes.cast(), size))?)
                 }
-                LUA_TTABLE => Item::Table,
                 _ => return Err(CannotCopy),
             })
         }
@@ -169,6 +222,7 @@ impl Values {
         let mut reader = Reader {
             l,
             items: Vec::new(),
+            tables: HashMap::new(),
             is_needed,
             room: LARGEST_COPY,
         };

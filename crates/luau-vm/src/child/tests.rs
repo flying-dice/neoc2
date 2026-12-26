@@ -48,8 +48,6 @@ return {
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
     wait = function() task.wait(3600) end,
     has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
-    slow = function() return table.create(5000, table.create(10000000)) end,
-    send_slow = function() require('@neoc/vm').create('./shop').same(table.create(5000, table.create(10000000))) end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
@@ -393,25 +391,24 @@ fn a_call_can_be_cancelled() {
     .unwrap();
 }
 
-/// Luau looks through all places of a table for what is in it.
+/// Luau looks through all places of a table for what is in it, which would take minutes if that happened each time.
 #[test]
-fn a_long_copy_stops_with_the_vm_or_when_nobody_waits() {
+fn a_table_that_occurs_many_times_is_looked_through_once() {
     let began = Instant::now();
-    let error = run(
+    run(
         &mut vm_with_children(),
-        "local shop = create('./shop')
-        local call = task.spawn(shop.slow)
-        task.wait(0.05)
-        coroutine.close(call)
-        assert(shop.same(3) == 3)
-        task.spawn(shop.slow)
-        task.spawn(create('./shop').send_slow)
-        task.wait(0.05)
-        error('own', 0)",
+        "local same = create('./shop').same
+        local copy = same(table.create(5000, table.create(10000000)))
+        assert(#copy == 5000 and next(copy[5000]) == nil and copy[1] ~= copy[2])
+
+        local pears = { name = 'pears', { 'box' } }
+        copy = same({ pears, pears, { pears } }, pears)
+        for _, found in { copy[1], copy[2], copy[3][1] } do
+            assert(found.name == 'pears' and found[1][1] == 'box' and #found == 1)
+        end",
     )
-    .unwrap_err();
-    assert_eq!(error, "own");
-    assert!(began.elapsed() < Duration::from_secs(5));
+    .unwrap();
+    assert!(began.elapsed() < Duration::from_secs(10));
 }
 
 #[test]

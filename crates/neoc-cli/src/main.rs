@@ -6,6 +6,7 @@ mod permissions;
 mod program;
 mod question;
 mod sources;
+mod start_directory;
 mod terminal;
 
 use std::{
@@ -15,7 +16,7 @@ use std::{
     fmt::Display,
     fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::ExitCode,
     thread,
 };
@@ -26,6 +27,7 @@ use crate::{
     arguments::Arguments,
     files::FilesAndLibrary,
     permissions::{Grants, SharedGrants},
+    start_directory::StartDirectory,
 };
 
 /// So that Luau collects large values of Rust in time.
@@ -125,7 +127,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        start_directory: files.start_directory().to_owned(),
+        start_directory: files.start_directory().clone(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };
@@ -137,7 +139,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
 /// What each VM from `vm.create` gets, however deep they are in each other.
 #[derive(Clone)]
 struct OtherVms {
-    start_directory: PathBuf,
+    start_directory: StartDirectory,
     permissions: SharedGrants,
     wants_native_code: bool,
 }
