@@ -190,9 +190,22 @@ open(missing, 3) => error: fs-errors.luau:92: Error decoding mode: 3
 
 open(missing, a mode with a zero byte) => error: fs-errors.luau:93: Error decoding mode: rq
 
-write(file) => error: fs-errors.luau:95: missing argument #2 to 'write' (string expected)
-write(file, nil) => error: fs-errors.luau:96: invalid argument #2 to 'write' (string expected, got nil)
-write(file, {}) => error: fs-errors.luau:97: invalid argument #2 to 'write' (string expected, got table)
+open(file, r and a zero byte) => ok: nil 
+open(file, a zero byte) => ok: nil 
+open(missing, a zero byte) => error: string Error opening file ROOT/missing: no such file or directory
+open(file and a zero byte) => ok: nil 
+open(missing and a zero byte) => error: string Error opening file ROOT/missing: no such file or directory
+remove(missing and a zero byte) => error: string Error removing file ROOT/missing: no such file or directory
+type(missing and a zero byte) => error: string Error getting type of file ROOT/missing: no such file or directory
+listdir(missing and a zero byte) => error: string listdir: Error listing directory ROOT/missing (no such file or directory)
+rmdir(missing and a zero byte) => error: string Error removing directory ROOT/missing: no such file or directory
+exists(a zero byte) => ok: boolean 
+mkdir(folder and a zero byte) => error: string Error creating directory ROOT/folder: file already exists
+link(missing and a zero byte, link) => error: string link: Error creating link from ROOT/missing to ROOT/link: no such file or directory
+symlink(file, file and a zero byte) => error: string symlink: Error creating symlink from ROOT/file to ROOT/file: file already exists
+write(file) => error: fs-errors.luau:109: missing argument #2 to 'write' (string expected)
+write(file, nil) => error: fs-errors.luau:110: invalid argument #2 to 'write' (string expected, got nil)
+write(file, {}) => error: fs-errors.luau:111: invalid argument #2 to 'write' (string expected, got table)
 write(file, 3, 4) => ok: nil
 string.find => ok: string true
 .. => ok: string failed: Error opening file ROOT/missing: no such file or directory

@@ -91,6 +91,20 @@ end
 show_call("open(3)", function() fs.open(3 :: any) end)
 show_call("open(missing, 3)", function() fs.open(missing, 3 :: any) end)
 show_call("open(missing, a mode with a zero byte)", function() fs.open(missing, "rq\0w" :: any) end)
+
+-- A path or mode ends at its first zero byte.
+show("open(file, r and a zero byte)", function() fs.close(fs.open(file, "r\0q" :: any)) end)
+show("open(file, a zero byte)", function() fs.close(fs.open(file, "\0q" :: any)) end)
+show("open(missing, a zero byte)", fs.open, missing, "\0q")
+show("open(file and a zero byte)", function() fs.close(fs.open(`{file}\0/other`)) end)
+for _, name in { "open", "remove", "type", "listdir", "rmdir" } do
+	show(`{name}(missing and a zero byte)`, (fs :: any)[name], `{missing}\0/other`)
+end
+show("exists(a zero byte)", fs.exists, `{missing}\0/other`)
+show("mkdir(folder and a zero byte)", fs.mkdir, `{folder}\0/other`)
+show("link(missing and a zero byte, link)", fs.link, `{missing}\0/other`, `{root}/link\0/other`)
+show("symlink(file, file and a zero byte)", fs.symlink, `{file}\0/other`, `{file}\0/other`)
+
 local written = fs.open(file, "w")
 show_call("write(file)", function() (fs.write :: any)(written) end)
 show_call("write(file, nil)", function() (fs.write :: any)(written, nil) end)

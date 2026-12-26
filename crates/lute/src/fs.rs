@@ -67,7 +67,8 @@ fn allow_folders(_: &mut OpenOptions) {}
 fn allow_folders(options: &mut OpenOptions) {
     use std::os::windows::fs::OpenOptionsExt;
 
-    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
     options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
 }
 

@@ -20,7 +20,8 @@ pub(crate) fn words(error: &io::Error) -> String {
 
 // Windows has the same code for several things. libuv tells them apart by what was asked for, so these do too.
 
-/// As `fs__open` in libuv: a folder cannot be emptied like a file.
+/// A folder cannot be emptied like a file. Rust opens it first and then sets its size to 0, for which Windows has this code. libuv has another
+/// one for the same, because it asks Windows to empty the file while opening it.
 #[cfg(windows)]
 pub(crate) fn when_opening(error: io::Error) -> io::Error {
     use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;

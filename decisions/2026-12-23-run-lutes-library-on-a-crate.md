@@ -36,7 +36,7 @@ We tried to link that C++. It works with a newer Lute only, brings a second runt
 - The bindgen decides what scripts get of the crate, and prints the bindings, as for any other crate.
 - `@rust/lute`, the crate itself, still has errors with a code, which Lute does not have.
 - `@std` and `@lute` come before the aliases of a project, as in Lute, and so do `@rust` and `@neoc`, which Lute does not have. `@batteries` is only for
-  the library itself, also as in Lute, and so is `@internal`, for what several of the small files share.
+  the library itself, also as in Lute. neoc has one more name that is only for the library, `@internal`, for what several of the small files share.
 - `luau-vm` still opens no files, and takes no path apart as a text. But it now knows Luau's rules for modules, such as `init.luau` and `.luaurc`. That
   is an exception from [the VM knows nothing of files](2026-12-23-keep-the-vm-apart-from-its-hosts.md), because every host would need the same rules. What a path means on this system, such as drives,
   links, the home folder, and upper and lower case, is up to the host, which leaves it to Rust's `std::path` and the disk.

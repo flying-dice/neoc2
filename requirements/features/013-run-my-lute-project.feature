@@ -17,7 +17,7 @@ Feature: Run my Lute project
   of Lute wherever Lute has an error too.
 
   Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files that end in
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them. The files that end in
   `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
