@@ -355,3 +355,11 @@ end
 -- What is behind the first 0 does not count.
 local behind = buffer.fromstring(HASHES_OF_PASSWORDS[1] .. "\0pears")
 show("verify with bytes behind the 0", password.verify, behind, "pears")
+
+-- The table with the hash functions can be changed. Nothing but it refers to the values here, and they stay.
+setmetatable(hash, { __mode = "v" })
+for _ = 1, 50 do
+	local garbage = {}
+	for place = 1, 1000 do garbage[place] = {} end
+end
+show("md5 after collecting garbage", function() return type(hash.md5), digest(hash.md5, "pears") end)
