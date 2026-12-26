@@ -17,7 +17,11 @@ The owner, on what scripts see:
 
 > We have 2 references rust APIs and lute APIs whatever we do must be one of thise
 
-On the order:
+On how much of each:
+
+> The target is that the bindgen APIs for rust must work including thread spawn etc in full. Aside from that we need to have 100% coverage of lute APIs.
+
+On the order, later on the same day:
 
 > Let's just focus on lute compat and working like that we will tackle the rust std threads later
 
