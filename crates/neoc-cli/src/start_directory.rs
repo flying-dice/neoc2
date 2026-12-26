@@ -43,8 +43,8 @@ impl StartDirectory {
         self.kind(path).is_ok_and(|kind| kind.is_file())
     }
 
-    /// An error is one that leaves open whether there is such a file.
-    pub fn look_for_file(&self, path: &Path) -> io::Result<bool> {
+    /// Like [`Self::is_file`], which takes an error for a no. It is one that leaves open whether there is such a file.
+    pub fn try_is_file(&self, path: &Path) -> io::Result<bool> {
         match self.kind(path) {
             Ok(kind) => Ok(kind.is_file()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),

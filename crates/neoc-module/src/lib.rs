@@ -25,7 +25,7 @@ mod typed;
 
 pub use data::Data;
 #[doc(hidden)]
-pub use data::KeptData;
+pub use data::{KeptData, too_deep};
 pub use module::Module;
 pub use typed::{Argument, ErrorCode, Function, Outcome, Value};
 #[doc(hidden)]

@@ -17,7 +17,7 @@ use luau_vm::{Module, Permissions};
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
-    native::NativeModules,
+    native::NativeOrigins,
     question::Question,
     sources::Sources,
     terminal,
@@ -60,7 +60,7 @@ pub struct SharedGrants(Arc<Shared>);
 struct Shared {
     everything: bool,
     allowed: Mutex<BTreeSet<String>>,
-    native_modules: NativeModules,
+    native_origins: NativeOrigins,
     /// Whether a script has used `vm.create`, also if all other VMs have ended.
     has_created_vm: AtomicBool,
 }
@@ -77,8 +77,8 @@ impl SharedGrants {
     }
 
     /// What the names of native modules mean, which questions and refusals show.
-    pub fn native_modules(&self) -> NativeModules {
-        self.0.native_modules.clone()
+    pub fn native_origins(&self) -> NativeOrigins {
+        self.0.native_origins.clone()
     }
 
     fn allowed(&self) -> MutexGuard<'_, BTreeSet<String>> {
@@ -108,7 +108,7 @@ impl Grants {
             of_all_vms: SharedGrants(Arc::new(Shared {
                 everything: arguments.allows_everything,
                 allowed: Mutex::new(allowed),
-                native_modules: NativeModules::default(),
+                native_origins: NativeOrigins::default(),
                 has_created_vm: AtomicBool::new(false),
             })),
             sources_to_show: can_ask.then(Sources::new),
@@ -134,7 +134,11 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
         "Its name is none that --allow takes, so rename its folder, or allow everything with -A"
             .to_owned()
     } else {
-        format!("To allow it, run neoc with --allow {module}, or allow everything with -A")
+        // Behind a space, a name that starts like a flag would be one.
+        let separator = if module.starts_with('-') { '=' } else { ' ' };
+        format!(
+            "To allow it, run neoc with --allow{separator}{module}, or allow everything with -A"
+        )
     };
     format!("permission denied for module `{module}`{from}. {how_to_allow}")
 }
@@ -206,7 +210,7 @@ impl Permissions for Grants {
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        let origin = self.of_all_vms.0.native_modules.origin_of(module);
+        let origin = self.of_all_vms.0.native_origins.origin_of(module);
         let origin = origin.as_deref();
         if self.refused.borrow().contains(module) {
             return Err(refusal_for(module, origin));

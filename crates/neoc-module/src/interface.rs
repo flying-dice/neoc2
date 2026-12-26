@@ -29,7 +29,7 @@ pub const MAX_PARAMETERS: usize = 8;
 /// `neoc` refuses a function that is in more modules than this, with the one of the library.
 pub const DEEPEST_MODULE: usize = 100;
 
-/// How many lists and maps can be around a [`Data`] in the end, for both directions.
+/// How many lists and maps can be in each other, with the outermost and the innermost one, in both directions. `neoc` raises an error for more.
 pub const DEEPEST_DATA: usize = 100;
 
 /// `count` values, one after another. The pointer can be anything if there are none.

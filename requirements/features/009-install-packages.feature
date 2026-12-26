@@ -463,7 +463,7 @@ Feature: Install packages
       And I ran `neoc install example/pears`
       When I run `neoc install another/pears`
       Then it exits with status 1
-      And stderr contains "`another/pears` and `example/pears` both have native code, and `--allow pears` would be for both"
+      And stderr contains "`another/pears` and `example/pears` both have native code, and a permission for `pears` would be for both"
       And my project is as it was
 
     Scenario: No module for my system

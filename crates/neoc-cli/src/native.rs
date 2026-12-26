@@ -17,10 +17,10 @@ use neoc_module::{
 
 use crate::start_directory::StartDirectory;
 
-/// Which native module each name means, for all VMs of this run. People allow a module by its name, so no other one may have that
+/// Where the native module with each name comes from, for all VMs of this run. People allow a module by its name, so no other one may have that
 /// too.
 #[derive(Clone, Default)]
-pub struct NativeModules(Arc<Mutex<BTreeMap<String, Origin>>>);
+pub struct NativeOrigins(Arc<Mutex<BTreeMap<String, Origin>>>);
 
 struct Origin {
     /// Tells modules from each other: the folder without links, for a package without its version.
@@ -29,7 +29,7 @@ struct Origin {
     shown: String,
 }
 
-impl NativeModules {
+impl NativeOrigins {
     /// Fails if the name means a module from somewhere else already, whether or not scripts were allowed that one.
     fn add(&self, name: &str, origin: Origin) -> Result<(), String> {
         let mut origins = self.origins();
@@ -59,18 +59,20 @@ impl NativeModules {
 /// The library for this file with types, if it is one. Without any library, it is a file as any other. The module is called like
 /// its folder, which for a package is the name of its repository.
 ///
+/// This reserves the name for the module, also if scripts are not allowed it: fails if another one has it.
+///
 /// `types` must be a path without links, and `shown` is how errors name it.
 pub fn find_next_to(
     types: &Path,
     shown: &Path,
     directory: &StartDirectory,
-    modules: &NativeModules,
+    origins: &NativeOrigins,
 ) -> Result<Option<NativeLibrary>, String> {
     if types.file_name().is_none_or(|name| name != files::TYPES) {
         return Ok(None);
     }
     let path = types.with_file_name(files::library());
-    match directory.look_for_file(&path) {
+    match directory.try_is_file(&path) {
         Ok(true) => {}
         Ok(false) => {
             let mut libraries = files::LIBRARIES.iter();
@@ -83,9 +85,17 @@ pub fn find_next_to(
         }
         Err(error) => return Err(error.to_string()),
     }
-    let folder = types.parent().unwrap_or(types);
+    let (name, origin) = identify(types.parent().unwrap_or(types), shown);
+    origins.add(&name, origin)?;
+    Ok(Some(NativeLibrary {
+        path,
+        module_to_allow: name,
+    }))
+}
+
+/// The name and the origin of the native module in this folder.
+fn identify(folder: &Path, shown: &Path) -> (String, Origin) {
     let name = folder.file_name().unwrap_or_default();
-    let name = name.to_string_lossy().into_owned();
     // The files of a package are in a folder inside the one with its version.
     let package = folder
         .parent()
@@ -94,11 +104,7 @@ pub fn find_next_to(
         place: package.unwrap_or_else(|| folder.to_owned()),
         shown: shown.display().to_string(),
     };
-    modules.add(&name, origin)?;
-    Ok(Some(NativeLibrary {
-        path,
-        module_to_allow: name,
-    }))
+    (name.to_string_lossy().into_owned(), origin)
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.

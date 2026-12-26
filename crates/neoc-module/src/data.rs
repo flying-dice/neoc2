@@ -198,6 +198,12 @@ impl<T: Into<Self>> From<Option<T>> for Data {
     }
 }
 
+/// The error for a result that is deeper than [`DEEPEST_DATA`]. `neoc` finds it too, if a module does not look itself.
+#[doc(hidden)]
+pub fn too_deep() -> String {
+    format!("the native module made more than {DEEPEST_DATA} tables in each other")
+}
+
 /// What a [`interface::Data`] points to. Both sides build theirs with this. What it returns stays valid until this is dropped,
 /// also when it is moved.
 #[doc(hidden)]
