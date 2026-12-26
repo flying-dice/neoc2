@@ -12,6 +12,14 @@ Feature: Offer a crate to scripts
       """
       pub fn label(value: impl ToString) -> String { format!("{} {}", std::any::type_name_of_val(&value), value.to_string()) }
       pub fn is_open() -> bool { true }
+      use std::fmt::Display;
+      pub fn row(
+          a: Option<impl Display>, b: Option<impl Display>, c: Option<impl Display>, d: Option<impl Display>,
+          e: Option<impl Display>, f: Option<impl Display>, g: Option<impl Display>, h: Option<impl Display>,
+      ) -> String {
+          fn cell(of: Option<impl Display>) -> String { of.map_or("-".to_owned(), |of| format!("{of} {}", std::any::type_name_of_val(&of))) }
+          [cell(a), cell(b), cell(c), cell(d), cell(e), cell(f), cell(g), cell(h)].join(", ")
+      }
       pub unsafe fn peek() {}
       pub mod sales {
           pub fn count() -> u64 { u64::MAX }
@@ -48,6 +56,21 @@ Feature: Offer a crate to scripts
       """
       18446744073709551615
       2.5
+      """
+
+  Scenario: Each of eight arguments can be a number, a text or left out
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      print(shop.row())
+      print(shop.row(1, "2", nil, 4, "5"))
+      print(shop.row("1", 2, "3", 4, "5", 6, "7", "8"))
+      """
+    Then it prints:
+      """
+      -, -, -, -, -, -, -, -
+      1 f64, 2 &str, -, 4 f64, 5 &str, -, -, -
+      1 &str, 2 f64, 3 &str, 4 f64, 5 &str, 6 f64, 7 &str, 8 &str
       """
 
   Scenario: An error of its functions names the line of the script
@@ -149,5 +172,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin is_open label sales	nil
+      Basket Coin is_open label row sales	nil
       """

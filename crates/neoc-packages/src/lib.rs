@@ -20,24 +20,31 @@ pub fn path_from_packages(release: &str) -> String {
     format!("{HOST}/{release}")
 }
 
+/// The same path for each version of a package, from the path of its folder. It only tells packages from each other: neoc never makes a folder
+/// with this path. `None` if [`is_package`] says that it is no package.
+pub fn path_without_version(folder: &Path) -> Option<PathBuf> {
+    package_name(folder).map(|name| folder.with_file_name(name))
+}
+
 /// Whether this path is one of [`folder_of`], as `neoc_packages/github.com/example/pears@v1.2.0`. In upper and lower case, because some
 /// systems find it by both.
 ///
 /// Limit: nothing on the disk is looked at. A folder that somebody has made by hand counts too if it looks like one, also with a name
 /// that no package can have. Everything in [`PACKAGES`] belongs to neoc, and whoever puts something there must expect that.
 pub fn is_package(folder: &Path) -> bool {
+    package_name(folder).is_some()
+}
+
+fn package_name(folder: &Path) -> Option<&str> {
     let mut names = folder.iter().rev();
     let (Some(package), Some(_owner), Some(host), Some(packages)) =
         (names.next(), names.next(), names.next(), names.next())
     else {
-        return false;
+        return None;
     };
-    packages.eq_ignore_ascii_case(PACKAGES)
-        && host.eq_ignore_ascii_case(HOST)
-        && package
-            .to_str()
-            .and_then(|package| package.split_once('@'))
-            .is_some_and(|(name, tag)| can_be_package(name) && is_tag(tag))
+    let is_in_packages = packages.eq_ignore_ascii_case(PACKAGES) && host.eq_ignore_ascii_case(HOST);
+    let (name, tag) = package.to_str()?.split_once('@')?;
+    (is_in_packages && can_be_package(name) && is_tag(tag)).then_some(name)
 }
 
 /// Whether a repository with this name can be a package. neoc has files of its own next to the folder, which begin with a dot.
@@ -71,7 +78,10 @@ mod tests {
             assert!(is_package(&folder), "{release}");
             assert!(is_package(&Path::new("/shop").join(&folder)), "{release}");
             assert_eq!(folder.iter().count(), DEPTH + 1);
+            let (repository, _) = release.split_once('@').unwrap();
+            assert_eq!(path_without_version(&folder), Some(folder_of(repository)));
         }
+        assert_eq!(path_without_version(Path::new("/shop/pears")), None);
         assert!(is_package(Path::new("Neoc_Packages/GitHub.com/a/b@v1.2.0")));
     }
 

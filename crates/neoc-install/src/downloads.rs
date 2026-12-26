@@ -5,6 +5,7 @@ use std::{
     path::Path,
 };
 
+use neoc_module::files as native_files;
 use semver::Version;
 use tempfile::{NamedTempFile, TempPath};
 
@@ -235,10 +236,10 @@ fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
     // Not `join`: this is no path of this system, and looks the same on all of them.
     let origin = format!("{release}/{}", manifest::FILE);
     let manifest = Manifest::parse(manifest, Path::new(&origin))?;
-    if !manifest.systems.is_empty() && text(system::TYPES)?.is_none() {
+    if !manifest.systems.is_empty() && text(native_files::TYPES)?.is_none() {
         return Err(format!(
             "`{release}` has native modules, but no `{}` with their types",
-            system::TYPES
+            native_files::TYPES
         ));
     }
     Ok(manifest)

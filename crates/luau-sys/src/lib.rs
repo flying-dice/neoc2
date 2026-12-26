@@ -121,6 +121,7 @@ unsafe extern "C-unwind" {
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_next(l: *mut lua_State, table_index: c_int) -> c_int;
     pub fn lua_newbuffer(l: *mut lua_State, size: usize) -> *mut c_void;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
@@ -194,6 +195,7 @@ unsafe extern "C-unwind" {
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
+    pub fn lua_tonumberx(l: *mut lua_State, index: c_int, is_number: *mut c_int) -> f64;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;

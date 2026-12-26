@@ -54,7 +54,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"all", ::lute::environment::all),
                 ::luau_vm::Offer::new(c"get", |a0: &[u8]| ::std::result::Result::map_err(::lute::environment::get(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"set", |a0: &[u8], a1: std::option::Option<&[u8]>| ::std::result::Result::map_err(::lute::environment::set(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"set", |a0: &[u8], a1: ::std::option::Option<&[u8]>| ::std::result::Result::map_err(::lute::environment::set(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"shell", || ::std::result::Result::map_err(::lute::environment::shell(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
@@ -108,8 +108,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"finish", async |a0: usize| ::std::result::Result::map_err(::lute::process::finish(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"start", |a0: &[u8], a1: std::vec::Vec<&[u8]>, a2: std::option::Option<&[u8]>, a3: std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"start_in_shell", |a0: &[u8], a1: std::option::Option<&[u8]>, a2: std::option::Option<&[u8]>, a3: std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start_in_shell(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"start", |a0: &[u8], a1: ::std::vec::Vec<&[u8]>, a2: ::std::option::Option<&[u8]>, a3: ::std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"start_in_shell", |a0: &[u8], a1: ::std::option::Option<&[u8]>, a2: ::std::option::Option<&[u8]>, a3: ::std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start_in_shell(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

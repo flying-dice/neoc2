@@ -78,12 +78,14 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
     }
 }
 
-/// If Rust lets the caller choose a type, the arguments decide which binding a script gets.
+/// If Rust lets the caller choose a type, the arguments decide which binding a script gets. There can be 256, and rustc
+/// follows types only 128 deep, so each `Either` has half of them on each side.
 fn nest_in_either(bindings: &[Binding]) -> String {
-    let mut bindings = bindings.iter().rev().map(|binding| binding.source.clone());
     // `Calls::of` gives at least one, and if rustc refuses them all, the function is not offered.
-    let last = bindings.next().expect("a function has a binding");
-    bindings.fold(last, |others, binding| {
-        format!("::luau_vm::Either({binding}, {others})")
-    })
+    if let [binding] = bindings {
+        return binding.source.clone();
+    }
+    let (first, others) = bindings.split_at(bindings.len() / 2);
+    let (first, others) = (nest_in_either(first), nest_in_either(others));
+    format!("::luau_vm::Either({first}, {others})")
 }
