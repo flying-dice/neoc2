@@ -145,6 +145,11 @@ fn with_functions(mut vm: Vm) -> Vm {
     vm.report_failed_tasks(|error| {
         NOTES.with_borrow_mut(|notes| notes.push(format!("!{error}")));
     });
+    vm.register(c"collect", |state| {
+        state.collect();
+        state.return_nothing()
+    })
+    .unwrap();
     vm.offer(c"running", || RUNNING.get()).unwrap();
     vm.offer_async(c"echo", echo).unwrap();
     vm.offer_async(c"never", never).unwrap();
@@ -285,11 +290,6 @@ fn only_texts_and_numbers_show_what_failed() {
 #[test]
 fn nothing_keeps_what_a_failed_script_had() {
     let mut vm = vm();
-    vm.register(c"collect", |state| {
-        state.collect();
-        state.return_nothing()
-    })
-    .unwrap();
     let source = "
         local weak = setmetatable({}, { __mode = 'v' })
         task.defer(function() collect() note(if weak[1] then 'kept' else 'gone') end)
@@ -451,7 +451,7 @@ fn something_else_can_resume_a_coroutine_that_waits() {
             assert_eq!(notes(&source), format!("early {result} end"), "{source}");
         }
     }
-    // It is in another call then, which does not get this one's result as its own.
+    // It is in another call then, which returns the result of the first one. Its own comes when the coroutine has ended.
     let source = "
         local waits = task.spawn(function() note(echo(10, 'first')) note(echo(30, 'second')) end)
         coroutine.resume(waits, 'early')";
@@ -549,11 +549,6 @@ fn a_script_without_memory_leaves_nothing_behind() {
     })
     .unwrap();
     vm.offer(c"hold", || Object::new(Running::new())).unwrap();
-    vm.register(c"collect", |state| {
-        state.collect();
-        state.return_nothing()
-    })
-    .unwrap();
     for allocations in 0..30 {
         NOTES.take();
         let source = format!(
@@ -582,6 +577,15 @@ fn an_error_of_an_async_call_names_the_line_that_waits() {
         failure(source),
         ("main.luau:2: rain".into(), "main.luau:4: snow".into())
     );
+}
+
+/// As in Lute, where an error is the only thing that a closed coroutine still gets a turn for.
+#[test]
+fn an_error_of_a_call_is_told_also_if_its_coroutine_was_closed() {
+    let source = "coroutine.close(task.spawn(fail, 'rain'))";
+    assert_eq!(failure(source), ("".into(), "rain".into()));
+    let source = format!("{source} task.delay(0.05, note, 'last')");
+    assert_eq!(failure(&source), ("!rain last".into(), "".into()));
 }
 
 /// The error of its call is raised where it is, and not in the call that it was in.
@@ -708,7 +712,7 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
     assert!(start.elapsed() >= Duration::from_millis(50));
 }
 
-/// Where Luau cannot wait, its finalizers run before it has lost the turn that it had.
+/// The finalizer runs while its coroutine still has a turn, and adds another. Neither does anything once the coroutine has ended.
 #[test]
 fn a_finalizer_can_give_its_ended_coroutine_a_turn() {
     let source = "
@@ -959,11 +963,6 @@ fn a_text_stays_as_long_as_its_call() {
         let first = text.as_bytes()[0];
         assert!(text.bytes().all(|byte| byte == first));
         NOTES.with_borrow_mut(|notes| notes.push(format!("{}{}", &text[..1], text.len())));
-    })
-    .unwrap();
-    vm.register(c"collect", |state| {
-        state.collect();
-        state.return_nothing()
     })
     .unwrap();
     let source = "

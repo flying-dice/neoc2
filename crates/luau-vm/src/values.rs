@@ -295,8 +295,8 @@ impl Values {
     }
 }
 
-/// How many of so many values arrive in the other VM. In Lute they go through a table, of which Luau tells the length, so those at the end are lost if the last one is `nil`. These are
-/// the steps of `luaH_getn`. They also lose others if there are more `nil`s among them.
+/// How many of `count` values arrive in the other VM. In Lute they go through a table, of which Luau tells the length, so those at the end are lost if the last one is `nil`. These are
+/// the steps of `luaH_getn`. They can also lose others: of `1, nil, nil, 4, nil` only the first arrives.
 fn length_as_in_lute(count: c_int, is_nil: impl Fn(c_int) -> bool) -> c_int {
     if count == 0 || !is_nil(count - 1) {
         return count;

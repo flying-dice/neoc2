@@ -18,7 +18,7 @@ Feature: Keep scripts apart
     Examples:
       | script                                                                     |
       | own = 1                                                                    |
-      | add, assert = nil                                                          |
+      | add, assert = 1, 2                                                         |
       | coroutine.finally(coroutine.running(), function() add, own = nil, 1 end)   |
 
   Scenario Outline: A script cannot change what all scripts share

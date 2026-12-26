@@ -40,27 +40,42 @@ pub(crate) type Coroutine = *mut lua_State;
 #[must_use = "Luau keeps what `reference` refers to until it is released"]
 pub(crate) struct Turn {
     pub coroutine: Coroutine,
-    /// In Luau's registry: the coroutine, or a table with it and what the call needs.
+    /// In Luau's registry: the coroutine.
     pub reference: c_int,
     pub resume_with: ResumeWith,
 }
 
-impl Turn {
-    /// For one that nobody takes. What a call has returned can panic when it is dropped.
-    pub fn into_reference(self) -> c_int {
-        drop_quietly(self.resume_with);
-        self.reference
-    }
+/// What is on top of the stack of a coroutine for its turn.
+pub(crate) enum ResumeWith {
+    /// So many values.
+    Values(c_int),
+    Error,
 }
 
-/// What a coroutine gets when it is resumed.
-pub(crate) enum ResumeWith {
-    /// So many values, which are on top of its stack already.
+/// A coroutine whose wait is over, and which gets a [`Turn`] once it has what it waited for.
+#[must_use = "as for `Turn`"]
+pub(crate) struct Waited {
+    pub coroutine: Coroutine,
+    /// In Luau's registry: the coroutine, or a table with it and what the call needs.
+    pub reference: c_int,
+    pub result: Awaited,
+}
+
+pub(crate) enum Awaited {
+    /// Its time is up, and so many values are on top of its stack already.
     Values(c_int),
-    /// How many seconds it has waited.
+    /// Its time is up. It gets how many seconds that took.
     SecondsSince(Instant),
     /// What this call has returned.
     ResultOf(Finish),
+}
+
+impl Waited {
+    /// For one that nobody takes. What a call has returned can panic when it is dropped.
+    pub fn into_reference(self) -> c_int {
+        drop_quietly(self.result);
+        self.reference
+    }
 }
 
 struct WaitingCall {
@@ -112,7 +127,7 @@ impl StartedCall {
 pub(crate) struct Schedule {
     turns: VecDeque<Turn>,
     /// Of two for the same moment, the one that was scheduled first comes first.
-    timers: BTreeMap<(Instant, usize), Turn>,
+    timers: BTreeMap<(Instant, usize), Waited>,
     calls: BTreeMap<usize, WaitingCall>,
     /// Those of `calls` that have not started.
     new_calls: Vec<(usize, Call)>,
@@ -140,9 +155,9 @@ impl Schedule {
     }
 
     /// Resumes it at this time, or as soon after as it can.
-    pub fn add_at(&mut self, time: Instant, turn: Turn) {
+    pub fn add_at(&mut self, time: Instant, waited: Waited) {
         let number = self.next_number();
-        self.timers.insert((time, number), turn);
+        self.timers.insert((time, number), waited);
     }
 
     /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`].
@@ -194,9 +209,9 @@ impl Schedule {
         self.turns.pop_front()
     }
 
-    /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished, for [`Self::add`]. If nothing has its turn, this waits for
+    /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
     /// the next of them, but not after `end`.
-    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<Turn>> {
+    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<Waited>> {
         self.start_new_calls()?;
         let mut ready = self.take_due();
         if !self.turns.is_empty() || !ready.is_empty() {
@@ -230,16 +245,16 @@ impl Schedule {
         Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<Turn> {
+    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<Waited> {
         let waiting = self.calls.remove(&id)?;
-        Some(Turn {
+        Some(Waited {
             coroutine: waiting.coroutine,
             reference: waiting.reference,
-            resume_with: ResumeWith::ResultOf(finish),
+            result: Awaited::ResultOf(finish),
         })
     }
 
-    fn take_due(&mut self) -> Vec<Turn> {
+    fn take_due(&mut self) -> Vec<Waited> {
         let mut due = Vec::new();
         if self.timers.is_empty() {
             return due;
@@ -280,8 +295,9 @@ impl Schedule {
     /// nothing can stop it.
     pub fn end(&mut self) -> Vec<c_int> {
         let ended = mem::take(self);
-        let turns = ended.turns.into_iter().chain(ended.timers.into_values());
-        let mut references: Vec<_> = turns.map(Turn::into_reference).collect();
+        let turns = ended.turns.into_iter().map(|turn| turn.reference);
+        let timers = ended.timers.into_values().map(Waited::into_reference);
+        let mut references: Vec<_> = turns.chain(timers).collect();
         for (_, call) in ended.new_calls {
             drop_quietly(call);
         }
@@ -312,6 +328,14 @@ mod tests {
         }
     }
 
+    fn waited(reference: c_int) -> Waited {
+        Waited {
+            coroutine: ptr::null_mut(),
+            reference,
+            result: Awaited::Values(0),
+        }
+    }
+
     #[test]
     fn times_come_in_order() {
         let mut schedule = Schedule::default();
@@ -320,10 +344,10 @@ mod tests {
             .unwrap();
         for (reference, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
             let time = start + Duration::from_millis(milliseconds);
-            schedule.add_at(time, turn(reference));
+            schedule.add_at(time, waited(reference));
         }
         let ready = schedule.wait_for_turns(None).unwrap();
-        let order: Vec<_> = ready.iter().map(|turn| turn.reference).collect();
+        let order: Vec<_> = ready.iter().map(|waited| waited.reference).collect();
         assert_eq!(order, [4, 2, 3, 1]);
         assert!(schedule.is_empty());
     }
@@ -331,7 +355,7 @@ mod tests {
     #[test]
     fn who_waits_for_a_time_has_a_turn_then() {
         let mut schedule = Schedule::default();
-        schedule.add_at(Instant::now() + Duration::from_millis(5), turn(1));
+        schedule.add_at(Instant::now() + Duration::from_millis(5), waited(1));
         assert_eq!(schedule.wait_for_turns(None).unwrap().len(), 1);
     }
 
@@ -340,7 +364,7 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.add(turn(1));
         schedule.add(turn(2));
-        schedule.add_at(Instant::now() + Duration::from_secs(60), turn(3));
+        schedule.add_at(Instant::now() + Duration::from_secs(60), waited(3));
         for reference in [4, 5] {
             schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
             assert!(schedule.wait_for_turns(None).unwrap().is_empty());

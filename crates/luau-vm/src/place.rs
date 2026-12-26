@@ -91,20 +91,10 @@ unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Opti
 /// # Safety
 /// `l` must be alive.
 pub(crate) unsafe fn line_of_caller(l: *mut lua_State) -> String {
-    let mut function = MaybeUninit::<lua_Debug>::uninit();
-    // SAFETY: as above. Luau fills in the two that are read, and the name ends with a zero.
-    unsafe {
-        if lua_getinfo(l, 1, c"sl".as_ptr(), function.as_mut_ptr()) == 0 {
-            return String::new();
-        }
-        let function = function.as_ptr();
-        match (*function).currentline {
-            line @ 1.. => {
-                let name = CStr::from_ptr((*function).short_src).to_string_lossy();
-                format!("{name}:{line}: ")
-            }
-            _ => String::new(),
-        }
+    // SAFETY: as above.
+    match unsafe { function_at(l, 1) } {
+        Some(Function::Luau { line }) => line,
+        _ => String::new(),
     }
 }
 

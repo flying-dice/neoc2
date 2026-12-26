@@ -74,9 +74,8 @@ return {
     done = done,
     block_later = function() task.defer(block) end,
     refuse_after = refuse_after,
+    keep_running = function() task.spawn(function() while not is_over() do task.wait(0.005) end end) end,
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
-    fail_later = function() task.delay(0.01, error) end,
-    fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
     fail_deeply = function()
         local function fail(depth) if depth > 0 then fail(depth - 1) end error({}, 0) end
         task.wait()
@@ -387,12 +386,17 @@ fn a_call_that_was_closed_runs_all_the_same() {
     assert_eq!(DONE.load(Ordering::Relaxed), 1);
 }
 
-/// Whatever step of the call that is, or else the caller would wait for ever.
+/// Whatever step of the call that is, or else the caller would wait for ever, because the other VM still has something to do.
 #[test]
 fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+
     let mut vm = vm();
+    vm.offer(c"end_all", || IS_OVER.store(true, Ordering::Relaxed))
+        .unwrap();
     vm.add_child_vms(|| {
         let mut vm = self::vm();
+        vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
         vm.offer(c"refuse_after", |allocations: u32| {
             ALLOCATIONS_LEFT.set(Some(allocations));
         })?;
@@ -405,10 +409,13 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
         local refused = 0
         for allocations = 0, 40 do
             local shop = create('./shop')
+            shop.keep_running()
             shop.refuse_after(allocations)
-            local is_ok, problem = pcall(shop.same, value, value, 5)
-            if not is_ok then refused += 1 end
+            for _ = 1, 3 do
+                if not pcall(shop.same, value, value, 5) then refused += 1 end
+            end
         end
+        end_all()
         assert(refused > 5, refused)";
     run(&mut vm, source).unwrap();
 }
