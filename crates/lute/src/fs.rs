@@ -3,9 +3,10 @@
 mod handles;
 
 use std::{
+    borrow::Cow,
     fs::{self, FileType, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use crate::{
@@ -53,7 +54,7 @@ fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
 }
 
 fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     handles::open_and_keep(|| {
         options
             .open(path)
@@ -102,41 +103,41 @@ pub fn close(handle: usize) -> Result<(), Error> {
 /// Removes a file or a link, but no folder. On Windows, a link to a folder counts as one, so that
 /// [`remove_directory`] removes it, and leaves what is in the folder.
 pub fn remove(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     fs::remove_file(path).map_err(failed("Error removing file", path))
 }
 
 /// Whether there is something. A link counts as what it leads to. It is an error if the system cannot say, such
 /// as inside of a folder that nobody may enter.
 pub fn exists(path: &[u8]) -> Result<bool, Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     path.try_exists()
         .map_err(failed("Error checking existence of", path))
 }
 
 /// `file`, `dir`, `fifo`, `socket`, `char`, `block` or `unknown`, for what a link leads to.
 pub fn file_type(path: &[u8]) -> Result<String, Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     let found = fs::metadata(path).map_err(failed("Error getting type of file", path))?;
     Ok(type_label(found.file_type()).to_owned())
 }
 
 /// Makes a folder in one that is there.
 pub fn create_directory(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     fs::create_dir(path).map_err(failed("Error creating directory", path))
 }
 
 /// Removes an empty folder.
 pub fn remove_directory(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     fs::remove_dir(path).map_err(failed("Error removing directory", path))
 }
 
 /// What is in the folder, in the order of the names: each name, and behind it what [`file_type`] says, but `link`
 /// for a link. It is one flat list, because `luau-vm` gives scripts no list of pairs.
 pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
-    let path = path_of(path)?;
+    let path = &*path_of(path)?;
     let entries = fs::read_dir(path).and_then(|entries| {
         entries
             .map(|entry| {
@@ -149,7 +150,7 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let mut names_and_types = Vec::with_capacity(2 * entries.len());
     for (name, kind) in entries {
-        names_and_types.push(os_text::into_bytes(name)?);
+        names_and_types.push(os_text::into_bytes(name));
         names_and_types.push(type_label(kind).into());
     }
     Ok(names_and_types)
@@ -157,13 +158,13 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
 
 /// Makes `link` a second name of the file `source`.
 pub fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
-    let (source, link) = (path_of(source)?, path_of(link)?);
+    let (source, link) = (&*path_of(source)?, &*path_of(link)?);
     fs::hard_link(source, link).map_err(failed_between("Error creating link to", source, link))
 }
 
 /// Makes a symbolic link that leads to `target`, seen from the folder of `link`.
 pub fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
-    let (target, link) = (path_of(target)?, path_of(link)?);
+    let (target, link) = (&*path_of(target)?, &*path_of(link)?);
     make_symlink(target, link).map_err(failed_between("Error creating symlink to", target, link))
 }
 
@@ -215,8 +216,12 @@ fn failed_between(
     }
 }
 
-fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    os_text::from_bytes(bytes).map(Path::new)
+fn path_of(bytes: &[u8]) -> Result<Cow<'_, Path>, Error> {
+    Ok(match os_text::from_bytes(bytes) {
+        Some(Cow::Borrowed(path)) => Path::new(path).into(),
+        Some(Cow::Owned(path)) => PathBuf::from(path).into(),
+        None => return Err(Error::NotUtf8(shown(bytes))),
+    })
 }
 
 fn type_label(kind: FileType) -> &'static str {

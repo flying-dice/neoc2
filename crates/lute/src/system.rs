@@ -1,13 +1,8 @@
-use std::{
-    env,
-    path::{self, Path},
-    thread,
-};
+use std::{env, path, thread};
 
-use crate::{
-    environment,
-    error::{Error, utf8_path},
-};
+#[cfg(windows)]
+use crate::os_text;
+use crate::{environment, error::Error};
 
 /// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
 /// Rust's name for any other.
@@ -38,26 +33,49 @@ pub fn thread_count() -> u32 {
 }
 
 /// The folder for temporary files: what the variables say, or else the system. It is without a separator at its end unless it is a root, such as
-/// `/` or `C:\`. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn temporary_directory() -> Result<String, Error> {
-    const VARIABLES: &[&str] = if cfg!(windows) {
-        &["TMP", "TEMP"]
-    } else {
-        &["TMPDIR", "TMP", "TEMP", "TEMPDIR"]
-    };
+/// `/` or `C:\`.
+#[cfg(not(windows))]
+pub fn temporary_directory() -> Result<Vec<u8>, Error> {
+    let folder = first_variable(&["TMPDIR", "TMP", "TEMP", "TEMPDIR"])?;
+    Ok(without_trailing_separator(
+        folder.unwrap_or_else(|| b"/tmp".to_vec()),
+    ))
+}
 
-    let folder = match environment::path_in(VARIABLES)? {
-        Some(folder) => folder,
-        None if cfg!(unix) => "/tmp".to_owned(),
-        None => utf8_path(&env::temp_dir())?,
-    };
-    Ok(without_trailing_separator(folder))
+/// The same. By the rules of the system for `GetTempPathW`, but with what a script has changed.
+#[cfg(windows)]
+pub fn temporary_directory() -> Result<Vec<u8>, Error> {
+    let folder = first_variable(&["TMP", "TEMP", "USERPROFILE", "SystemRoot"])?;
+    let folder = folder.as_deref().and_then(os_text::from_bytes);
+    let folder = folder.map_or_else(env::temp_dir, |folder| folder.into_owned().into());
+    let folder = path::absolute(folder).map_err(Error::TemporaryDirectory)?;
+    Ok(without_trailing_separator(os_text::into_bytes(
+        folder.into(),
+    )))
+}
+
+/// The value of the first of these that is there. An empty one counts on Unix only.
+fn first_variable(names: &[&str]) -> Result<Option<Vec<u8>>, Error> {
+    for name in names {
+        let value = environment::get(name.as_bytes())?;
+        if value
+            .as_ref()
+            .is_some_and(|value| cfg!(unix) || !value.is_empty())
+        {
+            return Ok(value);
+        }
+    }
+    Ok(None)
 }
 
 /// As in Lute, only without the last one.
-fn without_trailing_separator(mut folder: String) -> String {
-    let is_root = Path::new(&folder).parent().is_none();
-    if !is_root && folder.ends_with(path::is_separator) {
+fn without_trailing_separator(mut folder: Vec<u8>) -> Vec<u8> {
+    let is_root = matches!(folder[..], [_]) || cfg!(windows) && matches!(folder[..], [_, b':', _]);
+    if !is_root
+        && folder
+            .last()
+            .is_some_and(|&byte| path::is_separator(byte.into()))
+    {
         folder.pop();
     }
     folder
@@ -69,13 +87,21 @@ mod tests {
 
     #[test]
     fn only_a_root_keeps_its_separator() {
-        assert_eq!(without_trailing_separator("/shop/".into()), "/shop");
-        assert_eq!(without_trailing_separator("/shop//".into()), "/shop/");
-        assert_eq!(without_trailing_separator("/shop".into()), "/shop");
-        assert_eq!(without_trailing_separator("/".into()), "/");
+        let without = |folder: &str| {
+            let folder = without_trailing_separator(folder.into());
+            String::from_utf8(folder).unwrap()
+        };
+        for (folder, expected) in [
+            ("/shop/", "/shop"),
+            ("/shop//", "/shop/"),
+            ("/shop", "/shop"),
+            ("/", "/"),
+        ] {
+            assert_eq!(without(folder), expected);
+        }
         if cfg!(windows) {
-            assert_eq!(without_trailing_separator(r"C:\shop\".into()), r"C:\shop");
-            assert_eq!(without_trailing_separator(r"C:\".into()), r"C:\");
+            assert_eq!(without(r"C:\shop\"), r"C:\shop");
+            assert_eq!(without(r"C:\"), r"C:\");
         }
     }
 }

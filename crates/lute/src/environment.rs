@@ -8,14 +8,13 @@ use std::{
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
-    path::Path,
     sync::{Mutex, PoisonError},
 };
 
 use name::Name;
 
 use crate::{
-    error::{Error, shown, utf8_path},
+    error::{Error, shown},
     os_text,
 };
 
@@ -57,25 +56,14 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     with_changes(|changes| changes.set(name, value))
 }
 
-/// Every variable: each name, and behind it the value. Without those that Windows hides, such as `=C:`, because
-/// [`get`] and [`set`] do not take their names, and neither does a new program.
-pub fn all() -> Result<Vec<Vec<u8>>, Error> {
+/// Every variable: each name, and behind it the value.
+pub fn all() -> Vec<Vec<u8>> {
     with_changes(|changes| changes.all())
 }
 
 /// The shell that the variables name, if they do: `COMSPEC` does on Windows, and elsewhere `SHELL`.
 pub fn shell() -> Result<Option<Vec<u8>>, Error> {
     get(if cfg!(windows) { b"COMSPEC" } else { b"SHELL" })
-}
-
-/// The path in the first of these variables that is there, also if a script has set it. [`Error::NotUtf8`] if it is not UTF-8.
-pub(crate) fn path_in(names: &[&str]) -> Result<Option<String>, Error> {
-    for name in names {
-        if let Some(path) = get(name.as_bytes())? {
-            return utf8_path(Path::new(os_text::from_bytes(&path)?)).map(Some);
-        }
-    }
-    Ok(None)
 }
 
 impl Changes {
@@ -86,23 +74,25 @@ impl Changes {
 
     fn get(&self, name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         // The system would take a name with a `=` for the start of another variable.
-        let Ok(name) = checked_name(name) else {
+        if !can_be_name(name) {
             return Ok(None);
-        };
-        let changed = self.variables.get(&Name(name.to_owned())).cloned();
-        let value = changed.unwrap_or_else(|| env::var_os(name));
-        value.map(os_text::into_bytes).transpose()
+        }
+        let name = os_text::from_bytes(name).ok_or_else(|| Error::UnknownVariable(shown(name)))?;
+        let name = Name(name.into_owned());
+        let changed = self.variables.get(&name).cloned();
+        let value = changed.unwrap_or_else(|| env::var_os(&name.0));
+        Ok(value.map(os_text::into_bytes))
     }
 
     /// Remembers it only if it then differs from the one of the process.
     fn set(&mut self, name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
-        let name = checked_name(name)?.to_owned();
+        let name = checked_name(name)?;
         if value.is_some_and(|value| value.len() > MAX_SIZE_OF_CHANGES) {
             return Err(Error::VariablesTooLarge);
         }
         let value = value.map(|value| checked_value(&name, value)).transpose()?;
-        let is_unchanged = value == env::var_os(&name).as_deref();
-        let size_of_new = size_of_change(&name, value);
+        let is_unchanged = value == env::var_os(&name);
+        let size_of_new = size_of_change(&name, value.as_deref());
         let name = Name(name);
         let old = self.variables.get_key_value(&name);
         let size_of_old = old.map_or(0, |(name, value)| size_of_change(&name.0, value.as_deref()));
@@ -117,16 +107,14 @@ impl Changes {
         }
         // Otherwise it would keep the name as it was written before.
         self.variables.remove(&name);
-        self.variables.insert(name, value.map(OsStr::to_owned));
+        self.variables.insert(name, value);
         self.size = size_of_all;
         Ok(())
     }
 
-    fn all(&self) -> Result<Vec<Vec<u8>>, Error> {
-        let unchanged = env::vars_os().filter(|(name, _)| {
-            let is_hidden = name.as_encoded_bytes().starts_with(b"=");
-            !is_hidden && !self.variables.contains_key(&Name(name.clone()))
-        });
+    fn all(&self) -> Vec<Vec<u8>> {
+        let unchanged =
+            env::vars_os().filter(|(name, _)| !self.variables.contains_key(&Name(name.clone())));
         let changed = self.variables.iter();
         let changed = changed.filter_map(|(name, value)| Some((name.0.clone(), value.clone()?)));
         unchanged
@@ -137,19 +125,33 @@ impl Changes {
 }
 
 /// Any other name would be read as another variable, or as none, or is longer than all variables together can be.
-fn checked_name(name: &[u8]) -> Result<&OsStr, Error> {
-    let is_too_long = name.len() > MAX_SIZE_OF_CHANGES;
-    if name.is_empty() || is_too_long || name.contains(&b'=') || name.contains(&0) {
-        return Err(Error::VariableName(shown(name)));
-    }
-    os_text::from_bytes(name)
+fn can_be_name(name: &[u8]) -> bool {
+    // Windows itself has some that start with it, such as `=C:`.
+    let rest = if cfg!(windows) {
+        name.get(1..)
+    } else {
+        Some(name)
+    };
+    let has_end = rest.is_some_and(|rest| rest.contains(&b'='));
+    !name.is_empty() && name.len() <= MAX_SIZE_OF_CHANGES && !has_end && !name.contains(&0)
 }
 
-fn checked_value<'a>(name: &OsStr, value: &'a [u8]) -> Result<&'a OsStr, Error> {
+fn checked_name(name: &[u8]) -> Result<OsString, Error> {
+    let checked = can_be_name(name)
+        .then(|| os_text::from_bytes(name))
+        .flatten();
+    let checked = checked.ok_or_else(|| Error::VariableName(shown(name)))?;
+    Ok(checked.into_owned())
+}
+
+fn checked_value(name: &OsStr, value: &[u8]) -> Result<OsString, Error> {
+    let shown_name = || shown(name.as_encoded_bytes());
     if value.contains(&0) {
-        return Err(Error::VariableValue(shown(name.as_encoded_bytes())));
+        return Err(Error::VariableValue(shown_name()));
     }
-    os_text::from_bytes(value)
+    // Lute says the same about a name.
+    let value = os_text::from_bytes(value).ok_or_else(|| Error::VariableName(shown_name()))?;
+    Ok(value.into_owned())
 }
 
 #[cfg(test)]
@@ -164,9 +166,9 @@ mod tests {
         changes.set(b"LUTE_PEARS", Some(b"3")).unwrap();
         assert_eq!(changes.get(b"LUTE_PEARS").unwrap().unwrap(), b"3");
         // Windows may have it by another name, such as `lute_pears`.
-        let listed = changes.all().unwrap();
+        let listed = changes.all();
         let is_listed = |[name, value]: &[Vec<u8>; 2]| {
-            let name = Name(os_text::from_bytes(name).unwrap().to_owned());
+            let name = Name(os_text::from_bytes(name).unwrap().into_owned());
             name == Name("LUTE_PEARS".into()) && value == b"3"
         };
         assert!(listed.as_chunks().0.iter().any(is_listed));

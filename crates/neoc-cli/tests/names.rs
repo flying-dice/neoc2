@@ -339,19 +339,19 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     assert_eq!(stdout.trim_end(), "false\tfalse", "{stderr}");
 }
 
-/// With another character in its place, the path could lead to another folder.
+/// As in Lute. With another character in its place, the path could lead to another folder.
 #[cfg(unix)]
 #[test]
-fn a_temporary_folder_that_is_not_utf_8_is_an_error() {
+fn a_temporary_folder_that_is_not_utf_8_keeps_its_bytes() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
-    let main = "print(pcall(require('@lute/system').tmpdir))";
+    let main = "print(require('@lute/system').tmpdir() == '/tmp/\\xff')";
     fs::write(dir.join("main.luau"), main).unwrap();
     let variables = [("TMPDIR", Path::new(OsStr::from_bytes(b"/tmp/\xff")))];
     let (stdout, stderr) = run_with(dir, Path::new("main.luau"), &variables);
-    assert!(stdout.contains("not UTF-8"), "{stdout}{stderr}");
+    assert_eq!(stdout, "true\n", "{stderr}");
 }
 
 /// On Linux and Windows, because macOS refuses to make a folder with such a name.

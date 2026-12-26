@@ -18,8 +18,9 @@ fn an_unknown_output_starts_nothing() {
 }
 
 /// Every variable that this program has.
+#[cfg(unix)]
 fn variables() -> Vec<Vec<u8>> {
-    crate::environment::all().unwrap()
+    crate::environment::all()
 }
 
 #[cfg(unix)]
@@ -115,25 +116,18 @@ fn a_program_goes_on_until_the_runtime_ends() {
     assert!(!place("ends").exists());
 }
 
-/// On Windows, also in a console that has hidden ones.
-#[test]
-fn a_program_takes_every_variable_that_is_listed() {
-    let variables = variables();
-    let variables: Vec<_> = variables.iter().map(Vec::as_slice).collect();
-    set_variables(&mut Command::new("no such program"), &variables).unwrap();
-}
-
 #[test]
 fn a_program_gets_no_name_without_a_value() {
     let variables: [&[u8]; 3] = [b"A", b"3", b"B"];
-    let refused = set_variables(&mut Command::new("no such program"), &variables).unwrap_err();
+    let refused = read_variables(&variables).unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
 }
 
 #[test]
 fn a_zero_byte_starts_no_program() {
     let variables: Vec<&[u8]> = vec![b"A", b"3\0"];
-    let refused = wait_for(run(b"no such program", vec![], None, variables, "none"));
+    let program = executable_path().unwrap();
+    let refused = wait_for(run(&program, vec![], None, variables, "none"));
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidInput);
 }
 
@@ -216,20 +210,44 @@ fn a_program_whose_output_is_taken_finds_nothing_to_read() {
     assert_eq!((status, &*stdout), (Some(0), &b""[..]));
 }
 
-/// `cmd.exe` takes the first and the last quote away from some commands.
+/// Each answer is that of Lute 1.0.0 for Windows.
 #[cfg(windows)]
 #[test]
-fn a_shell_gets_every_quote_of_a_command() {
-    let system = env::var("SystemRoot").unwrap();
-    let command = format!(r#""{system}\System32\where.exe" "cmd.exe" "where.exe""#);
-    let (status, _, stdout, _) = wait_for(run_in_shell(
-        command.as_bytes(),
-        None,
-        None,
-        vec![],
-        "default",
-    ))
-    .unwrap();
-    assert_eq!(status, Some(0));
-    assert!(String::from_utf8_lossy(&stdout).contains("where.exe"));
+fn a_program_is_found_as_lute_finds_it() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let folder = folder.path();
+    fs::create_dir(folder.join("sub")).unwrap();
+    for file in [
+        "here.exe",
+        "noext",
+        "sub/tool.exe",
+        "sub/tool.v1.exe",
+        "sub/b.bat",
+    ] {
+        fs::write(folder.join(file), "").unwrap();
+    }
+    for (program, path, expected) in [
+        ("here", "", Some("here.exe")),
+        ("./here", "", Some("here.exe")),
+        ("sub/tool", "", Some("sub/tool.exe")),
+        ("tool", "sub", Some("sub/tool.exe")),
+        ("tool.v1", "nosuch;sub", Some("sub/tool.v1.exe")),
+        ("b.bat", "sub", Some("sub/b.bat")),
+        ("tool", "", None),
+        ("b", "sub", None),
+        ("noext", "", None),
+        ("./noext", "", None),
+        ("sub", "", None),
+        ("sub/", "", None),
+        (".", "", None),
+        ("", "", None),
+    ] {
+        let found = search::find(program.as_ref(), folder, path.as_ref());
+        let expected = expected.map(|file| folder.join(file));
+        assert_eq!(
+            found.map(|file| fs::canonicalize(file).unwrap()),
+            expected.map(|file| fs::canonicalize(file).unwrap()),
+            "{program}"
+        );
+    }
 }

@@ -1,7 +1,4 @@
-use std::{
-    fmt, io,
-    path::{Path, PathBuf},
-};
+use std::{fmt, io, path::PathBuf};
 
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
@@ -19,7 +16,8 @@ pub enum Error {
     HandlesExhausted,
     NoHomeDirectory,
     NotEnoughMemory,
-    NotUtf8(PathBuf),
+    /// Windows cannot have it in a path.
+    NotUtf8(String),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
@@ -40,6 +38,8 @@ pub enum Error {
     Spawning(io::Error),
     Stdin(io::Error),
     Stdout(io::Error),
+    /// The path of the folder for temporary files.
+    TemporaryDirectory(io::Error),
     /// A program would get more in its paths, arguments and variables than any system allows.
     TooLongCommand,
     /// The variables that a script has changed would take too much memory.
@@ -47,6 +47,8 @@ pub enum Error {
     UnknownHash(String),
     UnknownMode(String),
     UnknownStdio(String),
+    /// None can have this name.
+    UnknownVariable(String),
     VariableName(String),
     VariableValue(String),
     VariableWithoutValue(String),
@@ -72,6 +74,7 @@ impl Error {
             | Self::Reading(error)
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
+            | Self::TemporaryDirectory(error)
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
@@ -86,6 +89,7 @@ impl Error {
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
             | Self::UnknownStdio(_)
+            | Self::UnknownVariable(_)
             | Self::VariableName(_)
             | Self::VariableValue(_)
             | Self::VariableWithoutValue(_)
@@ -113,16 +117,18 @@ impl fmt::Display for Error {
             Self::ExecutablePath(error) => {
                 write!(
                     f,
-                    "failed to get executable path: {}",
+                    "Failed to get executable path: {}",
                     in_words_of_lute(error)
                 )
             }
             Self::HandlesExhausted => f.write_str(
                 "This program has no number left for another file, even after closing some",
             ),
-            Self::NoHomeDirectory => f.write_str("failed to get home directory"),
+            Self::NoHomeDirectory => {
+                f.write_str("failed to get home directory: no such file or directory")
+            }
             Self::NotEnoughMemory => f.write_str("not enough memory"),
-            Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
+            Self::NotUtf8(path) => write!(f, "not UTF-8: {path}"),
             Self::Path {
                 action,
                 path,
@@ -149,6 +155,13 @@ impl fmt::Display for Error {
             }
             Self::Stdin(error) => write!(f, "Error reading input: {error}"),
             Self::Stdout(error) => write!(f, "Error writing output: {error}"),
+            Self::TemporaryDirectory(error) => {
+                write!(
+                    f,
+                    "failed to get temporary directory: {}",
+                    in_words_of_lute(error)
+                )
+            }
             Self::VariablesTooLarge => {
                 f.write_str("the changed environment variables are too long together")
             }
@@ -158,6 +171,9 @@ impl fmt::Display for Error {
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             Self::UnknownMode(mode) => write!(f, "Error decoding mode: {mode}"),
             Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
+            Self::UnknownVariable(_) => {
+                f.write_str("Failed to get environment variable: invalid argument")
+            }
             Self::VariableName(_) => {
                 f.write_str("Failed to set environment variable: invalid argument")
             }
@@ -181,6 +197,9 @@ impl std::error::Error for Error {}
 
 /// What the system says, as Lute's libuv writes it: with a small letter in front, and no number behind.
 fn in_words_of_lute(error: &io::Error) -> String {
+    if let Some(words) = words_of_lute_on_windows(error) {
+        return words.to_owned();
+    }
     let text = error.to_string();
     let words = text.split(" (os error").next().unwrap_or_default();
     let mut letters = words.chars();
@@ -188,10 +207,25 @@ fn in_words_of_lute(error: &io::Error) -> String {
     first.into_iter().chain(letters).collect()
 }
 
-/// Refuses any other path, because one with other characters in it could lead to another file.
-pub(crate) fn utf8_path(path: &Path) -> Result<String, Error> {
-    let text = path.to_str().ok_or_else(|| Error::NotUtf8(path.into()))?;
-    Ok(text.to_owned())
+/// libuv has the words of Unix there too. These are for what happens when a program starts, by the numbers of `winerror.h`.
+fn words_of_lute_on_windows(error: &io::Error) -> Option<&'static str> {
+    if !cfg!(windows) {
+        return None;
+    }
+    match error.raw_os_error() {
+        // No file, no folder, or no name of a folder.
+        Some(2 | 3 | 267) => Some("no such file or directory"),
+        Some(5) => Some("operation not permitted"),
+        Some(193) => Some("inappropriate file type or format"),
+        Some(740) => Some("permission denied"),
+        // Without words of Rust in it.
+        None if error.get_ref().is_none() => match error.kind() {
+            io::ErrorKind::InvalidInput => Some("invalid argument"),
+            io::ErrorKind::NotFound => Some("no such file or directory"),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// What a script has passed, for an error: only the start if it is long, so that the error takes no memory to speak of.

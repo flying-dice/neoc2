@@ -22,8 +22,8 @@ use std::{
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Vm, hash_functions, task_functions, time_functions,
-    vm_functions,
+    CountingAllocator, Files, Module, Vm, flush_output, hash_functions, task_functions,
+    time_functions, vm_functions,
 };
 
 use crate::{
@@ -74,12 +74,14 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
        neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
-    // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    run_command_line().unwrap_or_else(|error| {
+    let status = run_command_line().unwrap_or_else(|error| {
         // If nobody can read the error, the status still says it. `eprintln!` would panic.
         let _ = writeln!(io::stderr(), "{error}");
         ExitCode::FAILURE
-    })
+    });
+    // C would do that as the process ends, but on Windows not always, once the script has started a program.
+    flush_output();
+    status
 }
 
 fn run_command_line() -> Outcome<ExitCode> {

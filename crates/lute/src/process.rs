@@ -1,8 +1,10 @@
 //! The program that runs, and others that it starts. Those that wait for one need tokio around them.
 
 use std::{
+    borrow::Cow,
     env,
     ffi::OsStr,
+    fs, io,
     panic::resume_unwind,
     process::{Command, ExitStatus, Stdio},
 };
@@ -11,29 +13,44 @@ use output::output_of;
 
 use crate::{
     MAX_TEXT_SIZE, environment,
-    error::{Error, shown, utf8_path},
+    error::{Error, shown},
     os_text,
 };
 
 mod output;
+#[cfg(windows)]
+mod search;
 
-/// The folder that the program runs in. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn current_directory() -> Result<String, Error> {
-    utf8_path(&env::current_dir().map_err(Error::CurrentDirectory)?)
+/// The folder that the program runs in.
+pub fn current_directory() -> Result<Vec<u8>, Error> {
+    let directory = env::current_dir().map_err(Error::CurrentDirectory)?;
+    Ok(os_text::into_bytes(directory.into()))
 }
 
-/// The home folder of the user: what the variables say, or else the system. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn home_directory() -> Result<String, Error> {
-    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    if let Some(home) = environment::path_in(&[variable])? {
-        return Ok(home);
+/// The home folder of the user: what the variables say, or else the system.
+pub fn home_directory() -> Result<Vec<u8>, Error> {
+    let (variable, least_size) = if cfg!(windows) {
+        ("USERPROFILE", 3)
+    } else {
+        ("HOME", 0)
+    };
+    let home = match environment::get(variable.as_bytes())? {
+        Some(home) => Some(home).filter(|home| home.len() >= least_size),
+        None => env::home_dir().map(|home| os_text::into_bytes(home.into())),
+    };
+    home.ok_or(Error::NoHomeDirectory)
+}
+
+/// The file of the running program.
+pub fn executable_path() -> Result<Vec<u8>, Error> {
+    let mut path = env::current_exe();
+    if cfg!(target_os = "macos") {
+        // There it can be a link. Linux has followed it, and Lute does not on Windows.
+        path = path.and_then(fs::canonicalize);
     }
-    utf8_path(&env::home_dir().ok_or(Error::NoHomeDirectory)?)
-}
-
-/// The file of the running program. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn executable_path() -> Result<String, Error> {
-    utf8_path(&env::current_exe().map_err(Error::ExecutablePath)?)
+    Ok(os_text::into_bytes(
+        path.map_err(Error::ExecutablePath)?.into(),
+    ))
 }
 
 /// How a program ended: its status, or the signal that ended it, then what it wrote to stdout and to stderr.
@@ -58,11 +75,10 @@ pub async fn run(
     stdio: &str,
 ) -> Result<Finished, Error> {
     refuse_too_long(&[&[program], &*arguments, directory.as_slice(), &variables])?;
-    let mut command = Command::new(os_text::from_bytes(program)?);
-    for argument in arguments {
-        command.arg(os_text::from_bytes(argument)?);
-    }
-    finish(command, directory, &variables, stdio).await
+    let arguments: Vec<_> =
+        (arguments.into_iter().map(text_for_program)).collect::<Result<_, _>>()?;
+    let program = text_for_program(program)?;
+    finish(&program, &arguments, directory, &variables, stdio).await
 }
 
 /// As [`run`], but has a shell run the command: `shell`, or else the one that every such system has.
@@ -79,9 +95,14 @@ pub async fn run_in_shell(
         directory.as_slice(),
         &variables,
     ])?;
-    let shell = shell.map(os_text::from_bytes).transpose()?;
-    let command = with_shell(os_text::from_bytes(command)?, shell);
-    finish(command, directory, &variables, stdio).await
+    let (default_shell, option) = if cfg!(windows) {
+        ("cmd.exe", "/c")
+    } else {
+        ("/bin/sh", "-c")
+    };
+    let shell = text_for_program(shell.unwrap_or(default_shell.as_bytes()))?;
+    let arguments = [OsStr::new(option).into(), text_for_program(command)?];
+    finish(&shell, &arguments, directory, &variables, stdio).await
 }
 
 /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
@@ -102,65 +123,78 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
     size.map(|_| ()).ok_or(Error::TooLongCommand)
 }
 
-#[cfg(not(windows))]
-fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    let mut shell_command = Command::new(shell.unwrap_or(OsStr::new("/bin/sh")));
-    shell_command.arg("-c").arg(command);
-    shell_command
-}
-
-#[cfg(windows)]
-fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    use std::{os::windows::process::CommandExt, path::Path};
-
-    let shell = shell.unwrap_or(OsStr::new("cmd.exe"));
-    let mut shell_command = Command::new(shell);
-    let name = Path::new(shell).file_stem().unwrap_or_default();
-    if name.eq_ignore_ascii_case("cmd") {
-        // With `/s` it takes away the outer quotes, and reads what is inside as it is.
-        let quote = OsStr::new("\"");
-        shell_command.args(["/d", "/s", "/c"]);
-        shell_command.raw_arg([quote, command, quote].join(OsStr::new("")));
-    } else {
-        shell_command.arg("-c").arg(command);
-    }
-    shell_command
+fn text_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
+    os_text::from_bytes(bytes).ok_or_else(|| Error::Spawning(io::ErrorKind::InvalidInput.into()))
 }
 
 async fn finish(
-    mut command: Command,
+    program: &OsStr,
+    arguments: &[Cow<'_, OsStr>],
     directory: Option<&[u8]>,
     variables: &[&[u8]],
     stdio: &str,
 ) -> Result<Finished, Error> {
+    let given_stdio: Option<fn() -> Stdio> = match stdio {
+        "default" => None,
+        "inherit" => Some(Stdio::inherit),
+        "none" => Some(Stdio::null),
+        _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
+    };
+    let directory = directory.map(text_for_program).transpose()?;
+    let variables = read_variables(variables)?;
+    let mut command = new_command(program, directory.as_deref(), &variables)?;
+    command.args(arguments).env_clear().envs(variables);
     if let Some(directory) = directory {
-        command.current_dir(os_text::from_bytes(directory)?);
+        command.current_dir(&*directory);
     }
-    set_variables(&mut command, variables)?;
     let mut command = tokio::process::Command::from(command);
     command.kill_on_drop(true);
-    let work = match stdio {
-        "default" => tokio::spawn(finish_with_output(command)),
-        "inherit" => tokio::spawn(finish_without_output(command, Stdio::inherit)),
-        "none" => tokio::spawn(finish_without_output(command, Stdio::null)),
-        _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
+    let work = match given_stdio {
+        None => tokio::spawn(finish_with_output(command)),
+        Some(stdio) => tokio::spawn(finish_without_output(command, stdio)),
     };
     // Nobody cancels it but the runtime at its end, and then nobody waits here either.
     work.await
         .unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
-fn set_variables(command: &mut Command, variables: &[&[u8]]) -> Result<(), Error> {
+/// The name and the value of a variable.
+type Variable<'a> = (Cow<'a, OsStr>, Cow<'a, OsStr>);
+
+fn read_variables<'a>(variables: &[&'a [u8]]) -> Result<Vec<Variable<'a>>, Error> {
     let (variables, rest) = variables.as_chunks();
     if let [name] = rest {
         return Err(Error::VariableWithoutValue(shown(name)));
     }
-    command.env_clear();
-    for [name, value] in variables {
-        // As in Lute, any name goes to the program as it is.
-        command.env(os_text::from_bytes(name)?, os_text::from_bytes(value)?);
-    }
-    Ok(())
+    // As in Lute, any name goes to the program as it is.
+    let variables = variables
+        .iter()
+        .map(|[name, value]| Ok((text_for_program(name)?, text_for_program(value)?)));
+    variables.collect()
+}
+
+/// Rust looks for the program as Lute does: in the `PATH` that the program will have.
+#[cfg(not(windows))]
+fn new_command(program: &OsStr, _: Option<&OsStr>, _: &[Variable]) -> Result<Command, Error> {
+    Ok(Command::new(program))
+}
+
+#[cfg(windows)]
+fn new_command(
+    program: &OsStr,
+    directory: Option<&OsStr>,
+    variables: &[Variable],
+) -> Result<Command, Error> {
+    let directory = match directory {
+        Some(directory) => directory.into(),
+        None => env::current_dir().map_err(Error::Spawning)?,
+    };
+    let paths = variables.iter().rev();
+    let mut paths = paths.filter(|(name, _)| name.eq_ignore_ascii_case("PATH"));
+    let path = paths.next().map_or(OsStr::new(""), |(_, path)| path);
+    let program = search::find(program, &directory, path);
+    let program = program.ok_or_else(|| Error::Spawning(io::ErrorKind::NotFound.into()))?;
+    Ok(Command::new(program))
 }
 
 async fn finish_without_output(
