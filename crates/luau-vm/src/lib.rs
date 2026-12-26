@@ -14,6 +14,7 @@ compile_error!(
 
 mod child;
 mod coded;
+mod hashes;
 mod integer;
 mod item;
 mod limits;
@@ -37,6 +38,7 @@ mod watchdog;
 
 pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
+pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use memory::CountingAllocator;
@@ -49,5 +51,5 @@ pub use require::{Files, Module, NativeLibrary, Refused};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::Either;
+pub use typed::{Copied, Either, copied};
 pub use vm::{Error, Offer, Vm};

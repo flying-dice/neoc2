@@ -123,6 +123,96 @@ pub mod offered {
     }
 }
 
+/// A script gets what is inside, or `nil`, or several results.
+pub mod parts {
+    use std::time::Duration;
+
+    pub fn number() -> Option<u64> {
+        None
+    }
+
+    pub fn borrowed(text: &str) -> Option<&str> {
+        Some(text)
+    }
+
+    pub fn fixed() -> Option<&'static str> {
+        None
+    }
+
+    pub fn held() -> Option<Duration> {
+        None
+    }
+
+    pub fn list() -> Option<Vec<String>> {
+        None
+    }
+
+    pub fn either<T>(value: T) -> Option<T> {
+        Some(value)
+    }
+
+    pub fn two() -> (u32, bool) {
+        (0, true)
+    }
+
+    pub fn two_kinds(text: &str) -> (Duration, &str) {
+        (Duration::ZERO, text)
+    }
+
+    type Two = (u8, u8);
+    type Four = (Two, Two);
+    type Eight = (Four, Four);
+
+    pub fn eight() -> Eight {
+        loop {}
+    }
+
+    pub fn nine() -> (Eight, Option<u8>) {
+        loop {}
+    }
+
+    // The number says how often it was doubled, so the last one has more than 2^25 values.
+    type Doubled4 = Option<(Eight, Eight)>;
+    type Doubled5 = Option<(Doubled4, Doubled4)>;
+    type Doubled6 = Option<(Doubled5, Doubled5)>;
+    type Doubled7 = Option<(Doubled6, Doubled6)>;
+    type Doubled8 = Option<(Doubled7, Doubled7)>;
+    type Doubled9 = Option<(Doubled8, Doubled8)>;
+    type Doubled10 = Option<(Doubled9, Doubled9)>;
+    type Doubled11 = Option<(Doubled10, Doubled10)>;
+    type Doubled12 = Option<(Doubled11, Doubled11)>;
+    type Doubled13 = Option<(Doubled12, Doubled12)>;
+    type Doubled14 = Option<(Doubled13, Doubled13)>;
+    type Doubled15 = Option<(Doubled14, Doubled14)>;
+    type Doubled16 = Option<(Doubled15, Doubled15)>;
+    type Doubled17 = Option<(Doubled16, Doubled16)>;
+    type Doubled18 = Option<(Doubled17, Doubled17)>;
+    type Doubled19 = Option<(Doubled18, Doubled18)>;
+    type Doubled20 = Option<(Doubled19, Doubled19)>;
+    type Doubled21 = Option<(Doubled20, Doubled20)>;
+    type Doubled22 = Option<(Doubled21, Doubled21)>;
+    type Doubled23 = Option<(Doubled22, Doubled22)>;
+    type Doubled24 = Option<(Doubled23, Doubled23)>;
+    type Doubled25 = Option<(Doubled24, Doubled24)>;
+
+    /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
+    pub fn millions() -> Doubled25 {
+        None
+    }
+
+    pub fn three() -> ((u32, Duration), Option<&'static str>) {
+        ((0, Duration::ZERO), None)
+    }
+
+    pub fn two_or_none(text: &str) -> Option<(&str, Option<Duration>)> {
+        Some((text, None))
+    }
+
+    pub fn or_error() -> Result<Option<(Duration, u32)>, std::fmt::Error> {
+        Ok(None)
+    }
+}
+
 /// Scripts can hold the values of a type without parameters.
 pub mod held {
     use std::time::Duration;
@@ -788,8 +878,26 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple() -> (u32, u32) {
-        (0, 0)
+    pub fn three() -> (u32, u32, u32) {
+        (0, 0, 0)
+    }
+
+    /// For `None`, a script would get the number in the second place.
+    pub fn maybe_two_and_one() -> (Option<(u32, bool)>, u32) {
+        (None, 5)
+    }
+
+    pub fn one_maybe_two_and_one() -> ((u32, Option<(u32, bool)>), u32) {
+        ((1, None), 5)
+    }
+
+    /// In a script, two of the values would be `nil`.
+    pub fn maybe_maybe() -> Option<Option<u32>> {
+        None
+    }
+
+    pub fn maybe_nothing() -> Option<()> {
+        None
     }
 
     pub fn optional(_: Option<u32>) {}
