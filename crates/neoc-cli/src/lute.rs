@@ -111,6 +111,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"from_seconds", ::lute::time::from_seconds),
                 ::luau_vm::Offer::new(c"multiply", ::lute::time::multiply),
                 ::luau_vm::Offer::new(c"now", ::lute::time::now),
+                ::luau_vm::Offer::new(c"seconds_between", ::lute::time::seconds_between),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

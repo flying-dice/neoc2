@@ -21,6 +21,23 @@ pub fn now() -> (f64, f64) {
     (time.as_secs() as f64, time.subsec_nanos().into())
 }
 
+/// The seconds from an earlier time to another one, or below 0 if it is the later one. Each time has whole seconds, and nanoseconds on
+/// top of them. As in Lute, only the first 7 digits or so are right, which is what an `f32` holds.
+pub fn seconds_between(
+    earlier_seconds: f64,
+    earlier_nanoseconds: f64,
+    seconds: f64,
+    nanoseconds: f64,
+) -> f64 {
+    let mut whole_seconds = seconds - earlier_seconds;
+    let mut rest = nanoseconds - earlier_nanoseconds;
+    if rest < 0.0 {
+        whole_seconds -= 1.0;
+        rest += NANOSECONDS_PER_SECOND as f64;
+    }
+    (whole_seconds + rest / NANOSECONDS_PER_SECOND as f64) as f32 as f64
+}
+
 /// The duration of so many seconds, which can be below 0.
 pub fn from_seconds(seconds: f64) -> (f64, f64) {
     pair(seconds, seconds.fract() * NANOSECONDS_PER_SECOND as f64)
@@ -131,6 +148,16 @@ mod tests {
         for (result, expected) in results {
             assert_eq!(result, expected);
         }
+    }
+
+    /// From the same steps in C++.
+    #[test]
+    fn the_time_between_two_others_has_the_digits_of_lute() {
+        let (early, late) = ((0.0, 123_456_789.0), (100.0, 5.0));
+        let ahead = seconds_between(early.0, early.1, late.0, late.1);
+        assert_eq!(ahead, 99.876_541_137_695_31);
+        assert_eq!(seconds_between(late.0, late.1, early.0, early.1), -ahead);
+        assert_eq!(from_seconds(-ahead), (-99.0, -876_541_137.0));
     }
 
     #[test]

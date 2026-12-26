@@ -4,7 +4,6 @@
 -- - What Lute has no result for, or one that is no duration, is an error. That is so for a division by 0, and for more than 292 years
 --   in nanoseconds. But numbers above 2^31 are taken as they are where Lute only has room for an `int`. A division by -0 gives 0, as any
 --   other result below 0 does.
--- - The time between two instants is exact to the nanosecond. Lute rounds it to 7 digits.
 local time = require("@rust/lute").time
 local spans = require("@neoc/time")
 
@@ -229,20 +228,16 @@ function duration_metatable.__add(left: unknown, right: unknown): Duration
 	return new_duration(seconds, nanoseconds)
 end
 
--- Whole seconds that can be below 0, and nanoseconds that are then still on top of them.
-local function difference(seconds: number, nanoseconds: number, less_seconds: number, less_nanoseconds: number): (number, number)
-	seconds -= less_seconds
-	nanoseconds -= less_nanoseconds
-	if nanoseconds < 0 then
-		return seconds - 1, nanoseconds + NANOSECONDS_PER_SECOND
-	end
-	return seconds, nanoseconds
-end
-
 -- As in Lute, a result below 0 only loses its seconds: 1 s - 2.5 s is 0.5 s.
 function duration_metatable.__sub(left: unknown, right: unknown): Duration
 	local seconds, nanoseconds = check_duration(1, "Duration__sub", left)
-	seconds, nanoseconds = difference(seconds, nanoseconds, check_duration(2, "Duration__sub", right))
+	local less_seconds, less_nanoseconds = check_duration(2, "Duration__sub", right)
+	seconds -= less_seconds
+	nanoseconds -= less_nanoseconds
+	if nanoseconds < 0 then
+		seconds -= 1
+		nanoseconds += NANOSECONDS_PER_SECOND
+	end
 	return new_duration(math.max(seconds, 0), math.max(nanoseconds, 0))
 end
 
@@ -261,8 +256,7 @@ function duration_metatable.__tostring(...: unknown): string
 end
 
 local function seconds_since(seconds: number, nanoseconds: number): number
-	local seconds_now, nanoseconds_now = time.now()
-	return in_seconds(difference(seconds_now, nanoseconds_now, seconds, nanoseconds))
+	return time.seconds_between(seconds, nanoseconds, time.now())
 end
 
 local instant_methods = {
@@ -275,11 +269,8 @@ instant_metatable.__index = instant_methods
 -- If `left` is the earlier one, the seconds and the nanoseconds of the result are both below 0. Only this makes such a duration.
 function instant_metatable.__sub(left: unknown, right: unknown): Duration
 	local seconds, nanoseconds = check_instant(1, "Instant__sub", left)
-	seconds, nanoseconds = difference(seconds, nanoseconds, check_instant(2, "Instant__sub", right))
-	if seconds < 0 and nanoseconds > 0 then
-		return new_duration(seconds + 1, nanoseconds - NANOSECONDS_PER_SECOND)
-	end
-	return new_duration(seconds, nanoseconds)
+	local earlier_seconds, earlier_nanoseconds = check_instant(2, "Instant__sub", right)
+	return new_duration(time.from_seconds(time.seconds_between(earlier_seconds, earlier_nanoseconds, seconds, nanoseconds)))
 end
 
 for _, shared in { duration_methods, duration_metatable, instant_methods, instant_metatable } :: { any } do
