@@ -11,9 +11,14 @@ Feature: Run my Lute project
   loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
 
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
-  none, because a number has no room in an integer, it is the error `duration is too large`. A test compares it with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time-expected.txt), line by line, with a
-  [list of the differences](../../crates/neoc-cli/tests/lute-1.0.0/time-differences.txt).
+  none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
+  `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
+  `@lute/crypto` gives what it gives in Lute, except for some errors: a few have another text, and those of the native layer are a table with a code,
+  [as decided](../../decisions/2026-12-23-run-lutes-library-on-a-crate.md).
+
+  A test compares both, line by line, with [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The files `time-differences.txt` and
+  `crypto-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  prints for it.
 
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
@@ -49,7 +54,6 @@ Feature: Run my Lute project
       | file               |
       | std/time.test.luau |
 
-    @next
     Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
@@ -185,6 +189,21 @@ Feature: Run my Lute project
       invalid argument #1 to 'since' (instant expected, got userdata)
       """
 
+  Scenario: A task takes a hash function for no time, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local md5 = require("@lute/crypto").hash.md5
+      print(task.wait(md5) < 10)
+      print(pcall(task.delay, md5, print))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true
+      false	invalid type userdata passed into task.delay
+      """
+
   Scenario: A script gets Lute's errors for wrong arguments of its durations
     Given a file `main.luau` containing:
       """
@@ -214,6 +233,44 @@ Feature: Run my Lute project
       invalid argument #1 to 'seconds' (number expected, got string)
       invalid argument #2 to 'create' (number expected, got nil)
       """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its secrets
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local function why(...) print((select(2, pcall(...)))) end
+      why(crypto.digest, crypto.hash.md5, "pears", "plums")
+      why(crypto.digest, "md5", "pears")
+      why(crypto.secretbox.seal, "pears", nil)
+      why(crypto.secretbox.open, {})
+      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
+      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      digest: expected 2 arguments, but got 3
+      invalid argument #1 to 'digest' (hash function expected, got string)
+      invalid argument #2 to 'seal' (buffer expected, got nil)
+      invalid argument #2 to 'open' (buffer expected, got nil)
+      open: nonce buffer should be 24 bytes
+      no key
+      """
+
+  Scenario Outline: A script can hash a text or a buffer
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local digest = crypto.digest(crypto.hash.md5, <message>)
+      print(buffer.len(digest), string.format("%08x", bit32.byteswap(buffer.readu32(digest, 0))))
+      """
+    When I run `neoc main.luau`
+    Then stdout is "16	209b673e"
+
+    Examples:
+      | message                    |
+      | "pears"                    |
+      | buffer.fromstring("pears") |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

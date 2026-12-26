@@ -1,4 +1,4 @@
-//! Pins what scripts get of Lute and of Rust's standard library without a permission, so that a new Rust adds nothing unseen.
+//! Pins which functions of Lute and of Rust's standard library scripts get without a permission, so that a new Rust adds nothing unseen.
 
 use std::{env, fs, path::Path, process::Command};
 
@@ -22,14 +22,15 @@ local function walk(module, path)
     if #functions > 0 then print(`{path}: {table.concat(functions, " ")}`) end
     for _, name in inside do walk(module[name], `{path}.{name}`) end
 end
-for _, name in { "@lute/task", "@lute/time", "@neoc/task", "@neoc/time" } do
+for _, name in { "@lute/crypto", "@lute/task", "@lute/time", "@neoc/crypto", "@neoc/task", "@neoc/time" } do
     walk(require(name), name)
 end
+walk(require("@rust/lute").crypto, "@rust/lute/crypto")
 walk(require("@rust/std"), "std")
 "#;
 
-/// Before you accept a new function, look at what it calls: it must reach nothing outside of the script. Then run this
-/// with `ACCEPT=1`.
+/// Before you accept a new function, look at what it calls: it must reach nothing outside of the script but a clock and
+/// random bytes. Then run this with `ACCEPT=1`.
 #[test]
 fn a_function_without_a_permission_is_on_the_list() {
     let dir = TempDir::new().unwrap();
