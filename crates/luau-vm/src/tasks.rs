@@ -30,7 +30,7 @@ mod coroutine;
 
 pub(crate) struct Tasks {
     pub limiter: Rc<Limiter>,
-    pub schedule: Schedule,
+    schedule: Schedule,
     /// What the coroutine that is about to go on was waiting for.
     finish: Option<Finish>,
     phase: Phase,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             }
             Ok(())
         });
-        let result = finish(main, result);
+        let result = end_run(main, result);
         release_all(main);
         result
     }
@@ -255,7 +255,7 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 ///
 /// # Safety
 /// As for [`run`].
-unsafe fn finish(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
+unsafe fn end_run(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
     // SAFETY: as above.
     unsafe {
         let (end, outcome, limiter) = with_tasks(main, |tasks| {
@@ -419,7 +419,7 @@ unsafe fn protect_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     }
 }
 
-pub(crate) fn cannot_wait(error: &std::io::Error) -> Error {
+fn cannot_wait(error: &std::io::Error) -> Error {
     format!("cannot wait for anything: {error}")
 }
 

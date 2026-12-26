@@ -197,9 +197,11 @@ mod system {
         }
 
         pub fn start(&mut self) -> io::Result<()> {
-            if let Some(before) = self.before.take() {
-                tcsetattr(&self.terminal, OptionalActions::Flush, &before)?;
+            if let Some(before) = &self.before {
+                tcsetattr(&self.terminal, OptionalActions::Flush, before)?;
             }
+            // Only now, so that `drop` tries again if this has failed.
+            self.before = None;
             Ok(())
         }
 
@@ -408,7 +410,8 @@ mod system {
             })
         }
 
-        /// It only shows what people type once somebody reads it, so there is nothing to change.
+        /// Changes nothing, because the console only shows what people type once somebody reads it. But this refuses one with unusual modes, and notes
+        /// for [`Self::wants_reset`] what it obeys.
         pub fn stop(&mut self) -> io::Result<()> {
             let input_mode = mode(&self.console)?;
             let output_mode = mode(&output()?)?;

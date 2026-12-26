@@ -46,8 +46,13 @@ pub(crate) struct Serving {
     open_calls: Rc<()>,
     /// The calls that have begun, by the coroutine that runs each. It may be gone without a word if nothing goes on with it.
     running: RefCell<BTreeMap<Coroutine, Weak<PendingCall>>>,
-    /// Calls that nothing may drop before the caller can find out why the worker ends.
-    kept: RefCell<Vec<Rc<PendingCall>>>,
+    /// The call that is out of the queue and not yet with `worker.luau`. If there is no memory for that, it stays here until the worker has ended,
+    /// so that its caller can find out why.
+    next_call: RefCell<Option<Rc<PendingCall>>>,
+    /// Calls that ended without an answer because the worker ends. They stay for the same reason.
+    unanswered: RefCell<Vec<Rc<PendingCall>>>,
+    /// Whether this could not start. Nothing that goes wrong from then on is a matter of the script.
+    is_refused: Cell<bool>,
 }
 
 /// A worker that is loading its module.
@@ -60,7 +65,12 @@ struct Loading {
 
 /// What a worker does next.
 enum Next {
-    Serve(Request),
+    Serve {
+        call: Rc<PendingCall>,
+        /// Its place, from 1.
+        function: usize,
+        arguments: Copied,
+    },
     /// Look for calls that nothing goes on with. Luau only does so when a script makes something, and an idle worker makes nothing.
     Collect,
     End,
@@ -95,7 +105,9 @@ impl Serving {
             copy_budget,
             open_calls: Rc::default(),
             running: RefCell::default(),
-            kept: RefCell::default(),
+            next_call: RefCell::default(),
+            unanswered: RefCell::default(),
+            is_refused: Cell::new(false),
         }
     }
 
@@ -106,6 +118,7 @@ impl Serving {
         if let Some(loading) = loading {
             let result = result();
             if result.is_err() {
+                self.is_refused.set(true);
                 self.end.end();
             } else if loading.has_failed_task {
                 self.outcome.task_failed();
@@ -120,7 +133,8 @@ impl Serving {
     pub fn fail(&self, error: &Error) {
         let copy = || Failure::of_text(error, &self.copy_budget);
         self.report_start(|| Err(copy()));
-        if self.end.reason() == Some(Reason::Stopped) {
+        // Its end can also have come of a limit while it was loading.
+        if self.is_refused.get() || self.end.reason() == Some(Reason::Stopped) {
             return;
         }
         let failure = match copy() {
@@ -158,7 +172,7 @@ impl Serving {
             return;
         };
         if is_stopped || self.end.is_over() {
-            self.kept.borrow_mut().push(call);
+            self.unanswered.borrow_mut().push(call);
         } else {
             answer_call(&call, Err(Failure::Fixed("the call was cancelled")));
         }
@@ -175,7 +189,19 @@ impl Serving {
         } else {
             request.await
         };
-        request.map_or(Next::End, Next::Serve)
+        let Some(request) = request else {
+            return Next::End;
+        };
+        let call = Rc::new(Cell::new(Some(OpenCall {
+            reply: request.reply,
+            _open: self.open_calls.clone(),
+        })));
+        self.next_call.replace(Some(call.clone()));
+        Next::Serve {
+            call,
+            function: request.function,
+            arguments: request.arguments,
+        }
     }
 }
 
@@ -190,7 +216,7 @@ struct OpenCall {
 }
 
 unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_void) {
-    // SAFETY: Luau calls this once, for what `push_request` has written.
+    // SAFETY: Luau calls this once, for what `push_call` has written.
     abort_on_panic(|| unsafe { call.cast::<Rc<PendingCall>>().drop_in_place() });
 }
 
@@ -198,23 +224,21 @@ unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_vo
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
-unsafe fn push_request(l: *mut lua_State, request: Request, serving: &Serving) -> c_int {
-    let call = Rc::new(Cell::new(Some(OpenCall {
-        reply: request.reply,
-        _open: serving.open_calls.clone(),
-    })));
-    // Without memory for one of these values, the worker ends.
-    serving.kept.borrow_mut().push(call.clone());
-    // SAFETY: as above, and Luau gives it as much memory as this needs, for which 8 bytes is the alignment.
-    let count = unsafe {
+unsafe fn push_call(
+    l: *mut lua_State,
+    call: Rc<PendingCall>,
+    function: usize,
+    arguments: &Copied,
+) -> c_int {
+    const { assert!(align_of::<Rc<PendingCall>>() <= 8, "Luau aligns to 8 bytes") };
+    // SAFETY: as above, and Luau gives it as much memory as this needs.
+    unsafe {
         let size = size_of::<Rc<PendingCall>>();
         let memory = lua_newuserdatatagged(l, size, tags::userdata::PENDING_CALL);
         memory.cast::<Rc<PendingCall>>().write(call);
-        lua_pushnumber(l, request.function as f64);
-        2 + request.arguments.push(l)
-    };
-    serving.kept.borrow_mut().pop();
-    count
+        lua_pushnumber(l, function as f64);
+        2 + arguments.push(l)
+    }
 }
 
 /// Does nothing if the call has its answer.
@@ -230,7 +254,7 @@ fn answer_call(call: &PendingCall, result: Reply) {
 /// # Safety
 /// `l` must be running a call in the VM of a worker, and the result must not be used after it.
 unsafe fn call_argument<'call>(l: *mut lua_State) -> Option<&'call Rc<PendingCall>> {
-    // SAFETY: as above. Only `push_request` makes something with this tag.
+    // SAFETY: as above. Only `push_call` makes something with this tag.
     unsafe {
         lua_touserdatatagged(l, 1, tags::userdata::PENDING_CALL)
             .cast::<Rc<PendingCall>>()
@@ -352,8 +376,14 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 let next = serving.next(until_collection).await;
                 let finish: Finish = Box::new(move |state| match next {
                     // SAFETY: the state is that of this call.
-                    Next::Serve(request) => {
-                        let count = push_request(state.0, request, &serving);
+                    Next::Serve {
+                        call,
+                        function,
+                        arguments,
+                    } => {
+                        let count = push_call(state.0, call, function, &arguments);
+                        // An error of Luau does not come to this.
+                        serving.next_call.take();
                         state.return_pushed(count)
                     }
                     Next::Collect => {

@@ -178,17 +178,18 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(WorkerHandle, Copied), Fail
             Some(Err(_)) => Failure::Fixed("the worker ended before it was ready"),
             None => Failure::Fixed(MUST_END),
         };
-        // Its module can have started tasks and workers before it was refused.
-        end_of_worker.end();
-        // If the run is over, the end of the script waits for all of its workers together.
-        let wait = end.wait_until(
-            end_of_worker.end_of_cleanup(),
-            scope.wait_for_all_within(&end_of_worker),
-        );
-        Err(match wait {
-            Err(NotDone::RunIsOver) => Failure::Fixed(MUST_END),
-            Ok(()) | Err(NotDone::TimeIsUp) => failure,
-        })
+        Err(clean_up_refused(&scope, &end, &end_of_worker, failure))
+    }
+}
+
+/// Ends a worker that could not start, and waits for what its module has begun before that: tasks, and workers of its own. Returns what to raise.
+fn clean_up_refused(scope: &Scope, end: &RunEnd, of_worker: &RunEnd, failure: Failure) -> Failure {
+    of_worker.end();
+    // If the run is over, the end of the script waits for all of its workers together.
+    let all_ended = scope.wait_for_all_within(of_worker);
+    match end.wait_until(of_worker.end_of_cleanup(), all_ended) {
+        Err(NotDone::RunIsOver) => Failure::Fixed(MUST_END),
+        Ok(()) | Err(NotDone::TimeIsUp) => failure,
     }
 }
 

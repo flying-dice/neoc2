@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 24] = [
+const FILES: [(&str, &str); 25] = [
     (
         "gate",
         "local calls = 0
@@ -122,6 +122,10 @@ const FILES: [(&str, &str); 24] = [
     ),
     ("busy", "return { spin = function() while true do pcall(function() error() end) end end }"),
     ("loads_forever", "while true do end"),
+    (
+        "fills_as_it_loads",
+        "local all = {} while true do table.insert(all, string.rep('x', 100000) .. #all) end",
+    ),
     ("starts_itself", "return vm.create('./starts_itself')"),
     ("starts_busy", "local busy = vm.create('./busy') return { spin = function() busy.spin() end }"),
     (
@@ -906,6 +910,29 @@ fn a_worker_that_was_refused_does_nothing_more() {
         end
         note('goes on')";
     assert_eq!(run_in(&mut vm, source), ("goes on".into(), Ok(())));
+}
+
+/// Its own limit ends it while it is loading, so its end has another reason than that it was refused.
+#[test]
+fn a_worker_that_reaches_a_limit_before_it_is_ready_is_only_an_error_of_create() {
+    fn limited_vm() -> Result<Vm, Error> {
+        let mut vm = vm_with_memory_limit()?;
+        vm.limit(Limits {
+            time: Some(Duration::from_millis(100)),
+            memory: Some(4 << 20),
+        });
+        Ok(vm)
+    }
+    let mut vm = with_notes(worker_vm().unwrap());
+    vm.add_workers(WorkerLimits::default(), limited_vm);
+    let source = "
+        for _, path in { './loads_forever', './fills_as_it_loads' } do
+            note(`{select(2, pcall(function() vm.create(path) end))};`)
+        end";
+    let (notes, result) = run_in(&mut vm, source);
+    assert_eq!(result, Ok(()), "{notes}");
+    assert!(notes.contains("takes longer than its limit"), "{notes}");
+    assert!(notes.contains("needs more memory"), "{notes}");
 }
 
 #[test]

@@ -412,6 +412,7 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
 pub(crate) unsafe fn raise_for_limit(l: *mut lua_State) -> ! {
     // SAFETY: as above.
     unsafe {
+        // Does nothing if memory was refused, because the first reason counts.
         limiter_of(l).record_time_stop(l);
         lua_rawcheckstack(l, 1);
         // The reason goes to the host. Only an error handler of the script could see this value.

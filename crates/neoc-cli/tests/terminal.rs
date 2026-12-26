@@ -122,6 +122,19 @@ fn open_terminal() -> (File, CString) {
     (File::from(controller), path)
 }
 
+/// For a script that goes on once a question is there, however long that takes: see [`tell_of_question`].
+const WAIT_FOR_QUESTION: &str = "while not pcall(require, './asked') do task.wait(0.01) end";
+
+/// Call this each time that the terminal shows more.
+fn tell_of_question(dir: &Path, shown: &[u8], is_the_one: impl Fn(&str) -> bool) {
+    let (new, asked) = (dir.join("asked"), dir.join("shop/asked.luau"));
+    if shown.ends_with(b"> ") && is_the_one(&String::from_utf8_lossy(shown)) && !asked.exists() {
+        fs::write(&new, "return true").unwrap();
+        // The script never finds a part of it.
+        fs::rename(new, asked).unwrap();
+    }
+}
+
 /// A folder with the project `shop`.
 fn shop(script: &str) -> TempDir {
     let dir = TempDir::new().unwrap();
@@ -232,7 +245,7 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
             for _, name in {{ '@lute/fs', '@lute/system' }} do
                 task.spawn(vm.create('./loads').load, name)
             end
-            task.wait(0.5)
+            {WAIT_FOR_QUESTION}
             {end}"
         ));
         let worker = "return { load = function(name) require(name) end }";
@@ -240,7 +253,9 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
         let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
         neoc.args(["--allow", "@lute/process", "main.luau"]);
         let start = Instant::now();
-        let shown = talk(neoc, dir.path(), SCREEN, |_, _| {});
+        let shown = talk(neoc, dir.path(), SCREEN, |shown, _| {
+            tell_of_question(dir.path(), shown, |_| true);
+        });
         assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
         assert!(shown.ends_with(last), "{shown}");
         assert!(start.elapsed() < Duration::from_secs(4), "{shown}");
@@ -250,26 +265,31 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
 /// The question holds the output, so the script waits to print, and the second worker for its turn to ask.
 #[test]
 fn a_worker_can_exit_while_all_others_wait_for_an_answer() {
-    let dir = shop(
+    let dir = shop(&format!(
         "local task, vm = require('@lute/task'), require('@lute/vm')
-        task.spawn(vm.create('./exits').exit_after, 0.7)
-        for _, name in { '@lute/fs', '@lute/system' } do
+        task.spawn(vm.create('./exits').exit)
+        for _, name in {{ '@lute/fs', '@lute/system' }} do
             task.spawn(vm.create('./loads').load, name)
         end
-        task.wait(0.3)
+        {WAIT_FOR_QUESTION}
         print('after the question')
-        while true do end",
-    );
+        while true do end"
+    ));
     let shop = dir.path().join("shop");
     let worker = "return { load = function(name) require(name) end }";
     fs::write(shop.join("loads.luau"), worker).unwrap();
-    let exits = "local task, process = require('@lute/task'), require('@lute/process')
-        return { exit_after = function(seconds) task.wait(seconds) process.exit(3) end }";
+    // A moment later, so that the script is at its `print`.
+    let exits = format!(
+        "local task, process = require('@lute/task'), require('@lute/process')
+        return {{ exit = function() {WAIT_FOR_QUESTION} task.wait(0.3) process.exit(3) end }}"
+    );
     fs::write(shop.join("exits.luau"), exits).unwrap();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["--allow", "@lute/process", "main.luau"]);
     let start = Instant::now();
-    let (shown, status) = talk_until_status(neoc, dir.path(), SCREEN, |_, _| {});
+    let (shown, status) = talk_until_status(neoc, dir.path(), SCREEN, |shown, _| {
+        tell_of_question(dir.path(), shown, |_| true);
+    });
     assert_eq!(status.code(), Some(3), "{shown}");
     assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
     let (_, rest) = shown.split_once("[o]nce > ").unwrap();
@@ -283,15 +303,15 @@ fn a_worker_can_exit_while_all_others_wait_for_an_answer() {
 /// A question about another module is still open, which may never get an answer.
 #[test]
 fn a_no_counts_at_once_while_a_worker_asks() {
-    let dir = shop(
+    let dir = shop(&format!(
         "local task, vm = require('@lute/task'), require('@lute/vm')
         local worker = vm.create('./loads')
         print(pcall(require, '@lute/system'))
         task.spawn(worker.load, '@lute/fs')
-        task.wait(0.5)
+        {WAIT_FOR_QUESTION}
         pcall(require, '@lute/system')
-        error('at once')",
-    );
+        error('at once')"
+    ));
     let worker = "return { load = function(name) require(name) end }";
     fs::write(dir.path().join("shop/loads.luau"), worker).unwrap();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
@@ -302,6 +322,7 @@ fn a_no_counts_at_once_while_a_worker_asks() {
             is_answered = true;
             controller.write_all(b"n\n").unwrap();
         }
+        tell_of_question(dir.path(), shown, |text| text.contains("Allow @lute/fs?"));
     });
     assert_eq!(shown.matches("A script wants").count(), 2, "{shown}");
     assert!(shown.ends_with("main.luau:7: at once\r\n"), "{shown}");
@@ -360,8 +381,7 @@ fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
     let shop = dir.path().join("shop");
     let gives_up = "local task, vm = require('@lute/task'), require('@lute/vm')
         task.spawn(vm.create('./loads').load, '@lute/fs')
-        local start = os.clock()
-        while os.clock() - start < 0.5 do end
+        while not pcall(require, './asked') do end
         error('gave up')";
     fs::write(shop.join("gives_up.luau"), gives_up).unwrap();
     let worker = "return { load = function(name) require(name) end }";
@@ -371,6 +391,7 @@ fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
     let mut is_answered = false;
     let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
         // If the first takes the answer, the test must end too.
+        tell_of_question(dir.path(), shown, |_| true);
         let is_second = String::from_utf8_lossy(shown).contains("Allow @lute/system?");
         if is_second && shown.ends_with(b"> ") && !is_answered {
             is_answered = true;

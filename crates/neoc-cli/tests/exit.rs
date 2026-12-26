@@ -50,8 +50,9 @@ fn whatever_holds_up_a_script_does_not_hold_up_an_exit() {
     ] {
         let script = format!(
             "local task, vm = require('@lute/task'), require('@lute/vm')
-            task.spawn(vm.create('./exits').exit_after, 0.3)
+            local exits = vm.create('./exits')
             print('started')
+            task.spawn(exits.exit_after, 0.3)
             {source}"
         );
         fs::write(dir.path().join("main.luau"), script).unwrap();
@@ -63,7 +64,8 @@ fn whatever_holds_up_a_script_does_not_hold_up_an_exit() {
         assert_eq!(output.status.code(), Some(3), "{source}: {stderr}");
         // Not even that the script had to end.
         assert_eq!(stderr, "", "{source}");
-        assert_eq!(output.stdout, b"started\n", "{source}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.trim_end(), "started", "{source}");
         assert!(start.elapsed() < Duration::from_secs(4), "{source}");
     }
 }

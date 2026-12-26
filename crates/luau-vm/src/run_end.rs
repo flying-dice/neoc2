@@ -15,9 +15,9 @@
 //!
 //! # Locks
 //!
-//! Each run has one lock, over its state, the runs below it and whom to wake. A wait looks whether the run is over and signs up in one go under that
+//! Each run has one lock, over its state and the runs below it. A wait looks whether the run is over and signs up in one go under that
 //! lock, and so does a new run below. So no wait misses the end, and neither does a run. Nothing blocks while it holds the lock, and
-//! nothing holds two of them: a run that ends lets go of its own before it ends those below.
+//! nothing holds two of them: a run that ends lets go of its own before it wakes anybody and ends those below.
 
 use std::{
     ffi::c_int,
@@ -69,7 +69,7 @@ struct Node {
     state: Mutex<State>,
     /// If the time of the run is limited.
     deadline: OnceLock<Instant>,
-    /// Wakes all that wait when the run is over. Only used under the lock of the state.
+    /// Wakes all that wait when the run is over. They sign up under the lock of the state.
     has_ended: Notify,
     /// See [`RunEnd::has_told_script`].
     has_told_script: AtomicBool,
@@ -102,7 +102,7 @@ pub(crate) enum NotDone {
     RunIsOver,
 }
 
-/// Only a script that is about to end can see it. Its host gets the reason.
+/// At most an error handler of the script sees it, before the end stops that too. Its host gets the reason.
 pub(crate) const MUST_END: &str = "the script must end";
 
 /// How long to wait for the workers of a run after its end. Luau code ends at once. But nothing can stop a function of Rust that blocks, such as one that
@@ -176,8 +176,11 @@ impl RunEnd {
         {
             interrupt.store(RAISE_END, Ordering::Release);
         }
+        let below = mem::take(&mut state.below);
+        // What this wakes can belong to a host, and may look at this again at once.
+        drop(state);
         self.0.has_ended.notify_waiters();
-        mem::take(&mut state.below)
+        below
     }
 
     /// Whether the run is over, so that nobody needs what is done for it.
@@ -185,11 +188,15 @@ impl RunEnd {
         self.lock_after_deadline().end.is_some()
     }
 
-    /// The watchdog may need a moment, in which the script could do something. So this ends a run whose time is up.
-    fn lock_after_deadline(&self) -> MutexGuard<'_, State> {
+    /// The watchdog may need a moment, in which the script could do something.
+    pub(crate) fn end_if_past_deadline(&self) {
         if self.is_past_deadline() {
             self.end_for(Reason::Limit);
         }
+    }
+
+    fn lock_after_deadline(&self) -> MutexGuard<'_, State> {
+        self.end_if_past_deadline();
         self.lock()
     }
 
@@ -276,8 +283,8 @@ impl RunEnd {
         .await
     }
 
-    /// What the script has waited for in another way, or nothing if the run is over by now. The script then has to get an error, whatever that is: it
-    /// does not come to see it.
+    /// What the script has waited for in another way, or nothing if the run is over by now. The script then has to get an error.
+    /// At most an error handler of it sees that.
     pub(crate) fn accept<T>(&self, result: T) -> Option<T> {
         if self.is_over() {
             self.tell_script();
@@ -286,8 +293,8 @@ impl RunEnd {
         Some(result)
     }
 
-    /// Holds up this thread until this has a result. Returns nothing if the run is over by then. The script then has to get an error, whatever
-    /// that is: it does not come to see it.
+    /// Holds up this thread until this has a result. Returns nothing if the run is over by then. The script then has to get an error. At
+    /// most an error handler of it sees that, before the end stops it, and the host gets the reason instead.
     ///
     /// This has no runtime, so `result` must be of something that needs none, such as a channel.
     pub fn wait<T>(&self, result: impl Future<Output = T>) -> Option<T> {

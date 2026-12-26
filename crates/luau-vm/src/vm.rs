@@ -445,10 +445,11 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
-        let end_above = self.end_above.as_ref();
-        let new_end = end_above.map_or_else(RunEnd::new, RunEnd::below);
+        let end_above = self.end_above.clone();
         let tasks = self.tasks();
+        // A worker has those that it got from whoever started it.
         if tasks.serving.is_none() {
+            let new_end = end_above.map_or_else(RunEnd::new, |above| above.below());
             // Not those before, which a worker that has outlived its script can still have.
             tasks.outcome = Arc::new(Outcome::new(new_end.clone()));
             tasks.end = new_end;
@@ -644,7 +645,7 @@ unsafe fn load_script(
             add_globals(l);
             let is_loaded = load_source(l, name, source);
             // Then the script stops as it begins. Compiling can take longer than its time.
-            end.is_over();
+            end.end_if_past_deadline();
             if !is_loaded {
                 lua_error(l);
             }
