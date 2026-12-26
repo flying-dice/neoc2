@@ -1,4 +1,8 @@
 @lute/task: defer deferSelf delay resume spawn wait
+@lute/time: now since
+@lute/time.duration: create days hours microseconds milliseconds minutes nanoseconds seconds weeks
+@neoc/task: defer deferSelf delay resume spawn wait
+@neoc/time: create days hours microseconds milliseconds minutes nanoseconds now seconds since weeks
 std.any: type_name_of_val
 std.cmp: max min
 std.cmp.Ordering: is_eq is_ge is_gt is_le is_lt is_ne reverse then

@@ -49,6 +49,35 @@ Feature: Run a module in another VM
       2	1	nil
       """
 
+  Scenario: Durations and instants stay in their VM, as in Lute
+    Given a file `kitchen.luau` containing:
+      """
+      local duration = require("@lute/time").duration
+      return {
+        bake = function(minutes) return duration.minutes(minutes):toSeconds() end,
+        time_left = function() return duration.minutes(5) end,
+        take = function() end,
+      }
+      """
+    And a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local kitchen = require("@lute/vm").create("./kitchen")
+      print(kitchen.bake(2))
+      print(pcall(kitchen.time_left))
+      for _, value in { time.duration.minutes(5), time.now() } :: { any } do
+        print(pcall(kitchen.take, value))
+      end
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      120
+      false	Failed to copy arguments between VMs
+      false	Failed to copy arguments between VMs
+      false	Failed to copy arguments between VMs
+      """
+
   Scenario: An error in a call is one for its caller
     Given a file `main.luau` containing:
       """
