@@ -15,6 +15,7 @@ use crate::{
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
+    time_functions,
 };
 
 thread_local! {
@@ -59,13 +60,19 @@ async fn panics() {
     panic!("a bug")
 }
 
-const MODULES: &[Module] = &[Module {
+const TASK: Module = Module {
     name: c"@neoc/task",
     functions: task_functions,
     modules: Vec::new,
     refused: Vec::new,
     methods_of: None,
-}];
+};
+const TIME: Module = Module {
+    name: c"@neoc/time",
+    functions: time_functions,
+    ..TASK
+};
+const MODULES: &[Module] = &[TASK, TIME];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -488,6 +495,8 @@ fn what_cannot_be_scheduled_is_an_error() {
         why(task.delay, 1, 'soon')
         why(task.resume, print)
         why(task.delay, 'soon', print)
+        why(task.delay, {}, print)
+        why(task.wait, newproxy())
         why(task.deferSelf, 1)
         why(table.sort, { 2, 1 }, function() task.wait() end)
         why(function() return setmetatable({}, { __index = never }).x end)";
@@ -502,6 +511,8 @@ fn what_cannot_be_scheduled_is_an_error() {
         "can only pass threads or functions to task.spawn",
         "Expected a thread as the first argument.",
         "invalid type string passed into task.delay",
+        "invalid type table passed into task.delay",
+        "invalid argument #1 to 'wait' (duration expected, got userdata)",
         "task.deferSelf does not take any arguments",
         waits_here,
         waits_here,
@@ -518,6 +529,37 @@ fn odd_times_are_no_time_or_a_very_long_one() {
         note(coroutine.status(waits))
         coroutine.close(waits)";
     assert_eq!(notes(source), "suspended");
+}
+
+/// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.
+#[test]
+fn a_time_has_whole_milliseconds() {
+    let milliseconds = |seconds| super::clamped_duration(seconds).as_micros() as f64 / 1000.0;
+    for (seconds, expected) in [
+        (0.000_999, 0.0),
+        (0.001, 1.0),
+        (0.001_999, 1.0),
+        (-1.0, 0.0),
+        (f64::NAN, 0.0),
+        (f64::INFINITY, 1e12),
+    ] {
+        assert_eq!(milliseconds(seconds), expected, "{seconds}");
+    }
+}
+
+#[test]
+fn a_duration_is_a_time_and_other_userdata_is_not() {
+    let source = "
+        local time = require('@neoc/time')
+        assert(task.wait(time.milliseconds(30)) >= 0.03)
+        local function why(...) note((select(2, pcall(...)))) end
+        why(task.wait, time.now())
+        why(task.delay, newproxy(true), print)";
+    let expected = [
+        "invalid argument #1 to 'wait' (duration expected, got instant)",
+        "invalid argument #1 to 'delay' (duration expected, got userdata)",
+    ];
+    assert_eq!(notes(source), expected.join(" "));
 }
 
 #[test]

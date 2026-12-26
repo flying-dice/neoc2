@@ -66,6 +66,7 @@ pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
+pub const LUA_TUSERDATA: c_int = 8;
 pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_TBUFFER: c_int = 10;
 pub const LUA_YIELD: c_int = 1;
@@ -111,6 +112,7 @@ unsafe extern "C-unwind" {
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;
+    pub fn lua_getuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
     pub fn lua_insert(l: *mut lua_State, index: c_int);
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
@@ -120,6 +122,11 @@ unsafe extern "C-unwind" {
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_newuserdatatagged(l: *mut lua_State, size: usize, tag: c_int) -> *mut c_void;
+    pub fn lua_newuserdatataggedwithmetatable(
+        l: *mut lua_State,
+        size: usize,
+        tag: c_int,
+    ) -> *mut c_void;
     pub fn lua_newuserdatadtor(
         l: *mut lua_State,
         size: usize,
@@ -169,6 +176,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
