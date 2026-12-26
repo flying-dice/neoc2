@@ -8,7 +8,7 @@ Feature: Use a native module
   The library and `neoc` are built apart. What both rely on follows the decision "Let native modules only describe themselves", so a new version of `neoc`, Rust or Luau does not break a library.
 
   A script needs the [permission](017-decide-what-a-script-may-reach.feature) for the module, by its name: that of its folder, which for a package is the
-  name of the repository. The module can do whatever a program can, so allow only one that you trust like a program. A mistake in its unsafe code can end `neoc`.
+  name of the repository in lower case. The module can do whatever a program can, so allow only one that you trust like a program. A mistake in its unsafe code can end `neoc`.
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
   All versions of a package in one project have one permission together, but each version loads its own library.

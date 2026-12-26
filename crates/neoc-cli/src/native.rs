@@ -60,7 +60,7 @@ impl NativeOrigins {
 }
 
 /// The library for this file with types, if it is one. Without any library, it is a file as any other. The module is called like
-/// its folder, which for a package is the name of its repository.
+/// its folder, which for a package is the name of its repository in lower case.
 ///
 /// This reserves the name for the module, also if scripts are not allowed it: fails if another one has it, or if it looks like one of neoc's
 /// own modules.

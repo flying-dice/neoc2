@@ -76,14 +76,14 @@ texts as names, and an empty one comes as a list. An
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
-After printing text without a line ending, call `std::io::stdout().flush()`, or the text is lost.
+After printing text without a line ending, call `std::io::stdout().flush()`, with `use std::io::Write`, or the text is lost. It returns an error if nobody can get the text.
 
 A script waits for each function until it returns. For one that can take long, use `function_on_thread` instead of `function`. The function stays the same, and only the coroutine that
 calls it waits, while the others of the script go on. A script cannot call it where it cannot wait: while a module loads, in a metamethod, or in a function for `table.sort` or `string.gsub`.
 The end of `neoc` ends the function wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
 searches folders on several threads, and to a script it is only `glob.find("shop", "**/*.luau")`.
 
-Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 
 ```luau
 return (nil :: any) :: {
@@ -101,5 +101,5 @@ next to it gives scripts its functions with `return require("@self/native")`, an
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
 
-Scripts need `--allow` with the name of the repository, whatever the `name` in `loom.config.luau` says. `neoc install` refuses two packages with native modules
+Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.

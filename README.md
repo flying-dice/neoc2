@@ -34,8 +34,8 @@ local pears = require("@pears")
 - [Publish a package](docs/publish-a-package.md) of your own.
 
 A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of the script, such as files, as in
-`neoc --allow @lute/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository, whatever
-name your scripts use for it. At a terminal, neoc asks for it.
+`neoc --allow @lute/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository in
+lower case, whatever name your scripts use for it. At a terminal, neoc asks for it.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
