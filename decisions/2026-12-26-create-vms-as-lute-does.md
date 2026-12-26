@@ -18,7 +18,7 @@ as much code, and its reviews found no end.
 
 - **`vm.create` does what it does in Lute**, with its words for errors. Where Lute's main branch has corrected version 1.0.0, we follow that: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too.
-- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop. The end of the run waits for all threads, so none is ever left behind,
+- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop. The VM of the script waits for all threads after its own end, so none is ever left behind,
   and nothing has to be counted.
 - **Luau's collector does not wait for a VM**, unlike in Lute. The VM could be waiting for another that is collected next, such as for the end of a pipe, and then the collection would never end.
 - **A busy loop stops too.** Lute waits for it for ever. We use what already stops a script at its time limit.

@@ -148,7 +148,7 @@ mod unix {
     #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
     const ON_THE_WAY: OFlags = OFlags::DIRECTORY;
 
-    /// Somewhat less than what the system takes at once.
+    /// What the system takes at once is 4,096 bytes on Linux and 1,024 on macOS, with a zero at the end. This leaves room for that and for a `/`.
     const LONGEST_PIECE: usize = if cfg!(target_os = "linux") {
         4000
     } else {

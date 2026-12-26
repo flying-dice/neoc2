@@ -39,10 +39,12 @@ pub(crate) struct Tasks {
     start: Instant,
     /// Makes the VMs of `vm.create`, if scripts can have some.
     pub new_child: Option<NewVm>,
-    /// Those of the script that runs.
+    /// Those of the script that runs, and stopped ones that may not have ended yet.
     pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
+    /// What the host does when a script has ended.
+    pub at_end: Option<Rc<dyn Fn()>>,
 }
 
 /// How far the script is. It goes from one to the next, and never back.
@@ -114,6 +116,7 @@ impl Tasks {
             new_child: None,
             children: Children::default(),
             parent: None,
+            at_end: None,
         }
     }
 }
@@ -242,12 +245,12 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
 unsafe fn release_all(main: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        let (phase, anchors, children) = with_tasks(main, |tasks| {
+        let (phase, anchors) = with_tasks(main, |tasks| {
+            tasks.children.stop();
             tasks.finish = None;
             let phase = mem::take(&mut tasks.phase);
-            (phase, tasks.schedule.end(), mem::take(&mut tasks.children))
+            (phase, tasks.schedule.end())
         });
-        children.end();
         for anchor in anchors {
             release(main, anchor);
         }
@@ -256,6 +259,9 @@ unsafe fn release_all(main: *mut lua_State) {
             for reference in finalizer.into_iter().chain(error) {
                 lua_unref(main, reference);
             }
+        }
+        if let Some(at_end) = with_tasks(main, |tasks| tasks.at_end.clone()) {
+            at_end();
         }
     }
 }

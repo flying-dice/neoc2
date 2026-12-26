@@ -1,7 +1,7 @@
 use std::{
     ffi::{CStr, c_char, c_int},
     marker::PhantomData,
-    ptr,
+    mem, ptr,
     rc::Rc,
     sync::Arc,
     thread,
@@ -379,6 +379,13 @@ impl Vm {
         unsafe { (*self.tasks).new_child = Some(Arc::new(new_vm)) };
     }
 
+    /// Calls this each time that a script has ended, to let go of what the host has kept for it, such as open files. Another VM can be waiting for that, such as for
+    /// the end of a pipe, and dropping this VM waits for the others.
+    pub fn at_end_of_script(&mut self, release: impl Fn() + 'static) {
+        // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
+        unsafe { (*self.tasks).at_end = Some(Rc::new(release)) };
+    }
+
     /// Runs what [`vm_functions`](crate::vm_functions) starts, until `stop` is used. If it ends before that, it reports the error as that of a task.
     pub(crate) fn run_as_child(
         &mut self,
@@ -474,7 +481,11 @@ impl Drop for Vm {
             if !self.navigator.is_null() {
                 drop(Box::from_raw(self.navigator));
             }
-            drop(Box::from_raw(self.tasks));
+            let mut tasks = Box::from_raw(self.tasks);
+            let children = mem::take(&mut tasks.children);
+            // The parent of this VM hears of its end now, and not after the wait.
+            drop(tasks);
+            children.end();
         }
     }
 }

@@ -36,6 +36,11 @@ pub fn get(handle: usize) -> Result<Rc<File>, Error> {
     file.ok_or(Error::Closed)
 }
 
+/// For when a script has ended.
+pub fn close_all() {
+    drop(OPEN_FILES.take());
+}
+
 pub fn remove(handle: usize) -> Result<(), Error> {
     let file = OPEN_FILES.with_borrow_mut(|open_files| open_files.remove(&handle));
     file.map(drop).ok_or(Error::Closed)

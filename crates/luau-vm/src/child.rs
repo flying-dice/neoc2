@@ -8,9 +8,9 @@
 //!
 //! | The call is | and belongs to | If the caller stops | If the other VM dies |
 //! |---|---|---|---|
-//! | being copied | the caller | the copy ends | it is not copied if that was before, and else dropped with the queue |
+//! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue, and the caller has a [`Withdrawal`] | it is taken out | the queue drops it, and so the caller gets an error |
-//! | starting: taken in the same turn in which its function starts | an [`AcceptedCall`] | the copy ends, and the function does not run | dropped with it, and so an error |
+//! | starting: taken in the same turn in which its function starts | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`arguments_of`] is where it starts to run | dropped with it, and so an error |
 //! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | as above, also if only its coroutine is collected |
 //! | answered | the caller | dropped | nothing changes |
 //!
@@ -19,11 +19,11 @@
 //! | The VM is | and belongs to | If the script that created it ends or is stopped | If it panics |
 //! |---|---|---|---|
 //! | starting, and `create` waits | its thread and [`Children`] | [`StopSwitch::while_held_up`] ends the wait | nobody can report any more, which ends the wait |
-//! | running | also the functions that call it | it is told to stop, with all that it has created, and then waited for | as if it had ended |
+//! | running | also the functions that call it | it is told to stop, with all that it has created. The VM of the script waits for it after its own end, because it can be waiting for something that one has | as if it had ended |
 //! | stopping, because nothing can call it or it was refused | only [`Children`] | waited for | as if it had ended |
 //! | gone, with its thread locals | [`Children`], until the next is created | nothing is left to wait for | |
 //!
-//! Only a function of Rust, or one of Luau's own that takes long, keeps a VM from stopping. Nothing waits for that but the end of the script.
+//! Only a function of Rust, or one of Luau's own that takes long, keeps a VM from stopping. Nothing waits for that but the end of the VM that created it.
 
 mod queue;
 
@@ -69,7 +69,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// texts, buffers, and tables of these.
 ///
 /// The other VM ends, with all that it still does, when nothing in this one can call it any more: once Luau has collected those
-/// functions, or the run of the script that created it ends. The end of the run waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
+/// functions, or the run of the script that created it ends. This VM waits for its thread when it is dropped, after its own end. Only a Rust function, or one of Luau's own that takes long, can hold it up.
 pub fn vm_functions() -> Vec<Offer> {
     let create = NativeFunction {
         call: create,
@@ -146,8 +146,14 @@ impl Children {
         self.0.push(child);
     }
 
-    pub fn end(self) {
+    /// Does not wait for them.
+    pub fn stop(&self) {
         self.0.iter().for_each(|child| child.stop());
+    }
+
+    /// Waits for them. The VM of the script must be closed before, because one of these can be waiting for something that it has.
+    pub fn end(self) {
+        self.stop();
         self.0.iter().for_each(|child| child.end());
     }
 }
@@ -364,10 +370,15 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         let requests = requests.filter(|requests| !requests.is_closed());
         let withdrawal: Option<Withdrawal<_>> = requests.and_then(|requests| {
             let own_stop = own_stop(l);
-            let arguments = Values::read(l, 1, &|| goes_on(&own_stop)).unwrap_or_else(|_| {
-                make_room_to_raise(l);
-                raise(l, CannotCopy::TEXT)
-            });
+            let is_needed = || goes_on(&own_stop) && !requests.is_closed();
+            let arguments = match Values::read(l, 1, &is_needed) {
+                Ok(arguments) => arguments,
+                Err(_) if requests.is_closed() => return None,
+                Err(_) => {
+                    make_room_to_raise(l);
+                    raise(l, CannotCopy::TEXT)
+                }
+            };
             requests.add(Request {
                 function: luaL_checknumber(l, PLACE) as usize,
                 arguments,
@@ -514,7 +525,8 @@ impl AcceptedCall {
     }
 }
 
-/// `next_call()` waits for the next call, and returns it and the place of its function. Returns nothing if its caller has taken it back meanwhile, or the VM has to end.
+/// `next_call()` waits until there is a call, and returns the first one and the place of its function. Returns nothing if there is none any more when it has its turn, or
+/// the VM has to end.
 unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {

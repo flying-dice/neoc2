@@ -151,6 +151,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
         Vm::without_native_code()?
     };
     vm.add_require(files, MODULES, permissions)?;
+    vm.at_end_of_script(::lute::fs::close_all);
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
         let permissions = other_vms.permissions.for_other_vm();

@@ -270,8 +270,12 @@ fn a_vm_ends_with_the_run_that_created_it() {
     });
     let source = "task.spawn(create('./shop').work) create('./shop') error('own', 0)";
     assert_eq!(run(&mut vm, source).unwrap_err(), "own");
-    assert_eq!(OPEN.load(Ordering::Relaxed), 0);
+    while OPEN.load(Ordering::Relaxed) > 0 {
+        thread::sleep(Duration::from_millis(1));
+    }
     run(&mut vm, "assert(create('./shop').same(3) == 3)").unwrap();
+    drop(vm);
+    assert_eq!(OPEN.load(Ordering::Relaxed), 0);
 }
 
 /// Counts threads.

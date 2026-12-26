@@ -50,7 +50,8 @@ fn a_script_can_exit_while_other_vms_are_busy() {
     }
 }
 
-/// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, or one of its own.
+/// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, one of its own, or the one that has created it, with a file
+/// of Lute or of Rust.
 #[cfg(target_os = "linux")]
 #[test]
 fn vms_that_wait_for_each_other_end_with_the_script() {
@@ -66,7 +67,13 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
         }";
     fs::write(path.join("pipe.luau"), pipe).unwrap();
     let siblings = "task.spawn(create('./pipe').read) task.spawn(create('./pipe').hold)";
-    for start in [siblings, "task.spawn(create('./pipe').read_from_own)"] {
+    let hold = "fs.write(fs.open('held', 'w'), 'yes')";
+    let lute = format!("task.spawn(create('./pipe').read) KEPT = fs.open('pipe', 'w') {hold}");
+    let rust = format!(
+        "task.spawn(create('./pipe').read) KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
+    );
+    let own = "task.spawn(create('./pipe').read_from_own)";
+    for start in [siblings, own, &lute, &rust] {
         let main = format!(
             "local fs, task = require('@lute/fs'), require('@lute/task')
             local create = require('@lute/vm').create
