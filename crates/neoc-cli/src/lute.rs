@@ -24,7 +24,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
             refused: || ::std::vec![
                 ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownHash UnknownMode" },
-                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed HandlesExhausted NoHomeDirectory NotEnoughMemory Path Paths WrongLength" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed HandlesExhausted Listing NoHomeDirectory NotEnoughMemory Path Paths WrongLength" },
             ],
         },
         ::luau_vm::Module {
@@ -51,6 +51,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"create_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::create_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"exists", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::exists(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"file_type", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::file_type(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"is_open", ::lute::fs::is_open),
                 ::luau_vm::Offer::new(c"link", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"list_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::list_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"open_to_read", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::open_to_read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
