@@ -578,7 +578,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
-            _ => with_no_trimmed_paths!(self.tcx.erase_and_anonymize_regions(input).to_string()),
+            _ => in_source(self.tcx.erase_and_anonymize_regions(input)),
         }))
     }
 
@@ -715,15 +715,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             _ if !self.implements(self.calls.value, value) => return None,
             ty::Ref(..) => (self.luau_type(value)?, Returns::Text),
-            _ => {
-                // The short name can be one that only the crate has for it.
-                let start = if value.is_adt() { "::" } else { "" };
-                let of = with_no_trimmed_paths!(value.to_string());
-                (
-                    self.luau_type(value)?,
-                    Returns::AsItIs(format!("{start}{of}")),
-                )
-            }
+            _ => (self.luau_type(value)?, Returns::AsItIs(in_source(value))),
         })
     }
 
@@ -839,4 +831,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let of = if is_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
     }
+}
+
+/// A type of `std` or of Rust itself with its whole path, because the short one can be the name of something else in the crate.
+fn in_source(of: Ty<'_>) -> String {
+    let start = if of.is_adt() { "::" } else { "" };
+    let of = with_no_trimmed_paths!(of.to_string());
+    format!("{start}{of}")
 }

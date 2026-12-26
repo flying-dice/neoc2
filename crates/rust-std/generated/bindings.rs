@@ -972,7 +972,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"Option",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"Some", ::luau_vm::Either(|a0: f64| -> ::std::option::Option<f64> { ::std::option::Option::Some(a0) }, |a0: &str| ::std::option::Option::map(::std::option::Option::Some(a0), ::luau_vm::copied))),
-                        ::luau_vm::Offer::new(c"unwrap_or", ::luau_vm::Either(|a0: std::option::Option<f64>, a1: f64| -> f64 { ::std::option::Option::unwrap_or(a0, a1) }, |a0: std::option::Option<&str>, a1: &str| ::luau_vm::copied(::std::option::Option::unwrap_or(a0, a1)))),
+                        ::luau_vm::Offer::new(c"unwrap_or", ::luau_vm::Either(|a0: ::std::option::Option<f64>, a1: f64| -> f64 { ::std::option::Option::unwrap_or(a0, a1) }, |a0: ::std::option::Option<&str>, a1: &str| ::luau_vm::copied(::std::option::Option::unwrap_or(a0, a1)))),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -1047,9 +1047,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Module {
                             name: c"fs",
                             functions: || ::std::vec![
-                                ::luau_vm::Offer::new(c"chown", |a0: &str, a1: std::option::Option<u32>, a2: std::option::Option<u32>| ::std::result::Result::map_err(::std::os::unix::fs::chown(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                ::luau_vm::Offer::new(c"chown", |a0: &str, a1: ::std::option::Option<u32>, a2: ::std::option::Option<u32>| ::std::result::Result::map_err(::std::os::unix::fs::chown(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                 ::luau_vm::Offer::new(c"chroot", |a0: &str| ::std::result::Result::map_err(::std::os::unix::fs::chroot(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                                ::luau_vm::Offer::new(c"lchown", |a0: &str, a1: std::option::Option<u32>, a2: std::option::Option<u32>| ::std::result::Result::map_err(::std::os::unix::fs::lchown(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                                ::luau_vm::Offer::new(c"lchown", |a0: &str, a1: ::std::option::Option<u32>, a2: ::std::option::Option<u32>| ::std::result::Result::map_err(::std::os::unix::fs::lchown(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                                 ::luau_vm::Offer::new(c"symlink", |a0: &str, a1: &str| ::std::result::Result::map_err(::std::os::unix::fs::symlink(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                             ],
                             methods_of: ::std::option::Option::None,

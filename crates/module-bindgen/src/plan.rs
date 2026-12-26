@@ -66,12 +66,15 @@ pub struct Binding {
 }
 
 impl Binding {
-    /// Whether a script can pass the same to both, so that what it passes does not say which one it calls.
+    /// Whether a script can pass the same to both, so that what it passes does not say which one it calls. It can leave out the last
+    /// arguments if they are optional.
     pub(crate) fn shares_a_call_with(&self, other: &Self) -> bool {
         let (one, other) = (&self.parameters, &other.parameters);
+        let shared = one.len().min(other.len());
         let mut both = one.iter().zip(other);
-        one.len() == other.len()
-            && both.all(|(one, other)| one.of.luau.shares_a_value_with(&other.of.luau))
+        let mut rest = one[shared..].iter().chain(&other[shared..]);
+        both.all(|(one, other)| one.of.luau.shares_a_value_with(&other.of.luau))
+            && rest.all(|parameter| matches!(parameter.of.luau, LuauType::Optional(_)))
     }
 }
 

@@ -401,6 +401,11 @@ fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
 
 /// The Luau types of a function `price` that takes one value and gives one, for two systems.
 fn types_of_price(on: [(&str, LuauType, LuauType); 2]) -> String {
+    types_with_several(on.map(|(os, takes, gives)| (os, vec![takes], gives)))
+}
+
+/// The same for one that takes any number of values.
+fn types_with_several(on: [(&str, Vec<LuauType>, LuauType); 2]) -> String {
     let plans = on.map(|(os, takes, gives)| {
         let mut plan = plan(os, &[], &["shop::price"]);
         let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
@@ -410,10 +415,11 @@ fn types_of_price(on: [(&str, LuauType, LuauType); 2]) -> String {
             rust: "_".to_owned(),
             luau,
         };
-        bindings[0].parameters = vec![Parameter {
+        let parameters = takes.into_iter().map(|takes| Parameter {
             name: None,
             of: of(takes),
-        }];
+        });
+        bindings[0].parameters = parameters.collect();
         bindings[0].result = of(gives);
         plan
     });
@@ -495,6 +501,29 @@ fn what_is_nil_on_several_systems_has_the_results_of_all() {
     ]);
     assert!(
         types.contains("price: ((string) -> ...any) & ((string?) -> ...any),"),
+        "{types}"
+    );
+}
+
+/// `price("pears")` fits both signatures if what is behind it can be left out.
+#[test]
+fn an_optional_argument_on_one_system_can_be_left_out() {
+    let price = |second| {
+        types_with_several([
+            ("linux", vec![LuauType::Text, second], LuauType::Number),
+            ("windows", vec![LuauType::Text], LuauType::Text),
+        ])
+    };
+    let types = price(optional(LuauType::Number));
+    assert!(
+        types.contains(
+            "price: ((string) -> (string | number)) & ((string, number?) -> (string | number)),"
+        ),
+        "{types}"
+    );
+    let types = price(LuauType::Number);
+    assert!(
+        types.contains("price: ((string) -> string) & ((string, number) -> number),"),
         "{types}"
     );
 }

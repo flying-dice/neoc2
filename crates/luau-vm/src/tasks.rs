@@ -126,8 +126,8 @@ pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau, or in one that no script can reach, such as the copy that
-    /// `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
+    /// The text must be an argument of the running call of Luau, or an item of a table that is an argument and that no script can reach, such as the copy
+    /// that `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
     /// future of [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())

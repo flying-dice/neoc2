@@ -96,7 +96,7 @@ A line of the report says one of these:
   If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
   and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
   `nil` after a `None`, and the first one says whether there is any.
-  If it takes an `Option`, a script can pass `nil`. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. Bindings do not take an
+  If it takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. Bindings do not take an
   object in an `Option` yet.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
@@ -150,6 +150,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
   A function that gets this type only in an `Option` can leave it open. An example is `fn or_default<T: Default>(value: Option<T>) -> T`: for `nil` it
   could return the number 0 or an empty text, and nothing says which. So it is refused, unless rustc only accepts one of the types.
+  If the result has the same type in Luau for each choice, as in `fn is_there<T>(value: Option<T>) -> bool`, the function is offered, and `nil` stands
+  for the first choice.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
   which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
   `process.exit` writes the output first. The types do not know of that.
