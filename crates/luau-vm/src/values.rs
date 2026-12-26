@@ -1,0 +1,299 @@
+//! Values on their way from one VM to another, which can be on another thread: Rust memory that belongs to neither.
+
+use std::{
+    collections::HashMap,
+    ffi::{c_int, c_void},
+    ops::Range,
+    ptr, slice,
+};
+
+use luau_sys::*;
+
+use crate::state::bytes_at;
+
+/// What Lute copies too: nothing else, no metatables, and not whether a table is frozen.
+pub(crate) struct Values {
+    items: Vec<Item>,
+    count: c_int,
+}
+
+/// How much memory one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
+/// Each value counts each time that it occurs. Each table is looked through only once, and then its items are repeated, so this bounds the work as well. Luau's largest text and buffer have this size
+/// too. It is small in tests, because another test measures the memory of the whole process at the same time.
+const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
+
+#[derive(Clone)]
+enum Item {
+    Nil,
+    Boolean(bool),
+    Number(f64),
+    Vector([f32; 3]),
+    Text(Vec<u8>),
+    Buffer(Vec<u8>),
+    /// Its fields follow, each with the value first and then the key, until [`Item::EndOfTable`].
+    Table,
+    EndOfTable,
+}
+
+/// A value has another type, a table contains itself, the copy is too large, nobody needs the copy any more, or there is no room on the stack, such as for tables in tables that are about 4,000
+/// deep.
+pub(crate) struct CannotCopy;
+
+impl CannotCopy {
+    /// Lute's words.
+    pub const TEXT: &str = "Failed to copy arguments between VMs";
+}
+
+/// What [`Values::read`] still has to do with the value on top of the stack.
+enum Step {
+    Read,
+    /// It is a table, with all fields read that are before this.
+    ReadFieldsFrom(c_int),
+}
+
+enum FoundTable {
+    /// The value on top is in it.
+    Visiting,
+    /// It is at these places of the items, from its [`Item::Table`] to its [`Item::EndOfTable`].
+    Serialized(Range<usize>),
+}
+
+struct Reader<'a> {
+    l: *mut lua_State,
+    items: Vec<Item>,
+    /// By where Luau has them. They stay there, because the values that are copied keep them.
+    tables: HashMap<*const c_void, FoundTable>,
+    is_needed: &'a dyn Fn() -> bool,
+    /// How much of [`LARGEST_COPY`] is left.
+    room: usize,
+}
+
+impl Reader<'_> {
+    /// Leaves values on the stack if it fails.
+    ///
+    /// # Safety
+    /// The call must be running, with a value at this index.
+    unsafe fn read(&mut self, index: c_int) -> Result<(), CannotCopy> {
+        let l = self.l;
+        let mut steps = vec![Step::Read];
+        // Where the tables around the value on top begin in the items.
+        let mut open_tables = Vec::new();
+        // SAFETY: as above. Before anything is pushed, there is room for it.
+        unsafe {
+            ensure_stack_space(l)?;
+            lua_pushvalue(l, index);
+            while let Some(step) = steps.pop() {
+                // Finding out that a large table is empty can take a while too.
+                if !(self.is_needed)() {
+                    return Err(CannotCopy);
+                }
+                match step {
+                    Step::Read if lua_type(l, -1) == LUA_TTABLE => {
+                        let address = lua_topointer(l, -1);
+                        match self.tables.get(&address) {
+                            Some(FoundTable::Visiting) => return Err(CannotCopy),
+                            Some(FoundTable::Serialized(items)) => {
+                                self.repeat(items.clone())?;
+                                lua_settop(l, -2);
+                            }
+                            None => {
+                                ensure_stack_space(l)?;
+                                self.charge_table()?;
+                                self.tables.insert(address, FoundTable::Visiting);
+                                open_tables.push((address, self.items.len()));
+                                self.add(Item::Table)?;
+                                steps.push(Step::ReadFieldsFrom(0));
+                            }
+                        }
+                    }
+                    Step::Read => {
+                        let item = self.plain_item_at_top()?;
+                        self.items.push(item);
+                        lua_settop(l, -2);
+                    }
+                    Step::ReadFieldsFrom(place) => {
+                        // Pushes the key and the value.
+                        let next = lua_rawiter(l, -1, place);
+                        if next < 0 {
+                            self.add(Item::EndOfTable)?;
+                            if let Some((address, start)) = open_tables.pop() {
+                                let items = start..self.items.len();
+                                self.tables.insert(address, FoundTable::Serialized(items));
+                            }
+                            lua_settop(l, -2);
+                        } else {
+                            steps.extend([Step::ReadFieldsFrom(next), Step::Read, Step::Read]);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
+        self.charge_item()?;
+        self.items.push(item);
+        Ok(())
+    }
+
+    /// Adds what is at these places once more.
+    fn repeat(&mut self, places: Range<usize>) -> Result<(), CannotCopy> {
+        for place in places {
+            if !(self.is_needed)() {
+                return Err(CannotCopy);
+            }
+            self.charge_item()?;
+            if let Item::Text(bytes) | Item::Buffer(bytes) = &self.items[place] {
+                self.charge_bytes(bytes.len())?;
+            }
+            self.items.push(self.items[place].clone());
+        }
+        Ok(())
+    }
+
+    fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
+        self.charge_bytes(bytes.len())?;
+        Ok(bytes.to_vec())
+    }
+
+    // Each of these comes before the memory is taken. While a full collection moves to one of twice the size, there are both.
+
+    fn charge_item(&mut self) -> Result<(), CannotCopy> {
+        self.charge(3 * size_of::<Item>())
+    }
+
+    fn charge_table(&mut self) -> Result<(), CannotCopy> {
+        // A `HashMap` leaves some room free, and has one more byte for each place.
+        self.charge(4 * size_of::<(*const c_void, FoundTable)>())
+    }
+
+    fn charge_bytes(&mut self, count: usize) -> Result<(), CannotCopy> {
+        /// Enough for what the system adds to each piece of memory.
+        const OVERHEAD: usize = 32;
+
+        self.charge(OVERHEAD + count)
+    }
+
+    fn charge(&mut self, size: usize) -> Result<(), CannotCopy> {
+        self.room = self.room.checked_sub(size).ok_or(CannotCopy)?;
+        Ok(())
+    }
+
+    /// Of a value that is no table.
+    ///
+    /// # Safety
+    /// The call must be running, with something on its stack.
+    unsafe fn plain_item_at_top(&mut self) -> Result<Item, CannotCopy> {
+        let l = self.l;
+        self.charge_item()?;
+        // SAFETY: as above, and each value is read as what it is.
+        unsafe {
+            Ok(match lua_type(l, -1) {
+                LUA_TNIL => Item::Nil,
+                LUA_TBOOLEAN => Item::Boolean(lua_toboolean(l, -1) != 0),
+                LUA_TNUMBER => Item::Number(luaL_checknumber(l, -1)),
+                LUA_TVECTOR => Item::Vector(*lua_tovector(l, -1).cast()),
+                LUA_TSTRING => Item::Text(self.copy(bytes_at(l, -1))?),
+                LUA_TBUFFER => {
+                    let mut size = 0;
+                    let bytes: *mut c_void = lua_tobuffer(l, -1, &mut size);
+                    Item::Buffer(self.copy(slice::from_raw_parts(bytes.cast(), size))?)
+                }
+                _ => return Err(CannotCopy),
+            })
+        }
+    }
+}
+
+impl Values {
+    /// Copies what is on the stack from the index `first` on. Leaves more there if it fails.
+    /// Stops once `is_needed` says no.
+    ///
+    /// # Safety
+    /// `l` must be running a call, and `first` must be from 1 to `lua_gettop(l) + 1`, which is for no values.
+    pub unsafe fn read(
+        l: *mut lua_State,
+        first: c_int,
+        is_needed: &dyn Fn() -> bool,
+    ) -> Result<Self, CannotCopy> {
+        // SAFETY: as above.
+        let last = unsafe { lua_gettop(l) };
+        let mut reader = Reader {
+            l,
+            items: Vec::new(),
+            tables: HashMap::new(),
+            is_needed,
+            room: LARGEST_COPY,
+        };
+        for index in first..=last {
+            // SAFETY: there is a value at this index.
+            unsafe { reader.read(index) }?;
+        }
+        Ok(Self {
+            items: reader.items,
+            count: last + 1 - first,
+        })
+    }
+
+    /// Pushes the copies, and returns how many there are. Stops once `is_needed` says no.
+    ///
+    /// # Safety
+    /// `l` must be running a call.
+    pub unsafe fn push(
+        &self,
+        l: *mut lua_State,
+        is_needed: &dyn Fn() -> bool,
+    ) -> Result<c_int, CannotCopy> {
+        // For each table that is not complete, whether the value of a field is on top of it, and only the key is missing.
+        let mut open_tables = Vec::new();
+        for item in &self.items {
+            if !is_needed() {
+                return Err(CannotCopy);
+            }
+            // SAFETY: as above. There is room for a few values. `read` puts two items into a table for each field.
+            unsafe {
+                ensure_stack_space(l)?;
+                match item {
+                    Item::Nil => lua_pushnil(l),
+                    Item::Boolean(boolean) => lua_pushboolean(l, (*boolean).into()),
+                    Item::Number(number) => lua_pushnumber(l, *number),
+                    Item::Vector([x, y, z]) => lua_pushvector(l, *x, *y, *z),
+                    Item::Text(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
+                    Item::Buffer(bytes) => {
+                        let copy = lua_newbuffer(l, bytes.len()).cast();
+                        ptr::copy_nonoverlapping(bytes.as_ptr(), copy, bytes.len());
+                    }
+                    Item::Table => {
+                        lua_createtable(l, 0, 0);
+                        open_tables.push(false);
+                        continue;
+                    }
+                    Item::EndOfTable => {
+                        open_tables.pop();
+                    }
+                }
+                if let Some(has_value) = open_tables.last_mut() {
+                    if *has_value {
+                        lua_insert(l, -2);
+                        lua_rawset(l, -3);
+                    }
+                    *has_value = !*has_value;
+                }
+            }
+        }
+        Ok(self.count)
+    }
+}
+
+/// For a table, a key and a value. A script can have filled the stack.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn ensure_stack_space(l: *mut lua_State) -> Result<(), CannotCopy> {
+    // SAFETY: as above.
+    match unsafe { lua_checkstack(l, 3) } {
+        0 => Err(CannotCopy),
+        _ => Ok(()),
+    }
+}

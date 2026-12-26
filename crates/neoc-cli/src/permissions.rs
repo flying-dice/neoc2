@@ -6,6 +6,10 @@ use std::{
     cell::{LazyCell, RefCell},
     collections::BTreeSet,
     env,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use luau_vm::{Module, Permissions};
@@ -24,10 +28,12 @@ const VARIABLE: &str = "NEOC_ALLOW";
 /// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
 /// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
 /// shows the functions that a new Rust adds.
-const REACH_NOTHING: [&str; 11] = [
+const REACH_NOTHING: [&str; 12] = [
     "@lute/crypto",
     "@lute/task",
     "@lute/time",
+    // What runs in the other VM needs the same permissions as the script.
+    "@lute/vm",
     "@rust/std/any",
     "@rust/std/cmp",
     "@rust/std/convert",
@@ -38,13 +44,41 @@ const REACH_NOTHING: [&str; 11] = [
     "@rust/std/string",
 ];
 
+/// What the scripts of one VM may load.
 pub struct Grants {
-    everything: bool,
+    of_all_vms: SharedGrants,
     /// Set if somebody can answer at a terminal.
     sources_to_show: Option<Sources>,
-    allowed: RefCell<BTreeSet<String>>,
     /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
     refused: RefCell<BTreeSet<String>>,
+}
+
+/// What is the same in the VM of the script and in those from `vm.create`.
+#[derive(Clone)]
+pub struct SharedGrants(Arc<Shared>);
+
+struct Shared {
+    everything: bool,
+    allowed: Mutex<BTreeSet<String>>,
+    /// Whether a script has used `vm.create`, also if all other VMs have ended.
+    has_created_vm: AtomicBool,
+}
+
+impl SharedGrants {
+    /// For a new VM. A script there cannot ask for more.
+    pub fn for_other_vm(&self) -> Grants {
+        self.0.has_created_vm.store(true, Ordering::Relaxed);
+        Grants {
+            of_all_vms: self.clone(),
+            sources_to_show: None,
+            refused: RefCell::default(),
+        }
+    }
+
+    fn allowed(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        let allowed = self.0.allowed.lock();
+        allowed.unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Grants {
@@ -63,12 +97,20 @@ impl Grants {
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
         let can_ask = arguments.can_ask && !arguments.allows_everything && terminal::can_prompt();
+        let allowed = arguments.allowed.iter().cloned().chain(variable).collect();
         Ok(Self {
-            everything: arguments.allows_everything,
+            of_all_vms: SharedGrants(Arc::new(Shared {
+                everything: arguments.allows_everything,
+                allowed: Mutex::new(allowed),
+                has_created_vm: AtomicBool::new(false),
+            })),
             sources_to_show: can_ask.then(Sources::new),
-            allowed: RefCell::new(arguments.allowed.iter().cloned().chain(variable).collect()),
             refused: RefCell::default(),
         })
+    }
+
+    pub fn of_all_vms(&self) -> SharedGrants {
+        self.of_all_vms.clone()
     }
 
     /// Where to add what is loaded, if a question can show it.
@@ -122,6 +164,7 @@ fn lute_module_for(module: &str) -> Option<String> {
         "@neoc/crypto" => Some("@lute/crypto".to_owned()),
         "@neoc/task" => Some("@lute/task".to_owned()),
         "@neoc/time" => Some("@lute/time".to_owned()),
+        "@neoc/vm" => Some("@lute/vm".to_owned()),
         _ => Some(format!("@lute{}", module.strip_prefix("@rust/lute")?)),
     }
 }
@@ -144,9 +187,9 @@ fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
 impl Permissions for Grants {
     fn is_allowed(&self, module: &str) -> bool {
         let module = &*name_to_allow(module);
-        self.everything
+        self.of_all_vms.0.everything
             || REACH_NOTHING.contains(&module)
-            || is_covered(module, &self.allowed.borrow())
+            || is_covered(module, &self.of_all_vms.allowed())
     }
 
     fn ask(&self, module: &str, place: &str) -> Result<(), String> {
@@ -154,7 +197,10 @@ impl Permissions for Grants {
         if self.refused.borrow().contains(module) {
             return Err(refusal_for(module));
         }
-        if let Some(sources) = &self.sources_to_show {
+        if let Some(sources) = &self.sources_to_show
+            // What another thread prints could change what a question seems to say.
+            && !self.of_all_vms.0.has_created_vm.load(Ordering::Relaxed)
+        {
             let line = sources.line_at(place);
             let question = Question {
                 name: module,
@@ -162,7 +208,7 @@ impl Permissions for Grants {
                 line: line.as_deref(),
             };
             if question.ask() {
-                self.allowed.borrow_mut().insert(module.to_owned());
+                self.of_all_vms.allowed().insert(module.to_owned());
                 return Ok(());
             }
             self.refused.borrow_mut().insert(module.to_owned());
