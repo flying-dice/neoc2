@@ -23,9 +23,9 @@ const MOST_VALUES: usize = if cfg!(test) {
     interface::MOST_VALUES
 };
 
-/// In bytes, of all texts and names in one value. Each counts as often as it is there, because whoever gets the value can copy it each
+/// Of all texts and names in one value. Each counts as often as it is there, because whoever gets the value can copy it each
 /// time: one long text in a large table could stand for more than any memory has.
-const MOST_TEXT: usize = if cfg!(test) {
+const MOST_TEXT_BYTES: usize = if cfg!(test) {
     1 << 20
 } else {
     interface::MOST_TEXT_BYTES
@@ -54,8 +54,8 @@ impl Totals {
         if self.values > MOST_VALUES {
             return Err(format!("more than {MOST_VALUES} values"));
         }
-        if self.text_bytes > MOST_TEXT {
-            return Err(format!("more than {MOST_TEXT} bytes of text"));
+        if self.text_bytes > MOST_TEXT_BYTES {
+            return Err(format!("more than {MOST_TEXT_BYTES} bytes of text"));
         }
         Ok(())
     }

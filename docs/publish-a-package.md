@@ -5,7 +5,7 @@
 A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`.
 Without one, scripts load its files one by one.
 
-In `init.luau`, load your own files next to it with `@self` only, as in `@self/file` for the one next to it: Luau does not look at the `.luaurc` next to
+In `init.luau`, load the files next to it with `@self` only, such as `@self/file`. One in `src` loads what is next to `src` with `./`. Luau does not look at the `.luaurc` next to
 an `init.luau`. So one at the top finds the packages that it uses only where it is installed. To try it, load it as a package from another
 project. One in `src` finds them in the repository too.
 
