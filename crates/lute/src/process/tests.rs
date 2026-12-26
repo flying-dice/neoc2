@@ -25,14 +25,17 @@ fn in_shell(command: &str) -> Result<Finished, Error> {
     ))
 }
 
+#[cfg(unix)]
 fn run(started: Result<usize, Error>) -> Result<Finished, Error> {
     wait_for(finish(started?))
 }
 
+#[cfg(unix)]
 fn wait_for<T>(work: impl Future<Output = T>) -> T {
     runtime().block_on(work)
 }
 
+#[cfg(unix)]
 fn runtime() -> tokio::runtime::Runtime {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     builder.enable_all().build().unwrap()

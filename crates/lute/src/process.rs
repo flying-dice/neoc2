@@ -81,7 +81,7 @@ pub fn start(
     refuse_too_long(&[&[program], &*arguments, directory.as_slice(), &variables])?;
     let arguments: Vec<_> =
         (arguments.into_iter().map(text_for_program)).collect::<Result<_, _>>()?;
-    let program = text_for_program(program)?;
+    let program = path_for_program(program)?;
     start_with(&program, &arguments, directory, &variables, stdio)
 }
 
@@ -104,7 +104,7 @@ pub fn start_in_shell(
     } else {
         ("/bin/sh", "-c")
     };
-    let shell = text_for_program(shell.unwrap_or(default_shell.as_bytes()))?;
+    let shell = path_for_program(shell.unwrap_or(default_shell.as_bytes()))?;
     let arguments = [OsStr::new(option).into(), text_for_program(command)?];
     start_with(&shell, &arguments, directory, &variables, stdio)
 }
@@ -156,8 +156,15 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
         .ok_or_else(|| Error::Spawning(io::ErrorKind::ArgumentListTooLong.into()))
 }
 
-fn text_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
+/// The name of a program or a folder.
+fn path_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
     os_text::from_bytes(bytes).ok_or_else(|| Error::Spawning(io::ErrorKind::InvalidInput.into()))
+}
+
+/// An argument or a variable. On Windows, what is not UTF-8 has these words in Lute, because libuv has none for it.
+fn text_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
+    os_text::from_bytes(bytes)
+        .ok_or_else(|| Error::Spawning(io::Error::other("Unknown system error -1")))
 }
 
 fn start_with(
@@ -173,7 +180,7 @@ fn start_with(
         "none" => [(); 3].map(|()| Stdio::null()),
         _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
     };
-    let directory = directory.map(text_for_program).transpose()?;
+    let directory = directory.map(path_for_program).transpose()?;
     let mut command = new_command(program, directory.as_deref(), &read_variables(variables)?)?;
     command.args(arguments);
     if let Some(directory) = directory {
