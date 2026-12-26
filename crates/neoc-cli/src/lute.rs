@@ -14,6 +14,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"NotUtf8", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::NotUtf8(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Random", |a0: &_| ::luau_vm::Object::new(::lute::Error::Random(*a0))),
                 ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
@@ -22,8 +23,25 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownMode" },
-                ::luau_vm::Refused { reason: "scripts only get functions", names: "Closed HandlesExhausted NoHomeDirectory Path Paths" },
+                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownHash UnknownMode" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed HandlesExhausted NoHomeDirectory NotEnoughMemory Path Paths WrongLength" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"crypto",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"digest", |a0: &str, a1: &[u8]| ::std::result::Result::map_err(::lute::crypto::digest(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"hash_password", |a0: &[u8]| ::std::result::Result::map_err(::lute::crypto::hash_password(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"is_password", ::lute::crypto::is_password),
+                ::luau_vm::Offer::new(c"new_key", || ::std::result::Result::map_err(::lute::crypto::new_key(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"new_nonce", || ::std::result::Result::map_err(::lute::crypto::new_nonce(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"open", |a0: &[u8], a1: &[u8], a2: &[u8]| ::std::result::Result::map_err(::lute::crypto::open(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"seal", |a0: &[u8], a1: &[u8], a2: &[u8]| ::std::result::Result::map_err(::lute::crypto::seal(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
             ],
         },
         ::luau_vm::Module {
