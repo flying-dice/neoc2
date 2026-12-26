@@ -83,7 +83,7 @@ fn exit(status: i32) {
         safe fn _exit(status: c_int) -> !;
     }
 
-    // As in Lute, this waits until everything is read, also what another VM is printing.
+    // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
     _exit(status)

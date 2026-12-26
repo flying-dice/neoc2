@@ -407,9 +407,9 @@ struct Switch {
     was_used: bool,
     connected: Option<InterruptField>,
     /// What wakes the thread of the VM while it is held up.
-    wake: Option<Box<dyn FnOnce() + Send>>,
+    wake_startup: Option<Box<dyn FnOnce() + Send>>,
     /// What wakes the VM while it waits for a call.
-    waker: Option<Waker>,
+    request_waker: Option<Waker>,
     /// Those of the VMs that this one has created.
     children: Vec<Weak<StopSwitch>>,
 }
@@ -465,18 +465,18 @@ impl StopSwitch {
         if switch.was_used {
             wake();
         } else {
-            switch.wake = Some(Box::new(wake));
+            switch.wake_startup = Some(Box::new(wake));
         }
         drop(switch);
         let result = wait();
-        self.lock().wake = None;
+        self.lock().wake_startup = None;
         result
     }
 
     /// Whether the VM has to end, instead of waiting for a call. If not, this wakes it once it has.
     pub fn poll_stop(&self, context: &Context) -> bool {
         let mut switch = self.lock();
-        switch.waker = Some(context.waker().clone());
+        switch.request_waker = Some(context.waker().clone());
         switch.was_used
     }
 
@@ -501,15 +501,18 @@ impl StopSwitch {
     /// Does nothing if the script has ended.
     pub fn stop(&self) {
         let mut switch = self.lock();
+        if switch.was_used {
+            return;
+        }
         switch.was_used = true;
         if let Some(field) = &switch.connected {
             // SAFETY: the VM is open, because closing it waits for the lock.
             unsafe { field.stop_script() };
         }
-        if let Some(wake) = switch.wake.take() {
+        if let Some(wake) = switch.wake_startup.take() {
             wake();
         }
-        if let Some(waker) = switch.waker.take() {
+        if let Some(waker) = switch.request_waker.take() {
             waker.wake();
         }
         // No VM has created one of those that it comes from, so nothing waits for this lock in turn.

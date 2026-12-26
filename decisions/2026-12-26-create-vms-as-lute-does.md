@@ -38,5 +38,5 @@ as much code, and its reviews found no end.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
 - Each VM takes about 1.3 ms to start.
-- A script that changes its current directory, and runs from inside of a folder whose path is too long for the system, finds no modules after that. That is so without other VMs too (#26).
+- A script that changes its current directory, and runs from inside of a folder whose path is too long for the system, finds no modules after that, or those with the same relative path in the new directory. That is so without other VMs too (#26).
 - Threads of Rust's standard library are a decision of their own.

@@ -51,7 +51,7 @@ fn a_script_can_exit_while_other_vms_are_busy() {
 }
 
 /// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, or one of its own.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn vms_that_wait_for_each_other_end_with_the_script() {
     let dir = TempDir::new().unwrap();
@@ -77,8 +77,41 @@ fn vms_that_wait_for_each_other_end_with_the_script() {
             error('own', 0)"
         );
         fs::write(path.join("main.luau"), main).unwrap();
-        assert_eq!(run(path), (Some(1), "own\n".to_owned()));
+        // Without a deadline, a mistake would hold up all tests.
+        let mut neoc = Command::new("timeout");
+        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+        let output = neoc.current_dir(path).output().unwrap();
+        let shown = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            (output.status.code(), &*shown),
+            (Some(1), "own\n"),
+            "{start}"
+        );
     }
+}
+
+/// It would need 5 GB for all of them.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_busy_vm_does_not_keep_the_arguments_of_calls_that_were_closed() {
+    let dir = TempDir::new().unwrap();
+    let busy = "return { work = function() while true do end end, take = function() end }";
+    fs::write(dir.path().join("busy.luau"), busy).unwrap();
+    let main = "local task = require('@lute/task')
+        local busy = require('@lute/vm').create('./busy')
+        task.spawn(busy.work)
+        local bytes = buffer.create(64 * 1024 * 1024)
+        for _ = 1, 80 do coroutine.close(task.spawn(busy.take, bytes)) end
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut shell = Command::new("bash");
+    shell.args([
+        "-c",
+        "ulimit -v 3000000; exec \"$0\" -A main.luau",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    let output = shell.current_dir(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.

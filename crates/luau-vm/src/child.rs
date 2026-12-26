@@ -8,8 +8,8 @@ use std::{
     ffi::{CStr, CString, c_int, c_void},
     future::poll_fn,
     mem::MaybeUninit,
-    rc::{Rc, Weak},
-    sync::{Arc, mpsc},
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError, mpsc},
     task::Poll,
     thread::{self, JoinHandle},
 };
@@ -46,7 +46,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// texts, buffers, and tables of these.
 ///
 /// The other VM ends, with all that it still does, when nothing in this one can call it any more: once Luau has collected those
-/// functions, or the run of the script that created it ends. That waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
+/// functions, or the run of the script that created it ends. The end of the run waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
 pub fn vm_functions() -> Vec<Offer> {
     let create = NativeFunction {
         call: create,
@@ -65,8 +65,27 @@ type Answer = Result<Values, Failure>;
 struct Request {
     /// Which of the functions that `child.luau` has found.
     function: usize,
-    arguments: Values,
+    arguments: Arguments,
     answer: oneshot::Sender<Answer>,
+}
+
+/// Both sides have them. The caller takes them away if it stops waiting, so that they do not pile up while the other VM is busy.
+type Arguments = Arc<Mutex<Option<Values>>>;
+
+fn take(arguments: &Mutex<Option<Values>>) -> Option<Values> {
+    arguments
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+/// What the caller has of them while it waits.
+struct Withdraw(Arguments);
+
+impl Drop for Withdraw {
+    fn drop(&mut self) {
+        take(&self.0);
+    }
 }
 
 /// The other VM, for the functions that call it. They all have this as an upvalue, and while a call waits, its function is on the stack.
@@ -88,6 +107,14 @@ impl Child {
         }
     }
 
+    fn has_ended(&self) -> bool {
+        let running = self.0.borrow();
+        running
+            .as_ref()
+            .is_none_or(|running| running.thread.is_finished())
+    }
+
+    /// Waits for it.
     fn end(&self) {
         // Not borrowed while this waits.
         let running = self.0.take();
@@ -105,22 +132,20 @@ impl Drop for Child {
     }
 }
 
-/// Those that a script has created, to end them with it. Ones that have ended can be among them until the next is added.
+/// Those that a script has created. Luau only [stops](Child::stop) one that nothing can call any more: it can be waiting for something that another has, such as
+/// the other end of a pipe, and Luau may let go of that one next.
 #[derive(Default)]
-pub(crate) struct Children(Vec<Weak<Child>>);
+pub(crate) struct Children(Vec<Rc<Child>>);
 
 impl Children {
-    fn add(&mut self, child: &Rc<Child>) {
-        self.0.retain(|other| other.strong_count() > 0);
-        self.0.push(Rc::downgrade(child));
+    fn add(&mut self, child: Rc<Child>) {
+        self.0.retain(|other| !other.has_ended());
+        self.0.push(child);
     }
 
-    /// Ends all, also those that Luau has not collected yet.
     pub fn end(self) {
-        let running: Vec<_> = self.0.iter().filter_map(Weak::upgrade).collect();
-        // One can wait for something that another has, such as the other end of a pipe.
-        running.iter().for_each(|child| child.stop());
-        running.iter().for_each(|child| child.end());
+        self.0.iter().for_each(|child| child.stop());
+        self.0.iter().for_each(|child| child.end());
     }
 }
 
@@ -143,9 +168,9 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
     const HANDLE: c_int = 2;
     const NAMES: c_int = 3;
 
-    unsafe extern "C-unwind" fn end_child(_: *mut lua_State, child: *mut c_void) {
+    unsafe extern "C-unwind" fn stop_child(_: *mut lua_State, child: *mut c_void) {
         // SAFETY: Luau calls this once, for what is written below.
-        abort_on_panic(|| unsafe { child.cast::<Rc<Child>>().drop_in_place() });
+        abort_on_panic(|| unsafe { child.cast::<Rc<Child>>().read().stop() });
     }
 
     // SAFETY: called by Luau, which gives each call room for a few values. Each index is of something pushed here.
@@ -165,18 +190,18 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         let script = script_of_caller(l);
         lua_settop(l, 0);
         lua_createtable(l, 0, 0);
-        // Before the VM is there, so that Luau ends it whatever happens.
+        // Before the VM is there, so that Luau stops it whatever happens.
         const { assert!(align_of::<Rc<Child>>() <= 8, "Luau aligns to 8 bytes") };
-        let handle = lua_newuserdatadtor(l, size_of::<Rc<Child>>(), Some(end_child));
+        let handle = lua_newuserdatadtor(l, size_of::<Rc<Child>>(), Some(stop_child));
         let child = Rc::new(Child::default());
         handle.cast::<Rc<Child>>().write(child.clone());
-        with_tasks(l, |tasks| tasks.children.add(&child));
+        with_tasks(l, |tasks| tasks.children.add(child.clone()));
 
         match start(new_vm, script, path, own_stop.as_deref(), &child) {
             Ok(names) => push(l, &names),
             Err(failure) => {
                 // Now, and not when Luau collects it: the module can have started something.
-                child.end();
+                child.stop();
                 // The line is that of the script.
                 luaL_where(l, 1);
                 push_text(l, &failure);
@@ -289,10 +314,12 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         check_can_wait(l);
         let child = &*lua_touserdata(l, CHILD).cast::<Rc<Child>>();
         let own_stop = own_stop(l);
-        let arguments = Values::read(l, 1, &|| !is_used(&own_stop)).unwrap_or_else(|_| {
+        let arguments = Values::read(l, 1, &|| goes_on(&own_stop)).unwrap_or_else(|_| {
             make_room_to_raise(l);
             raise(l, CannotCopy::TEXT)
         });
+        let arguments = Arc::new(Mutex::new(Some(arguments)));
+        let withdraw = Withdraw(arguments.clone());
         let (answer, answered) = oneshot::channel();
         let request = Request {
             function: luaL_checknumber(l, PLACE) as usize,
@@ -306,6 +333,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         wait_for_call(
             l,
             Box::pin(async move {
+                let _withdraw = withdraw;
                 let result = answered.await.unwrap_or_else(|_| {
                     // It has ended, or Luau has collected the coroutine that had it.
                     Err("nothing in the other VM goes on with this call".into())
@@ -385,8 +413,9 @@ unsafe fn own_stop(l: *mut lua_State) -> Option<Arc<StopSwitch>> {
     }
 }
 
-fn is_used(stop: &Option<Arc<StopSwitch>>) -> bool {
-    stop.as_ref().is_some_and(|stop| stop.was_used())
+/// Whether the VM of this [`own_stop`] was not told to end.
+fn goes_on(own_stop: &Option<Arc<StopSwitch>>) -> bool {
+    !own_stop.as_ref().is_some_and(|stop| stop.was_used())
 }
 
 /// `ready(names)`
@@ -416,7 +445,7 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
 
 /// A call, for `child.luau`. Luau drops it if nothing goes on with it, and then the caller gets an error.
 struct AcceptedCall {
-    arguments: Cell<Option<Values>>,
+    arguments: Arguments,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
@@ -442,7 +471,13 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                     if parent.stop.poll_stop(context) {
                         return Poll::Ready(None);
                     }
-                    parent.requests.borrow_mut().poll_recv(context)
+                    let mut requests = parent.requests.borrow_mut();
+                    loop {
+                        match requests.poll_recv(context) {
+                            Poll::Ready(Some(request)) if request.answer.is_closed() => {}
+                            result => return result,
+                        }
+                    }
                 })
                 .await;
                 let finish: Finish =
@@ -464,7 +499,7 @@ unsafe fn push_request(l: *mut lua_State, request: Option<Request>) -> c_int {
     unsafe {
         let memory = lua_newuserdatatagged(l, size_of::<AcceptedCall>(), CALL);
         memory.cast::<AcceptedCall>().write(AcceptedCall {
-            arguments: Cell::new(Some(request.arguments)),
+            arguments: request.arguments,
             answer: Cell::new(Some(request.answer)),
         });
         lua_pushnumber(l, request.function as f64);
@@ -488,8 +523,13 @@ unsafe fn accepted_call<'a>(l: *mut lua_State) -> &'a AcceptedCall {
 unsafe extern "C-unwind" fn arguments_of(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        let arguments = accepted_call(l).arguments.take();
-        arguments.map_or(0, |arguments| push(l, &arguments))
+        let call = accepted_call(l);
+        let own_stop = own_stop(l);
+        let is_needed = || call.is_wanted() && goes_on(&own_stop);
+        take(&call.arguments).map_or(0, |arguments| {
+            let count = arguments.push(l, &is_needed);
+            count.unwrap_or_else(|_| raise_cannot_copy(l))
+        })
     })
 }
 
@@ -503,20 +543,23 @@ unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
         }
         // The caller gets this error, for which the line here means nothing.
         let own_stop = own_stop(l);
-        let is_needed = || call.is_wanted() && !is_used(&own_stop);
+        let is_needed = || call.is_wanted() && goes_on(&own_stop);
         let results = Values::read(l, 2, &is_needed).unwrap_or_else(|_| raise_cannot_copy(l));
         send_answer(call, Ok(results));
         0
     })
 }
 
-/// `fail(call, problem)`
+/// `fail(call, problem)`, with any error.
 unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
         let call = accepted_call(l);
         if call.is_wanted() {
-            send_answer(call, Err(text_argument(l, 2)));
+            let problem = text_of_error(l, 2);
+            // Lute's words.
+            let problem = problem.unwrap_or_else(|| "cross-VM call failed".into());
+            send_answer(call, Err(problem));
         }
         0
     })
@@ -539,24 +582,32 @@ unsafe fn text_argument(l: *mut lua_State, index: c_int) -> Failure {
     }
 }
 
-/// `text_of(problem)` returns what a VM can tell another of an error, as in Lute: a text, also a number, or else `nil`. Errors of Rust functions are texts in Lute.
-/// Here they are tables, of which this returns what they show.
+/// `text_of(problem)` returns [`text_of_error`], or `nil`.
 unsafe extern "C-unwind" fn text_of(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, which gives each call room for a few values. `lua_tolstring` puts the text of a number in its place.
+    // SAFETY: called by Luau, which gives each call room for a few values.
     abort_on_panic(|| unsafe {
-        lua_settop(l, 1);
-        match lua_type(l, 1) {
-            LUA_TSTRING => {}
-            LUA_TNUMBER => {
-                lua_tolstring(l, 1, &mut 0);
-            }
-            _ => match text_of_coded_error(l, 1) {
-                Some(text) => push_text(l, &text),
-                None => lua_pushnil(l),
-            },
+        match text_of_error(l, 1) {
+            Some(text) => push_text(l, &text),
+            None => lua_pushnil(l),
         }
         1
     })
+}
+
+/// What a VM can tell another of an error, as in Lute: a text, also a number. Errors of Rust functions are texts in Lute. Here they are tables, of which this returns what they show.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values. The index must be positive.
+unsafe fn text_of_error(l: *mut lua_State, index: c_int) -> Option<Failure> {
+    // SAFETY: as above.
+    unsafe {
+        match lua_type(l, index) {
+            // Puts the text of a number in its place.
+            LUA_TSTRING | LUA_TNUMBER => Some(text_argument(l, index)),
+            LUA_TTABLE => text_of_coded_error(l, index),
+            _ => None,
+        }
+    }
 }
 
 /// # Safety
@@ -565,7 +616,7 @@ unsafe fn push(l: *mut lua_State, values: &Values) -> c_int {
     // SAFETY: as above.
     unsafe {
         let own_stop = own_stop(l);
-        let count = values.push(l, &|| !is_used(&own_stop));
+        let count = values.push(l, &|| goes_on(&own_stop));
         count.unwrap_or_else(|_| raise_cannot_copy(l))
     }
 }

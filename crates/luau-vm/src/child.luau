@@ -27,7 +27,7 @@ local function reply(call, is_ok, ...)
 	if is_ok then
 		answer(call, ...)
 	else
-		fail(call, text_of((...)) or "cross-VM call failed")
+		fail(call, (...))
 	end
 end
 

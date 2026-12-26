@@ -16,7 +16,7 @@ pub(crate) struct Values {
 }
 
 /// How much memory one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
-/// Each value counts each time that it occurs, so this bounds the work as well. Luau's largest text and buffer have this size too. It is small in tests, because
+/// Each value counts each time that it occurs, so this bounds the work for values as well. For the empty places of tables, which count nothing, there is `is_needed`. Luau's largest text and buffer have this size too. It is small in tests, because
 /// another test measures the memory of the whole process at the same time.
 const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 
@@ -68,7 +68,7 @@ impl Reader<'_> {
         let mut open_tables = Vec::new();
         // SAFETY: as above. Before anything is pushed, there is room for it.
         unsafe {
-            make_room(l)?;
+            ensure_stack_space(l)?;
             lua_pushvalue(l, index);
             while let Some(step) = steps.pop() {
                 // Finding out that a large table is empty can take a while too.
@@ -77,9 +77,10 @@ impl Reader<'_> {
                 }
                 match step {
                     Step::Read => {
+                        self.charge_item()?;
                         let item = self.item_at_top()?;
                         if let Item::Table = item {
-                            make_room(l)?;
+                            ensure_stack_space(l)?;
                             let address = lua_topointer(l, -1);
                             if open_tables.contains(&address) {
                                 return Err(CannotCopy);
@@ -89,13 +90,14 @@ impl Reader<'_> {
                         } else {
                             lua_settop(l, -2);
                         }
-                        self.add(item)?;
+                        self.items.push(item);
                     }
                     Step::ReadFieldsFrom(place) => {
                         // Pushes the key and the value.
                         let next = lua_rawiter(l, -1, place);
                         if next < 0 {
-                            self.add(Item::EndOfTable)?;
+                            self.charge_item()?;
+                            self.items.push(Item::EndOfTable);
                             open_tables.pop();
                             lua_settop(l, -2);
                         } else {
@@ -108,22 +110,21 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
+    /// For one more item, before it is there.
+    fn charge_item(&mut self) -> Result<(), CannotCopy> {
         // While a full `Vec` moves to one of twice the size, there are both.
-        self.take_room(3 * size_of::<Item>())?;
-        self.items.push(item);
-        Ok(())
+        self.charge(3 * size_of::<Item>())
     }
 
     fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
         /// Enough for what the system adds to each piece of memory.
         const OVERHEAD: usize = 32;
 
-        self.take_room(OVERHEAD + bytes.len())?;
+        self.charge(OVERHEAD + bytes.len())?;
         Ok(bytes.to_vec())
     }
 
-    fn take_room(&mut self, size: usize) -> Result<(), CannotCopy> {
+    fn charge(&mut self, size: usize) -> Result<(), CannotCopy> {
         self.room = self.room.checked_sub(size).ok_or(CannotCopy)?;
         Ok(())
     }
@@ -198,7 +199,7 @@ impl Values {
             }
             // SAFETY: as above. There is room for a few values. `read` puts two items into a table for each field.
             unsafe {
-                make_room(l)?;
+                ensure_stack_space(l)?;
                 match item {
                     Item::Nil => lua_pushnil(l),
                     Item::Boolean(boolean) => lua_pushboolean(l, (*boolean).into()),
@@ -235,7 +236,7 @@ impl Values {
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn make_room(l: *mut lua_State) -> Result<(), CannotCopy> {
+unsafe fn ensure_stack_space(l: *mut lua_State) -> Result<(), CannotCopy> {
     // SAFETY: as above.
     match unsafe { lua_checkstack(l, 3) } {
         0 => Err(CannotCopy),

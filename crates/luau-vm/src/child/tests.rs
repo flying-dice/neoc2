@@ -1,12 +1,14 @@
 //! What `requirements/features/020-run-a-module-in-another-vm.feature` cannot show from outside.
 
 use std::{
+    cell::RefCell,
     io,
     path::{Path, PathBuf},
     sync::{
         Barrier, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -56,6 +58,8 @@ return {
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
+    hold = hold,
+    wait_until_released = wait_until_released,
 }";
 
 /// Leaves something running before it fails.
@@ -282,6 +286,49 @@ impl Drop for Open {
     }
 }
 
+/// One holds what the other waits for, and Luau can collect them in any order.
+#[test]
+fn vms_that_wait_for_each_other_can_be_collected() {
+    static IS_RELEASED: AtomicBool = AtomicBool::new(false);
+    struct Held;
+    impl Drop for Held {
+        fn drop(&mut self) {
+            IS_RELEASED.store(true, Ordering::Relaxed);
+        }
+    }
+    thread_local!(static HELD: RefCell<Option<Held>> = const { RefCell::new(None) });
+    fn wait_until_released() {
+        while !IS_RELEASED.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    for order in ["wait() hold()", "hold() wait()"] {
+        IS_RELEASED.store(false, Ordering::Relaxed);
+        let mut vm = vm();
+        vm.offer(c"wait_until_released", wait_until_released)
+            .unwrap();
+        vm.add_child_vms(|| {
+            let mut vm = self::vm();
+            vm.offer(c"hold", || HELD.set(Some(Held)))?;
+            vm.offer(c"wait_until_released", wait_until_released)?;
+            Ok(vm)
+        });
+        let source = format!(
+            "local function wait()
+                local call = task.spawn(create('./shop').wait_until_released)
+                task.wait(0.05)
+                coroutine.close(call)
+            end
+            local function hold() create('./shop').hold() end
+            {order}
+            collect()
+            wait_until_released()"
+        );
+        run(&mut vm, &source).unwrap();
+    }
+}
+
 #[test]
 fn a_vm_ends_once_nothing_can_call_it() {
     static OPEN: AtomicUsize = AtomicUsize::new(0);
@@ -298,19 +345,27 @@ fn a_vm_ends_once_nothing_can_call_it() {
         "local same = create('./shop').same
         create('./shop')
         assert(count() == 2)
-        collect()
-        assert(count() == 1 and same(3) == 3)
+        -- Luau does not wait for the end of its thread.
+        local function collect_until(expected)
+            collect()
+            for _ = 1, 1000 do
+                if count() == expected then return end
+                task.wait(0.005)
+            end
+            error(count())
+        end
+        collect_until(1)
+        assert(same(3) == 3)
         same = nil
         -- A call that waits keeps it.
         local call = task.spawn(create('./shop').wait)
-        collect()
-        assert(count() == 1)
+        collect_until(1)
         coroutine.close(call)
         call = nil
-        collect()
-        assert(count() == 0)
+        collect_until(0)
         local is_ok, problem = pcall(function() create('./broken') end)
-        assert(not is_ok and string.find(problem, 'sold out') and count() == 0)",
+        assert(not is_ok and string.find(problem, 'sold out'))
+        collect_until(0)",
     )
     .unwrap();
 }
@@ -342,7 +397,7 @@ fn a_call_can_be_cancelled() {
 #[test]
 fn a_long_copy_stops_with_the_vm_or_when_nobody_waits() {
     let began = Instant::now();
-    run(
+    let error = run(
         &mut vm_with_children(),
         "local shop = create('./shop')
         local call = task.spawn(shop.slow)
@@ -355,6 +410,7 @@ fn a_long_copy_stops_with_the_vm_or_when_nobody_waits() {
         error('own', 0)",
     )
     .unwrap_err();
+    assert_eq!(error, "own");
     assert!(began.elapsed() < Duration::from_secs(5));
 }
 
