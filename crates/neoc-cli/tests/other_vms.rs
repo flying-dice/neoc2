@@ -15,25 +15,6 @@ fn run(folder: &Path) -> (Option<i32>, String) {
     (output.status.code(), shown)
 }
 
-/// Lute's own test starts them with functions that are not built yet, so this takes the two files out of it.
-#[test]
-fn the_scripts_of_lutes_test_pass() {
-    let test =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute/tests/lute/vm.test.luau");
-    let test = fs::read_to_string(test).unwrap();
-    let sources = test.split("[[").skip(1);
-    let sources: Vec<_> = sources
-        .map(|source| source.split_once("]]").unwrap().0)
-        .collect();
-    let [child, parent] = sources[..] else {
-        panic!("Lute's test has changed")
-    };
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("child_vm.luau"), child).unwrap();
-    fs::write(dir.path().join("main.luau"), parent).unwrap();
-    assert_eq!(run(dir.path()), (Some(0), String::new()));
-}
-
 /// What C++ does at a usual end of the process would take away what these still use, mostly when they raise errors.
 #[test]
 fn a_script_can_exit_while_other_vms_are_busy() {

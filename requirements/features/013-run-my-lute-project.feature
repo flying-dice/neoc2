@@ -54,6 +54,10 @@ Feature: Run my Lute project
       | file                  |
       | lute/crypto.test.luau |
 
+    Examples: `@lute/vm`
+      | file              |
+      | lute/vm.test.luau |
+
     @next
     Examples: `@lute/luau`. Three cases of the first need Luau's type checker
       | file                         |
@@ -64,10 +68,9 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
 
     @next
-    Examples: `@lute/net`, `@lute/vm` and watching files
+    Examples: `@lute/net` and watching files
       | file                |
       | lute/net.test.luau  |
-      | lute/vm.test.luau   |
       | std/fs.test.luau    |
       | std/net.test.luau   |
 
