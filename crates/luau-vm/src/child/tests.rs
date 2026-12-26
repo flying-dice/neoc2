@@ -1,0 +1,346 @@
+//! What `requirements/features/020-run-a-module-in-another-vm.feature` cannot show from outside.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Barrier, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use crate::{Error, Everything, Files, Limits, Module, State, Vm, task_functions, vm_functions};
+
+const MODULES: &[Module] = &[
+    Module {
+        name: c"@neoc/task",
+        functions: task_functions,
+        modules: Vec::new,
+        refused: Vec::new,
+        methods_of: None,
+    },
+    Module {
+        name: c"@neoc/vm",
+        functions: vm_functions,
+        modules: Vec::new,
+        refused: Vec::new,
+        methods_of: None,
+    },
+];
+
+/// One module, for every test.
+const SHOP: &str = "
+local task = require('@neoc/task')
+task.delay(3600, error)
+return {
+    same = function(...) return ... end,
+    change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
+    fail = function(problem) error(problem, 0) end,
+    results = function() return print end,
+    meet = meet,
+    work = function() while true do pcall(error) end end,
+    grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
+    wait = function() task.wait(3600) end,
+    forget = function()
+        task.defer(coroutine.close, coroutine.running())
+        task.delay(0.01, collect)
+        coroutine.yield()
+    end,
+    create = function() return require('@neoc/vm').create('./shop').same(5) end,
+}";
+
+/// Leaves something running before it fails.
+const BROKEN: &str = "require('@neoc/task').delay(3600, error) error('sold out')";
+
+struct Shop;
+
+impl Files for Shop {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(Path::new("/").join(name))
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
+    }
+
+    fn real_path(&self, file: &Path) -> Option<PathBuf> {
+        self.read(file).is_ok().then(|| file.to_owned())
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        path == Path::new("/")
+    }
+
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        match file.to_str() {
+            Some("/shop.luau") => Ok(SHOP.into()),
+            Some("/broken.luau") => Ok(BROKEN.into()),
+            _ => Err(io::ErrorKind::NotFound.into()),
+        }
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
+fn collect(state: State<'_>) -> crate::Returned<'_> {
+    state.collect();
+    state.return_nothing()
+}
+
+/// Returns once two threads have called it.
+fn meet() {
+    static BOTH: Barrier = Barrier::new(2);
+    BOTH.wait();
+}
+
+fn vm() -> Vm {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Shop, MODULES, Everything).unwrap();
+    vm.register(c"collect", collect).unwrap();
+    vm.offer(c"meet", meet).unwrap();
+    vm
+}
+
+fn vm_with_children() -> Vm {
+    let mut vm = vm();
+    vm.add_child_vms(|| Ok(vm_with_children()));
+    vm
+}
+
+fn run(vm: &mut Vm, source: &str) -> Result<(), Error> {
+    let start = "local task, create = require('@neoc/task'), require('@neoc/vm').create\n";
+    vm.run(c"@/main.luau", format!("{start}{source}").as_bytes())
+}
+
+#[test]
+fn values_are_copied_as_in_lute() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local function check(...)
+            assert(select('#', shop.same(...)) == select('#', ...))
+            for place, value in { shop.same(...) } do assert(value == select(place, ...)) end
+        end
+        check()
+        check(nil, nil)
+        check(true, false, -0.5, 1 / 0, '', 'a\\0\\xff', vector.create(1.5, -2, 3), nil)
+        check(table.unpack(table.create(7900, 1)))
+
+        local copy = shop.same(table.freeze(setmetatable({ 1, nil, { 'x' }, [vector.one] = 2, [{ 7 }] = {} }, {})))
+        assert(copy[1] == 1 and copy[3][1] == 'x' and copy[vector.one] == 2)
+        assert(getmetatable(copy) == nil and not table.isfrozen(copy))
+        for key, value in copy do
+            if type(key) == 'table' then assert(key[1] == 7 and next(value) == nil) end
+        end
+        -- One table in two places is no circle.
+        local twice = {}
+        copy = shop.same({ twice, twice })
+        assert(copy[1] and copy[2] and copy[1] ~= copy[2])
+
+        local bytes = buffer.fromstring('pears')
+        assert(buffer.tostring(shop.change(bytes)) == 'cears')
+        assert(buffer.tostring(bytes) == 'pears' and buffer.len(shop.same(buffer.create(0))) == 0)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn what_cannot_be_copied_is_an_error_and_changes_nothing() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local circle = {}
+        circle[1] = { circle }
+        local deep = {}
+        for _ = 1, 50000 do deep = { deep } end
+        for _, value in { print, coroutine.running(), newproxy(), circle, deep, { [print] = 1 } } do
+            local is_ok, problem = pcall(shop.same, 1, value)
+            assert(not is_ok and problem == 'Failed to copy arguments between VMs', problem)
+            is_ok, problem = pcall(function() shop.same(value) end)
+            assert(problem == '/main.luau:10: Failed to copy arguments between VMs', problem)
+        end
+        -- Results too.
+        assert(not pcall(shop.results) and shop.same(4) == 4)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_error_in_a_call_is_a_text_for_the_caller() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local function check(problem, expected)
+            local is_ok, found = pcall(shop.fail, problem)
+            assert(not is_ok and found == expected, found)
+        end
+        check('no\\0pears\\xff', 'no\\0pears\\xff')
+        check(5, '5')
+        check({}, 'cross-VM call failed')
+        check(nil, 'cross-VM call failed')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn two_vms_run_at_the_same_time() {
+    run(
+        &mut vm_with_children(),
+        "task.spawn(create('./shop').meet)
+        create('./shop').meet()",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_vm_can_create_others() {
+    run(
+        &mut vm_with_children(),
+        "assert(create('./shop').create() == 5)",
+    )
+    .unwrap();
+}
+
+/// If one of these did not end, this would never return.
+#[test]
+fn a_vm_ends_with_the_one_that_created_it() {
+    let mut vm = vm_with_children();
+    for call in ["work", "wait"] {
+        let source = format!("task.spawn(create('./shop').{call}) task.wait(0.01) error('own', 0)");
+        assert_eq!(run(&mut vm, &source).unwrap_err(), "own");
+    }
+}
+
+#[test]
+fn a_vm_ends_once_nothing_can_call_it() {
+    static OPEN: AtomicUsize = AtomicUsize::new(0);
+    struct Open;
+    impl Drop for Open {
+        fn drop(&mut self) {
+            OPEN.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    thread_local!(static THREAD: Open = {
+        OPEN.fetch_add(1, Ordering::Relaxed);
+        Open
+    });
+
+    let mut vm = vm();
+    vm.offer(c"count", || OPEN.load(Ordering::Relaxed)).unwrap();
+    vm.add_child_vms(|| {
+        THREAD.with(|_| ());
+        Ok(self::vm())
+    });
+    run(
+        &mut vm,
+        "local same = create('./shop').same
+        create('./shop')
+        assert(count() == 2)
+        collect()
+        assert(count() == 1 and same(3) == 3)
+        same = nil
+        -- A call that waits keeps it.
+        local call = task.spawn(create('./shop').wait)
+        collect()
+        assert(count() == 1)
+        coroutine.close(call)
+        call = nil
+        collect()
+        assert(count() == 0)
+        assert(not pcall(create, './broken') and count() == 0)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_module_that_does_not_load_leaves_nothing_running() {
+    let error = run(&mut vm_with_children(), "create('./broken')").unwrap_err();
+    assert_eq!(
+        error,
+        "/main.luau:2: Failed to spawn, target module error: /broken.luau:1: sold out\nstacktrace:\n"
+    );
+}
+
+#[test]
+fn create_needs_a_script_that_calls_it() {
+    run(
+        &mut vm_with_children(),
+        "for _, call in { pcall, coroutine.wrap(pcall), function(...) return coroutine.resume(coroutine.create(create), select(2, ...)) end } do
+            local is_ok, problem = call(create, './shop')
+            assert(not is_ok and problem == 'Failed to spawn, target module error: require is not supported in this context\\nstacktrace:\\n', problem)
+        end",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_call_that_nothing_goes_on_with_is_an_error() {
+    let error = run(&mut vm_with_children(), "create('./shop').forget()").unwrap_err();
+    assert_eq!(error, "nothing in the other VM goes on with this call");
+}
+
+#[test]
+fn a_vm_that_ends_by_itself_reports_why() {
+    static REPORTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.limit(Limits {
+            memory: Some(4 << 20),
+            ..Limits::default()
+        });
+        vm.report_failed_tasks(|error| REPORTS.lock().unwrap().push(error.to_owned()));
+        Ok(vm)
+    });
+    run(
+        &mut vm,
+        "local shop = create('./shop')
+        for _, name in { 'grow', 'same' } do
+            local is_ok, problem = pcall(shop[name])
+            assert(not is_ok and problem == 'nothing in the other VM goes on with this call', problem)
+        end",
+    )
+    .unwrap();
+    drop(vm);
+    let reports = REPORTS.lock().unwrap();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(
+        reports[0].ends_with("needs more memory than its limit of 4 MiB"),
+        "{reports:?}"
+    );
+}
+
+#[test]
+fn create_needs_a_host_that_offers_it_without_limits() {
+    let error_with = |vm: &mut Vm| run(vm, "create('./shop')").unwrap_err();
+
+    let mut vm = vm();
+    assert_eq!(
+        error_with(&mut vm),
+        "/main.luau:2: this program has no VMs to create"
+    );
+
+    vm.add_child_vms(|| Err("no more rooms".into()));
+    assert_eq!(error_with(&mut vm), "/main.luau:2: no more rooms");
+
+    let limits = [
+        Limits {
+            time: Some(Duration::from_secs(60)),
+            memory: None,
+        },
+        Limits {
+            time: None,
+            memory: Some(64 << 20),
+        },
+    ];
+    for limit in limits {
+        vm.limit(limit);
+        assert_eq!(
+            error_with(&mut vm),
+            "/main.luau:2: a script with limits cannot create a VM"
+        );
+    }
+}

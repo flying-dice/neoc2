@@ -3,14 +3,16 @@ use std::{
     marker::PhantomData,
     ptr,
     rc::Rc,
+    sync::Arc,
     thread,
 };
 
 use luau_sys::*;
 
 use crate::{
+    child::{self, Parent},
     integer::add_types,
-    limits::{Limiter, Limits},
+    limits::{Limiter, Limits, StopSwitch},
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
@@ -361,13 +363,70 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
-        // SAFETY: the VM is open, and `&mut self` means it is idle. `run_script` has Luau catch all errors.
-        unsafe { self.limiter.within(|| self.run_script(name, source)) }
+        // SAFETY: the VM is open, and `&mut self` means it is idle.
+        unsafe { self.run_with_globals(name, source, |_| ()) }
+    }
+
+    /// Gives every script that runs from now on what [`vm_functions`](crate::vm_functions) needs. `new_vm` makes the VM for each `create`, on a new
+    /// thread. That has only what `new_vm` gives it, also `require`, which it needs.
+    ///
+    /// A script in a VM with [limits](Self::limit) gets an error from `create`: they would not count for what runs in the other VM.
+    pub fn add_child_vms(
+        &mut self,
+        new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
+    ) {
+        // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
+        unsafe { (*self.tasks).new_child = Some(Arc::new(new_vm)) };
+    }
+
+    /// Runs what [`vm_functions`](crate::vm_functions) starts, until `stop` is used. If it ends before that, it reports the error as that of a task.
+    pub(crate) fn run_as_child(
+        &mut self,
+        script: &CStr,
+        path: &[u8],
+        parent: Parent,
+        stop: &StopSwitch,
+    ) -> Result<(), Error> {
+        // SAFETY: the VM is open and idle, and stays open until the connection is dropped. The globals are set in a protected call.
+        unsafe {
+            (*self.tasks).parent = Some(Rc::new(parent));
+            protect(self.main, |l| child::prepare(l))?;
+            let _connection = stop.connect(self.main);
+            let result =
+                self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
+            if stop.was_used() {
+                return Ok(());
+            }
+            if let Err(error) = &result {
+                ((*self.tasks).report)(error);
+            }
+            result
+        }
     }
 
     /// # Safety
-    /// The VM must be open and idle. Call this from within [`Limiter::within`].
-    unsafe fn run_script(&self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+    /// The VM must be open and idle. `set_globals` must be sound for a state that runs a protected call, and gets the one of the script.
+    unsafe fn run_with_globals(
+        &self,
+        name: &CStr,
+        source: &[u8],
+        set_globals: impl Fn(*mut lua_State),
+    ) -> Result<(), Error> {
+        // SAFETY: as above. `run_script` has Luau catch all errors.
+        unsafe {
+            self.limiter
+                .within(|| self.run_script(name, source, set_globals))
+        }
+    }
+
+    /// # Safety
+    /// As for [`run_with_globals`](Self::run_with_globals). Call this from within [`Limiter::within`].
+    unsafe fn run_script(
+        &self,
+        name: &CStr,
+        source: &[u8],
+        set_globals: impl Fn(*mut lua_State),
+    ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
         // SAFETY: as above. `reference` keeps the script alive, which is new. `protect` gets an idle state each time.
@@ -380,7 +439,7 @@ impl Vm {
                 reference = lua_ref(main, -1);
             })?;
             self.limiter.start_script(script);
-            let result = load_script(self.main, script, name, source, &self.limiter)
+            let result = load_script(self.main, script, name, source, &self.limiter, set_globals)
                 .and_then(|()| tasks::run(self.main, script));
             self.limiter.end_script();
             lua_unref(self.main, reference);
@@ -524,19 +583,21 @@ pub(crate) unsafe fn protect<F: FnMut(*mut lua_State)>(
 /// Leaves the script on top of its state as a function.
 ///
 /// # Safety
-/// `main` must be the idle main state of the VM, and `script` a new one.
+/// `main` must be the idle main state of the VM, and `script` a new one. `set_globals` must be sound for that while it runs a protected call.
 unsafe fn load_script(
     main: *mut lua_State,
     script: *mut lua_State,
     name: &CStr,
     source: &[u8],
     limiter: &Limiter,
+    set_globals: impl Fn(*mut lua_State),
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function is on `main` for a moment, because a
     // protected call leaves nothing on its own state.
     unsafe {
         protect(script, |l| {
             luaL_sandboxthread(l);
+            set_globals(l);
             let is_loaded = load_source(l, name, source);
             limiter.stop_if_too_late(l);
             if !is_loaded {

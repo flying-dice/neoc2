@@ -26,6 +26,15 @@ impl FilesAndLibrary {
         }
     }
 
+    /// Makes the same for each VM from `vm.create`: paths start where the script has started, also if it has changed its directory.
+    pub fn for_other_vms(&self) -> impl Fn() -> Self + Send + Sync + 'static {
+        let current_directory = self.current_directory.clone();
+        move || Self {
+            current_directory: current_directory.clone(),
+            sources: None,
+        }
+    }
+
     /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
     /// directory was deleted.
     ///

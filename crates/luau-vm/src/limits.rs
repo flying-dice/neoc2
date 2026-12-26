@@ -4,8 +4,11 @@
 use std::{
     cell::{Cell, RefCell},
     ffi::{c_int, c_void},
-    ptr,
-    sync::atomic::{AtomicPtr, Ordering},
+    ptr::{self, NonNull},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicPtr, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -100,6 +103,11 @@ impl Limiter {
     pub unsafe fn set_limits(&self, limits: Limits) {
         self.limits.set(limits);
         self.plan_collection();
+    }
+
+    pub fn has_limits(&self) -> bool {
+        let limits = self.limits.get();
+        limits.time.is_some() || limits.memory.is_some()
     }
 
     /// Runs a script within the limits.
@@ -388,9 +396,65 @@ unsafe extern "C-unwind" fn allocate(
     }
 }
 
-/// [`interrupt`] and [`time_is_up`], as Luau holds them.
+/// Lets another thread stop the script that runs in a VM. The script cannot catch that. If it waits, it must be woken too.
+#[derive(Default)]
+pub(crate) struct StopSwitch {
+    connected: Mutex<Option<InterruptField>>,
+    was_used: AtomicBool,
+}
+
+/// Luau's `interrupt` in one VM.
+struct InterruptField(NonNull<AtomicPtr<()>>);
+
+// SAFETY: access to it is atomic, and `StopSwitch` has it only while the VM is open.
+unsafe impl Send for InterruptField {}
+
+impl StopSwitch {
+    /// Until the result is dropped, this can stop the scripts of the VM of `l`.
+    ///
+    /// # Safety
+    /// The VM must stay open until then, and the result must not be forgotten.
+    pub unsafe fn connect(&self, l: *mut lua_State) -> impl Drop {
+        struct Connection<'a>(&'a StopSwitch);
+        impl Drop for Connection<'_> {
+            fn drop(&mut self) {
+                self.0.set(None);
+            }
+        }
+
+        // SAFETY: as above.
+        let field = unsafe { interrupt_of(l) };
+        self.set(Some(InterruptField(field.into())));
+        Connection(self)
+    }
+
+    fn set(&self, field: Option<InterruptField>) {
+        *self.connected() = field;
+    }
+
+    fn connected(&self) -> MutexGuard<'_, Option<InterruptField>> {
+        let connected = self.connected.lock();
+        connected.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn was_used(&self) -> bool {
+        self.was_used.load(Ordering::Relaxed)
+    }
+
+    /// Does nothing if the script has ended. Must not be called before it runs.
+    pub fn stop(&self) {
+        self.was_used.store(true, Ordering::Relaxed);
+        if let Some(InterruptField(field)) = &*self.connected() {
+            // SAFETY: the VM is open, because closing it waits for the lock.
+            unsafe { field.as_ref() }.store(MUST_STOP, Ordering::Relaxed);
+        }
+    }
+}
+
+/// [`interrupt`] and what other threads set in its place, as Luau holds them.
 const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
+const MUST_STOP: *mut () = must_stop as *mut ();
 
 /// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
 /// each step of a collection. It is set while a collection is due, and from when a script is to stop
@@ -423,6 +487,17 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     unsafe {
         if phase < 0 {
             limiter_of(l).record_time_stop(l);
+        }
+        interrupt(l, phase);
+    }
+}
+
+/// What a [`StopSwitch`] sets, with the same rule.
+unsafe extern "C-unwind" fn must_stop(l: *mut lua_State, phase: c_int) {
+    // SAFETY: as in `interrupt`.
+    unsafe {
+        if phase < 0 {
+            limiter_of(l).record_stop(l, "another thread has stopped the script".into());
         }
         interrupt(l, phase);
     }

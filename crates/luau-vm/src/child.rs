@@ -1,0 +1,458 @@
+//! Lute's `vm.create`: a script calls the functions of a module that runs in a VM of its own, on a thread of its own.
+//!
+//! The two VMs share no memory of Luau. A [`Request`] goes one way and its answer the other, with copies of the values. The other VM runs a script
+//! too, `child.luau`, which waits for requests as any script waits for something.
+
+use std::{
+    cell::{Cell, RefCell},
+    ffi::{CStr, CString, c_int, c_void},
+    future::poll_fn,
+    mem::MaybeUninit,
+    rc::Rc,
+    sync::{Arc, mpsc},
+    thread::{self, JoinHandle},
+};
+
+use luau_sys::*;
+use tokio::sync::{
+    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    oneshot,
+};
+
+use crate::{
+    limits::StopSwitch,
+    schedule::Finish,
+    state::{NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function},
+    tags::userdata::CALL,
+    tasks::{check_can_wait, finish_wait_for_call, spawn, wait_for_call, with_tasks},
+    values::{CannotCopy, Values},
+    vm::{Error, Offer, Vm},
+};
+
+/// The script of each such VM.
+pub(crate) const SOURCE: &[u8] = include_bytes!("child.luau");
+
+pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
+
+/// The function of Lute's `vm`, for a [`Module`](crate::Module) of a VM with [`Vm::add_child_vms`].
+///
+/// `create(path)` loads the module at `path`, as `require` would, but in a new VM on a new thread. The script waits for that, with all its tasks. It gets a
+/// table with a function for each one that the module returns under a text. A call of it runs that function in the other VM, and waits for its results while
+/// other tasks go on. It is an error if that function fails. Arguments and results are copied: `nil`, booleans, numbers, vectors,
+/// texts, buffers, and tables of these.
+///
+/// The other VM ends, with all that it still does, when nothing in this one can call it any more: once Luau has collected those
+/// functions, or this VM closes. That waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
+pub fn vm_functions() -> Vec<Offer> {
+    let create = NativeFunction {
+        call: create,
+        resume: None,
+    };
+    // SAFETY: any script may call it.
+    vec![unsafe { Offer::without_integers(c"create", create) }]
+}
+
+/// What a script gets instead of values. It can have bytes that are no text for Rust.
+type Failure = Vec<u8>;
+
+/// A call on its way to the other VM.
+struct Request {
+    /// Which of the functions that `child.luau` has found.
+    function: usize,
+    arguments: Values,
+    answer: oneshot::Sender<Result<Values, Failure>>,
+}
+
+/// The other VM, for the functions that call it. They all have this as an upvalue, and while a call waits, its function is on the stack.
+struct Child {
+    requests: UnboundedSender<Request>,
+    stop: Arc<StopSwitch>,
+    thread: JoinHandle<()>,
+}
+
+impl Child {
+    fn end(self) {
+        self.stop.stop();
+        // Wakes it, in case it waits.
+        drop(self.requests);
+        // Rust has shown the panic, if there was one.
+        let _ = self.thread.join();
+    }
+}
+
+/// The other side of [`Child`], in its VM.
+pub(crate) struct Parent {
+    requests: RefCell<UnboundedReceiver<Request>>,
+    /// Gets the names of the functions, in a table, or why there are none.
+    ready: mpsc::Sender<Result<Values, Failure>>,
+}
+
+/// The upvalues of the functions that [`create`] makes.
+const CHILD: c_int = FIRST_UPVALUE;
+const PLACE: c_int = FIRST_UPVALUE - 1;
+
+unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
+    /// The places on the stack.
+    const FUNCTIONS: c_int = 1;
+    const HANDLE: c_int = 2;
+    const NAMES: c_int = 3;
+
+    unsafe extern "C-unwind" fn end_child(_: *mut lua_State, child: *mut c_void) {
+        // SAFETY: Luau calls this once, for what is written below.
+        let child = unsafe { child.cast::<Option<Child>>().read() };
+        abort_on_panic(|| child.map(Child::end));
+    }
+
+    // SAFETY: called by Luau, which gives each call room for a few values. Each index is of something pushed here.
+    abort_on_panic(|| unsafe {
+        luaL_checklstring(l, 1, &mut 0);
+        let path = bytes_at(l, 1).to_vec();
+        let (new_vm, has_limits) = with_tasks(l, |tasks| {
+            (tasks.new_child.clone(), tasks.limiter.has_limits())
+        });
+        if has_limits {
+            raise(l, "a script with limits cannot create a VM");
+        }
+        let Some(new_vm) = new_vm else {
+            raise(l, "this program has no VMs to create")
+        };
+        let script = script_of_caller(l);
+        lua_settop(l, 0);
+        lua_createtable(l, 0, 0);
+        // Before the VM is there, so that Luau ends it whatever happens.
+        const { assert!(align_of::<Option<Child>>() <= 8, "Luau aligns to 8 bytes") };
+        let handle = lua_newuserdatadtor(l, size_of::<Option<Child>>(), Some(end_child));
+        let handle = handle.cast::<Option<Child>>();
+        handle.write(None);
+
+        match start(new_vm, script, path, &mut *handle) {
+            Ok(names) => push(l, &names),
+            Err(failure) => {
+                // Now, and not when Luau collects it: the module can have started something.
+                if let Some(child) = (*handle).take() {
+                    child.end();
+                }
+                // The line is that of the script.
+                luaL_where(l, 1);
+                push_text(l, &failure);
+                lua_concat(l, 2);
+                lua_error(l)
+            }
+        };
+        for place in 1..=lua_objlen(l, NAMES) {
+            lua_rawgeti(l, NAMES, place);
+            lua_pushvalue(l, HANDLE);
+            lua_pushnumber(l, place.into());
+            let name = c"function of another VM".as_ptr();
+            lua_pushcclosurek(l, Some(call), name, 2, Some(finish_wait_for_call));
+            lua_rawset(l, FUNCTIONS);
+        }
+        lua_settop(l, FUNCTIONS);
+        1
+    })
+}
+
+/// The name of the script or module that made the running call, from which `require` finds files.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn script_of_caller(l: *mut lua_State) -> CString {
+    let mut info = MaybeUninit::<lua_Debug>::uninit();
+    // SAFETY: as above. Luau fills in `source`, which ends with a zero.
+    unsafe {
+        if lua_getinfo(l, 1, c"s".as_ptr(), info.as_mut_ptr()) == 0 {
+            // As if a C function had called it: a coroutine that has only this call. `require` does not work for either.
+            return c"=[C]".to_owned();
+        }
+        CStr::from_ptr((*info.as_ptr()).source).to_owned()
+    }
+}
+
+/// Returns the names of the module's functions once it is loaded. Whenever there is a thread then, `child` has it.
+fn start(
+    new_vm: NewVm,
+    script: CString,
+    path: Vec<u8>,
+    child: &mut Option<Child>,
+) -> Result<Values, Failure> {
+    let (requests, receiver) = unbounded_channel();
+    let (ready, names) = mpsc::channel();
+    let stop = Arc::new(StopSwitch::default());
+    let stop_of_thread = stop.clone();
+    let thread = move || {
+        let parent = Parent {
+            requests: receiver.into(),
+            ready: ready.clone(),
+        };
+        let vm = new_vm();
+        let result = vm.and_then(|mut vm| vm.run_as_child(&script, &path, parent, &stop_of_thread));
+        if let Err(error) = result {
+            // After `create` nobody hears it, but then it was reported.
+            let _ = ready.send(Err(error.into()));
+        }
+    };
+    let thread = thread::Builder::new()
+        .stack_size(Vm::STACK_SIZE)
+        .spawn(thread)
+        .map_err(|error| format!("cannot start a thread: {error}"))?;
+    child.replace(Child {
+        requests,
+        stop,
+        thread,
+    });
+    names
+        .recv()
+        .unwrap_or_else(|_| Err("the other VM has ended".into()))
+}
+
+/// Runs a function in the other VM.
+unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau, and `create` made the upvalues. The VM is there until the last function that has it is gone.
+    abort_on_panic(|| unsafe {
+        // Before the other VM gets something to do.
+        check_can_wait(l);
+        let child = &*lua_touserdata(l, CHILD).cast::<Option<Child>>();
+        let Some(child) = child else {
+            raise(l, "this VM has not started")
+        };
+        let arguments = Values::read(l, 1).unwrap_or_else(|_| {
+            make_room_to_raise(l);
+            raise(l, CannotCopy::TEXT)
+        });
+        let (answer, answered) = oneshot::channel();
+        // If the VM has ended, this drops the request, and so there is no answer.
+        let _ = child.requests.send(Request {
+            function: luaL_checknumber(l, PLACE) as usize,
+            arguments,
+            answer,
+        });
+        wait_for_call(
+            l,
+            Box::pin(async move {
+                let result = answered.await.unwrap_or_else(|_| {
+                    // It has ended, or Luau has collected the coroutine that had it.
+                    Err("nothing in the other VM goes on with this call".into())
+                });
+                let finish: Finish = Box::new(move |state| {
+                    state.return_pushed(|l| match result {
+                        Ok(results) => push(l, &results),
+                        Err(failure) => raise_text(l, &failure),
+                    })
+                });
+                finish
+            }),
+        )
+    })
+}
+
+/// Makes the VM of the main state ready for [`set_globals`].
+///
+/// # Safety
+/// `l` must be running a protected call in a VM where no script has run.
+pub(crate) unsafe fn prepare(l: *mut lua_State) {
+    unsafe extern "C-unwind" fn drop_call(_: *mut lua_State, call: *mut c_void) {
+        // SAFETY: Luau calls this once, for what `next_call` has written.
+        abort_on_panic(|| unsafe { call.cast::<AcceptedCall>().drop_in_place() });
+    }
+    // SAFETY: as above. Nothing has this tag yet.
+    unsafe { lua_setuserdatadtor(l, CALL, Some(drop_call)) };
+}
+
+/// What `child.luau` finds in its globals. The module can reach them too, so each is sound to call from any script.
+///
+/// # Safety
+/// `l` must be the state of that script, running a protected call. Its VM must have a [`Parent`].
+pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
+    let function = |call| NativeFunction { call, resume: None };
+    let next_call = NativeFunction {
+        call: next_call,
+        resume: Some(finish_wait_for_call),
+    };
+    // SAFETY: as above, and there is room for a few values.
+    unsafe {
+        push_text(l, path);
+        lua_setfield(l, LUA_GLOBALSINDEX, c"path".as_ptr());
+        for (name, function) in [
+            (c"ready", function(ready)),
+            (c"refuse", function(refuse)),
+            (c"next_call", next_call),
+            (c"arguments_of", function(arguments_of)),
+            (c"answer", function(answer)),
+            (c"fail", function(fail)),
+            (c"spawn", function(spawn)),
+        ] {
+            set_function(l, LUA_GLOBALSINDEX, name, function);
+        }
+    }
+}
+
+/// # Safety
+/// `l` must be running a call in a VM with a [`Parent`].
+unsafe fn parent_of(l: *mut lua_State) -> Rc<Parent> {
+    // SAFETY: as above.
+    unsafe { with_tasks(l, |tasks| tasks.parent.clone()) }
+        .expect("only such a VM has these functions")
+}
+
+/// `ready(names)`
+unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        if lua_type(l, 1) != LUA_TTABLE {
+            raise(l, "the names must be in a table");
+        }
+        let names = Values::read(l, 1).map_err(|_| CannotCopy::TEXT.into());
+        // `create` hears only the first one.
+        let _ = parent_of(l).ready.send(names);
+        0
+    })
+}
+
+/// `refuse(problem)`
+unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let _ = parent_of(l).ready.send(Err(failure_at(l, 1)));
+        0
+    })
+}
+
+/// A call, for `child.luau`. Luau drops it if nothing goes on with it, and then the caller gets an error.
+struct AcceptedCall {
+    arguments: Cell<Option<Values>>,
+    answer: Cell<Option<oneshot::Sender<Result<Values, Failure>>>>,
+}
+
+/// `next_call()` waits for the next call, and returns it and the place of its function. Returns nothing if there will be none.
+unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let parent = parent_of(l);
+        wait_for_call(
+            l,
+            Box::pin(async move {
+                let request =
+                    poll_fn(|context| parent.requests.borrow_mut().poll_recv(context)).await;
+                let finish: Finish =
+                    Box::new(move |state| state.return_pushed(|l| push_request(l, request)));
+                finish
+            }),
+        )
+    })
+}
+
+/// Pushes what `next_call` returns.
+///
+/// # Safety
+/// `l` must be running a call in a VM that is [prepared](prepare).
+unsafe fn push_request(l: *mut lua_State, request: Option<Request>) -> c_int {
+    let Some(request) = request else { return 0 };
+    const { assert!(align_of::<AcceptedCall>() <= 8, "Luau aligns to 8 bytes") };
+    // SAFETY: as above, with room for a few values. Nothing comes between getting the memory and writing it.
+    unsafe {
+        let memory = lua_newuserdatatagged(l, size_of::<AcceptedCall>(), CALL);
+        memory.cast::<AcceptedCall>().write(AcceptedCall {
+            arguments: Cell::new(Some(request.arguments)),
+            answer: Cell::new(Some(request.answer)),
+        });
+        lua_pushnumber(l, request.function as f64);
+    }
+    2
+}
+
+/// The first argument.
+///
+/// # Safety
+/// `l` must be running a call. The result must not be used once that has ended.
+unsafe fn accepted_call<'a>(l: *mut lua_State) -> &'a AcceptedCall {
+    // SAFETY: as above, and only `push_request` makes something with this tag.
+    unsafe {
+        let call = lua_touserdatatagged(l, 1, CALL).cast::<AcceptedCall>();
+        call.as_ref().unwrap_or_else(|| raise(l, "this is no call"))
+    }
+}
+
+/// `arguments_of(call)` returns them, once.
+unsafe extern "C-unwind" fn arguments_of(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let arguments = accepted_call(l).arguments.take();
+        arguments.map_or(0, |arguments| push(l, &arguments))
+    })
+}
+
+/// `answer(call, ...)`
+unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let call = accepted_call(l);
+        // The caller gets this error, for which the line here means nothing.
+        let results = Values::read(l, 2).unwrap_or_else(|_| raise_cannot_copy(l));
+        send_answer(call, Ok(results));
+        0
+    })
+}
+
+/// `fail(call, problem)`
+unsafe extern "C-unwind" fn fail(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        send_answer(accepted_call(l), Err(failure_at(l, 2)));
+        0
+    })
+}
+
+fn send_answer(call: &AcceptedCall, result: Result<Values, Failure>) {
+    if let Some(answer) = call.answer.take() {
+        // The caller can have stopped waiting.
+        let _ = answer.send(result);
+    }
+}
+
+/// An error as Lute hands it on.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn failure_at(l: *mut lua_State, index: c_int) -> Failure {
+    // SAFETY: as above. A number becomes a text in its place.
+    unsafe {
+        match lua_type(l, index) {
+            LUA_TSTRING | LUA_TNUMBER => bytes_at(l, index).to_vec(),
+            _ => "cross-VM call failed".into(),
+        }
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+unsafe fn push(l: *mut lua_State, values: &Values) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let count = values.push(l);
+        count.unwrap_or_else(|_| raise_cannot_copy(l))
+    }
+}
+
+/// Without a line, because the call is one of `child.luau`, or ended long ago.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn raise_cannot_copy(l: *mut lua_State) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        make_room_to_raise(l);
+        raise_text(l, CannotCopy::TEXT.as_bytes())
+    }
+}
+
+/// The stack can be full of what was to be copied.
+///
+/// # Safety
+/// `l` must be running a call, which uses nothing of its stack any more.
+unsafe fn make_room_to_raise(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe { lua_settop(l, 0) };
+}
+
+#[cfg(test)]
+mod tests;

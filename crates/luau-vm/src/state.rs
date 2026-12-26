@@ -61,6 +61,12 @@ impl<'call> State<'call> {
         unsafe { crate::limits::end_time(self.0) }
     }
 
+    #[cfg(test)]
+    pub(crate) fn collect(&self) {
+        // SAFETY: the call is running.
+        unsafe { crate::limits::collect(self.0) }
+    }
+
     #[inline]
     pub fn number(&self, argument: c_int) -> f64 {
         check_index(argument);
@@ -184,6 +190,17 @@ impl<'call> State<'call> {
         // SAFETY: the call is running, and has room for this one value.
         unsafe { lua_pushnumber(self.0, number) };
         Returned(1, PhantomData)
+    }
+
+    /// Returns what `push` leaves on the stack.
+    ///
+    /// # Safety
+    /// `push` must be sound for a running call, and return how many values it pushed.
+    pub(crate) unsafe fn return_pushed(
+        self,
+        push: impl FnOnce(*mut lua_State) -> c_int,
+    ) -> Returned<'call> {
+        Returned(push(self.0), PhantomData)
     }
 
     /// The VM must know the types: see `integer::add_types`.
@@ -353,9 +370,21 @@ impl<'call> State<'call> {
 /// # Safety
 /// `l` must be running a call, with room for this one value.
 #[inline]
-unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+pub(crate) unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
     // SAFETY: as above. Luau copies the text.
     unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
+}
+
+/// Raises an error with just this text, such as one that has a line already.
+///
+/// # Safety
+/// `l` must be running a call, with room for one value.
+pub(crate) unsafe fn raise_text(l: *mut lua_State, text: &[u8]) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        push_text(l, text);
+        lua_error(l)
+    }
 }
 
 /// Raises an error at the line of the script that made the running call.

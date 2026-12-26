@@ -1,0 +1,65 @@
+//! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
+
+use std::{fs, path::Path, process::Command};
+
+use tempfile::TempDir;
+
+/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
+fn run(folder: &Path) -> (Option<i32>, String) {
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]).current_dir(folder);
+    neoc.env_remove("NEOC_ALLOW");
+    let output = neoc.output().unwrap();
+    let shown = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(shown).unwrap())
+}
+
+/// Lute's own test starts them with functions that are not built yet, so this takes the two files out of it.
+#[test]
+fn the_scripts_of_lutes_test_pass() {
+    let test =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute/tests/lute/vm.test.luau");
+    let test = fs::read_to_string(test).unwrap();
+    let sources = test.split("[[").skip(1);
+    let sources: Vec<_> = sources
+        .map(|source| source.split_once("]]").unwrap().0)
+        .collect();
+    let [child, parent] = sources[..] else {
+        panic!("Lute's test has changed")
+    };
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("child_vm.luau"), child).unwrap();
+    fs::write(dir.path().join("main.luau"), parent).unwrap();
+    assert_eq!(run(dir.path()), (Some(0), String::new()));
+}
+
+/// What C++ does at a usual end of the process would take away what these still use, mostly when they raise errors.
+#[test]
+fn a_script_can_exit_while_other_vms_are_busy() {
+    let dir = TempDir::new().unwrap();
+    let busy = "return { work = function() while true do pcall(error) end end }";
+    fs::write(dir.path().join("busy.luau"), busy).unwrap();
+    let main = "local task, vm = require('@lute/task'), require('@lute/vm')
+        for _ = 1, 4 do task.spawn(vm.create('./busy').work) end
+        print('closed')
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    for _ in 0..20 {
+        assert_eq!(run(dir.path()), (Some(3), "closed\n".to_owned()));
+    }
+}
+
+/// `require` starts where the script has started, also in a VM that comes later.
+#[test]
+fn a_script_that_changes_its_directory_still_finds_its_modules() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("pears.luau"),
+        "return { count = function() return 3 end }",
+    )
+    .unwrap();
+    let main = "require('@rust/std').env.set_current_dir('/')
+        print(require('@lute/vm').create('./pears').count())";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
+}
