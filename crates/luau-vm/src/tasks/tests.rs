@@ -14,7 +14,7 @@ use crate::{
     Coded, Error, Everything, Files, Module, Vm, hash_functions,
     limits::Limits,
     task_functions,
-    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
+    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
     time_functions,
 };
 
@@ -782,6 +782,22 @@ fn an_async_call_keeps_the_texts_of_a_table_that_changes_meanwhile() {
             Ok(())
         )
     );
+}
+
+#[test]
+fn the_texts_that_a_call_keeps_take_no_more_memory_than_there_are() {
+    async fn wait(_: Vec<&str>) {
+        sleep(Duration::from_millis(20)).await;
+    }
+    let mut vm = vm();
+    vm.offer_async(c"wait", wait).unwrap();
+    // A table with room for a million texts takes 16 MiB.
+    vm.limit(memory_limit(64 << 20));
+    let source = "
+        local texts = table.create(2 ^ 20)
+        for _ = 1, 8 do task.spawn(wait, texts) end
+        note('kept')";
+    assert_eq!(run_in(&mut vm, source), ("kept".into(), Ok(())));
 }
 
 /// The loop has no chance to tidy up, because the script does not wait after the call.

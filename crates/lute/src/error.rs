@@ -3,11 +3,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::crypto::{PASSWORD_MEMORY_KIB, PASSWORD_ROUNDS};
-
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
 pub enum Error {
+    /// For [`crypto::hash_password`](crate::crypto::hash_password).
+    CannotHashPassword,
     /// For [`crypto::open`](crate::crypto::open).
     CannotOpenBox,
     /// For [`crypto::seal`](crate::crypto::seal).
@@ -16,19 +16,17 @@ pub enum Error {
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
-    ExpensivePasswordHash,
     HandlesExhausted,
     NoHomeDirectory,
     NotEnoughMemory,
     NotUtf8(PathBuf),
-    PasswordHash(argon2::password_hash::Error),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
         path: PathBuf,
         error: io::Error,
     },
-    /// The same for something that leads to `path` and is made at `other`.
+    /// The same between two paths, with the word that is between them in a sentence.
     Paths {
         action: &'static str,
         path: PathBuf,
@@ -42,11 +40,6 @@ pub enum Error {
     Spawning(io::Error),
     Stdin(io::Error),
     Stdout(io::Error),
-    /// What the system does not say about itself, and why.
-    SystemInformation {
-        what: &'static str,
-        error: sysinfo::Error,
-    },
     /// A program would get more in its paths, arguments and variables than any system allows.
     TooLongCommand,
     /// The variables that a script has changed would take too much memory.
@@ -82,16 +75,12 @@ impl Error {
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
-            Self::CannotSealBox
-            | Self::ExpensivePasswordHash
-            | Self::PasswordHash(_)
-            | Self::Random(_) => io::ErrorKind::Other,
+            Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
-            Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
+            Self::CannotHashPassword | Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
-            Self::SystemInformation { .. } => io::ErrorKind::Unsupported,
             Self::TooLongCommand => io::ErrorKind::ArgumentListTooLong,
             Self::Closed
             | Self::UnknownHash(_)
@@ -108,6 +97,8 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            // Lute says so whatever the reason is.
+            Self::CannotHashPassword => f.write_str("hash: hit memory limit for password hashing"),
             Self::CannotOpenBox => f.write_str("open: failed to verify the message"),
             Self::CannotSealBox => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
@@ -126,18 +117,12 @@ impl fmt::Display for Error {
                     in_words_of_lute(error)
                 )
             }
-            Self::ExpensivePasswordHash => write!(
-                f,
-                "the password hash needs more than {} MiB of memory, or more work than {PASSWORD_ROUNDS} rounds with that much",
-                PASSWORD_MEMORY_KIB >> 10
-            ),
             Self::HandlesExhausted => f.write_str(
                 "This program has no number left for another file, even after closing some",
             ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotEnoughMemory => f.write_str("not enough memory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
-            Self::PasswordHash(error) => write!(f, "failed to hash the password: {error}"),
             Self::Path {
                 action,
                 path,
@@ -164,9 +149,6 @@ impl fmt::Display for Error {
             }
             Self::Stdin(error) => write!(f, "Error reading input: {error}"),
             Self::Stdout(error) => write!(f, "Error writing output: {error}"),
-            Self::SystemInformation { what, error } => {
-                write!(f, "the system does not say {what}: {error}")
-            }
             Self::VariablesTooLarge => {
                 f.write_str("the changed environment variables are too long together")
             }

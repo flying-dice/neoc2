@@ -2,7 +2,6 @@
 -- differs, and `lute_reference.rs` compares. No line depends on the clock. To make `time.txt` again, with Lute 1.0.0 for Linux on x86-64:
 --   lute time.luau >time.txt
 local crypto = require("@lute/crypto")
-local fs = require("@lute/fs")
 local task = require("@lute/task")
 local time = require("@lute/time")
 
@@ -86,7 +85,6 @@ local ARGUMENTS_OF_ANY_TYPE = {
 	{ "a duration", duration.seconds(3) },
 	{ "an instant", now },
 	{ "md5", crypto.hash.md5 },
-	{ "a file's time", fs.stat("time.luau").modified },
 } :: { { any } }
 local OPERATORS: { [string]: (any, any) -> any } = {
 	["+"] = function(a, b) return a + b end,
@@ -104,30 +102,26 @@ local OPERATORS: { [string]: (any, any) -> any } = {
 local ORDER = { "+", "-", "*", "/", "//", "%", "^", "..", "==", "<", "<=" }
 for _, one in ARGUMENTS_OF_ANY_TYPE do
 	local name, value = one[1], one[2]
-	local is_clock = name == "an instant" or name == "a file's time"
+	local is_clock = name == "an instant"
 	for _, unit in UNITS do
 		show(`{unit}({name})`, duration[unit], value)
 	end
 	show(`create({name}, 1)`, duration.create, value, 1)
 	show(`create(1, {name})`, duration.create, 1, value)
-	if name ~= "an instant" then
+	if not is_clock then
 		show(`since({name})`, time.since, value)
 		show(`elapsed({name})`, (now :: any).elapsed, value)
 	end
-	if name ~= "a file's time" then
-		show(`toSeconds({name})`, duration.seconds(1).toSeconds, value)
-	end
+	show(`toSeconds({name})`, duration.seconds(1).toSeconds, value)
 	for _, operator in ORDER do
 		if not is_clock then
 			show(`3 s {operator} {name}`, OPERATORS[operator], duration.seconds(3), value)
 			show(`{name} {operator} 3 s`, OPERATORS[operator], value, duration.seconds(3))
 		end
-		if name ~= "a file's time" then
-			show(`now {operator} {name}`, OPERATORS[operator], now, value)
-			show(`{name} {operator} now`, OPERATORS[operator], value, now)
-		end
+		show(`now {operator} {name}`, OPERATORS[operator], now, value)
+		show(`{name} {operator} now`, OPERATORS[operator], value, now)
 	end
-	if name == "newproxy(true)" or name == "md5" or name == "an instant" then
+	if name == "newproxy(true)" or name == "md5" or is_clock then
 		show(`task.delay({name}, print)`, task.delay, value, print)
 	end
 	show(`digest(md5, {name})`, crypto.digest, crypto.hash.md5, value)

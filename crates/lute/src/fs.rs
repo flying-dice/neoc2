@@ -6,7 +6,6 @@ use std::{
     fs::{self, FileType, OpenOptions},
     io::{self, Read, Write},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
@@ -120,35 +119,6 @@ pub fn file_type(path: &[u8]) -> Result<String, Error> {
     let path = path_of(path)?;
     let found = fs::metadata(path).map_err(failed("Error getting type of file", path))?;
     Ok(type_label(found.file_type()).to_owned())
-}
-
-/// What the system knows of the file or folder that a path leads to.
-pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
-    let path = path_of(path)?;
-    let found = fs::metadata(path).and_then(|found| {
-        Ok((
-            type_label(found.file_type()).to_owned(),
-            // Exact up to 9 petabytes.
-            found.len() as f64,
-            found.permissions().readonly(),
-            found.created().ok().map(nanoseconds_since_1970),
-            nanoseconds_since_1970(found.accessed()?),
-            nanoseconds_since_1970(found.modified()?),
-        ))
-    });
-    found.map_err(failed("Error getting metadata of file", path))
-}
-
-/// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970, or for one before that or after 2262 the closest that there is. `read_only` is what
-/// the file system has noted for it, and does not say whether this program may write to it. Not every system says when it
-/// was created.
-pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
-
-/// As far as an `i64` reaches, but not below 0, because no duration in Lute is.
-fn nanoseconds_since_1970(time: SystemTime) -> i64 {
-    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
 }
 
 /// Makes a folder in one that is there.

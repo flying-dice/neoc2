@@ -41,7 +41,7 @@ fn a_box_and_a_password_of_libsodium_open_here() {
     assert_eq!(open(sealed, &nonce, &key).unwrap(), b"pears");
 
     let hash = b"$argon2id$v=19$m=8,t=1,p=1$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM\0\0";
-    assert!(is_password(hash, b"pears").unwrap());
+    assert!(is_password(hash, b"pears"));
 }
 
 #[test]
@@ -72,51 +72,57 @@ fn a_box_only_opens_as_it_was_sealed() {
 fn a_hash_knows_its_password() {
     let hash = hash_with(b"pears", 64, 1).unwrap();
     assert_eq!(hash.len(), 128);
-    assert!(is_password(&hash, b"pears").unwrap());
-    assert!(!is_password(&hash, b"plums").unwrap());
+    assert!(is_password(&hash, b"pears"));
+    assert!(!is_password(&hash, b"plums"));
 }
 
+/// Each answer is that of Lute 1.0.0.
 #[test]
-fn what_libsodium_does_not_write_is_no_hash() {
-    const SALT_AND_HASH: &str =
-        "$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM";
-    // So much is refused with an error in a hash.
-    const COSTS: &str = "$m=1048577,t=1,p=1";
+fn a_text_is_a_hash_if_libsodium_can_read_it() {
+    const SALT: &str = "$cAStl2ExHaL92LUGnotERA";
+    const HASH: &str = "$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM";
 
-    let in_a_hash = |costs| format!("$argon2id$v=19${costs}{SALT_AND_HASH}");
-    for no_hash in [
-        "pears".to_owned(),
-        format!("$argon2id$v=19{COSTS}"),
-        format!("$argon2id$v=19{COSTS}$cAStl2ExHaL92LUGnotERA"),
-        format!("$argon2d$v=19{COSTS}{SALT_AND_HASH}"),
-        format!("$argon2id$v=16{COSTS}{SALT_AND_HASH}"),
-        format!("$argon2id{COSTS}{SALT_AND_HASH}"),
-        format!("$scrypt$v=19{COSTS}{SALT_AND_HASH}"),
-        in_a_hash("m=1048577,t=1"),
-        in_a_hash("m=1048577,p=1"),
-        in_a_hash("t=1,p=1"),
-        // The right one for `pears`, but for the order, or for what is added.
-        in_a_hash("t=1,m=8,p=1"),
-        in_a_hash("m=8,m=8,t=1,p=1"),
-        in_a_hash("m=8,t=1,p=1,keyid=Zm9v"),
+    let with_costs = |costs| format!("$argon2id$v=19${costs}{SALT}{HASH}");
+    let right = with_costs("m=8,t=1,p=1");
+    for hash in [
+        &right,
+        // Of argon2i, with two lanes, with the shortest hash and salt, and with longer ones than libsodium makes.
+        "$argon2i$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$RiUpY4FxSGw/AEdM22hFOylbqAZi6EXVaCZgjh4/KYc",
+        "$argon2id$v=19$m=16,t=1,p=2$MDEyMzQ1Njc4OWFiY2RlZg$7zsGK139uzSoIhrwF81Y9oOjCIEuTVnBuoNqx8yklbA",
+        "$argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$FlDfIE/o1qOkktzFIw/bdg",
+        "$argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc$crYCurZzXxd/fjusQc544wiNXC8a/jOk5WfsYNW7XsY",
+        "$argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$qM/E2gSXsfQ1UdQyLd5aHet0JoEIGulHb9q6GbAlgbK/oNWZIksuNNh+CVjxQtatzGtUIO0dyFtt09krWjxGZYU",
+        "$argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMA$v1xgoqs14FGTGAuz0uCbo2agtjgud65TUj5zDVSECRw",
     ] {
-        assert!(
-            !is_password(no_hash.as_bytes(), b"pears").unwrap(),
-            "{no_hash}"
-        );
+        assert!(is_password(hash.as_bytes(), b"pears"), "{hash}");
+        assert!(!is_password(hash.as_bytes(), b"plums"), "{hash}");
     }
-}
-
-/// These costs would keep the script busy for hours, or take all the memory.
-#[test]
-fn a_hash_cannot_ask_for_more_than_this_would() {
-    for costs in [
-        "m=1048577,t=1,p=1",
-        "m=1048576,t=5,p=1",
-        "m=8,t=4294967295,p=1",
+    for no_hash in [
+        "",
+        "pears",
+        // Of argon2d, and with a hash that is too short.
+        "$argon2d$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$6Iy68CliakdpoNAnofO/tGmfBQ7y6/olLLtF/2XkcJM",
+        "$argon2id$v=19$m=8,t=1,p=1$MDEyMzQ1Njc4OWFiY2RlZg$A9XgK3a37DhMEfOYi72i",
+        &format!("$argon2id$v=19$m=8,t=1,p=1{SALT}"),
+        &format!("$argon2id$v=19$m=8,t=1,p=1{SALT}$"),
+        &format!("$argon2id$v=19$m=8,t=1,p=1${HASH}"),
+        &format!("$argon2id$v=16$m=8,t=1,p=1{SALT}{HASH}"),
+        &format!("$argon2id$m=8,t=1,p=1{SALT}{HASH}"),
+        &with_costs("m=8,t=1"),
+        &with_costs("t=1,m=8,p=1"),
+        &with_costs("m=8,t=1,p=1,keyid=Zm9v"),
+        &with_costs("m=08,t=1,p=1"),
+        &with_costs("m=+8,t=1,p=1"),
+        &with_costs("m=7,t=1,p=1"),
+        &with_costs("m=8,t=0,p=1"),
+        &with_costs("m=8,t=1,p=0"),
+        &with_costs("m=4294967296,t=1,p=1"),
+        &right[1..],
+        &format!("{right}="),
+        &format!("{right}$"),
+        // The last bits of the hash belong to no byte.
+        &right.replace("ABgM", "ABgN"),
     ] {
-        let hash = format!("$argon2id$v=19${costs}$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3g");
-        let refused = is_password(hash.as_bytes(), b"pears").unwrap_err();
-        assert!(matches!(refused, Error::ExpensivePasswordHash), "{costs}");
+        assert!(!is_password(no_hash.as_bytes(), b"pears"), "{no_hash}");
     }
 }

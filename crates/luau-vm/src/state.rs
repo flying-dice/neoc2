@@ -120,12 +120,18 @@ impl<'call> State<'call> {
         results
     }
 
-    /// Puts a copy in place of a table that a script passed, so that it cannot change what a call has read from there. Other values stay.
+    /// Puts a copy in place of a list that a script passed, so that it cannot change what a call has read from there. The copy only has the
+    /// items, because a table can have room for many more. Other values stay.
     pub(crate) fn replace_table_by_copy(&self, argument: c_int) {
         if self.is_table(argument) {
-            // SAFETY: it is a table, and the call has room for one more value. An error of Luau has nothing to drop here.
+            // SAFETY: it is a table, and the call has room for two more values. An error of Luau has nothing to drop here.
             unsafe {
-                lua_clonetable(self.0, argument);
+                let count = lua_objlen(self.0, argument);
+                lua_createtable(self.0, count, 0);
+                for place in 1..=count {
+                    lua_rawgeti(self.0, argument, place);
+                    lua_rawseti(self.0, -2, place);
+                }
                 lua_replace(self.0, argument);
             }
         }

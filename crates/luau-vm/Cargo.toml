@@ -8,3 +8,6 @@ publish.workspace = true
 heck = "0.5"
 luau-sys = { path = "../luau-sys" }
 tokio = { version = "1.55", default-features = false, features = ["rt", "sync", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["time"] }
