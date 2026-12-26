@@ -1713,7 +1713,7 @@ fn a_call_can_have_more_results_than_luau_has_room_for() {
     .unwrap();
 }
 
-/// As in Lute. They reach the globals of any function, also of the ones below.
+/// `getfenv` and `setfenv` do, also those of the functions below. As in Lute, scripts have neither.
 #[test]
 fn no_script_can_reach_the_globals_of_another_function() {
     let mut vm = Vm::new().unwrap();

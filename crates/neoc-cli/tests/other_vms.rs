@@ -54,7 +54,7 @@ fn a_script_can_exit_while_other_vms_are_busy() {
 /// of Lute or of Rust.
 #[cfg(target_os = "linux")]
 #[test]
-fn vms_that_wait_for_each_other_end_with_the_script() {
+fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     let dir = TempDir::new().unwrap();
     let path = dir.path();
     let made = Command::new("mkfifo").arg(path.join("pipe")).status();

@@ -145,10 +145,11 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let ending = vm.close();
     ::lute::fs::close_all();
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
-    drop(ending);
-    Ok(match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
+    let have_others_failed = ending.have_failed();
+    Ok(if result.is_err() || have_others_failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     })
 }
 

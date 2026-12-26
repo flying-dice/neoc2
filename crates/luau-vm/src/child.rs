@@ -102,7 +102,8 @@ struct Child(RefCell<Option<Running>>);
 /// While it runs.
 struct Running {
     requests: Arc<Queue<Request>>,
-    thread: JoinHandle<()>,
+    /// Tells whether something failed there.
+    thread: JoinHandle<bool>,
 }
 
 impl Child {
@@ -124,23 +125,35 @@ impl Child {
 /// Those that a script has created. Luau only [releases](Child::release) one that nothing can call any more: it can be waiting for something that another has, such as
 /// the other end of a pipe, and Luau may let go of that one next.
 #[derive(Default)]
-pub(crate) struct Children(Vec<Rc<Child>>);
+pub(crate) struct Children {
+    created: Vec<Rc<Child>>,
+    /// Of those that are gone already.
+    ended: EndingVms,
+}
 
 impl Children {
     fn add(&mut self, child: Rc<Child>) {
-        self.0.retain(|other| !other.has_ended());
-        self.0.push(child);
+        let ended = self.created.extract_if(.., |other| other.has_ended());
+        let threads = ended.filter_map(|other| other.0.take());
+        self.ended
+            .threads
+            .extend(threads.map(|running| running.thread));
+        // Does not take long, because they are.
+        self.ended.join();
+        self.created.push(child);
     }
 
     /// Does not wait for them.
     pub fn release(&self) {
-        self.0.iter().for_each(|child| child.release());
+        self.created.iter().for_each(|child| child.release());
     }
 
     pub fn into_ending(self) -> EndingVms {
         self.release();
-        let running = self.0.iter().filter_map(|child| child.0.take());
-        EndingVms(running.map(|running| running.thread).collect())
+        let Self { created, mut ended } = self;
+        let running = created.iter().filter_map(|child| child.0.take());
+        ended.threads.extend(running.map(|running| running.thread));
+        ended
     }
 }
 
@@ -150,14 +163,29 @@ impl Children {
 /// See [`Vm::close`].
 #[derive(Default)]
 #[must_use = "dropping it waits"]
-pub struct EndingVms(Vec<JoinHandle<()>>);
+pub struct EndingVms {
+    threads: Vec<JoinHandle<bool>>,
+    has_failed: bool,
+}
+
+impl EndingVms {
+    /// Waits for them, and returns whether one had an error that nothing caught, at any time. It was [reported](Vm::report_failed_tasks) there.
+    pub fn have_failed(mut self) -> bool {
+        self.join();
+        self.has_failed
+    }
+
+    fn join(&mut self) {
+        for thread in self.threads.drain(..) {
+            // Rust has shown the panic, if there was one.
+            self.has_failed |= thread.join().unwrap_or(true);
+        }
+    }
+}
 
 impl Drop for EndingVms {
     fn drop(&mut self) {
-        for thread in self.0.drain(..) {
-            // Rust has shown the panic, if there was one.
-            let _ = thread.join();
-        }
+        self.join();
     }
 }
 
@@ -292,8 +320,11 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
         match new_vm() {
             Ok(mut vm) => {
                 let result = vm.run_as_child(&script, &path, parent);
+                let has_failed = result.is_err();
                 result.unwrap_or_else(refuse);
-                vm.close()
+                let mut ending = vm.close();
+                ending.has_failed |= has_failed;
+                ending
             }
             Err(error) => {
                 refuse(error);
@@ -312,11 +343,11 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
 ///
 /// Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. The other thread has none, and is only
 /// finished when all of the first is gone. It also waits for the VMs that `run_vm` returns, and only then, because one of them can be waiting for something that
-/// the first still has. `on_failure` runs on it if the first cannot start.
+/// the first still has. It returns whether something failed in any of them. `on_failure` runs on it if the first cannot start.
 fn spawn_until_gone(
     run_vm: impl FnOnce() -> EndingVms + Send + 'static,
     on_failure: impl FnOnce(io::Error) + Send + 'static,
-) -> io::Result<JoinHandle<()>> {
+) -> io::Result<JoinHandle<bool>> {
     /// Enough to start a thread and wait for it.
     const SMALL_STACK: usize = 128 << 10;
 
@@ -327,10 +358,13 @@ fn spawn_until_gone(
                 // The caller of `create` waits until nobody can report anything any more.
                 drop(on_failure);
                 // Rust has shown the panic, if there was one.
-                let ending = thread.join();
-                drop(ending);
+                thread.join().map_or(true, EndingVms::have_failed)
             }
-            Err(error) => on_failure(error),
+            Err(error) => {
+                on_failure(error);
+                // The script that wanted to create it hears of that.
+                false
+            }
         }
     };
     let small = thread::Builder::new().stack_size(SMALL_STACK);
@@ -571,15 +605,12 @@ unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
             call.answer(Err(CannotCopy::TEXT.into()));
             return 0;
         }
-        match call_in_place(l, PCALL) {
-            // It waits, or Luau has still to run it.
-            count if count < 0 => count,
-            count => answer_with_results(l, count),
-        }
+        // `finish_call` answers, also if the function does not wait: Luau's `pcall` always goes on there.
+        call_in_place(l, PCALL)
     })
 }
 
-/// Goes on when the function has ended.
+/// Goes on once the function has ended, and answers the call.
 unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_int {
     // SAFETY: called by Luau, for `run_call`.
     abort_on_panic(|| unsafe {
@@ -657,7 +688,7 @@ unsafe fn push(l: *mut lua_State, values: &Values) -> c_int {
     }
 }
 
-/// Without a line, because the call is one of `child.luau`, or ended long ago.
+/// Without a line: `create` adds none for names that are too many, and the call of these results was made long ago.
 ///
 /// # Safety
 /// `l` must be running a call.

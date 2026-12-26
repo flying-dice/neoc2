@@ -84,6 +84,22 @@ Feature: Run a module in another VM
       |                   | 0      |
       | error("no pears") | 1      |
 
+  Scenario: An error that nothing in the other VM catches is told, and the script has failed
+    Given a file `later.luau` containing:
+      """
+      local task = require("@lute/task")
+      return { fail = function() task.delay(0.1, function() error("no pears") end) end }
+      """
+    And a file `main.luau` containing:
+      """
+      require("@lute/vm").create("./later").fail()
+      print("open")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is "open"
+    And stderr contains "later.luau:2: no pears"
+
   Scenario: A module that does not load is an error of `create`
     Given a file `broken.luau` containing:
       """

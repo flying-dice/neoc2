@@ -71,6 +71,8 @@ return {
     wait_until_released = wait_until_released,
     start = function() task.delay(0.02, done) end,
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
+    fail_later = function() task.delay(0.01, error) end,
+    fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
     trace = function() return debug.traceback() end,
 }";
 
@@ -278,6 +280,33 @@ fn what_another_vm_has_started_goes_on_to_its_end() {
         assert_eq!(run(&mut vm, source).err().as_deref(), error, "{source}");
         drop(vm);
         assert_eq!(DONE.load(Ordering::Relaxed), 1, "{source}");
+    }
+}
+
+/// In any of them: one that is gone already, or one that another has created.
+#[test]
+fn a_host_learns_whether_something_failed_in_another_vm() {
+    fn vm_without_a_report() -> Vm {
+        let mut vm = vm();
+        vm.report_failed_tasks(|_| ());
+        vm.add_child_vms(|| Ok(vm_without_a_report()));
+        vm
+    }
+
+    for (source, expected) in [
+        ("create('./shop').same()", false),
+        ("pcall(create('./shop').fail)", false),
+        ("pcall(create, './broken')", false),
+        ("create('./shop').fail_later()", true),
+        ("create('./shop').fail_later_in_another()", true),
+        (
+            "create('./shop').fail_later() collect() task.wait(0.1) create('./shop')",
+            true,
+        ),
+    ] {
+        let mut vm = vm_without_a_report();
+        run(&mut vm, source).unwrap();
+        assert_eq!(vm.close().have_failed(), expected, "{source}");
     }
 }
 

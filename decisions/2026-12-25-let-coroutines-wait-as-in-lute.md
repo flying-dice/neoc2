@@ -29,7 +29,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
 
 In two things we differ from Lute on purpose:
 
-- **After an error that nothing caught, the script has failed**, and `neoc` exits with 1. In Lute that depends on whether something else ran after it, so a build could pass
+- **After an error that nothing caught, the script has failed**, also if it was in another VM, and `neoc` exits with 1. In Lute that depends on whether something else ran after it, so a build could pass
   although half of it failed.
 - **Nothing else can resume a coroutine that waits.** Whoever tries gets an error, and the wait goes on. In Lute the coroutine goes on too early, without what it waited for, and is resumed again
   when that arrives, wherever it is then. A script that wants to wake a coroutine itself lets that call `coroutine.yield`.

@@ -392,6 +392,7 @@ impl Vm {
 
     /// Closes this VM, as dropping it does, but does not wait for the VMs that its scripts have created. One of them can be waiting for something that the host has
     /// kept for a script, such as the end of a pipe. So let go of that before you drop the result, which waits.
+    /// It also [tells](EndingVms::have_failed) whether something failed in one of them.
     pub fn close(mut self) -> EndingVms {
         self.close_once()
     }

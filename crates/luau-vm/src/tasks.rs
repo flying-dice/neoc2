@@ -46,7 +46,7 @@ pub(crate) struct Tasks {
     start: Instant,
     /// Makes the VMs of `vm.create`, if scripts can have some.
     pub new_child: Option<NewVm>,
-    /// Those of the script that runs, and stopped ones that may not have ended yet.
+    /// Those of the script that runs, and released ones that may not have ended yet.
     pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
@@ -252,7 +252,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     }
 }
 
-/// Fails if there is no memory for it, if a limit has stopped the script, or if this has ended with an error and left nothing to do.
+/// Fails if there is no memory for it, if a limit has stopped the script, or if the main part has ended with an error and nothing is left to do.
 ///
 /// # Safety
 /// As for [`run`].
@@ -440,7 +440,7 @@ unsafe fn make_finalizer(l: *mut lua_State, coroutine: Coroutine) -> (Coroutine,
 unsafe fn record_failure(l: *mut lua_State, is_script: bool, stack: &str) {
     // SAFETY: as above.
     unsafe {
-        // That can be any coroutine, and it ends all. The limiter tells the reason.
+        // What a limit stops can be any coroutine, and it ends all. The limiter tells the reason.
         if with_tasks(l, |tasks| tasks.limiter.was_stopped()) {
             return;
         }
