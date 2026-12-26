@@ -381,6 +381,7 @@ impl Vm {
 
     /// Calls this each time that a script has ended, to let go of what the host has kept for it, such as open files. Another VM can be waiting for that, such as for
     /// the end of a pipe, and dropping this VM waits for the others.
+    /// A panic in `release` ends the process.
     pub fn at_end_of_script(&mut self, release: impl Fn() + 'static) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
         unsafe { (*self.tasks).at_end = Some(Rc::new(release)) };

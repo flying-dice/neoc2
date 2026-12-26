@@ -261,7 +261,7 @@ unsafe fn release_all(main: *mut lua_State) {
             }
         }
         if let Some(at_end) = with_tasks(main, |tasks| tasks.at_end.clone()) {
-            at_end();
+            abort_on_panic(|| at_end());
         }
     }
 }

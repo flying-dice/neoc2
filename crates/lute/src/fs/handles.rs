@@ -36,7 +36,8 @@ pub fn get(handle: usize) -> Result<Rc<File>, Error> {
     file.ok_or(Error::Closed)
 }
 
-/// For when a script has ended.
+/// For when a script has ended. The end of the thread would be too late: before that, the VM waits for those that it has created, and one of them can be reading
+/// from a pipe that is open here.
 pub fn close_all() {
     drop(OPEN_FILES.take());
 }
