@@ -132,7 +132,7 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
     let from = origin.map_or_else(String::new, |origin| format!(" from {origin}"));
     let how_to_allow = if origin.is_some() && check_native_name(module).is_err() {
         // The name of a folder can be anything.
-        "Its name is none that --allow takes, so rename its folder, or allow everything with -A"
+        "--allow only takes names with English letters, digits, `-`, `_` and `.`, so rename its folder, or allow everything with -A"
             .to_owned()
     } else {
         format!(

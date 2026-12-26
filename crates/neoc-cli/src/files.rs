@@ -169,7 +169,7 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(file) {
             return Ok(None);
         }
-        native::find_next_to(
+        native::find_and_reserve(
             file,
             |types| self.name(types),
             &self.start_directory,

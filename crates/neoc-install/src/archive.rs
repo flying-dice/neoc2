@@ -53,7 +53,7 @@ impl Files {
         refuse_names_that_collide(files.keys())?;
         if let Some(path) = files.keys().find(|path| system::is_library(path)) {
             return Err(format!(
-                "it has a native module among its files, `{path}`, while those belong to the release"
+                "it has a native module among its files, `{path}`. Its author must take it out of the repository, and attach it to the release as a file of its own, such as `native-x86_64-unknown-linux-gnu.so`"
             ));
         }
         Ok(Self(files))

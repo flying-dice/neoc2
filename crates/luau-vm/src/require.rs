@@ -59,7 +59,7 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
-    /// The library that takes the place of this file, which then only has the types of its functions. This only finds it.
+    /// The library that takes the place of this file, which then only has the types of its functions. This does not open it.
     /// The error says why there is one that cannot be loaded. For such a file, scripts need the permission that
     /// [`NativeLibrary::module_to_allow`] names, and not the one of [`Self::module_to_allow`].
     fn native_library(&self, _file: &Path) -> Result<Option<NativeLibrary>, String> {
