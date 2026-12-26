@@ -22,6 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    native::NativeModule,
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
@@ -33,12 +34,13 @@ use crate::{
 ///
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
-/// take away. Only [`Self::read`] gets another kind, the one from [`Self::real_path`].
+/// take away. Only [`Self::read`], [`Self::native_library`] and
+/// [`Self::module_to_allow`] get another kind, the one from [`Self::real_path`]. [`Self::load_native`] gets the one from [`Self::native_library`].
 ///
-/// A path that these two return must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
+/// A path that [`Self::locate`] or [`Self::alias`] returns must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
 ///
-/// A panic in any of these functions ends the process. `read` can return an error instead.
+/// A panic in any of these functions ends the process. `read` and those for libraries can return an error instead.
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
@@ -56,6 +58,19 @@ pub trait Files {
     fn is_directory(&self, path: &Path) -> bool;
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
+
+    /// The library that takes the place of this file, which then only has the types of its functions. This does not open it. The host may already
+    /// refuse another module with the same name from here on.
+    /// The error says why there is one that cannot be loaded. For such a file, scripts need the permission that
+    /// [`NativeLibrary::module_to_allow`] names, and not the one of [`Self::module_to_allow`].
+    fn native_library(&self, _file: &Path) -> Result<Option<NativeLibrary>, String> {
+        Ok(None)
+    }
+
+    /// Loads a library from [`Self::native_library`], once scripts are allowed its module.
+    fn load_native(&self, _library: &Path) -> Result<NativeModule, String> {
+        Err("this program loads none".to_owned())
+    }
 
     /// Called for each module that is loaded from a file, with its [`Self::name`] and the source from [`Self::read`]. For
     /// a host that shows where a script is. The default does nothing.
@@ -82,6 +97,15 @@ pub trait Files {
     fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {
         None
     }
+}
+
+/// A library that was found, but not opened: that already runs its code, which can do whatever this program can.
+pub struct NativeLibrary {
+    pub path: PathBuf,
+    /// The name by which scripts must be [allowed](crate::Permissions) to load it.
+    pub module_to_allow: String,
+    /// The file that scripts load it by, as people get to see it.
+    pub origin: String,
 }
 
 /// Rust functions that scripts load together, as in `require("@rust/std")`.
@@ -420,7 +444,7 @@ unsafe fn write(
     WRITE_SUCCESS
 }
 
-/// Leaves the module on top of `l`: its Rust functions, or what its file returns.
+/// Leaves the module on top of `l`: its Rust functions, those of a native library, or what its file returns.
 unsafe extern "C-unwind" fn load(
     l: *mut lua_State,
     context: *mut c_void,
@@ -431,13 +455,21 @@ unsafe extern "C-unwind" fn load(
     // SAFETY: called by Luau's library, in a call with room for the few values pushed here. The
     // navigator is free again before the file runs, and may use `require` itself.
     unsafe {
-        // The library found this module just before, and has gone nowhere since.
-        let module_and_permissions = |navigator: &mut Navigator| {
-            let module = navigator.module_to_allow();
-            module.map(|module| (module, navigator.permissions()))
-        };
-        if let Some((module, permissions)) = with_navigator(context, module_and_permissions) {
-            allow_or_raise(l, &*permissions, &module);
+        // Luau's library found this module just before, and has gone nowhere since.
+        let native = with_navigator(context, |navigator| navigator.native_library());
+        let native = native.unwrap_or_else(|message| raise(l, &message));
+        let permissions = with_navigator(context, |navigator| navigator.permissions());
+        if let Some(library) = native {
+            let origin = Some(&*library.origin);
+            allow_or_raise(l, &*permissions, &library.module_to_allow, origin);
+            match with_navigator(context, |navigator| navigator.load_native(&library)) {
+                Ok(module) => module.push(l),
+                Err(message) => raise(l, &message),
+            }
+            return 1;
+        }
+        if let Some(module) = with_navigator(context, |navigator| navigator.module_to_allow()) {
+            allow_or_raise(l, &*permissions, &module, None);
         }
         match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust { name, layers }) => push_module(l, context, name, &layers),
@@ -576,7 +608,12 @@ unsafe fn table_of(l: *mut lua_State, layers: &[&'static Module]) -> Table {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, module: &str) {
+unsafe fn allow_or_raise(
+    l: *mut lua_State,
+    permissions: &dyn Permissions,
+    module: &str,
+    origin: Option<&str>,
+) {
     if abort_on_panic(|| permissions.is_allowed(module)) {
         return;
     }
@@ -586,7 +623,7 @@ unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, modul
         let place = text_at(l, -1);
         lua_settop(l, -2);
         let place = place.strip_suffix(": ").unwrap_or(&place);
-        if let Err(denial) = abort_on_panic(|| permissions.ask(module, place)) {
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, place)) {
             raise(l, &denial);
         }
     }
@@ -612,7 +649,7 @@ unsafe fn push_module(
         let permissions = with_navigator(context, |navigator| navigator.permissions());
         let mut table = table_of(l, layers);
         if !table.functions.is_empty() {
-            allow_or_raise(l, &*permissions, &name.to_string_lossy());
+            allow_or_raise(l, &*permissions, &name.to_string_lossy(), None);
         }
         let is_allowed = |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name));
         let modules = mem::take(&mut table.inside).into_iter();
@@ -826,7 +863,8 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
             let context = lua_touserdata(l, CONTEXT);
             let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
             let permissions = with_navigator(context, |navigator| navigator.permissions());
-            allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
+            let module = name_to_allow(text(MODULE_NAME), text(2));
+            allow_or_raise(l, &*permissions, &module, None);
             lua_pushvalue(l, 2);
             lua_pushvalue(l, -2);
             lua_rawset(l, ALLOWED_SINCE);

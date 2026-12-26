@@ -14,7 +14,7 @@ use crate::{
     Coded, Error, Everything, Files, Module, Vm, hash_functions,
     limits::Limits,
     task_functions,
-    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
+    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
     time_functions,
 };
 
@@ -767,6 +767,79 @@ fn a_text_stays_as_long_as_its_call() {
         -- All of them together take 100,000.
         note(tostring(most - before < 10000))";
     assert_eq!(notes(source), "true true");
+}
+
+#[test]
+fn an_async_call_keeps_the_texts_of_a_table_that_changes_meanwhile() {
+    async fn joined(texts: Vec<&str>, bytes: Vec<&[u8]>, separator: Option<&str>) -> String {
+        sleep(Duration::from_millis(20)).await;
+        let bytes = bytes
+            .into_iter()
+            .map(|bytes| str::from_utf8(bytes).unwrap());
+        let all: Vec<_> = texts.into_iter().chain(bytes).collect();
+        all.join(separator.unwrap_or(" "))
+    }
+    let mut vm = vm();
+    vm.offer_async(c"joined", joined).unwrap();
+    let source = "
+        local function text(n) return string.rep('x', 1000) .. n end
+        local texts, bytes = { text(1) }, { text(2) }
+        task.spawn(function() note(tostring(joined(texts, bytes) == text(1) .. ' ' .. text(2))) end)
+        table.clear(texts)
+        bytes[1] = 'other'
+        -- Enough for Luau to collect garbage a few times.
+        for i = 1, 40000 do local _ = string.rep('x', 1000) .. i end
+        note(joined({ 'a', 'b' }, {}, '-'))
+        note(select(2, pcall(joined, { 1 }, {})))";
+    assert_eq!(
+        run_in(&mut vm, source),
+        (
+            "true a-b invalid argument #1 to 'joined' (string expected at 1, got number)".into(),
+            Ok(())
+        )
+    );
+}
+
+#[test]
+fn the_texts_that_a_call_keeps_take_no_more_memory_than_there_are() {
+    async fn wait(_: Vec<&str>) {
+        sleep(Duration::from_millis(20)).await;
+    }
+    let mut vm = vm();
+    vm.offer_async(c"wait", wait).unwrap();
+    // A table with room for a million texts takes 16 MiB.
+    vm.limit(memory_limit(64 << 20));
+    let source = "
+        local texts = table.create(2 ^ 20)
+        for _ = 1, 8 do task.spawn(wait, texts) end
+        note('kept')";
+    assert_eq!(run_in(&mut vm, source), ("kept".into(), Ok(())));
+}
+
+/// The copy alone would take more than the script may have.
+#[test]
+fn a_list_with_something_else_in_it_is_not_copied() {
+    async fn wait(_: Vec<&str>) {}
+    let mut vm = vm();
+    vm.offer_async(c"wait", wait).unwrap();
+    vm.limit(memory_limit(24 << 20));
+    let source = "
+        local texts = table.create(2 ^ 20, 'pears')
+        texts[1] = 5
+        note(select(2, pcall(wait, texts)))
+        texts[1] = 'pears'
+        wait(texts)";
+    let (noted, result) = run_in(&mut vm, source);
+    assert_eq!(
+        noted,
+        "invalid argument #1 to 'wait' (string expected at 1, got number)"
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("more memory than its limit")
+    );
 }
 
 /// The loop has no chance to tidy up, because the script does not wait after the call.

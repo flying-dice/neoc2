@@ -3,7 +3,10 @@
 //! The programs are always release builds, because the spec has time limits.
 
 use std::{
-    env,
+    env::{
+        self,
+        consts::{DLL_PREFIX, DLL_SUFFIX},
+    },
     ffi::OsStr,
     fs,
     path::Path,
@@ -50,6 +53,13 @@ impl World {
         let path = self.dir.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    /// Copies the library that an example of `neoc-module` is. `to` has no suffix.
+    fn copy_library(&self, example: &str, to: &str) {
+        let name = format!("release/examples/{DLL_PREFIX}{example}{DLL_SUFFIX}");
+        let to = self.dir.path().join(format!("{to}{DLL_SUFFIX}"));
+        fs::copy(Path::new(TARGET).join(name), to).unwrap();
     }
 
     fn run(&mut self, program: &str, arguments: &[impl AsRef<OsStr>]) {
@@ -132,6 +142,26 @@ fn a_long_file(world: &mut World, file: String, count: usize) {
     world.write(&file, &format!("local all = {{}}\n{text}"));
 }
 
+/// The example `pears` of `neoc-module` has these functions.
+#[given(regex = "^the folder `(.+)` has the native module(?: with these functions:)?$")]
+fn a_native_module(world: &mut World, folder: String) {
+    world.write(&format!("{folder}/native.luau"), "return nil");
+    world.copy_library("pears", &format!("{folder}/native"));
+}
+
+#[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
+fn an_unusable_library(world: &mut World, library: String, what: String) {
+    match what.as_str() {
+        "for another system" => {
+            let other = if DLL_SUFFIX == ".so" { ".dll" } else { ".so" };
+            world.write(&format!("{library}{other}"), "");
+        }
+        "damaged" => world.write(&format!("{library}{DLL_SUFFIX}"), "pears"),
+        "a folder" => world.write(&format!("{library}{DLL_SUFFIX}/pears"), ""),
+        _ => world.copy_library("no_module", &library),
+    }
+}
+
 /// The example `program` of `luau-vm` has these functions.
 #[given("a Rust function `add` that adds two numbers")]
 #[given("a Rust function `size` that counts the bytes of a text")]
@@ -141,7 +171,7 @@ fn a_low_level_function(_: &mut World) {}
 
 /// The example has these too. Both sets have a `broken`, so each run picks one set.
 #[given(
-    regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell))\\(.*$"
+    regex = "^the Rust function `(?:async fn fetch|fn (?:copies|load|broken|opposite|reversed|words|joined|largest|smallest|half|last_position|basket|put|count|first|pour|same|sell))\\(.*$"
 )]
 fn a_typed_function(world: &mut World) {
     world.functions = "typed";
@@ -321,6 +351,15 @@ fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
 }
 
+#[then("stderr says what the system has against it")]
+fn stderr_has_a_reason(world: &mut World) {
+    let stderr = world.stderr();
+    let library = format!("/native{DLL_SUFFIX}': ");
+    let (_, reason) = stderr.split_once(&library).expect(&stderr);
+    // Without a reason, only the name of the system's function would be there, as in `dlopen failed`.
+    assert!(!reason.trim_end().ends_with("failed"), "{reason}");
+}
+
 #[then(regex = "^stderr does not contain \"(.+)\"$")]
 fn stderr_does_not_contain(world: &mut World, text: String) {
     assert!(!world.stderr().contains(&text), "{world:?}");
@@ -347,6 +386,8 @@ fn build_programs() {
         .args(["build", "--release"])
         .args(["--package", "neoc-cli", "--bin", "neoc"])
         .args(["--package", "luau-vm", "--example", "program"])
+        .args(["--package", "neoc-module", "--example", "pears"])
+        .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()

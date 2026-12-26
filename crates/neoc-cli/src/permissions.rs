@@ -15,8 +15,9 @@ use std::{
 use luau_vm::{Module, Permissions};
 
 use crate::{
-    arguments::{Arguments, names_in},
+    arguments::{Arguments, flag_to_allow, names_in},
     files::modules_of_lute,
+    native::NativeOrigins,
     question::Question,
     sources::Sources,
     terminal,
@@ -60,6 +61,7 @@ pub struct SharedGrants(Arc<Shared>);
 struct Shared {
     everything: bool,
     allowed: Mutex<BTreeSet<String>>,
+    native_origins: NativeOrigins,
     /// Whether a script has used `vm.create`, also if all other VMs have ended.
     has_created_vm: AtomicBool,
 }
@@ -73,6 +75,11 @@ impl SharedGrants {
             sources_to_show: None,
             refused: RefCell::default(),
         }
+    }
+
+    /// What the names of native modules mean.
+    pub fn native_origins(&self) -> NativeOrigins {
+        self.0.native_origins.clone()
     }
 
     fn allowed(&self) -> MutexGuard<'_, BTreeSet<String>> {
@@ -102,6 +109,7 @@ impl Grants {
             of_all_vms: SharedGrants(Arc::new(Shared {
                 everything: arguments.allows_everything,
                 allowed: Mutex::new(allowed),
+                native_origins: NativeOrigins::default(),
                 has_created_vm: AtomicBool::new(false),
             })),
             sources_to_show: can_ask.then(Sources::new),
@@ -119,11 +127,24 @@ impl Grants {
     }
 }
 
-fn refusal_for(module: &str) -> String {
-    format!(
-        "permission denied for module `{module}`. To allow it, run neoc with --allow {module}, or allow everything \
-         with -A"
-    )
+/// Whether `--allow` takes this name. That of a native module comes from its folder, so it can be anything.
+fn can_be_named(module: &str, origin: Option<&str>) -> bool {
+    origin.is_none() || check_native_name(module).is_ok()
+}
+
+/// `origin` is only known for a native module.
+fn refusal_for(module: &str, origin: Option<&str>) -> String {
+    let from = origin.map_or_else(String::new, |origin| format!(" from {origin}"));
+    let how_to_allow = if !can_be_named(module, origin) {
+        "--allow only takes names with English letters, digits, `-`, `_` and `.`, so rename its folder, or allow everything with -A"
+            .to_owned()
+    } else {
+        format!(
+            "To allow it, run neoc with {}, or allow everything with -A",
+            flag_to_allow(module)
+        )
+    };
+    format!("permission denied for module `{module}`{from}. {how_to_allow}")
 }
 
 /// All the names with an `@` that people can allow, in order.
@@ -192,18 +213,20 @@ impl Permissions for Grants {
             || is_covered(module, &self.of_all_vms.allowed())
     }
 
-    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
+    fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
         if self.refused.borrow().contains(module) {
-            return Err(refusal_for(module));
+            return Err(refusal_for(module, origin));
         }
         if let Some(sources) = &self.sources_to_show
+            && can_be_named(module, origin)
             // What another thread prints could change what a question seems to say.
             && !self.of_all_vms.0.has_created_vm.load(Ordering::Relaxed)
         {
             let line = sources.line_at(place);
             let question = Question {
                 name: module,
+                origin,
                 place,
                 line: line.as_deref(),
             };
@@ -213,7 +236,7 @@ impl Permissions for Grants {
             }
             self.refused.borrow_mut().insert(module.to_owned());
         }
-        Err(refusal_for(module))
+        Err(refusal_for(module, origin))
     }
 }
 

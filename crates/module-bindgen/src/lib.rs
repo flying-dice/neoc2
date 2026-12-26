@@ -109,8 +109,22 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
         Some(message) if accepted.is_empty() => {
             Answer::NotAvailable(format!("rustc refuses it: {message}"))
         }
+        _ if has_ambiguous_result(&accepted) => Answer::NotAvailable(
+            "what a script passes, such as nil, does not always say the type of the result"
+                .to_owned(),
+        ),
         _ => Answer::Offered(Offer::Function(accepted)),
     }
+}
+
+/// Whether two of these can get the same arguments, but have results of different types. A script would get the result of the first one,
+/// whatever its own types say. Only what rustc accepts counts, since a script never calls the others.
+fn has_ambiguous_result(bindings: &[Binding]) -> bool {
+    bindings.iter().enumerate().any(|(place, one)| {
+        bindings[..place]
+            .iter()
+            .any(|other| one.result.luau != other.result.luau && one.shares_a_call_with(other))
+    })
 }
 
 /// What rustc knows of the crate, before it has built anything.

@@ -5,7 +5,7 @@
 A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`.
 Without one, scripts load its files one by one.
 
-In `init.luau`, load your own files with `@self` only, as in `@self/file` for the one next to it: Luau does not look at the `.luaurc` next to
+In `init.luau`, load the files next to it with `@self` only, such as `@self/file`. One in `src` loads what is next to `src` with `./`. Luau does not look at the `.luaurc` next to
 an `init.luau`. So one at the top finds the packages that it uses only where it is installed. To try it, load it as a package from another
 project. One in `src` finds them in the repository too.
 
@@ -45,7 +45,55 @@ in `.gitattributes`, files can change after the release, which every project tha
 
 neoc leaves out symbolic links itself, because not every system has them. Put the file there instead.
 
-## Native modules
+## Write a native module
 
-A package can also bring native modules, which scripts cannot load yet. [What a release needs for that](../decisions/2026-12-25-lock-packages-and-name-them-in-luaurc.md)
-is in the decision.
+A native module is a library in Rust that uses the crate `neoc-module`. That is published nowhere yet, so this needs a copy of this
+repository. In `Cargo.toml`:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+neoc-module = { path = "../neoc2/crates/neoc-module" }
+```
+
+In `src/lib.rs`, once in the library, `export!` makes what `neoc` looks for in it:
+
+```rust
+use neoc_module::Module;
+
+fn copies(text: &str, count: u8) -> String {
+    text.repeat(count.into())
+}
+
+neoc_module::export!(|| Module::new().function("copies", copies));
+```
+
+A function that takes a table, or an argument that can be left out, takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A table is either a list without gaps or a map with
+texts as names, and an empty one comes as a list. An
+`Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
+places counts for each. After printing text without a line ending, call `std::io::stdout().flush()`, with
+`use std::io::Write`, or the text is lost. It returns an error if nobody can get the text.
+
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+
+```luau
+return (nil :: any) :: {
+    copies: (text: string, count: number) -> string,
+}
+```
+
+To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`. In the same folder, a script `main.luau` with
+`local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
+
+To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. An `init.luau`
+next to it gives scripts its functions with `return require("@self/native")`, and one in `src` with `return require("./native")`:
+`@self` leads into the folder of the `init.luau`, and `./` to what is next to that folder. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
+`native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
+to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
+A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
+
+Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
+whose repositories have the same name, so choose one that no other is likely to have.

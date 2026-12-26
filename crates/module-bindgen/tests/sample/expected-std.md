@@ -455,6 +455,7 @@
 - method `std::ops::RangeTo::contains`: offered as `(&RangeTo<Idx>, &U) -> bool`
 - method `std::ops::RangeToInclusive::contains`: offered as `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
+- method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `std::panic::panic_any`: offered as `(f64) -> ()`
 - method `std::path::PathBuf::add_extension`: offered as `(&mut PathBuf, &str) -> bool`
 - method `std::path::PathBuf::capacity`: offered as `(&PathBuf) -> usize`

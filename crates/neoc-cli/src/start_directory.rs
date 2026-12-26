@@ -43,6 +43,16 @@ impl StartDirectory {
         self.kind(path).is_ok_and(|kind| kind.is_file())
     }
 
+    /// Whether there is a file, or a link to one. An error means that the system does not say, such as for a folder that the user may not
+    /// search. [`Self::is_file`] takes that for a no.
+    pub fn try_is_file(&self, path: &Path) -> io::Result<bool> {
+        match self.kind(path) {
+            Ok(kind) => Ok(kind.is_file()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn is_directory(&self, path: &Path) -> bool {
         self.kind(path).is_ok_and(|kind| kind.is_dir())
     }

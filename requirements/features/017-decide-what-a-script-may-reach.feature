@@ -5,7 +5,7 @@ Feature: Decide what a script may reach
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
   module of `@lute` and `@rust/std` needs your permission, but for those that reach nothing outside of the script. What Lute's modules are made of, such as
-  `@rust/lute`, has the permission of the `@lute` module. Native modules of packages will need one too, but are not built yet. A permission is for all
+  `@rust/lute`, has the permission of the `@lute` module. A [native module](021-use-a-native-module.feature) needs one too, by its name. A permission is for all
   that the module can do:
 
   | module          | what a script can do with it                                                                                      |
@@ -15,6 +15,7 @@ Feature: Decide what a script may reach
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
+  | `pears`         | whatever a program can, if that is a native module                                                                |
 
   These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/time` and `@lute/crypto`, which only read a clock,
   get random bytes and calculate, `@lute/vm`, where a module in another VM needs the same permissions as the script, and
@@ -163,10 +164,12 @@ Feature: Decide what a script may reach
     When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, or `once` for all of this run. It keeps no answers yet, and
     does not read what a project lists under `allow` in its `neoc.json`.
 
-    Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
-    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
+    Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small,
+    if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
     terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left. It also asks
     nothing once a script has used `vm.create`, because the other VM could print something over the question.
+
+    The last line of the question must fit on the terminal, and for a native module everything from the line with its origin on.
 
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`

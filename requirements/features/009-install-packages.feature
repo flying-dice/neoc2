@@ -190,6 +190,11 @@ Feature: Install packages
       When I run `neoc install`
       Then `@pears` has the entry "return { count = 9 }"
 
+    Scenario: A package from before neoc made a check is checked too
+      Given `neoc_packages/github.com/example/pears@v1.2.0/.installed` has lost everything from "# Checks" on
+      When I run `neoc install`
+      Then stdout is "installed example/pears@v1.2.0"
+
     Scenario: What is installed needs no network
       Given GitHub cannot be reached
       When I run `neoc install`
@@ -400,7 +405,6 @@ Feature: Install packages
       And `@pears` has the native module for my system next to it, and no other
       And `neoc.lock` contains "z80-sharp-mz700"
 
-    @next
     Scenario: A native module works at once
       Given the release `v1.2.0` of `example/pears` has native modules for all its systems
       And its function `count` returns 3
@@ -409,7 +413,7 @@ Feature: Install packages
         print(require("@pears").count())
         """
       When I run `neoc install example/pears`
-      And I run `neoc main.luau`
+      And I run `neoc --allow pears main.luau`
       Then stdout is "3"
 
     @next
@@ -452,6 +456,20 @@ Feature: Install packages
       Then it prints a line containing "of the same native code: `example/pears@v1.2.0` for `example/figs@v1.0.0`, `example/pears@v2.0.0` for this project"
       When I run `neoc install`
       Then stdout is "everything is installed"
+
+    Scenario: Two native modules with one name are refused
+      A script is allowed a native module by the name of its repository, so that would allow both.
+
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And `another/pears` has released `v1.0.0` with the files:
+        | native.luau      | return nil                                                                          |
+        | loom.config.luau | return { package = { name = "others" }, native = { systems = { "<my system>" } } } |
+      And the release `v1.0.0` of `another/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
+      When I run `neoc install another/pears`
+      Then it exits with status 1
+      And stderr contains "`another/pears` and `example/pears` both have native code, and a permission for `pears` would be for both"
+      And my project is as it was
 
     Scenario: No module for my system
       Given `example/pears` has released `v1.2.1` with the files:
@@ -504,6 +522,7 @@ Feature: Install packages
         | loom.config.luau | return { package = 1 }                          | example/pears@v1.0.0/loom.config.luau: `package` is not a table            |
         | loom.config.luau | return require("evil")                          | example/pears@v1.0.0/loom.config.luau: line 1: neoc does not run this file |
         | ../x.luau        | return 1                                        | not every system can have                                                  |
+        | a/native.dll     | MZ                                              | has a native module among its files                                        |
         | aux.luau         | return 1                                        | not every system can have                                                  |
 
     Scenario: A package that needs one that is not there

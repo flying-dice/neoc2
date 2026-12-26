@@ -223,7 +223,7 @@ return (nil :: any) :: {
             into_inner: (self: any) -> any,
             new: <T>(value: T) -> containers_WithDefault<T>,
         },
-        close_list: <T>(std_vec_Vec<T>) -> (),
+        close_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
         is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
@@ -364,6 +364,21 @@ return (nil :: any) :: {
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,
+    },
+    --- A script passes a value or `nil`, or a table of texts.
+    optional_and_lists: {
+        --- Numbers do not come in a list yet.
+        any_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
+        any_or: ((value: number?, otherwise: number) -> number) & ((value: string?, otherwise: string) -> string),
+        bytes: ({string}) -> (),
+        is_there: ((value: number?) -> boolean) & ((value: string?) -> boolean),
+        maybe_texts: ({string}?) -> (),
+        number: (number?) -> (),
+        --- Only rustc finds out that no text fits, and then `nil` can only be for a number.
+        or_default_of_eight_bytes: (value: number?) -> number,
+        text: (text: string?) -> string?,
+        texts: ({string}) -> (),
+        whole_number: ((number | u64)?) -> (),
     },
     --- A script gets what is inside, or `nil`, or several results.
     parts: {

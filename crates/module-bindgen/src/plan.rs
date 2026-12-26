@@ -65,6 +65,19 @@ pub struct Binding {
     pub source: String,
 }
 
+impl Binding {
+    /// Whether a script can pass the same to both, so that what it passes does not say which one it calls. It can leave out the last
+    /// arguments if they are optional.
+    pub(crate) fn shares_a_call_with(&self, other: &Self) -> bool {
+        let (one, other) = (&self.parameters, &other.parameters);
+        let shared = one.len().min(other.len());
+        let mut both = one.iter().zip(other);
+        let mut rest = one[shared..].iter().chain(&other[shared..]);
+        both.all(|(one, other)| one.of.luau.shares_a_value_with(&other.of.luau))
+            && rest.all(|parameter| matches!(parameter.of.luau, LuauType::Optional(_)))
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parameter {
     /// `None` where rustc has none: for a pattern, as in `(x, y): (f64, f64)`, for `_`, and for what makes a
@@ -98,13 +111,31 @@ pub enum LuauType {
     Chosen(String),
     /// A choice of the script that no parameter names, or that does not matter.
     Any,
-    /// Or `nil`. Only for results, and never for `Nothing`, another `Optional` or `Several`.
+    /// Or `nil`. Never for `Nothing`, another `Optional` or `Several`, and for a parameter not for `Held` yet.
     Optional(Box<Self>),
-    /// Two results or more, each of which is something, and none is `Several`.
+    /// Only for results. Two or more, each of which is something, and none is `Several`.
     Several(Vec<Self>),
 }
 
 impl LuauType {
+    /// Whether `luau-vm` takes some value of a script for a parameter of either type.
+    pub(crate) fn shares_a_value_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Optional(_), Self::Optional(_)) => true,
+            (Self::Optional(inside), other) | (other, Self::Optional(inside)) => {
+                inside.shares_a_value_with(other)
+            }
+            // A number does for an integer.
+            (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
+            (Self::Any, _) | (_, Self::Any) => true,
+            (Self::Held(one, _), Self::Held(other, _)) => one == other,
+            (Self::Chosen(_), other) | (other, Self::Chosen(_)) => {
+                !matches!(other, Self::Held(..) | Self::Texts | Self::Nothing)
+            }
+            (one, other) => one == other,
+        }
+    }
+
     /// The types of the values in it that scripts hold.
     pub(crate) fn held(&self) -> Vec<&HeldType> {
         match self {
