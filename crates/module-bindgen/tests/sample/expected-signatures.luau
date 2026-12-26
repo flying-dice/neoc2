@@ -56,6 +56,10 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
         first: (self: containers_Pairs<K, V>) -> (K?, V?),
         --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
         get: (self: containers_Pairs<K, V>, key: K) -> V?,
+        --- A script passes the key itself, or `nil`.
+        get_or_first: (self: containers_Pairs<K, V>, name: K?) -> V?,
+        --- It is not compared.
+        has_count: (self: containers_Pairs<K, V>, count: V?) -> boolean,
         --- `Name` and `Count` become `K` and `V` in the Luau type.
         put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
         --- NaN is an error here too.
@@ -212,6 +216,10 @@ return (nil :: any) :: {
             from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
             --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
             get: (self: any, key: any) -> any?,
+            --- A script passes the key itself, or `nil`.
+            get_or_first: (self: any, name: any?) -> any?,
+            --- It is not compared.
+            has_count: (self: any, count: any?) -> boolean,
             --- Nothing says what is in it, so its type has `any` for both.
             new: () -> containers_Pairs<any, any>,
             --- `Name` and `Count` become `K` and `V` in the Luau type.

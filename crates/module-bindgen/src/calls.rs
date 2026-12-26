@@ -59,8 +59,9 @@ const ABORTING: &[(Symbol, &str)] = &[
     (sym::HashMap, "::process::abort"),
 ];
 
-/// Functions of types of Rust itself. Without the memory, they end the program.
-const MEMORY_FOR_AS_MANY_AS_A_SCRIPT_SAYS: [&str; 6] = [
+/// Names of functions that get memory for as many as a script says, and end the program without it. They only count for a type of
+/// Rust itself that also has a `try_reserve`.
+const RESERVING: [&str; 6] = [
     "reserve",
     "reserve_exact",
     "resize",
@@ -229,7 +230,7 @@ impl<'tcx> Calls<'tcx> {
     fn has_try_reserve_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        let reserves_memory = MEMORY_FOR_AS_MANY_AS_A_SCRIPT_SAYS.contains(&name.as_str());
+        let reserves_memory = RESERVING.contains(&name.as_str());
         let is_of_rust = [sym::Vec, sym::HashMap]
             .iter()
             .any(|of_crate| self.is_in_crate_with(*of_crate, id));
@@ -768,18 +769,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if self.is_anything(input) {
             return Some(Passed::AsItIs("::luau_vm::Anything".to_owned()));
         }
-        if let Some((_, is_borrowed)) = self.chosen(input, written) {
+        let optional = self.inside_option(input);
+        let (choice, written_choice) = match optional {
+            Some(inside) => (inside, part_of(written, 0)),
+            None => (input, written),
+        };
+        if let Some((_, is_borrowed)) = self.chosen(choice, written_choice) {
             return Some(Passed::Chosen {
-                is_compared: self.compares(written.peel_refs()),
+                is_compared: self.compares(written_choice.peel_refs()),
                 is_borrowed,
+                is_optional: optional.is_some(),
             });
-        }
-        if let Some(inside) = self.inside_option(input)
-            && let written = part_of(written, 0)
-            && let Some((_, false)) = self.chosen(inside, written)
-            && self.compares(written)
-        {
-            return Some(Passed::OptionalKey);
         }
         if let Some(path) = self.held_in_source(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);

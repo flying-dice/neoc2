@@ -47,6 +47,7 @@ Feature: Offer a crate to scripts
           pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
           pub fn put_if_some(&mut self, name: Option<K>, count: V) { name.map(|name| self.0.insert(name, count)); }
           pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
+          pub fn count_or_first(&self, name: Option<&K>) -> Option<&V> { name.map_or_else(|| self.0.values().next(), |name| self.0.get(name)) }
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
           pub fn names(self) -> Vec<K> { self.0.into_keys().collect() }
       }
@@ -154,11 +155,13 @@ Feature: Offer a crate to scripts
       print(stock:put("pears", 3), stock:put("pears", true), stock:count("pears"), stock:count("apples"))
       stock:put(5, "five")
       print(stock:first())
+      print(stock:count_or_first("pears"), stock:count_or_first(nil))
       """
     Then it prints:
       """
       nil	3	true	nil
       5	five
+      true	five
       """
 
   Scenario: A function that takes a list of anything takes a table of texts or a `Vec`
@@ -187,6 +190,7 @@ Feature: Offer a crate to scripts
       | call                  | error |
       | put(0 / 0, 3)         | NaN   |
       | put_if_some(0 / 0, 3) | NaN   |
+      | count_or_first(0 / 0) | NaN   |
       | put("pears", {})      | table |
 
   Scenario: A function that only takes a value takes any

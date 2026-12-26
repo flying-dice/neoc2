@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 177 | 119 |
+| all | 179 | 119 |
 | associated constant | 0 | 2 |
 | associated function | 13 | 7 |
 | associated type | 0 | 6 |
@@ -11,7 +11,7 @@
 | enum | 5 | 0 |
 | field | 0 | 13 |
 | function | 83 | 62 |
-| method | 20 | 9 |
+| method | 22 | 9 |
 | module | 14 | 0 |
 | static | 0 | 3 |
 | struct | 35 | 0 |
@@ -72,6 +72,8 @@
 - method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
 - associated function `signatures::containers::Pairs::from_value`: offered as `(V, K) -> Pairs<K, V>`
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
+- method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<Name, Count>, Option<&Name>) -> Option<&Count>`
+- method `signatures::containers::Pairs::has_count`: offered as `(&Pairs<Name, Count>, Option<&Count>) -> bool`
 - associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
 - method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
 - method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<Name, Count>, Option<Name>, Count) -> ()`

@@ -864,6 +864,16 @@ pub mod containers {
             name.map(|name| self.0.insert(name, count));
         }
 
+        /// A script passes the key itself, or `nil`.
+        pub fn get_or_first(&self, name: Option<&Name>) -> Option<&Count> {
+            name.map_or_else(|| self.0.values().next(), |name| self.0.get(name))
+        }
+
+        /// It is not compared.
+        pub fn has_count(&self, count: Option<&Count>) -> bool {
+            count.is_some()
+        }
+
         /// Luau refuses a type in itself with others for its parameters.
         pub fn turned(self) -> Pairs<Count, Name> {
             Pairs(BTreeMap::new())

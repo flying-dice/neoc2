@@ -77,21 +77,15 @@ fn changes_in_sync() -> Vec<Module> {
 }
 
 fn changes_in_mpsc() -> Vec<Module> {
-    vec![
-        Module {
-            refused: || {
-                refuse(
-                    "recv recv_timeout",
-                    "nothing is sent while it waits, use `try_recv`",
-                )
-            },
-            ..nothing_in(c"Receiver")
+    vec![Module {
+        refused: || {
+            refuse(
+                "recv recv_timeout",
+                "nothing is sent while it waits, use `try_recv`",
+            )
         },
-        Module {
-            refused: || refuse("send", "it could wait for ever, use `try_send`"),
-            ..nothing_in(c"SyncSender")
-        },
-    ]
+        ..nothing_in(c"Receiver")
+    }]
 }
 
 pub const fn nothing_in(name: &'static CStr) -> Module {

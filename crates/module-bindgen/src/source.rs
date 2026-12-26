@@ -36,14 +36,13 @@ pub enum Passed {
     Copied(String),
     /// The function has the value of this type for itself.
     Taken(String),
-    /// What the script chooses, as an `Item`. If the function compares it, it comes as a `Key`, which has an `Item` that is no
+    /// What the script chooses, as an `Item`, or an `Option` of that. If the function compares it, it comes as a `Key`, which has an `Item` that is no
     /// NaN, since that has no order.
     Chosen {
         is_compared: bool,
         is_borrowed: bool,
+        is_optional: bool,
     },
-    /// An `Option` of what the script chooses, which the function compares.
-    OptionalKey,
 }
 
 impl Passed {
@@ -54,10 +53,17 @@ impl Passed {
             Self::Copied(of) => format!("&{of}"),
             Self::Taken(of) => format!("::luau_vm::Object<{of}>"),
             Self::Chosen {
-                is_compared: true, ..
-            } => "::luau_vm::Key".to_owned(),
-            Self::Chosen { .. } => "::luau_vm::Item".to_owned(),
-            Self::OptionalKey => "::std::option::Option<::luau_vm::Key>".to_owned(),
+                is_compared,
+                is_optional,
+                ..
+            } => {
+                let of = if *is_compared { "Key" } else { "Item" };
+                if *is_optional {
+                    format!("::std::option::Option<::luau_vm::{of}>")
+                } else {
+                    format!("::luau_vm::{of}")
+                }
+            }
         }
     }
 
@@ -70,12 +76,24 @@ impl Passed {
             Self::Chosen {
                 is_compared,
                 is_borrowed,
+                is_optional,
             } => {
                 let start = if *is_borrowed { "&" } else { "" };
                 let end = if *is_compared { ".0" } else { "" };
-                format!("{start}{name}{end}")
+                if !is_optional {
+                    return format!("{start}{name}{end}");
+                }
+                let option = if *is_borrowed {
+                    format!("::std::option::Option::as_ref(&{name})")
+                } else {
+                    name.to_owned()
+                };
+                if *is_compared {
+                    format!("::std::option::Option::map({option}, |key| {start}key.0)")
+                } else {
+                    option
+                }
             }
-            Self::OptionalKey => format!("::std::option::Option::map({name}, |key| key.0)"),
         }
     }
 }
@@ -210,6 +228,7 @@ impl Fitting<'_> {
         }
     }
 
+    /// In the order in which to try them, and at least one.
     fn for_plain_result(&self, typed: &str, call: &str, returns: &Returns) -> Vec<Binding> {
         let closure = if let Some(result) = returns.as_it_is() {
             format!("|{typed}| -> {result} {{ {call} }}")
@@ -231,6 +250,8 @@ impl Fitting<'_> {
 
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
+    ///
+    /// In the order in which to try them, and at least one.
     fn for_fallible_result(
         &self,
         typed: &str,
