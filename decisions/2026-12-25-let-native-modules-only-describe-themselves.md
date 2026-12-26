@@ -40,7 +40,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - **Rust authors use the crate `neoc-module`,** which takes ordinary functions as `Vm::offer` does. The interface is plain C, so other languages can follow it.
 - **`native.luau` stands for the library.** `require` finds it as any file, and Luau's checker reads its types. `neoc` loads the library next to it instead.
 - **Loading a library needs the [permission](2026-12-25-allow-scripts-modules-by-name.md) for its module,** by the name of its folder, which for a package is
-  that of its repository. `neoc` checks it before it opens the file, because opening it already runs its code. A name means one module for all VMs of a run: a
+  that of its repository in lower case. `neoc` checks it before it opens the file, because opening it already runs its code. A name means one module for all VMs of a run: a
   second one from somewhere else is an error, and so it is for `neoc install`. Questions and refusals say where the module is from.
 - **A package cannot have a library among its files,** in any folder: `native.so`, `native.dylib` or `native.dll`, in upper or lower case. `neoc install` says that a package has native code only if its release declares it.
 

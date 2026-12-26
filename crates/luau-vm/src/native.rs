@@ -24,7 +24,7 @@ use crate::{
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
 ///
 /// - `DATA` is in `data.rs`.
-/// - What only a result can be is in this macro, below the list.
+/// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
     ($($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)*) => {

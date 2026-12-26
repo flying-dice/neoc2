@@ -74,9 +74,10 @@ A function that takes a table, or an argument that can be left out, takes a [`ne
 texts as names, and an empty one comes as a list. An
 `Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
-places counts for each. After printing text without a line ending, call `std::io::stdout().flush()`, or the text is lost.
+places counts for each. After printing text without a line ending, call `std::io::stdout().flush()`, with
+`use std::io::Write`, or the text is lost. It returns an error if nobody can get the text.
 
-Next to it goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 
 ```luau
 return (nil :: any) :: {
@@ -94,5 +95,5 @@ next to it gives scripts its functions with `return require("@self/native")`, an
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
 
-Scripts need `--allow` with the name of the repository, whatever the `name` in `loom.config.luau` says. `neoc install` refuses two packages with native modules
+Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.
