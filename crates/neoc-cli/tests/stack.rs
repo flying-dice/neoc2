@@ -12,6 +12,7 @@ fn source_nested_too_deeply_is_an_error_even_with_little_stack() {
     let script = "local function f() ".repeat(2000);
     fs::write(dir.path().join("main.luau"), script).unwrap();
     let mut shell = Command::new("sh");
+    shell.env_remove("NEOC_ALLOW");
     shell.args(["-c", r#"ulimit -s 512 && exec "$0" main.luau"#]);
     let neoc = shell.arg(env!("CARGO_BIN_EXE_neoc")).current_dir(&dir);
     let output = neoc.output().unwrap();

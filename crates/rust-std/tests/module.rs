@@ -129,12 +129,8 @@ fn the_module_has_the_functions_of_the_report_and_a_reason_for_every_other_name(
     let script =
         format!("local offered = {{ {offered} }}\nlocal refused = {{ {refused} }}\n{COMPARE}");
     let mut vm = Vm::new().unwrap();
-    vm.add_require(
-        NoFiles,
-        &[rust_std::MODULE],
-        luau_vm::Permissions::everything(),
-    )
-    .unwrap();
+    vm.add_require(NoFiles, &[rust_std::MODULE], luau_vm::Everything)
+        .unwrap();
     vm.run(c"@main.luau", script.as_bytes()).unwrap();
 }
 

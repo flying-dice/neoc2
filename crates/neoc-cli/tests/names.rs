@@ -5,7 +5,7 @@ use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
 
-/// Runs `neoc` in the folder. Returns what it prints, and its error.
+/// Runs `neoc` in the folder, with every module allowed. Returns what it prints, and its error.
 fn run(folder: &Path, script: &Path) -> (String, String) {
     run_with(folder, script, &[])
 }
@@ -13,7 +13,8 @@ fn run(folder: &Path, script: &Path) -> (String, String) {
 /// The same with these environment variables.
 fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (String, String) {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.arg(script).current_dir(folder);
+    neoc.arg("-A").arg(script).current_dir(folder);
+    neoc.env_remove("NEOC_ALLOW");
     neoc.envs(variables.iter().copied());
     let output = neoc.output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
@@ -266,25 +267,40 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     let dir = TempDir::new().unwrap();
     let script = r#"set -e
         name=$(printf 'a%.0s' $(seq 200))
-        for _ in $(seq 25); do mkdir $name; cd $name; done
+        way=.
+        for _ in $(seq 25); do mkdir $name; cd $name; way=$way/$name; done
         [ ${#PWD} -gt 4095 ]
         mkdir -p fruit shop real/sub
         ln -s real/sub link
         echo '{ "aliases": { "fruit": "./fruit" } }' > .luaurc
         echo 'return 3' > fruit/pears.luau
+        mkdir -p "$1/fruit"
+        echo 'return "wrong"' | tee "$1/fruit/pears.luau" > "$1/fruit/basket.luau"
+        echo 'return { count = function() return require("./pears") end, move = require("@rust/std").env.set_current_dir }' > fruit/basket.luau
+        # Another file of the same name is where the script goes, also if another VM takes it there.
+        echo 'local create = require("@lute/vm").create
+            create("./fruit/basket").move(require("@lute/process").args[2])
+            print(create("./fruit/basket").count(), require("./fruit/pears"), require("@fruit/pears"))' > moves.luau
         echo 'return 4' > real/plums.luau
         echo 'print(require("./fruit/pears"), require("@fruit/pears"))' > main.luau
         echo 'print(require("../fruit/pears"), require("@fruit/pears"))' > shop/main.luau
         echo 'print("open") require("./plums")' > real/main.luau
         "$0" shop/../main.luau
         ! "$0" link/../main.luau
-        cd shop
-        "$0" main.luau"#;
+        "$0" -A moves.luau "$1"
+        (cd shop; "$0" main.luau)
+        # From outside, the way from the script is as long.
+        cd "$1"
+        echo "print(require('$way/fruit/pears'))" > outside.luau
+        "$0" outside.luau"#;
     let mut shell = Command::new("bash");
+    shell.env_remove("NEOC_ALLOW");
     shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
+    shell.arg(dir.path());
     let output = shell.current_dir(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.stdout, b"3\t3\nopen\n3\t3\n", "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout, "3\t3\nopen\n3\t3\t3\n3\t3\n3\n", "{stderr}");
     // It could find no files of its own, because the system does not say where the link leads.
     assert!(
         stderr.contains("require is not supported in this context"),

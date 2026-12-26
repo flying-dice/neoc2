@@ -60,7 +60,6 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains "main.luau:1:"
 
-  @next
   Scenario: What a script leaves for its end still runs
     Given a file `main.luau` containing:
       """
