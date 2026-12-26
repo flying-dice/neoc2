@@ -19,7 +19,10 @@ pub trait Permissions {
     fn is_allowed(&self, module: &str) -> bool;
 
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
-    /// more. `origin` is what [`NativeLibrary::origin`](crate::NativeLibrary::origin) says, for a native module only. `place` is where the script asks, such as `main.luau:3`, or empty if that is not known. The error is what the script gets
+    /// more. `origin` is what [`NativeLibrary::origin`](crate::NativeLibrary::origin) says, for a native module only. `place` is where the script asks, such
+    /// as `main.luau:3`, or empty if that is not known. If a script has loaded a source under this name with
+    /// [`luau_functions`](crate::luau_functions), `place` can be wrong, and has more behind the line:
+    /// `main.luau:3, or source that a script has loaded under this name`. After 1,000 such names it has this behind every line. The error is what the script gets
     /// to see, behind the place. The VM keeps what was allowed
     /// once until the next [`Vm::run`](crate::Vm::run), and then asks again.
     ///

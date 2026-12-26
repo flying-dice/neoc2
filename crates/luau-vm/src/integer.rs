@@ -281,7 +281,11 @@ fn less_than(state: State<'_>) -> Returned<'_> {
 }
 
 fn to_text(state: State<'_>) -> Returned<'_> {
-    let text = this(&state).value.to_string();
+    let text = match state.integer(1) {
+        Some(integer) => integer.value.to_string(),
+        // All light userdata share this metatable, also those that are no integers, such as the keys of the locals in a tree of `@lute/luau`.
+        None => (state.text_of_light_userdata(1)).unwrap_or_else(|| this(&state).value.to_string()),
+    };
     state.return_text(text.as_bytes())
 }
 

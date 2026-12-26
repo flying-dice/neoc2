@@ -646,6 +646,36 @@ fn a_file_is_never_taken_for_a_rust_module() {
     vm.run(c"@main.luau", source).unwrap();
 }
 
+#[test]
+fn modules_resolve_with_paths_that_start_at_no_root() {
+    let files = Relative(Memory::new(&[
+        (".luaurc", r#"{ "aliases": { "box": "./shop" } }"#),
+        ("main.luau", ""),
+        ("shop/main.luau", ""),
+        ("shop/pears.luau", ""),
+        ("shop/fruit/init.luau", ""),
+    ]));
+    let source = b"local resolve = require('@test/luau').resolveModule
+        for path, file in {
+            ['./pears'] = 'shop/pears.luau', ['./fruit'] = 'shop/fruit/init.luau', ['../main'] = 'main.luau', ['@box/pears'] = 'shop/pears.luau',
+        } do
+            assert(resolve(path, '@shop/main.luau') == file, path)
+        end
+        assert(resolve('./shop/pears', '@main.luau') == 'shop/pears.luau')
+        assert(not pcall(resolve, '../../main', '@shop/main.luau'))";
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, LUAU, Everything).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+const LUAU: &[Module] = &[Module {
+    name: c"@test/luau",
+    functions: crate::luau_functions,
+    methods_of: None,
+    modules: Vec::new,
+    refused: Vec::new,
+}];
+
 /// Loads `pears.luau` by an alias in this `.config.luau`.
 fn run_with_configuration(configuration: &str) -> Result<(), Error> {
     let files = Memory::new(&[
@@ -1147,23 +1177,33 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
         );
         let files = Memory::new(&[
             ("/home/shop/.luaurc", &configuration),
+            ("/home/shop/main.luau", ""),
             ("/shop/pears.luau", "return 3"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[], Everything).unwrap();
+        vm.add_require(files, LUAU, Everything).unwrap();
         vm
     };
+    let resolve = b"assert(require('@test/luau').resolveModule('@a0/pears', '@main.luau') == '/shop/pears.luau')";
     let source = b"assert(require('@a0/pears') == 3)";
     let mut vm = vm_with_aliases(100);
     // Each `require` counts from the start.
     for _ in 0..2 {
         vm.run(c"@main.luau", source).unwrap();
     }
+    // Lute follows more.
+    let mut vm = vm_with_aliases(1000);
+    for _ in 0..2 {
+        vm.run(c"@main.luau", resolve).unwrap();
+        assert!(vm.run(c"@main.luau", source).is_err());
+    }
     // The configuration is also longer than the buffer that Luau's library tries first.
     let mut vm = vm_with_aliases(15_000);
     for _ in 0..2 {
-        let error = vm.run(c"@main.luau", source).unwrap_err();
-        assert!(error.contains("too many aliases"), "{error}");
+        for source in [&source[..], resolve] {
+            let error = vm.run(c"@main.luau", source).unwrap_err();
+            assert!(error.contains("too many aliases"), "{error}");
+        }
     }
 }
 

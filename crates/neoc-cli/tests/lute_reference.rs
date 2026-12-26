@@ -1,7 +1,12 @@
 //! Compares what scripts print on neoc with what they printed on the real Lute 1.0.0. `tests/lute-1.0.0` has the scripts, and Lute's
 //! output next to them. Nothing here can write that output: it only comes from Lute.
+//!
+//! What a script prints may not depend on the computer. It gets a new folder for temporary files, and reads nothing else that differs
+//! between computers. A case that depends on the system belongs in a script whose test has a `cfg`.
 
 use std::{collections::HashMap, env, fs, path::Path, process::Command};
+
+use tempfile::TempDir;
 
 const DIR: &str = "tests/lute-1.0.0";
 
@@ -13,6 +18,28 @@ fn time_gives_what_it_gives_in_lute() {
 #[test]
 fn crypto_gives_what_it_gives_in_lute() {
     compare("crypto");
+}
+
+#[test]
+fn odd_trees_loaded_sources_and_options_are_those_of_lute() {
+    compare("luau");
+}
+
+#[test]
+fn generated_trees_are_those_of_lute() {
+    compare("luau-trees");
+}
+
+#[test]
+fn modules_are_found_as_in_lute() {
+    compare("luau-resolve");
+}
+
+/// Lute follows links on Windows.
+#[cfg(unix)]
+#[test]
+fn modules_behind_links_are_missing_as_in_lute() {
+    compare("luau-resolve-links");
 }
 
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
@@ -27,6 +54,10 @@ fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["-A", &format!("{name}.luau")]).current_dir(&dir);
+    let temporary = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    for variable in ["TMPDIR", "TMP", "TEMP"] {
+        neoc.env(variable, temporary.path());
+    }
     let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");

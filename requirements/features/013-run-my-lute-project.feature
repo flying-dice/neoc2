@@ -13,12 +13,15 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
-  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
+  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute, and `resolveModule` finds what it finds there. The bytecode of `compile` is that of a newer Luau. Some
+  sources are errors only here: one that is nested too deeply, because Lute crashes on it, and one with a whole number of 64 bits such as `1i`,
+  because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences of the trees and of `compile`, and
+  [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt) those of `resolveModule`. An error of `@lute` is a text, with the words
   of Lute wherever Lute has an error too.
 
-  Tests compare `@lute/time`, `@lute/crypto` and the errors of `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them. The files that end in
-  `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  Tests compare `@lute/time`, `@lute/crypto`, the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them, and `resolveModule` with links only on Unix.
+  The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
   Scenario Outline: Lute's own tests pass
@@ -59,14 +62,17 @@ Feature: Run my Lute project
       | file                  |
       | lute/crypto.test.luau |
 
-    @next
-    Examples: `@lute/luau`. Three cases of the first need Luau's type checker
+    Examples: `@lute/luau`
       | file                         |
-      | std/luau.test.luau           |
       | std/syntax/parser.test.luau  |
       | std/syntax/printer.test.luau |
       | std/syntax/query.test.luau   |
       | std/syntax/utils.test.luau   |
+
+    @next
+    Examples: `@lute/luau`, where three cases need `typeofModule`, for which Luau's type checker is missing
+      | file               |
+      | std/luau.test.luau |
 
     @next
     Examples: `@lute/net`, `@lute/vm` and watching files
@@ -271,6 +277,68 @@ Feature: Run my Lute project
       | message                    |
       | "pears"                    |
       | buffer.fromstring("pears") |
+
+  Scenario: A script can change the source of another one
+    Given a file `main.luau` containing:
+      """
+      local parser = require("@std/syntax/parser")
+      local printer = require("@std/syntax/printer")
+      local query = require("@std/syntax/query")
+      local utils = require("@std/syntax/utils")
+      local file = parser.parse("-- today\nlocal price = 3 -- each\n")
+      local numbers = query.findAllFromRoot(file, utils.isExprConstantNumber)
+      print(printer.printFile(file, numbers:replace(function() return "4" end)))
+      """
+    When I run `neoc --allow @lute/luau main.luau`
+    Then stdout is:
+      """
+      -- today
+      local price = 4 -- each
+
+      """
+
+  Scenario: A script can run source that it has as a text
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      print(luau.load(luau.compile("return pears * 2"), "prices", { pears = 3 })())
+      print(pcall(luau.load, luau.compile("return +"), "prices"))
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/process,@lute/system main.luau`
+    Then stdout is:
+      """
+      6
+      false	prices:1: Expected identifier when parsing expression, got '+'
+      """
+
+  Scenario: A script finds out which file another one would load
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      local found = luau.resolveModule("./fruit/pears", require("@lute/process").cwd() .. "/main.luau")
+      print(string.sub(found :: string, -#"/fruit/pears.luau"))
+      """
+    And a file `fruit/pears.luau` containing:
+      """
+      error("this does not run")
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "/fruit/pears.luau"
+
+  Scenario: A script finds a file from a folder that is named like Lute's library
+    Given a file `main.luau` containing:
+      """
+      local luau, cwd = require("@std/luau"), require("@lute/process").cwd()
+      print(string.sub(luau.resolveModule("./json", "@std/main.luau") :: string, #cwd + 1))
+      """
+    And a file `@std/main.luau` containing:
+      """
+      """
+    And a file `@std/json.luau` containing:
+      """
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "/@std/json.luau"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

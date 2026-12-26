@@ -35,7 +35,7 @@ unsafe fn line_of(l: *mut lua_State) -> Option<String> {
         .map_while(|level| unsafe { function_at(l, level) })
         .find_map(|function| match function {
             Function::Luau { line } => Some(line),
-            Function::C => None,
+            Function::LuauWithoutLines | Function::C => None,
         })
 }
 
@@ -61,6 +61,8 @@ unsafe fn resumed_by(l: *mut lua_State, seen: &[*mut lua_State]) -> Option<*mut 
 enum Function {
     /// The line as `file:12: `.
     Luau { line: String },
+    /// From source that a script has compiled with `debuglevel = 0`.
+    LuauWithoutLines,
     /// Or Rust.
     C,
 }
@@ -78,9 +80,11 @@ unsafe fn function_at(l: *mut lua_State, level: c_int) -> Option<Function> {
             return None;
         }
         let function = function.assume_init_ref();
-        // As `luaL_where` does: -1 is a function in C. 0 would be Luau code compiled without lines, which ours never is.
-        if function.currentline <= 0 {
-            return Some(Function::C);
+        // As for `luaL_where`, the place is the one of the caller if there is no line here.
+        match function.currentline {
+            ..0 => return Some(Function::C),
+            0 => return Some(Function::LuauWithoutLines),
+            1.. => {}
         }
         let file = CStr::from_ptr(function.short_src).to_string_lossy();
         let line = format!("{file}:{}: ", function.currentline);
