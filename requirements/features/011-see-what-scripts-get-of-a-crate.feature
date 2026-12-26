@@ -413,9 +413,15 @@ Feature: See what scripts get of a crate
         #[doc(hidden)]
         pub use std::string::String as Label;
         pub fn double(text: impl ToString) -> Label { text.to_string().repeat(2) }
+        pub fn sized(text: impl ToString) -> (Label, u32) { (text.to_string(), 1) }
         """
       When I ask for the report of `shop`
-      Then the report has the line "- function `shop::double`: offered as `(f64) -> Label` or `(&str) -> Label`"
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - function `shop::double`: offered as `(f64) -> Label` or `(&str) -> Label`
+        - function `shop::sized`: offered as `(f64) -> (Label, u32)` or `(&str) -> (Label, u32)`
+        """
 
     Scenario: A binding calls Rust's own function, and not that of a crate called `str`
       Given a Rust crate `str` containing:

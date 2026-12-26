@@ -59,8 +59,15 @@ pub fn uptime() -> Result<f64, Error> {
 
 /// The bytes of memory that this computer has, and those that programs can still get.
 pub fn memory() -> Result<(f64, f64), Error> {
-    let mut system = System::new().map_err(no_information("how much memory it has"))?;
+    let what = "how much memory it has";
+    let mut system = System::new().map_err(no_information(what))?;
     system.refresh_memory();
+    // It says nothing about a failure, such as in a container without `/proc`.
+    if system.total_memory() == 0 {
+        return Err(no_information(what)(sysinfo::Error::Other(
+            "the system does not say".into(),
+        )));
+    }
     Ok((
         system.total_memory() as f64,
         system.available_memory() as f64,

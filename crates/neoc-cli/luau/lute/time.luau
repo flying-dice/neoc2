@@ -200,12 +200,14 @@ end
 function duration_metatable.__tostring(self: Span): string
 	return string.format("%d.%09d", self.seconds, self.nanoseconds)
 end
--- For `@lute/task`.
-duration_metatable.__seconds = duration_methods.toSeconds
 duration_metatable.__sub = difference
 duration_metatable.__eq = are_equal
 duration_metatable.__lt = is_less
 duration_metatable.__le = is_less_or_equal
+
+-- `wait` and `delay` of `@lute/task` call it to get the seconds of a duration.
+duration_metatable.__seconds = duration_methods.toSeconds
+
 for _, shared in { duration_methods, duration_metatable, instant_methods, instant_metatable } :: { any } do
 	table.freeze(shared)
 end

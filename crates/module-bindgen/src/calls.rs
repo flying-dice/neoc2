@@ -277,17 +277,21 @@ fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
         _ if let Some(owned) = without_references(value) => Returns::TextInside(owned),
-        // The short name can be one that only the crate has for it.
-        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
-        _ => Returns::Other(value.to_string()),
+        ty::Adt(..) => Returns::Other(format!("::{}", with_whole_paths(value))),
+        _ => Returns::Other(with_whole_paths(value)),
     }
+}
+
+/// The short name of a type can be one that only the crate has for it.
+fn with_whole_paths(of: Ty<'_>) -> String {
+    with_no_trimmed_paths!(of.to_string())
 }
 
 /// Makes a `value` with texts in it own them, if it has any. All that `luau-vm` gives beside texts has no references.
 fn without_references(of: Ty<'_>) -> Option<String> {
     match *of.kind() {
         ty::Ref(..) => Some("::std::borrow::ToOwned::to_owned(value)".to_owned()),
-        // No other type with parameters can have a reference here.
+        // It is an `Option`: `luau-vm` gives no other type with a reference inside, and `result` has checked that it gives this one.
         ty::Adt(_, arguments) => {
             let inside = without_references(arguments.types().next()?)?;
             Some(format!(
@@ -612,7 +616,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
-            _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
+            _ => with_whole_paths(self.tcx.erase_and_anonymize_regions(input)),
         }))
     }
 
