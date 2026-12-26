@@ -1201,9 +1201,22 @@ fn a_script_gets_the_function_for_what_it_passes() {
         Either(|| 0.0, Either(|_: f64| 1.0, |_: f64, _: f64| 2.0)),
     )
     .unwrap();
+    fn texts(_: Vec<&str>) -> String {
+        "texts".to_owned()
+    }
+    fn bytes(_: Vec<&[u8]>, _: bool) -> String {
+        "bytes".to_owned()
+    }
+    fn text(_: &str, _: Option<f64>) -> String {
+        "text".to_owned()
+    }
+    vm.offer(c"either", Either(texts, Either(bytes, text)))
+        .unwrap();
     vm.run(
         c"=test",
-        b"assert(kind(1) == 'number')
+        b"assert(either({}) == 'texts' and either({}, true) == 'bytes')
+        assert(either('') == 'text' and either('', nil) == 'text' and either('', 3) == 'text')
+        assert(kind(1) == 'number')
         assert(kind('1', 2) == 'text and number')
         assert(tostring(kind('1', count())) == '7')
         assert(kind(false) == 'yes or no' and kind(false, 1, 2) == 'yes or no')

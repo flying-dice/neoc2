@@ -17,13 +17,14 @@ use crate::{
     vm::{Error, protect},
 };
 
-/// A text of Luau that an async call borrows: an argument of the call. [`wait_for_call`] keeps it. Copies would be memory that Luau does not know of, which a script could fill with many
+/// A text of Luau that an async call borrows: an argument of the call, or in a table that is one. [`wait_for_call`] keeps it. Copies would be memory that Luau does not know of, which a script could fill with many
 /// calls that wait.
 pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau. What this returns may only be in the future that this call gives to [`wait_for_call`].
+    /// The text must be an argument of the running call of Luau, or an item of a table that is an argument and that no script can reach, such as the copy
+    /// that `State::replace_table_by_copy` leaves. What this returns may only be in the future that this call gives to [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())
     }

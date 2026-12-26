@@ -148,6 +148,8 @@ impl Vm {
     /// The function takes up to 8 arguments, of these types:
     ///
     /// - `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 bits
+    /// - an `Option` of any of these, where a script passes `nil` or nothing for `None`
+    /// - `Vec<&str>` and `Vec<&[u8]>`, where a script passes a list, also in an `Option`
     /// - `&T`, `&mut T` and `Object<T>` for a type `T` of your own: [`Object`](crate::Object) says how scripts hold one
     /// - [`Item`](crate::Item) for a type that the script chooses, [`Key`](crate::Key) for an `Item` that the function
     ///   compares, and [`Anything`](crate::Anything) for a value that it only takes
@@ -222,8 +224,8 @@ impl Vm {
     ///
     /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
     /// must not block that thread: `tokio::task::spawn_blocking` is for what does. A text that it gets stays in the memory of the VM
-    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow a `&str` or
-    /// a `&[u8]`, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
+    /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow what
+    /// [`offer`](Self::offer) lists, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
     /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
