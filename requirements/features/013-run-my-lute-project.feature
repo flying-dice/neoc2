@@ -49,6 +49,7 @@ Feature: Run my Lute project
       | file               |
       | std/time.test.luau |
 
+    @next
     Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
@@ -184,21 +185,6 @@ Feature: Run my Lute project
       invalid argument #1 to 'since' (instant expected, got userdata)
       """
 
-  Scenario: A task takes a hash function for no time, as in Lute
-    Given a file `main.luau` containing:
-      """
-      local task = require("@lute/task")
-      local md5 = require("@lute/crypto").hash.md5
-      print(task.wait(md5) < 10)
-      print(pcall(task.delay, md5, print))
-      """
-    When I run `neoc main.luau`
-    Then stdout is:
-      """
-      true
-      false	invalid type userdata passed into task.delay
-      """
-
   Scenario: A script gets Lute's errors for wrong arguments of its durations
     Given a file `main.luau` containing:
       """
@@ -228,44 +214,6 @@ Feature: Run my Lute project
       invalid argument #1 to 'seconds' (number expected, got string)
       invalid argument #2 to 'create' (number expected, got nil)
       """
-
-  Scenario: A script gets Lute's errors for wrong arguments of its secrets
-    Given a file `main.luau` containing:
-      """
-      local crypto = require("@lute/crypto")
-      local function why(...) print((select(2, pcall(...)))) end
-      why(crypto.digest, crypto.hash.md5, "pears", "plums")
-      why(crypto.digest, "md5", "pears")
-      why(crypto.secretbox.seal, "pears", nil)
-      why(crypto.secretbox.open, {})
-      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
-      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
-      """
-    When I run `neoc main.luau`
-    Then stdout is:
-      """
-      digest: expected 2 arguments, but got 3
-      invalid argument #1 to 'digest' (hash function expected, got string)
-      invalid argument #2 to 'seal' (buffer expected, got nil)
-      invalid argument #2 to 'open' (buffer expected, got nil)
-      open: nonce buffer should be 24 bytes
-      no key
-      """
-
-  Scenario Outline: A script can hash a text or a buffer
-    Given a file `main.luau` containing:
-      """
-      local crypto = require("@lute/crypto")
-      local digest = crypto.digest(crypto.hash.md5, <message>)
-      print(buffer.len(digest), string.format("%08x", bit32.byteswap(buffer.readu32(digest, 0))))
-      """
-    When I run `neoc main.luau`
-    Then stdout is "16	209b673e"
-
-    Examples:
-      | message                    |
-      | "pears"                    |
-      | buffer.fromstring("pears") |
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

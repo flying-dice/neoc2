@@ -136,8 +136,6 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-  A function that gets this type only in an `Option` can leave it open. An example is `fn or_default<T: Default>(value: Option<T>) -> T`: for nil it
-  could return the number 0 or an empty text, and nothing says which. So it is refused.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
   which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
   `process.exit` writes the output first. The types do not know of that.
@@ -205,13 +203,8 @@ functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
-- An `Option` of a single value is a type that can be nil, as in `number?`. A tuple of two to eight single values is several results, as in
-  `(string, number?)`. It cannot be a parameter, and `()` is no single value. Bindings do not have an object in either yet.
-- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`. If one
-  gives several results, as `(string, number)`, and another something else, as `string`, it is `...any`, because Luau has no type for that. The
+- Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
   documentation says which is where.
-- A parameter that is an integer on one system and a number on another is a number, which both take. If a call takes something else on another
-  system, there is a signature for each. The checker takes both, and the documentation says which is where.
 - `u64` and `i64` are types of their own, as in a script. A parameter takes a number too, which must be whole and in range when the script runs. The
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.

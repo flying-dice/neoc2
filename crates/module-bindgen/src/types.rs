@@ -123,8 +123,8 @@ impl<'a> SignaturePrinter<'a> {
         format!("{}{FUNCTIONS_SUFFIX}", self.names[of])
     }
 
-    fn name_of(&self, luau: &LuauType) -> String {
-        let name = match luau {
+    fn name_of<'b>(&'b self, luau: &LuauType) -> &'b str {
+        match luau {
             LuauType::Nothing => "()",
             LuauType::Number => "number",
             LuauType::Boolean => "boolean",
@@ -134,42 +134,21 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::I64 => "i64",
             // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of) => &self.names[of],
-            LuauType::Optional(of) => return format!("{}?", self.name_of(of)),
-            LuauType::Several(of) => {
-                let of = of.iter().map(|of| self.name_of(of)).collect::<Vec<_>>();
-                return format!("({})", of.join(", "));
-            }
-        };
-        name.to_owned()
-    }
-
-    fn name_of_argument(&self, luau: &LuauType) -> String {
-        match luau {
-            // `luau-vm` takes whole numbers here too.
-            LuauType::U64 | LuauType::I64 => format!("number | {}", self.name_of(luau)),
-            LuauType::Optional(of) => match **of {
-                LuauType::U64 | LuauType::I64 => format!("({})?", self.name_of_argument(of)),
-                _ => format!("{}?", self.name_of_argument(of)),
-            },
-            // `luau-vm` only gives `Nothing` and `Several`, and takes no argument of such a type.
-            LuauType::Number
-            | LuauType::Boolean
-            | LuauType::Text
-            | LuauType::Texts
-            | LuauType::Held(_)
-            | LuauType::Nothing
-            | LuauType::Several(_) => self.name_of(luau),
         }
     }
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
-    /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do. For any
-    /// other difference there are several signatures, and the documentation says where each one is.
+    /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
-        let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+        fn kind(parameter: &Parameter) -> &LuauType {
+            match &parameter.of.luau {
+                LuauType::U64 | LuauType::I64 => &LuauType::Number,
+                other => other,
+            }
+        }
+        let mut calls: Vec<(Vec<&LuauType>, Vec<&Binding>)> = Vec::new();
         for (binding, _) in signatures {
-            let types = binding.parameters.iter();
-            let kinds: Vec<_> = types.map(|parameter| kind(&parameter.of.luau)).collect();
+            let kinds: Vec<_> = binding.parameters.iter().map(kind).collect();
             match calls.iter_mut().find(|(others, _)| *others == kinds) {
                 Some((_, bindings)) => bindings.push(binding),
                 None => calls.push((kinds, vec![binding])),
@@ -182,8 +161,8 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
-    /// union, or `...any` if one of them is several. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
-    fn merged_signature(&self, kinds: &[LuauType], bindings: &[&Binding]) -> String {
+    /// union. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
+    fn merged_signature(&self, kinds: &[&LuauType], bindings: &[&Binding]) -> String {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
             let of = &parameter.of.luau;
@@ -198,20 +177,15 @@ impl<'a> SignaturePrinter<'a> {
         for binding in bindings {
             let result = match &binding.result.luau {
                 // The only word for nothing beside another type.
-                LuauType::Nothing => "nil".to_owned(),
+                LuauType::Nothing => "nil",
                 other => self.name_of(other),
             };
             if !results.contains(&result) {
                 results.push(result);
             }
         }
-        let has_several = |one: &&Binding| matches!(one.result.luau, LuauType::Several(_));
         match &results[..] {
             [_] => self.signature(&merged),
-            // Luau has no type for a choice between several results and others.
-            _ if bindings.iter().any(has_several) => {
-                format!("{} -> ...any", self.parameters(&merged))
-            }
             _ => format!("{} -> ({})", self.parameters(&merged), results.join(" | ")),
         }
     }
@@ -231,20 +205,16 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {
-        let of = self.name_of_argument(&parameter.of.luau);
+        let of = self.name_of(&parameter.of.luau);
+        let of = match parameter.of.luau {
+            // `luau-vm` takes whole numbers here too.
+            LuauType::U64 | LuauType::I64 => format!("number | {of}"),
+            _ => of.to_owned(),
+        };
         match &parameter.name {
             Some(name) if is_luau_name(name) => format!("{name}: {of}"),
             _ => of,
         }
-    }
-}
-
-/// The type itself, or that of ordinary numbers for a 64-bit integer.
-fn kind(luau: &LuauType) -> LuauType {
-    match luau {
-        LuauType::U64 | LuauType::I64 => LuauType::Number,
-        LuauType::Optional(of) => LuauType::Optional(Box::new(kind(of))),
-        other => other.clone(),
     }
 }
 

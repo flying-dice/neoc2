@@ -59,8 +59,6 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
-/// There is no value at this index.
-pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
@@ -191,7 +189,6 @@ unsafe extern "C-unwind" {
     pub fn lua_tovector(l: *mut lua_State, index: c_int) -> *const f32;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
-    pub fn lua_userdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
     pub fn lua_xpush(from: *mut lua_State, to: *mut lua_State, index: c_int);
     pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;

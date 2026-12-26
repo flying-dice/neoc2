@@ -222,7 +222,7 @@ impl Vm {
     /// It runs on the thread of the VM, in a tokio runtime with everything that the program has enabled in tokio. So it
     /// must not block that thread: `tokio::task::spawn_blocking` is for what does. A text that it gets stays in the memory of the VM
     /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow a `&str` or
-    /// a `&[u8]`, also in an `Option` or a `Vec`, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
+    /// a `&[u8]`, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
     /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
     /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error

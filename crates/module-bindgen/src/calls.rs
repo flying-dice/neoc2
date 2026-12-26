@@ -144,14 +144,10 @@ impl<'tcx> Calls<'tcx> {
             }
         }
         if found.is_empty() {
-            return Err(reasons.best());
+            Err(reasons.best())
+        } else {
+            Ok(found)
         }
-        if has_ambiguous_result(&found) {
-            let reason =
-                "what a script can pass, such as nil, does not always say the type of the result";
-            return Err(reason.to_owned());
-        }
-        Ok(found)
     }
 
     /// Why nobody can call it, whatever the types are. `luau-vm` limits the number of arguments, and so
@@ -277,75 +273,9 @@ fn result_in_source(value: Ty<'_>, luau: &LuauType) -> Returns {
     match value.kind() {
         ty::Never => Returns::Never,
         ty::Ref(..) => Returns::Text,
-        _ if let Some(owned) = without_references(value) => Returns::TextInside(owned),
-        ty::Adt(..) => Returns::Other(format!("::{}", with_whole_paths(value))),
-        _ => Returns::Other(with_whole_paths(value)),
-    }
-}
-
-/// The short name of a type can be one that only the crate has for it. The whole one starts with the name of a crate, without `::` in front, also
-/// inside of others. Rust finds that too, since nothing in the bindings has the name of a crate.
-fn with_whole_paths(of: Ty<'_>) -> String {
-    with_no_trimmed_paths!(of.to_string())
-}
-
-/// Makes a `value` with texts in it own them, if it has any. All that `luau-vm` gives beside texts has no references.
-fn without_references(of: Ty<'_>) -> Option<String> {
-    match *of.kind() {
-        ty::Ref(..) => Some("::std::borrow::ToOwned::to_owned(value)".to_owned()),
-        // It is an `Option`: `luau-vm` gives no other type with a reference inside, and `result` has checked that it gives this one.
-        ty::Adt(_, arguments) => {
-            let inside = without_references(arguments.types().next()?)?;
-            Some(format!(
-                "::std::option::Option::map(value, |value| {inside})"
-            ))
-        }
-        ty::Tuple(members) => {
-            let owned: Vec<_> = members.iter().map(without_references).collect();
-            owned.iter().any(Option::is_some).then(|| {
-                let names: Vec<_> = (0..owned.len()).map(|place| format!("v{place}")).collect();
-                let owned = owned.iter().zip(&names).map(|(owned, name)| match owned {
-                    Some(owned) => format!("{{ let value = {name}; {owned} }}"),
-                    None => name.clone(),
-                });
-                let owned: Vec<_> = owned.collect();
-                format!(
-                    "{{ let ({}) = value; ({}) }}",
-                    names.join(", "),
-                    owned.join(", ")
-                )
-            })
-        }
-        _ => None,
-    }
-}
-
-/// Whether two of these can get the same arguments, but have results of different types. That is mostly so because those that differ can be
-/// nil in both. A script would get the result of the first one, whatever its own types say.
-fn has_ambiguous_result(found: &[Alternatives]) -> bool {
-    found.iter().enumerate().any(|(place, one)| {
-        found[..place].iter().any(|other| {
-            let (one, other) = (&one.best, &other.best);
-            let mut parameters = one.parameters.iter().zip(&other.parameters);
-            one.result.luau != other.result.luau
-                && parameters
-                    .all(|(one, other)| have_a_value_in_common(&one.of.luau, &other.of.luau))
-        })
-    })
-}
-
-/// Whether `luau-vm` takes some value of a script for both.
-fn have_a_value_in_common(one: &LuauType, other: &LuauType) -> bool {
-    use LuauType::{I64, Number, Optional, U64};
-
-    match (one, other) {
-        (Optional(_), Optional(_)) => true,
-        (Optional(inside), other) | (other, Optional(inside)) => {
-            have_a_value_in_common(inside, other)
-        }
-        // A number does for an integer.
-        (Number | U64 | I64, Number | U64 | I64) => true,
-        (one, other) => one == other,
+        // The short name can be one that only the crate has for it.
+        ty::Adt(..) => Returns::Other(format!("::{}", with_no_trimmed_paths!(value.to_string()))),
+        _ => Returns::Other(value.to_string()),
     }
 }
 
@@ -531,21 +461,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
             return Some((input, vec![types.f64, text]));
         }
-        match *input.kind() {
-            ty::Ref(_, to, Mutability::Not) => {
-                let to = self.infcx.shallow_resolve(to);
-                to.is_ty_var().then(|| (to, vec![types.str_]))
-            }
-            // A choice that `luau-vm` does not take there, such as a list of numbers, does not get far.
-            ty::Adt(of, arguments)
-                if [sym::Option, sym::Vec]
-                    .iter()
-                    .any(|&name| self.tcx.is_diagnostic_item(name, of.did())) =>
-            {
-                self.open_type(arguments.type_at(0))
-            }
-            _ => None,
-        }
+        let ty::Ref(_, to, Mutability::Not) = *input.kind() else {
+            return None;
+        };
+        let to = self.infcx.shallow_resolve(to);
+        to.is_ty_var().then(|| (to, vec![types.str_]))
     }
 
     /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after
@@ -637,7 +557,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
-            _ => with_whole_paths(self.tcx.erase_and_anonymize_regions(input)),
+            _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
         }))
     }
 
@@ -787,33 +707,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
             ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
-                let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
-                is_text.then_some(LuauType::Texts)
-            }
-            ty::Adt(option, arguments)
-                if self.tcx.is_diagnostic_item(sym::Option, option.did()) =>
-            {
-                let inner = self.luau_type_inside(arguments.type_at(0))?;
-                Some(LuauType::Optional(Box::new(inner)))
+                self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
             }
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
-            ty::Tuple(members) => {
-                let members = members.iter().map(|member| self.luau_type_inside(member));
-                Some(LuauType::Several(members.collect::<Option<_>>()?))
-            }
             ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
             _ => self.held_type(of).map(LuauType::Held),
         }
-    }
-
-    /// A single value. Bindings do not have one that a script holds in an `Option` or a tuple yet.
-    fn luau_type_inside(&self, of: Ty<'tcx>) -> Option<LuauType> {
-        self.luau_type(of).filter(|luau| {
-            !matches!(
-                luau,
-                LuauType::Held(_) | LuauType::Nothing | LuauType::Several(_)
-            )
-        })
     }
 
     /// `[u8]`.

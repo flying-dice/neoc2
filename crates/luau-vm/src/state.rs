@@ -1,6 +1,5 @@
 use std::{
     cell::RefCell,
-    collections::TryReserveError,
     ffi::{CStr, c_int},
     marker::PhantomData,
     mem, process,
@@ -96,75 +95,6 @@ impl<'call> State<'call> {
         }
     }
 
-    /// Whether a script passed `nil`, or nothing at all.
-    #[inline]
-    pub(crate) fn is_missing(&self, argument: c_int) -> bool {
-        matches!(self.luau_type(argument), LUA_TNONE | LUA_TNIL)
-    }
-
-    /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,
-    /// is an error. Other keys do not count. `read` makes the result of each, and gets its place too.
-    pub(crate) fn texts<T>(
-        &self,
-        argument: c_int,
-        mut read: impl FnMut(c_int, &'call [u8]) -> T,
-    ) -> Vec<T> {
-        if !self.is_table(argument) {
-            self.refuse_type(argument, c"table");
-        }
-        // SAFETY: it is a table.
-        let count = unsafe { lua_objlen(self.0, argument) };
-        let mut results = Vec::new();
-        self.expect_memory(results.try_reserve_exact(count as usize));
-        results.extend((1..=count).map(|place| read(place, self.text_in_table(argument, place))));
-        results
-    }
-
-    /// Puts a copy in place of a list that a script passed, so that it cannot change what a call has read from there. The copy only has the
-    /// items, because a table can have room for many more. Other values stay.
-    pub(crate) fn replace_table_by_copy(&self, argument: c_int) {
-        if self.is_table(argument) {
-            // SAFETY: it is a table, and the call has room for two more values. An error of Luau has nothing to drop here.
-            unsafe {
-                let count = lua_objlen(self.0, argument);
-                lua_createtable(self.0, count, 0);
-                for place in 1..=count {
-                    lua_rawgeti(self.0, argument, place);
-                    lua_rawseti(self.0, -2, place);
-                }
-                lua_replace(self.0, argument);
-            }
-        }
-    }
-
-    /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
-    pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
-        if reserved.is_err() {
-            self.raise("not enough memory");
-        }
-    }
-
-    /// The argument must be a table.
-    fn text_in_table(&self, argument: c_int, place: c_int) -> &'call [u8] {
-        // SAFETY: it is a table, and the call has room for this one value.
-        if unsafe { lua_rawgeti(self.0, argument, place) } != LUA_TSTRING {
-            // SAFETY: the value is there, and Luau's names of types are texts that end in 0.
-            let found = unsafe { CStr::from_ptr(luaL_typename(self.0, -1)) };
-            let found = found.to_string_lossy();
-            self.refuse(
-                argument,
-                &format!("string expected at {place}, got {found}"),
-            )
-        }
-        // SAFETY: it is a text. No script changes the table while the call has it, so the table keeps the text, which never
-        // moves or changes, until the call ends. Even a table with weak values does, because Luau counts texts as values.
-        unsafe {
-            let text = bytes_at(self.0, -1);
-            lua_settop(self.0, -2);
-            text
-        }
-    }
-
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
@@ -193,11 +123,6 @@ impl<'call> State<'call> {
     }
 
     #[inline]
-    pub(crate) fn is_table(&self, argument: c_int) -> bool {
-        self.luau_type(argument) == LUA_TTABLE
-    }
-
-    #[inline]
     fn luau_type(&self, argument: c_int) -> c_int {
         check_index(argument);
         // SAFETY: as in `number`.
@@ -223,21 +148,6 @@ impl<'call> State<'call> {
             lua_tolightuserdata(self.0, argument)
         };
         Some(Integer::from_stored(kind, stored.addr() as u64))
-    }
-
-    /// What Rust has put in a userdata with this tag. Nothing if it is something else.
-    ///
-    /// # Safety
-    /// Only [`return_kept_userdata`](Self::return_kept_userdata) with a `T` may make those with this tag.
-    pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
-        check_index(argument);
-        // SAFETY: as in `number`, and as above.
-        unsafe {
-            lua_touserdatatagged(self.0, argument, tag)
-                .cast::<T>()
-                .as_ref()
-        }
-        .copied()
     }
 
     /// Nothing if it is something else, an object of another type too.
@@ -308,27 +218,6 @@ impl<'call> State<'call> {
         let stored = ptr::without_provenance_mut(integer.stored() as usize);
         // SAFETY: as in `return_number`. Luau never follows this pointer.
         unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
-        Returned(1, PhantomData)
-    }
-
-    /// The one userdata with this tag that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
-    /// metatable, and gets this value when it is first asked for.
-    pub(crate) fn return_kept_userdata<T: Copy>(
-        self,
-        tag: c_int,
-        key: &CStr,
-        value: T,
-    ) -> Returned<'call> {
-        // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
-        unsafe {
-            if lua_getfield(self.0, LUA_REGISTRYINDEX, key.as_ptr()) == LUA_TNIL {
-                lua_newuserdatatagged(self.0, size_of::<T>(), tag)
-                    .cast::<T>()
-                    .write(value);
-                lua_pushvalue(self.0, -1);
-                lua_setfield(self.0, LUA_REGISTRYINDEX, key.as_ptr());
-            }
-        }
         Returned(1, PhantomData)
     }
 

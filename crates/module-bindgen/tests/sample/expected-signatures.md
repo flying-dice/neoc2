@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 140 | 112 |
+| all | 132 | 110 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
-| associated type | 0 | 7 |
+| associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 64 | 54 |
-| method | 12 | 8 |
+| function | 57 | 53 |
+| method | 11 | 9 |
 | module | 11 | 0 |
 | static | 0 | 3 |
 | struct | 32 | 0 |
-| trait | 0 | 9 |
+| trait | 0 | 8 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
@@ -34,8 +34,6 @@
 - associated type `signatures::chosen::Maker::Made`: not available: scripts only get functions
 - struct `signatures::chosen::OfSize`: a table
 - associated function `signatures::chosen::OfSize::size`: not available: nothing in a call tells rustc its const parameter `N`
-- trait `signatures::chosen::Paired`: not available: scripts only get functions
-- associated type `signatures::chosen::Paired::Other`: not available: scripts only get functions
 - trait `signatures::chosen::Same`: not available: scripts only get functions
 - associated type `signatures::chosen::Same::Out`: not available: scripts only get functions
 - struct `signatures::chosen::Two`: a table
@@ -53,7 +51,6 @@
 - function `signatures::chosen::inferred`: offered as `(f64) -> f64` or `(&str) -> f64`
 - function `signatures::chosen::known_later`: offered as `(f64, f64) -> ()` or `(u32, &str) -> ()`
 - function `signatures::chosen::known_later_inside_an_option`: offered as `(u8, f64) -> ()` or `(u16, &str) -> ()`
-- function `signatures::chosen::list`: offered as `(Vec<&str>) -> usize`
 - function `signatures::chosen::maker_first`: not available: none of these holds: `f64: Maker`, `&str: Maker`
 - function `signatures::chosen::maker_last`: not available: none of these holds: `f64: Maker`, `&str: Maker`
 - function `signatures::chosen::names_a_type`: not available: nothing in a call tells rustc its type parameter `T`
@@ -62,11 +59,6 @@
 - function `signatures::chosen::not_inferred`: not available: nothing in a call tells rustc its type parameter `T`
 - function `signatures::chosen::number`: offered as `(f64) -> f64`
 - function `signatures::chosen::one_of_each`: offered as `(f64, &str) -> ()`
-- function `signatures::chosen::optional`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
-- function `signatures::chosen::optional_number`: offered as `(Option<f64>) -> Option<f64>`
-- function `signatures::chosen::optional_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
-- function `signatures::chosen::optional_or_default`: not available: what a script can pass, such as nil, does not always say the type of the result
-- function `signatures::chosen::optional_or_default_with`: not available: what a script can pass, such as nil, does not always say the type of the result
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
@@ -96,7 +88,7 @@
 - method `signatures::errors::KindOfMore::kind`: offered as `(&KindOfMore, u32) -> &str`
 - struct `signatures::errors::KindOfTrait`: a table
 - struct `signatures::errors::KindOrNone`: a table
-- method `signatures::errors::KindOrNone::kind`: offered as `(&KindOrNone) -> Option<&str>`
+- method `signatures::errors::KindOrNone::kind`: not available: it gives `Option<&str>`
 - struct `signatures::errors::KindThatChanges`: a table
 - method `signatures::errors::KindThatChanges::kind`: offered as `(&mut KindThatChanges) -> String`
 - struct `signatures::errors::KindWithWords`: a table
@@ -209,6 +201,7 @@
 - associated type `signatures::not_yet::Trait::Type`: not available: scripts only get functions
 - method `signatures::not_yet::Trait::method`: not available: it belongs to a trait
 - function `signatures::not_yet::any_error`: not available: it fails with `Box<dyn std::error::Error>`, which is no `Error`
+- function `signatures::not_yet::any_value`: not available: it takes `Vec<T>`
 - function `signatures::not_yet::any_value_as_result`: not available: it gives `Option<T>`
 - function `signatures::not_yet::any_value_to_change`: not available: it takes `&mut T`
 - function `signatures::not_yet::array`: not available: it takes `[u8; 4]`
@@ -226,8 +219,8 @@
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
-- function `signatures::not_yet::nothing_or_nothing`: not available: it gives `Option<()>`
 - function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
+- function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
 - function `signatures::not_yet::private_type`: not available: rustc refuses it: type `not_yet::Hidden` is private
@@ -236,7 +229,7 @@
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`
 - function `signatures::not_yet::small`: not available: it takes `f32`
 - function `signatures::not_yet::trait_object`: not available: it takes `&dyn ToString`
-- function `signatures::not_yet::tuple`: not available: it takes `(u32, u32)`
+- function `signatures::not_yet::tuple`: not available: it gives `(u32, u32)`
 - function `signatures::not_yet::wide`: not available: it takes `u128`
 - module `signatures::offered`: a table
 - enum `signatures::offered::EnumWithFunction`: a table
@@ -266,11 +259,8 @@
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
-- function `signatures::offered::optional`: offered as `(Option<u32>) -> Option<u32>`
 - function `signatures::offered::parameters`: offered as `(f64, f64, f64, f64) -> f64`
-- function `signatures::offered::several_results`: offered as `(&str) -> (&str, Option<u64>)`
 - function `signatures::offered::several_texts`: offered as `() -> Vec<String>`
-- function `signatures::offered::takes_several_texts`: offered as `(Vec<&str>, Vec<&[u8]>) -> ()`
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`

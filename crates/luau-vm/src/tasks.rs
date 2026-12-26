@@ -20,7 +20,6 @@ use crate::{
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
-    tags::userdata::HASH,
     time::seconds_of_duration,
     vm::{Error, Offer, protect},
 };
@@ -120,13 +119,13 @@ impl Tasks {
     }
 }
 
-/// A text of Luau that an async call borrows: an argument of the call, or in a table that is one. It stays on the stack of the coroutine that waits. So nothing else keeps
+/// A text of Luau that an async call borrows: an argument of the call. It stays on the stack of the coroutine that waits. So nothing else keeps
 /// it, or has to let go of it. Copies would be memory that Luau does not know of, which a script could fill with many calls that wait.
 pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau, or in one of its own that no script can reach, such as the copy that `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
+    /// The text must be an argument of the running call of Luau. What this returns must be gone when that call is, so it may only be in the
     /// future of [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())
@@ -808,8 +807,7 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`,
-/// which are no userdata for Lute here.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error.
 ///
 /// # Safety
 /// `l` must be running a call.
@@ -818,7 +816,7 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
     unsafe {
         match lua_type(l, 1) {
             LUA_TNUMBER => Some(luaL_checknumber(l, 1)),
-            LUA_TUSERDATA if lua_userdatatag(l, 1) != HASH => Some(
+            LUA_TUSERDATA => Some(
                 seconds_of_duration(l, 1)
                     .unwrap_or_else(|| luaL_typeerrorL(l, 1, c"duration".as_ptr())),
             ),

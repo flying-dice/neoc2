@@ -56,11 +56,6 @@ type errors_KindOfMoreFunctions = {
 }
 export type errors_KindOfMore = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOfMore", __index: errors_KindOfMoreFunctions }))
 
-type errors_KindOrNoneFunctions = {
-    kind: (self: errors_KindOrNone) -> string?,
-}
-export type errors_KindOrNone = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOrNone", __index: errors_KindOrNoneFunctions }))
-
 type errors_KindThatChangesFunctions = {
     kind: (self: errors_KindThatChanges) -> string,
 }
@@ -145,15 +140,8 @@ return (nil :: any) :: {
         known_later: ((number, number) -> ()) & ((number, string) -> ()),
         --- Here the last argument tells it as the inside of an `Option`.
         known_later_inside_an_option: ((number, number) -> ()) & ((number, string) -> ()),
-        --- `luau-vm` takes no list of numbers.
-        list: (list: {string}) -> number,
         number: (value: number) -> number,
         one_of_each: (number, string) -> (),
-        optional: ((value: number?) -> boolean) & ((value: string?) -> boolean),
-        --- Of a number and a text, only a number fits, so nil says the type too.
-        optional_number: (value: number?) -> number?,
-        --- The other argument is never nil.
-        optional_or: ((value: number?, default: number) -> number) & ((value: string?, default: string) -> string),
         text: (string) -> (),
         --- Only `str` fits behind the reference.
         text_behind_a_reference: (text: string) -> number,
@@ -167,7 +155,6 @@ return (nil :: any) :: {
         KindAsNumber: errors_KindAsNumberFunctions,
         KindAsText: errors_KindAsTextFunctions,
         KindOfMore: errors_KindOfMoreFunctions,
-        KindOrNone: errors_KindOrNoneFunctions,
         KindThatChanges: errors_KindThatChangesFunctions,
         KindWithWords: errors_KindWithWordsFunctions,
         KindWithoutDebug: errors_KindWithoutDebugFunctions,
@@ -291,12 +278,9 @@ return (nil :: any) :: {
         },
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
-        optional: (value: number?) -> number?,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
-        several_results: (text: string) -> (string, u64?),
         several_texts: () -> {string},
-        takes_several_texts: ({string}, {string}) -> (),
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,

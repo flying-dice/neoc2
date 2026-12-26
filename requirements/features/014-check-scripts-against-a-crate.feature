@@ -37,9 +37,6 @@ Feature: Check scripts against a crate
 
         pub fn swap(bytes: &[u8]) -> Vec<u8> { bytes.iter().rev().copied().collect() }
         pub fn names() -> Vec<String> { Vec::new() }
-        pub fn pick(names: Vec<&str>, limit: Option<u64>) -> (String, Option<u32>) {
-            (names.concat(), limit.map(|limit| limit as u32))
-        }
 
         #[derive(Debug)]
         pub struct NoPears;
@@ -80,15 +77,14 @@ Feature: Check scripts against a crate
     Scenario: A function with a choice of types has a signature for each
       Then the types have the line "label: ((value: number) -> string) & ((value: string) -> string),"
 
-    Scenario Outline: Yes or no, bytes, lists of texts, what can be nil and several results have a type too
+    Scenario Outline: Yes or no, bytes and lists of texts have a type too
       Then the types have the line "<line>"
 
       Examples:
-        | line                                                                   |
-        | is_open: () -> boolean,                                                |
-        | swap: (bytes: string) -> string,                                       |
-        | names: () -> {string},                                                 |
-        | pick: (names: {string}, limit: (number \| u64)?) -> (string, number?), |
+        | line                                 |
+        | is_open: () -> boolean,              |
+        | swap: (bytes: string) -> string,     |
+        | names: () -> {string},               |
 
     Scenario: What scripts cannot have is not in the types
       Then the types do not mention "initial"

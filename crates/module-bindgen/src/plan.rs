@@ -92,10 +92,6 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
-    /// This, which is not [`Held`](Self::Held), or nil.
-    Optional(Box<LuauType>),
-    /// The results of a function that has more than one, of which none is [`Held`](Self::Held).
-    Several(Vec<LuauType>),
     /// A value of this type, which the script holds.
     Held(HeldType),
 }

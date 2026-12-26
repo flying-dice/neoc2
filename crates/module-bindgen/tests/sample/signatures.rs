@@ -53,16 +53,6 @@ pub mod offered {
         vec!["pears".to_owned(), "apples".to_owned()]
     }
 
-    pub fn takes_several_texts(_: Vec<&str>, _: Vec<&[u8]>) {}
-
-    pub fn optional(value: Option<u32>) -> Option<u32> {
-        value
-    }
-
-    pub fn several_results(text: &str) -> (&str, Option<u64>) {
-        (text, None)
-    }
-
     pub fn text_for_ever() -> &'static str {
         ""
     }
@@ -556,44 +546,6 @@ pub mod chosen {
     /// `str` does not fit here.
     pub fn behind_a_reference<T: AsRef<str>>(_: &T) {}
 
-    pub fn optional<T>(value: Option<T>) -> bool {
-        value.is_some()
-    }
-
-    /// A script gets a `T` for `None` too, but nobody knows which.
-    pub fn optional_or_default<T: Default>(value: Option<T>) -> T {
-        value.unwrap_or_default()
-    }
-
-    /// A script can pass nil and a number to both choices: for `f64`, and for `&str`.
-    pub fn optional_or_default_with<T: Default + Paired>(value: Option<T>, _: T::Other) -> T {
-        value.unwrap_or_default()
-    }
-    pub trait Paired {
-        type Other;
-    }
-    impl Paired for f64 {
-        type Other = f64;
-    }
-    impl Paired for &str {
-        type Other = Option<f64>;
-    }
-
-    /// The other argument is never nil.
-    pub fn optional_or<T>(value: Option<T>, default: T) -> T {
-        value.unwrap_or(default)
-    }
-
-    /// Of a number and a text, only a number fits, so nil says the type too.
-    pub fn optional_number<T: Into<f64>>(value: Option<T>) -> Option<T> {
-        value
-    }
-
-    /// `luau-vm` takes no list of numbers.
-    pub fn list<T>(list: Vec<T>) -> usize {
-        list.len()
-    }
-
     /// The same type each time, and it comes back.
     pub fn twice<T: PartialOrd>(a: T, b: T) -> T {
         if a < b { a } else { b }
@@ -798,6 +750,8 @@ pub mod never {
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 
+    pub fn any_value<T>(_: Vec<T>) {}
+
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
     }
@@ -834,11 +788,11 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple(_: (u32, u32)) {}
-
-    pub fn nothing_or_nothing() -> Option<()> {
-        None
+    pub fn tuple() -> (u32, u32) {
+        (0, 0)
     }
+
+    pub fn optional(_: Option<u32>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 

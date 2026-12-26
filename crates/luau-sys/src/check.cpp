@@ -46,7 +46,6 @@ static_assert(LUA_GLOBALSINDEX == -10002);
 static_assert(lua_upvalueindex(1) == LUA_GLOBALSINDEX - 1); // FIRST_UPVALUE
 static_assert(LUA_MINSTACK == 20);
 static_assert(LUA_OK == 0);
-static_assert(LUA_TNONE == -1);
 static_assert(LUA_TNIL == 0);
 static_assert(LUA_TBOOLEAN == 1);
 static_assert(LUA_TNUMBER == 3);
@@ -141,7 +140,6 @@ CHECK(lua_touserdatatagged, void* (*)(lua_State*, int, int));
 CHECK(lua_tovector, const float* (*)(lua_State*, int));
 CHECK(lua_type, int (*)(lua_State*, int));
 CHECK(lua_unref, int (*)(lua_State*, int));
-CHECK(lua_userdatatag, int (*)(lua_State*, int));
 CHECK(lua_xmove, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_xpush, void (*)(lua_State*, lua_State*, int));
 CHECK(lua_yield, int (*)(lua_State*, int));

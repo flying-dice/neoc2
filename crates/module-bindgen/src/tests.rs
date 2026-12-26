@@ -399,7 +399,7 @@ fn a_type_only_has_the_methods_of_its_path_where_the_path_leads_to_it() {
     assert!(!functions.contains("copy:"), "{types}");
 }
 
-/// As with C's `long`. A script gets a type that holds for both, or the documentation says which is where.
+/// As with C's `long`. A script that is right on one system only is not right.
 #[test]
 fn what_a_call_gives_can_differ_between_systems() {
     let on = |os, takes, gives| {
@@ -435,33 +435,6 @@ fn what_a_call_gives_can_differ_between_systems() {
         types.contains("price: (number | u64) -> (nil | string),"),
         "{types}"
     );
-    let optional = |of| LuauType::Optional(Box::new(of));
-    let types = types_of([
-        on("linux", optional(LuauType::I64), optional(LuauType::I64)),
-        on("windows", optional(LuauType::Number), LuauType::Number),
-    ]);
-    assert!(
-        types.contains("price: (number?) -> (number | i64?),"),
-        "{types}"
-    );
-    let types = types_of([
-        on("linux", optional(LuauType::Text), LuauType::Text),
-        on("windows", LuauType::Text, LuauType::Text),
-    ]);
-    assert!(
-        types.contains("price: ((string) -> string) & ((string?) -> string),"),
-        "{types}"
-    );
-    assert!(
-        types.contains("`(string?) -> string` is only there on linux."),
-        "{types}"
-    );
-    let several = LuauType::Several(vec![LuauType::Text, optional(LuauType::Text)]);
-    let types = types_of([
-        on("linux", LuauType::Text, several),
-        on("windows", LuauType::Text, LuauType::Text),
-    ]);
-    assert!(types.contains("price: (string) -> ...any,"), "{types}");
 }
 
 #[test]

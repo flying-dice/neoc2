@@ -60,8 +60,6 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
-    /// The same inside an `Option` or a tuple. This is an expression that makes a type without references of a `value`.
-    TextInside(String),
     /// A value that the script holds from now on.
     Object,
     /// Another type, as Rust source finds it everywhere.
@@ -90,7 +88,6 @@ impl Fitting<'_> {
         let closure = match &self.result_in_source {
             Returns::Never => format!("|{typed}| -> () {{ {call} }}"),
             Returns::Text => format!("|{typed}| ::std::borrow::ToOwned::to_owned({call})"),
-            Returns::TextInside(owned) => format!("|{typed}| {{ let value = {call}; {owned} }}"),
             Returns::Object => format!("|{typed}| ::luau_vm::Object::new({call})"),
             Returns::Other(result) => format!("|{typed}| -> {result} {{ {call} }}"),
         };
@@ -120,7 +117,6 @@ impl Fitting<'_> {
         let call = match &self.result_in_source {
             Returns::Never => with_value("|never| -> () { never }"),
             Returns::Text => with_value("::std::borrow::ToOwned::to_owned"),
-            Returns::TextInside(owned) => with_value(&format!("|value| {owned}")),
             Returns::Object => with_value("::luau_vm::Object::new"),
             Returns::Other(_) => call.to_owned(),
         };

@@ -11,10 +11,10 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm, hash_functions,
+    Coded, Error, Everything, Files, Module, Vm,
     limits::Limits,
     task_functions,
-    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
+    tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
     time_functions,
 };
 
@@ -72,12 +72,7 @@ const TIME: Module = Module {
     functions: time_functions,
     ..TASK
 };
-const CRYPTO: Module = Module {
-    name: c"@neoc/crypto",
-    functions: hash_functions,
-    ..TASK
-};
-const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
+const MODULES: &[Module] = &[TASK, TIME];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -552,23 +547,15 @@ fn a_time_has_whole_milliseconds() {
     }
 }
 
-/// In Lute a hash function is a light userdata, which `wait` takes for no time. Ours is no light one, and does the same.
 #[test]
 fn a_duration_is_a_time_and_other_userdata_is_not() {
     let source = "
-        local time, crypto = require('@neoc/time'), require('@neoc/crypto')
+        local time = require('@neoc/time')
         assert(task.wait(time.milliseconds(30)) >= 0.03)
-        local md5 = crypto.hash_of_name('md5')
-        assert(task.wait(md5) < 10 and crypto.name_of_hash(md5) == 'md5')
-        assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
-        assert(crypto.hash_of_name() == nil and crypto.hash_of_name(nil) == nil and crypto.hash_of_name(false) == nil)
-        assert(crypto.hash_of_name('md5') == md5)
         local function why(...) note((select(2, pcall(...)))) end
-        why(task.delay, md5, print)
         why(task.wait, time.now())
         why(task.delay, newproxy(true), print)";
     let expected = [
-        "invalid type userdata passed into task.delay",
         "invalid argument #1 to 'wait' (duration expected, got instant)",
         "invalid argument #1 to 'delay' (duration expected, got userdata)",
     ];
@@ -751,53 +738,6 @@ fn a_text_stays_as_long_as_its_call() {
         -- All of them together take 100,000.
         note(tostring(most - before < 10000))";
     assert_eq!(notes(source), "true true");
-}
-
-#[test]
-fn an_async_call_keeps_the_texts_of_a_table_that_changes_meanwhile() {
-    async fn joined(texts: Vec<&str>, bytes: Vec<&[u8]>, separator: Option<&str>) -> String {
-        sleep(Duration::from_millis(20)).await;
-        let bytes = bytes
-            .into_iter()
-            .map(|bytes| str::from_utf8(bytes).unwrap());
-        let all: Vec<_> = texts.into_iter().chain(bytes).collect();
-        all.join(separator.unwrap_or(" "))
-    }
-    let mut vm = vm();
-    vm.offer_async(c"joined", joined).unwrap();
-    let source = "
-        local function text(n) return string.rep('x', 1000) .. n end
-        local texts, bytes = { text(1) }, { text(2) }
-        task.spawn(function() note(tostring(joined(texts, bytes) == text(1) .. ' ' .. text(2))) end)
-        table.clear(texts)
-        bytes[1] = 'other'
-        -- Enough for Luau to collect garbage a few times.
-        for i = 1, 40000 do local _ = string.rep('x', 1000) .. i end
-        note(joined({ 'a', 'b' }, {}, '-'))
-        note(select(2, pcall(joined, { 1 }, {})))";
-    assert_eq!(
-        run_in(&mut vm, source),
-        (
-            "true a-b invalid argument #1 to 'joined' (string expected at 1, got number)".into(),
-            Ok(())
-        )
-    );
-}
-
-#[test]
-fn the_texts_that_a_call_keeps_take_no_more_memory_than_there_are() {
-    async fn wait(_: Vec<&str>) {
-        sleep(Duration::from_millis(20)).await;
-    }
-    let mut vm = vm();
-    vm.offer_async(c"wait", wait).unwrap();
-    // A table with room for a million texts takes 16 MiB.
-    vm.limit(memory_limit(64 << 20));
-    let source = "
-        local texts = table.create(2 ^ 20)
-        for _ = 1, 8 do task.spawn(wait, texts) end
-        note('kept')";
-    assert_eq!(run_in(&mut vm, source), ("kept".into(), Ok(())));
 }
 
 /// The loop has no chance to tidy up, because the script does not wait after the call.

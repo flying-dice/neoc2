@@ -49,7 +49,7 @@ Feature: Run a module in another VM
       2	1	nil
       """
 
-  Scenario: Durations, instants and hash functions stay in their VM, as in Lute
+  Scenario: Durations and instants stay in their VM, as in Lute
     Given a file `kitchen.luau` containing:
       """
       local duration = require("@lute/time").duration
@@ -65,7 +65,7 @@ Feature: Run a module in another VM
       local kitchen = require("@lute/vm").create("./kitchen")
       print(kitchen.bake(2))
       print(pcall(kitchen.time_left))
-      for _, value in { time.duration.minutes(5), time.now(), require("@lute/crypto").hash.md5 } :: { any } do
+      for _, value in { time.duration.minutes(5), time.now() } :: { any } do
         print(pcall(kitchen.take, value))
       end
       """
@@ -73,7 +73,6 @@ Feature: Run a module in another VM
     Then stdout is:
       """
       120
-      false	Failed to copy arguments between VMs
       false	Failed to copy arguments between VMs
       false	Failed to copy arguments between VMs
       false	Failed to copy arguments between VMs
