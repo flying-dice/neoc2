@@ -367,7 +367,9 @@ fn a_call_that_was_closed_runs_all_the_same() {
     let mut vm = vm();
     vm.add_child_vms(|| {
         let mut vm = self::vm();
-        vm.offer(c"done", || drop(DONE.fetch_add(1, Ordering::Relaxed)))?;
+        vm.offer(c"done", || {
+            DONE.fetch_add(1, Ordering::Relaxed);
+        })?;
         vm.offer(c"block", || thread::sleep(Duration::from_millis(50)))?;
         Ok(vm)
     });
