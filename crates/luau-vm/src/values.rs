@@ -207,7 +207,7 @@ impl Reader<'_> {
 }
 
 impl Values {
-    /// Copies what is on the stack from the index `first` on. Leaves more there if it fails.
+    /// Copies what is on the stack from the index `first` on, as far as [`length_as_in_lute`] says. Leaves more there if it fails.
     /// Stops once `is_needed` says no.
     ///
     /// # Safety
@@ -226,13 +226,22 @@ impl Values {
             is_needed,
             room: LARGEST_COPY,
         };
+        // SAFETY: as above, and all these indexes have a value.
+        let count = length_as_in_lute(last + 1 - first, |place| unsafe {
+            lua_type(l, first + place) == LUA_TNIL
+        });
+        let mut wanted_items = 0;
         for index in first..=last {
             // SAFETY: there is a value at this index.
             unsafe { reader.read(index) }?;
+            if index - first < count {
+                wanted_items = reader.items.len();
+            }
         }
+        reader.items.truncate(wanted_items);
         Ok(Self {
             items: reader.items,
-            count: last + 1 - first,
+            count,
         })
     }
 
@@ -286,6 +295,23 @@ impl Values {
     }
 }
 
+/// How many of so many values arrive in the other VM. In Lute they go through a table, of which Luau tells the length, so those at the end are lost if the last one is `nil`. These are
+/// the steps of `luaH_getn`. They also lose others if there are more `nil`s among them.
+fn length_as_in_lute(count: c_int, is_nil: impl Fn(c_int) -> bool) -> c_int {
+    if count == 0 || !is_nil(count - 1) {
+        return count;
+    }
+    let (mut start, mut rest) = (0, count);
+    while rest > 1 {
+        let half = rest / 2;
+        if !is_nil(start + half) {
+            start += half;
+        }
+        rest -= half;
+    }
+    start + c_int::from(!is_nil(start))
+}
+
 /// For a table, a key and a value. A script can have filled the stack.
 ///
 /// # Safety
@@ -295,5 +321,23 @@ unsafe fn ensure_stack_space(l: *mut lua_State) -> Result<(), CannotCopy> {
     match unsafe { lua_checkstack(l, 3) } {
         0 => Err(CannotCopy),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All ways to have up to nine values. This is all that Luau promises about it.
+    #[test]
+    fn the_length_ends_before_a_nil() {
+        for count in 0..10 {
+            for nils in 0..1_u32 << count {
+                let is_nil = |place: c_int| nils >> place & 1 == 1;
+                let length = length_as_in_lute(count, is_nil);
+                assert!(length == 0 || !is_nil(length - 1), "{count} {nils:b}");
+                assert!(length == count || is_nil(length), "{count} {nils:b}");
+            }
+        }
     }
 }

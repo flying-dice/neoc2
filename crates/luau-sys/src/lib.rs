@@ -115,6 +115,7 @@ unsafe extern "C-unwind" {
     pub fn lua_getuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
     pub fn lua_insert(l: *mut lua_State, index: c_int);
+    pub fn lua_isthreadreset(l: *mut lua_State) -> c_int;
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
@@ -134,6 +135,12 @@ unsafe extern "C-unwind" {
     ) -> *mut c_void;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
+    pub fn lua_pcallyieldable(
+        l: *mut lua_State,
+        arguments: c_int,
+        results: c_int,
+        handler: c_int,
+    ) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
         l: *mut lua_State,
@@ -162,6 +169,7 @@ unsafe extern "C-unwind" {
     ) -> c_int;
     pub fn lua_rawiter(l: *mut lua_State, table_index: c_int, place: c_int) -> c_int;
     pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
+    pub fn lua_rawsetfield(l: *mut lua_State, table_index: c_int, name: *const c_char);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
@@ -169,6 +177,7 @@ unsafe extern "C-unwind" {
     pub fn lua_replace(l: *mut lua_State, index: c_int);
     pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
+    pub fn lua_resumeerror(l: *mut lua_State, from: *mut lua_State) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;
@@ -177,6 +186,8 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);
+    pub fn lua_stackdepth(l: *mut lua_State) -> c_int;
+    pub fn lua_status(l: *mut lua_State) -> c_int;
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;

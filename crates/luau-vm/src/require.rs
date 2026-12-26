@@ -24,8 +24,8 @@ use crate::{
     integer::add_types,
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
-    state::{abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::retire,
+    place::stack_lines,
+    state::{abort_on_panic, bytes_at, raise, raise_text, set_function, text_at},
     vm::{Offer, load_source},
 };
 
@@ -473,13 +473,9 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
             let refuse = |problem: &str| -> ! {
                 let name = chunk_name.to_string_lossy();
                 let name = name.strip_prefix('@').unwrap_or(&name);
-                // Else the script could go on with one that has yielded.
-                lua_resetthread(state);
                 raise(l, &format!("{name}: {problem}"))
             };
             let status = lua_resume(state, l, 0);
-            // Also if it has yielded: nothing goes on with it.
-            retire(l, state);
             match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
@@ -487,7 +483,11 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                     return;
                 }
                 LUA_OK => refuse("module must return a single value"),
-                LUA_YIELD => refuse("module can not yield"),
+                // As in Lute, it goes on later all the same, once what it waits for is there.
+                LUA_YIELD => {
+                    let text = format!("module can not yield\n{}", stack_lines(state));
+                    raise_text(l, text.as_bytes())
+                }
                 _ => {}
             }
         }
