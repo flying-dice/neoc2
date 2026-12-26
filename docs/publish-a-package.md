@@ -5,7 +5,7 @@
 A package is a public repository on GitHub with files of Luau. `require` starts with its `init.luau` or `init.lua`, at the top or else in `src`.
 Without one, scripts load its files one by one.
 
-In `init.luau`, load your own files with `@self` only, as in `@self/file` for the one next to it: Luau does not look at the `.luaurc` next to
+In `init.luau`, load your own files next to it with `@self` only, as in `@self/file` for the one next to it: Luau does not look at the `.luaurc` next to
 an `init.luau`. So one at the top finds the packages that it uses only where it is installed. To try it, load it as a package from another
 project. One in `src` finds them in the repository too.
 
@@ -70,7 +70,8 @@ fn copies(text: &str, count: u8) -> String {
 neoc_module::export!(|| Module::new().function("copies", copies));
 ```
 
-A function that takes a table, or an argument that can be left out, takes a `neoc_module::Data`, and one that returns a table returns that. An
+A function that takes a table, or an argument that can be left out, takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A table is either a list without gaps or a map with
+texts as names, and an empty one comes as a list. An
 `Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each. After printing text without a line ending, call `std::io::stdout().flush()`, or the text is lost.
@@ -87,7 +88,8 @@ To try it, put the library next to that file as `native.so`, `native.dylib` or `
 `local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
 
 To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. An `init.luau`
-next to it gives scripts its functions with `return require("@self/native")`, and one in `src` with `return require("./native")`. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
+next to it gives scripts its functions with `return require("@self/native")`, and one in `src` with `return require("./native")`:
+`@self` leads into the folder of the `init.luau`, and `./` to what is next to that folder. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.

@@ -106,9 +106,9 @@ macro_rules! export {
                 *MODULE.get_or_init(|| $crate::Module::into_library(($module)()))
             });
             match module {
-                Ok(module) => module,
+                ::std::result::Result::Ok(module) => module,
                 // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
-                Err(panic) => {
+                ::std::result::Result::Err(panic) => {
                     $crate::drop_panic(panic);
                     ::std::ptr::null()
                 }
@@ -120,6 +120,21 @@ macro_rules! export {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An author can have names like those that the macro uses.
+    #[allow(dead_code, unused_imports)]
+    mod with_names_of_its_own {
+        use Status::*;
+
+        enum Status {
+            Ok(u32),
+            Err(u32),
+            Some,
+            None,
+        }
+
+        crate::export!(crate::Module::new);
+    }
 
     fn nested(depth: usize) -> Module {
         (1..depth).fold(Module::new(), |module, _| {
