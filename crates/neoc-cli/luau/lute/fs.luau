@@ -31,7 +31,8 @@ end
 -- An `i64` counts exactly, and becomes a number where that is exact too.
 local function duration_since_1970(nanoseconds: any): time.Duration
 	local seconds, rest = nanoseconds // NANOSECONDS_PER_SECOND, nanoseconds % NANOSECONDS_PER_SECOND
-	return time.duration.create(seconds:tonumber(), rest:tonumber())
+	-- Not `create`, which has no room for the seconds of a time after 2038.
+	return time.duration.seconds(seconds:tonumber()) + time.duration.nanoseconds(rest:tonumber())
 end
 
 return table.freeze({
