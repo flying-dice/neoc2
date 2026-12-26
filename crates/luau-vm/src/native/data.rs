@@ -17,11 +17,44 @@ use crate::state::{self, State, bytes_at, push_text, raise};
 
 /// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
 /// makes slow.
-const MOST_VALUES: usize = if cfg!(test) { 1 << 12 } else { 1 << 22 };
+const MOST_VALUES: usize = if cfg!(test) { 1 << 15 } else { 1 << 22 };
 
-/// In bytes, of all texts and names in one value. Each is copied as often as it is there, so one long text in a large table could stand
-/// for more than any memory has.
+/// In bytes, of all texts and names in one value. Each counts as often as it is there, because whoever gets the value can copy it each
+/// time: one long text in a large table could stand for more than any memory has.
 const MOST_TEXT: usize = if cfg!(test) { 1 << 20 } else { 1 << 28 };
+
+/// How much there is in a value, with everything as often as it is there. Counting comes before copying, in both directions.
+#[derive(Clone, Copy, Default)]
+struct Totals {
+    values: usize,
+    text_bytes: usize,
+}
+
+impl Totals {
+    /// Returns what there is too much of.
+    fn add(&mut self, values: usize, text_bytes: usize) -> Result<(), String> {
+        self.values = self.values.saturating_add(values);
+        self.text_bytes = self.text_bytes.saturating_add(text_bytes);
+        if self.values > MOST_VALUES {
+            return Err(format!("more than {MOST_VALUES} values"));
+        }
+        if self.text_bytes > MOST_TEXT {
+            return Err(format!("more than {MOST_TEXT} bytes of text"));
+        }
+        Ok(())
+    }
+
+    /// For what a module has made.
+    ///
+    /// # Safety
+    /// `l` must be running a call, with room for two values.
+    unsafe fn add_or_raise(&mut self, l: *mut lua_State, values: usize, text_bytes: usize) {
+        if let Err(problem) = self.add(values, text_bytes) {
+            // SAFETY: as above.
+            unsafe { raise(l, &format!("the native module made {problem}")) }
+        }
+    }
+}
 
 /// Each table that is being read or made has up to this many values on the stack.
 const STACK_FOR_TABLE: c_int = 3;
@@ -34,8 +67,7 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
     let mut reader = Reader {
         l,
         kept,
-        values: 0,
-        text_bytes: 0,
+        totals: Totals::default(),
         deepest: 0,
         tables: HashMap::new(),
     };
@@ -59,7 +91,26 @@ pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state:
     unsafe {
         state.return_pushed(|l| {
             reserve_stack(l);
-            push(l, data, 0);
+            push(l, data, 0, &mut Totals::default());
+            1
+        })
+    }
+}
+
+/// Gives the script a list of these texts.
+///
+/// # Safety
+/// The texts must come from a module, and stay there during the call.
+pub unsafe fn give_texts<'call>(state: State<'call>, texts: &[Text]) -> state::Returned<'call> {
+    // SAFETY: the call is running, with room for a few values, and as above.
+    unsafe {
+        state.return_pushed(|l| {
+            let mut totals = Totals::default();
+            lua_createtable(l, table_size_or_raise(l, texts, &mut totals), 0);
+            for (place, text) in (1..).zip(texts) {
+                push_counted_text(l, text, &mut totals);
+                lua_rawseti(l, -2, place);
+            }
             1
         })
     }
@@ -73,7 +124,9 @@ pub unsafe fn add_fields(l: *mut lua_State, fields: &[NamedData]) {
     // SAFETY: as above.
     unsafe {
         reserve_stack(l);
-        set_fields(l, fields, 0);
+        let mut totals = Totals::default();
+        totals.add_or_raise(l, fields.len(), 0);
+        set_fields(l, fields, 0, &mut totals);
     }
 }
 
@@ -88,10 +141,8 @@ unsafe fn reserve_stack(l: *mut lua_State) {
 struct Reader<'a> {
     l: *mut lua_State,
     kept: &'a mut KeptData,
-    /// How many there are up to now.
-    values: usize,
-    /// How many bytes the texts have up to now.
-    text_bytes: usize,
+    /// Up to now.
+    totals: Totals,
     /// How many tables were around the innermost one up to now, with itself.
     deepest: usize,
     /// Each table by its address, and `None` while it is being read. One that is there again is not read again: a large one without
@@ -104,28 +155,14 @@ struct ReadTable {
     data: interface::Data,
     /// How many tables are in each other inside of it.
     height: usize,
-    /// With all that is in it, as in [`Reader`].
-    values: usize,
-    text_bytes: usize,
+    /// Of all that is in it.
+    totals: Totals,
 }
 
 impl Reader<'_> {
     fn copy(&mut self, text: &[u8]) -> Result<Text, String> {
-        self.add_to_totals(0, text.len())?;
+        self.totals.add(0, text.len())?;
         Ok(self.kept.text(text))
-    }
-
-    /// The module copies a value as often as it is there, so each time counts.
-    fn add_to_totals(&mut self, values: usize, text_bytes: usize) -> Result<(), String> {
-        self.values += values;
-        self.text_bytes += text_bytes;
-        if self.values > MOST_VALUES {
-            return Err(format!("more than {MOST_VALUES} values"));
-        }
-        if self.text_bytes > MOST_TEXT {
-            return Err(format!("more than {MOST_TEXT} bytes of text"));
-        }
-        Ok(())
     }
 
     /// Returns what the script must leave out if it is no data.
@@ -134,7 +171,7 @@ impl Reader<'_> {
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
     /// stack.
     unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
-        self.add_to_totals(1, 0)?;
+        self.totals.add(1, 0)?;
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -186,19 +223,22 @@ impl Reader<'_> {
         }
         if let Some(Some(read)) = known {
             self.deepest = self.deepest.max(depth + height);
-            self.add_to_totals(read.values, read.text_bytes)?;
+            self.totals
+                .add(read.totals.values, read.totals.text_bytes)?;
             return Ok(read.data);
         }
         self.tables.insert(address, None);
-        let (values, text_bytes) = (self.values, self.text_bytes);
+        let before = self.totals;
         let deepest = mem::replace(&mut self.deepest, depth);
         // SAFETY: as above.
         let data = unsafe { self.read_table(table, depth) }?;
         let read = ReadTable {
             data,
             height: self.deepest - depth,
-            values: self.values - values,
-            text_bytes: self.text_bytes - text_bytes,
+            totals: Totals {
+                values: self.totals.values - before.values,
+                text_bytes: self.totals.text_bytes - before.text_bytes,
+            },
         };
         self.deepest = self.deepest.max(deepest);
         self.tables.insert(address, Some(read));
@@ -264,12 +304,13 @@ unsafe fn number_at(l: *mut lua_State, index: c_int) -> f64 {
     unsafe { lua_tonumberx(l, index, std::ptr::null_mut()) }
 }
 
-/// Leaves the value on top of the stack. Raises an error if the module has made something that this program does not know.
+/// Leaves the value on top of the stack. Raises an error if the module has made something that this program does not know, or more than
+/// it takes: a list can be in others many times.
 ///
 /// # Safety
 /// `l` must be running a call, with room for the tables that can still come. What the data points to must stay there during
 /// this.
-unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
+unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize, totals: &mut Totals) {
     let payload = &data.payload;
     // SAFETY: as above. The kind says which field it is.
     unsafe {
@@ -277,20 +318,20 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
             kind::NOTHING => lua_pushnil(l),
             kind::BOOL => lua_pushboolean(l, (payload.unsigned != 0).into()),
             kind::F64 => lua_pushnumber(l, payload.number),
-            kind::TEXT | kind::BYTES => push_text(l, payload.text.items()),
+            kind::TEXT | kind::BYTES => push_counted_text(l, &payload.text, totals),
             kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(l, &too_deep()),
             kind::LIST => {
                 let items = payload.list.items();
-                lua_createtable(l, table_size_or_raise(l, items), 0);
+                lua_createtable(l, table_size_or_raise(l, items, totals), 0);
                 for (place, item) in (1..).zip(items) {
-                    push(l, item, depth + 1);
+                    push(l, item, depth + 1, totals);
                     lua_rawseti(l, -2, place);
                 }
             }
             kind::MAP => {
                 let named = payload.map.items();
-                lua_createtable(l, 0, table_size_or_raise(l, named));
-                set_fields(l, named, depth + 1);
+                lua_createtable(l, 0, table_size_or_raise(l, named, totals));
+                set_fields(l, named, depth + 1, totals);
             }
             _ => raise(l, "the native module needs a newer version of neoc"),
         }
@@ -299,21 +340,35 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize) {
 
 /// # Safety
 /// As for [`push`], with a table on top of the stack.
-unsafe fn set_fields(l: *mut lua_State, fields: &[NamedData], depth: usize) {
+unsafe fn set_fields(l: *mut lua_State, fields: &[NamedData], depth: usize, totals: &mut Totals) {
     for field in fields {
         // SAFETY: as above.
         unsafe {
-            push_text(l, field.name.items());
-            push(l, &field.value, depth);
+            push_counted_text(l, &field.name, totals);
+            push(l, &field.value, depth, totals);
             lua_rawset(l, -3);
         }
     }
 }
 
+/// How many values there are, once they are counted.
+///
 /// # Safety
 /// `l` must be running a call, with room for two values.
-unsafe fn table_size_or_raise<T>(l: *mut lua_State, values: &[T]) -> c_int {
-    let size = values.len().try_into();
+unsafe fn table_size_or_raise<T>(l: *mut lua_State, values: &[T], totals: &mut Totals) -> c_int {
     // SAFETY: as above.
-    size.unwrap_or_else(|_| unsafe { raise(l, "the native module made too large a table") })
+    unsafe { totals.add_or_raise(l, values.len(), 0) };
+    // More than `MOST_VALUES` do not come here.
+    values.len() as c_int
+}
+
+/// # Safety
+/// `l` must be running a call, with room for two values. The text must be there.
+unsafe fn push_counted_text(l: *mut lua_State, text: &Text, totals: &mut Totals) {
+    // SAFETY: as above.
+    unsafe {
+        let text = text.items();
+        totals.add_or_raise(l, 0, text.len());
+        push_text(l, text);
+    }
 }

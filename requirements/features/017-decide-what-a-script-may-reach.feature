@@ -164,7 +164,7 @@ Feature: Decide what a script may reach
     does not read what a project lists under `allow` in its `neoc.json`.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
-    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
+    for its last line, or for a native module also for where that is from, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
     terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left. It also asks
     nothing once a script has used `vm.create`, because the other VM could print something over the question.
 

@@ -29,6 +29,9 @@ pub const MAX_PARAMETERS: usize = 8;
 /// `neoc` refuses a function that is in more modules than this, with the one of the library.
 pub const DEEPEST_MODULE: usize = 100;
 
+/// `neoc` refuses a library with more functions and modules together. One that is in several modules counts for each.
+pub const MOST_FUNCTIONS: usize = 1 << 16;
+
 /// How many lists and maps can be in each other, with the outermost and the innermost one, in both directions. `neoc` raises an error for more.
 pub const DEEPEST_DATA: usize = 100;
 

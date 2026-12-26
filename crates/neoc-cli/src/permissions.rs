@@ -15,7 +15,7 @@ use std::{
 use luau_vm::{Module, Permissions};
 
 use crate::{
-    arguments::{Arguments, names_in},
+    arguments::{Arguments, flag_to_allow, names_in},
     files::modules_of_lute,
     native::NativeOrigins,
     question::Question,
@@ -76,7 +76,7 @@ impl SharedGrants {
         }
     }
 
-    /// What the names of native modules mean, which questions and refusals show.
+    /// What the names of native modules mean.
     pub fn native_origins(&self) -> NativeOrigins {
         self.0.native_origins.clone()
     }
@@ -134,10 +134,9 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
         "Its name is none that --allow takes, so rename its folder, or allow everything with -A"
             .to_owned()
     } else {
-        // Behind a space, a name that starts like a flag would be one.
-        let separator = if module.starts_with('-') { '=' } else { ' ' };
         format!(
-            "To allow it, run neoc with --allow{separator}{module}, or allow everything with -A"
+            "To allow it, run neoc with {}, or allow everything with -A",
+            flag_to_allow(module)
         )
     };
     format!("permission denied for module `{module}`{from}. {how_to_allow}")
@@ -208,10 +207,8 @@ impl Permissions for Grants {
             || is_covered(module, &self.of_all_vms.allowed())
     }
 
-    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
+    fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        let origin = self.of_all_vms.0.native_origins.origin_of(module);
-        let origin = origin.as_deref();
         if self.refused.borrow().contains(module) {
             return Err(refusal_for(module, origin));
         }

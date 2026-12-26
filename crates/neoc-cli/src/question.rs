@@ -108,11 +108,23 @@ impl Question<'_> {
         Err(io::Error::other("the terminal is too small"))
     }
 
-    /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.
+    /// Whether all that must be seen is on the screen. A terminal that does not say its size is large enough.
     fn fits(&self) -> io::Result<bool> {
+        Ok(size()?.is_none_or(|size| self.rows_to_see(size.columns) <= size.rows))
+    }
+
+    /// Those of the last line, which has the name. For a native module, where it is from must be seen too, so all from there on.
+    fn rows_to_see(&self, columns: usize) -> usize {
+        let text = self.text() + MARK;
+        let lines = text.lines();
+        let first = if self.origin.is_some() {
+            1
+        } else {
+            lines.clone().count() - 1
+        };
         // One more, because some terminals go on in the next line as soon as one is full.
-        let length = self.last_line().len() + MARK.len() + 1;
-        Ok(size()?.is_none_or(|size| length <= size.rows * size.columns))
+        let rows = |line: &str| (line.len() + 1).div_ceil(columns);
+        lines.skip(first).map(rows).sum()
     }
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
@@ -207,6 +219,22 @@ mod tests {
         let text = question.text();
         assert!(text.contains("/pears.luau:2   ppp"), "{text}");
         assert!(text.len() < 400, "{text}");
+    }
+
+    #[test]
+    fn a_question_must_show_where_a_native_module_is_from() {
+        let mut question = Question {
+            name: "pears",
+            origin: Some("pears/native.luau"),
+            place: "main.luau:1",
+            line: None,
+        };
+        // The lines from `  from` on have 24, 16 and 35 characters, and the cursor comes behind each.
+        assert_eq!(question.rows_to_see(80), 3);
+        assert_eq!(question.rows_to_see(24), 5);
+        question.origin = None;
+        assert_eq!(question.rows_to_see(80), 1);
+        assert_eq!(question.rows_to_see(35), 2);
     }
 
     #[test]

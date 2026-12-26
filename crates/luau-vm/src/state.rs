@@ -397,7 +397,7 @@ impl<'call> State<'call> {
     }
 }
 
-/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue. [`text_of_coded_error`] knows
+/// The `__tostring` of an error from [`State::raise_with_fields`]. Its text is its first upvalue. [`text_of_coded_error`] knows
 /// these errors by it, so nothing else may use it.
 unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
     // SAFETY: the call is running, and has room for this one value.
@@ -405,12 +405,12 @@ unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
     1
 }
 
-/// How an error from [`State::raise_with_code`] shows itself. `None` for any other value.
+/// How an error from [`State::raise_with_fields`] shows itself. `None` for any other value.
 ///
 /// # Safety
 /// `l` must be running a call with a value at this index, and with room for three more.
 pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
-    // SAFETY: as above. Nothing but `raise_with_code` uses that function, which gives it a text.
+    // SAFETY: as above. Nothing but `raise_with_fields` uses that function, which gives it a text.
     unsafe {
         let top = lua_gettop(l);
         let mut text = None;

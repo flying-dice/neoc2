@@ -190,6 +190,11 @@ Feature: Install packages
       When I run `neoc install`
       Then `@pears` has the entry "return { count = 9 }"
 
+    Scenario: A package from before neoc made a check is checked too
+      Given `neoc_packages/github.com/example/pears@v1.2.0/.installed` has lost everything from "# Checks" on
+      When I run `neoc install`
+      Then stdout is "installed example/pears@v1.2.0"
+
     Scenario: What is installed needs no network
       Given GitHub cannot be reached
       When I run `neoc install`
