@@ -1064,7 +1064,7 @@ pub(crate) unsafe fn retire(l: *mut lua_State, coroutine: Coroutine) {
         set_waiting(coroutine, false);
         with_tasks(l, |tasks| {
             if let Some(serving) = &tasks.serving {
-                serving.coroutine_ended(coroutine, tasks.limiter.was_stopped());
+                serving.coroutine_ended(coroutine);
             }
         });
         if is_script(l, coroutine) {

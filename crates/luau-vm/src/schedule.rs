@@ -74,15 +74,23 @@ struct StartedCall {
 }
 
 impl StartedCall {
-    fn start(call: Call, coroutine: Coroutine, entry_id: u64, background: &Background) -> Self {
+    /// The call does nothing any more once this run is over.
+    fn start(
+        call: Call,
+        coroutine: Coroutine,
+        entry_id: u64,
+        background: &Background,
+        end: RunEnd,
+    ) -> Self {
         let call = Rc::new(RefCell::new(Some(call)));
         let sender = background.sender.clone();
         let running = call.clone();
         let task = background.runtime.spawn_local(async move {
             let finish = poll_fn(|context| match &mut *running.borrow_mut() {
-                Some(call) => call.as_mut().poll(context),
-                // Only until the runtime looks whether this was aborted.
-                None => Poll::Pending,
+                // Another call can have ended the run just now.
+                Some(call) if !end.is_over() => call.as_mut().poll(context),
+                // Only until the runtime looks whether this was aborted, or the script has ended.
+                _ => Poll::Pending,
             })
             .await;
             running.take();
@@ -181,10 +189,10 @@ impl Schedule {
         self.insert(sequence, coroutine, anchor, ResumeWhen::AfterCall(None));
     }
 
-    fn start_new_calls(&mut self) -> io::Result<()> {
+    fn start_new_calls(&mut self, end: &RunEnd) -> io::Result<()> {
         while let Some((entry_id, (coroutine, call))) = self.new_calls.pop_first() {
-            let started =
-                StartedCall::start(call, coroutine, entry_id, self.background_or_start()?);
+            let background = self.background_or_start()?;
+            let started = StartedCall::start(call, coroutine, entry_id, background, end.clone());
             let entry = self.entries.get_mut(&coroutine);
             debug_assert!(entry.is_some(), "a call leaves `new_calls` with its entry");
             if let Some(entry) = entry {
@@ -272,7 +280,7 @@ impl Schedule {
         if end.is_over() {
             return Ok(());
         }
-        self.start_new_calls()?;
+        self.start_new_calls(end)?;
         self.wake_due();
         if !self.turns.is_empty() {
             if let Some(background) = &mut self.background

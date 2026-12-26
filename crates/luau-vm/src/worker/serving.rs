@@ -1,7 +1,7 @@
 //! The worker's side of its calls.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::BTreeMap,
     ffi::{CStr, c_int, c_void},
     rc::{Rc, Weak},
@@ -22,7 +22,7 @@ use super::{
 use crate::{
     budget::Budget,
     copied::{Copied, Failure},
-    limits::collect,
+    limits::{Limiter, collect},
     run_end::{MUST_END, Reason, RunEnd},
     schedule::{Coroutine, Finish},
     state::{NativeFunction, abort_on_panic, set_function},
@@ -39,6 +39,8 @@ pub(crate) struct Serving {
     /// Nothing once whoever starts this has its answer.
     loading: RefCell<Option<Loading>>,
     end: RunEnd,
+    /// That of its VM, once there is one.
+    limiter: OnceCell<Rc<Limiter>>,
     outcome: Arc<Outcome>,
     /// That of the script, for the calls.
     pub copy_budget: Arc<Budget>,
@@ -101,6 +103,7 @@ impl Serving {
                 has_failed_task: false,
             })),
             end,
+            limiter: OnceCell::new(),
             outcome,
             copy_budget,
             open_calls: Rc::default(),
@@ -147,19 +150,26 @@ impl Serving {
         self.outcome.worker_failed(failure.into());
     }
 
-    /// The worker is ready. If something has stopped it before that, it is not: [`Self::fail`] then tells why. `is_stopped` is for a limit, as in
-    /// [`Self::answer`].
-    fn started(&self, names: Reply, is_stopped: bool) {
-        if !is_stopped && !self.end.is_over() {
-            self.report_start(|| names);
+    /// Whether something has stopped the worker. Then nobody may hear anything of it before [`Self::fail`] has told why, because they could go on
+    /// with that. A limit of memory stops it a moment before its run is over.
+    fn is_over(&self) -> bool {
+        self.end.is_over()
+            || self
+                .limiter
+                .get()
+                .is_some_and(|limiter| limiter.was_stopped())
+    }
+
+    /// Tells whoever starts this what its module says: that it is ready, or why it cannot start.
+    fn tell_start(&self, result: Reply) {
+        if !self.is_over() {
+            self.report_start(|| result);
         }
     }
 
-    /// Gives a caller its answer, if it has none. This is the only way to do that. After the end of the worker, the call stays open, so that its caller
-    /// only goes on once [`Self::fail`] has told of that. The same goes if a limit has stopped the worker, for which `is_stopped` is: without memory,
-    /// its run only ends a moment later.
-    fn answer(&self, call: &PendingCall, result: Reply, is_stopped: bool) {
-        if is_stopped || self.end.is_over() {
+    /// Gives a caller its answer, if it has none. This is the only way to do that. If the worker is over, the call stays open.
+    fn answer(&self, call: &PendingCall, result: Reply) {
+        if self.is_over() {
             return;
         }
         if let Some(call) = call.take() {
@@ -187,15 +197,21 @@ impl Serving {
     }
 
     /// Tells the caller if this one ran a call that has no answer yet. If the worker ends for that, the caller hears why instead.
-    pub fn coroutine_ended(&self, coroutine: Coroutine, is_stopped: bool) {
+    pub fn coroutine_ended(&self, coroutine: Coroutine) {
         let call = self.running.borrow_mut().remove(&coroutine);
         let Some(call) = call.and_then(|call| call.upgrade()) else {
             return;
         };
-        if is_stopped || self.end.is_over() {
+        self.answer(&call, Err(Failure::Fixed("the call was cancelled")));
+        self.keep_open(call);
+    }
+
+    /// Keeps a call that has no answer until the worker has ended.
+    fn keep_open(&self, call: Rc<PendingCall>) {
+        let open = call.take();
+        if open.is_some() {
+            call.set(open);
             self.unanswered.borrow_mut().push(call);
-        } else {
-            self.answer(&call, Err(Failure::Fixed("the call was cancelled")), false);
         }
     }
 
@@ -236,9 +252,16 @@ struct OpenCall {
     _open: Rc<()>,
 }
 
-unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_void) {
-    // SAFETY: Luau calls this once, for what `push_call` has written.
-    abort_on_panic(|| unsafe { call.cast::<Rc<PendingCall>>().drop_in_place() });
+unsafe extern "C-unwind" fn drop_pending_call(l: *mut lua_State, call: *mut c_void) {
+    // SAFETY: Luau calls this once, for what `push_call` has written, in the VM of a worker.
+    abort_on_panic(|| unsafe {
+        let call = call.cast::<Rc<PendingCall>>().read();
+        let serving = serving(l);
+        // Not `Serving::is_over`: in a collection, a refusal of memory does not count yet.
+        if serving.end.is_over() {
+            serving.keep_open(call);
+        }
+    });
 }
 
 /// Pushes the call, the place of the function and the arguments, and returns how many values that are.
@@ -283,7 +306,7 @@ unsafe fn reply(l: *mut lua_State, result: Reply) {
     // SAFETY: as above.
     if let Some(call) = unsafe { call_argument(l) } {
         // SAFETY: as above.
-        unsafe { serving(l).answer(call, result, is_stopped(l)) };
+        unsafe { serving(l).answer(call, result) };
     }
 }
 
@@ -309,6 +332,7 @@ pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving, scope: Arc<S
     tasks.serving = Some(serving.clone());
     tasks.end = serving.end.clone();
     tasks.outcome = serving.outcome.clone();
+    let _ = serving.limiter.set(tasks.limiter.clone());
     if let Some(workers) = &mut tasks.workers {
         // Whatever limits its VM got for workers, it shares those of the script.
         workers.scope = scope;
@@ -364,20 +388,11 @@ unsafe fn serving(l: *mut lua_State) -> Rc<Serving> {
     abort_on_panic(|| serving.expect("only workers have the functions that ask for this"))
 }
 
-/// Whether a limit has stopped the script of the worker.
-///
-/// # Safety
-/// `l` must be running a script of a worker.
-unsafe fn is_stopped(l: *mut lua_State) -> bool {
-    // SAFETY: as above.
-    unsafe { with_tasks(l, |tasks| tasks.limiter.was_stopped()) }
-}
-
 unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
         let names = Copied::read(l, 1, &copy_budget(l));
-        serving(l).started(names, is_stopped(l));
+        serving(l).tell_start(names);
     }
     0
 }
@@ -387,7 +402,7 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     unsafe {
         let problem =
             Copied::read(l, 1, &copy_budget(l)).map_or_else(|failure| failure, Failure::Value);
-        serving(l).report_start(|| Err(problem));
+        serving(l).tell_start(Err(problem));
     }
     0
 }
@@ -500,7 +515,7 @@ mod tests {
         let end = RunEnd::new();
         let (serving, mut answer) = serving(&end);
         end.end_for(Reason::Limit);
-        serving.started(Err(Failure::Fixed("ready")), false);
+        serving.tell_start(Err(Failure::Fixed("too early")));
         assert!(answer.try_recv().is_err());
         serving.fail(&"too late".into());
         let failure = answer.try_recv().unwrap().err().unwrap();
@@ -519,11 +534,11 @@ mod tests {
             (Cell::new(Some(OpenCall { reply, _open })), answer)
         };
         let (first, mut answer) = call();
-        serving.answer(&first, Err(Failure::Fixed("no")), false);
+        serving.answer(&first, Err(Failure::Fixed("no")));
         assert!(answer.try_recv().is_ok());
         let (second, mut answer) = call();
         end.end_for(Reason::Limit);
-        serving.answer(&second, Err(Failure::Fixed("no")), false);
+        serving.answer(&second, Err(Failure::Fixed("no")));
         assert_eq!(answer.try_recv().err(), Some(TryRecvError::Empty));
     }
 }

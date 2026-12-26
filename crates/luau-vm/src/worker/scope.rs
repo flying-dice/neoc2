@@ -134,11 +134,16 @@ impl Scope {
 
     /// Until when to wait for those that are still there. Nothing if there is no reason to wait.
     fn last_cleanup_within(&self, end: &RunEnd) -> Option<Instant> {
+        let last_of_all = end.end_of_cleanup()?;
         let registry = self.lock();
         let workers = registry.workers.values();
         let within = workers.filter(|worker| worker.is_within(end));
-        // One below ends a moment later than what is above it.
-        let times = within.filter_map(|worker| worker.end_of_cleanup().or(end.end_of_cleanup()));
+        // One below can end a moment later than what is above it, and has no more time for that.
+        let times = within.map(|worker| {
+            worker
+                .end_of_cleanup()
+                .map_or(last_of_all, |last| last.min(last_of_all))
+        });
         times.filter(|last| *last > Instant::now()).max()
     }
 
@@ -251,7 +256,6 @@ mod tests {
         // The one below is still found without these.
         drop((slot, between));
         assert_eq!(scope.last_cleanup_within(&end), end.end_of_cleanup());
-        let start = Instant::now();
         thread::scope(|threads| {
             threads.spawn(|| {
                 thread::sleep(Duration::from_millis(10));
@@ -259,10 +263,9 @@ mod tests {
             });
             // The end of what it waits for does not cut it short.
             scope.wait_for_cleanup(&end, Some(&script));
+            assert_eq!(scope.count(), 1);
         });
-        assert!(start.elapsed() >= Duration::from_millis(10));
         assert_eq!(scope.last_cleanup_within(&end), None);
-        assert_eq!(scope.count(), 1);
     }
 
     /// Otherwise one that nothing can stop would hold up the end for longer than 5 seconds after its own.

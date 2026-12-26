@@ -2,6 +2,11 @@ use std::{
     env, fs, io,
     path::{self, Component, Path, PathBuf},
 };
+#[cfg(target_os = "linux")]
+use std::{
+    os::fd::{AsRawFd, OwnedFd},
+    sync::Arc,
+};
 
 use luau_vm::Files;
 
@@ -16,6 +21,9 @@ const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"
 pub struct FilesAndLibrary {
     /// Empty if the system does not say, such as when it was deleted.
     current_directory: PathBuf,
+    /// The same directory, whatever the current one is later. `None` if the system does not open it.
+    #[cfg(target_os = "linux")]
+    start: Option<Arc<OwnedFd>>,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
 }
@@ -24,6 +32,13 @@ impl FilesAndLibrary {
     pub fn new(sources: Option<Sources>) -> Self {
         Self {
             current_directory: env::current_dir().unwrap_or_default(),
+            #[cfg(target_os = "linux")]
+            start: {
+                use rustix::fs::{Mode, OFlags, open};
+
+                let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+                open(".", flags, Mode::empty()).ok().map(Arc::new)
+            },
             sources,
         }
     }
@@ -78,9 +93,9 @@ impl FilesAndLibrary {
         one == other
     }
 
-    /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
+    /// Asks the system about this path. If it cannot say, asks again by the way from the directory in which neoc started. It
     /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
-    /// a folder. If the script has changed the current directory, that way would lead to something else.
+    /// a folder.
     fn with_relative_fallback<T>(
         &self,
         path: &Path,
@@ -89,15 +104,24 @@ impl FilesAndLibrary {
         operation(path.to_owned()).or_else(|error| {
             // The other way leads to nothing either.
             let leads_nowhere = error.kind() == io::ErrorKind::NotFound;
-            let is_still_there = || {
-                let now = env::current_dir();
-                now.is_ok_and(|now| now == self.current_directory)
-            };
-            if leads_nowhere || !is_still_there() {
-                return Err(error);
+            match self.way_from_start(path) {
+                Some(way) if !leads_nowhere => operation(way),
+                _ => Err(error),
             }
-            operation(self.relative_path(path))
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn way_from_start(&self, path: &Path) -> Option<PathBuf> {
+        let start = format!("/proc/self/fd/{}", self.start.as_ref()?.as_raw_fd());
+        Some(Path::new(&start).join(self.relative_path(path)))
+    }
+
+    /// `None` if the script has changed the current directory, because the way would lead to something else.
+    #[cfg(not(target_os = "linux"))]
+    fn way_from_start(&self, path: &Path) -> Option<PathBuf> {
+        let now = env::current_dir().ok()?;
+        (now == self.current_directory).then(|| self.relative_path(path))
     }
 
     fn relative_path(&self, path: &Path) -> PathBuf {

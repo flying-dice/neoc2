@@ -465,7 +465,12 @@ mod system {
             let console = self.console.try_clone()?;
             let reader = self.reader.clone();
             let (sender, line) = oneshot::channel();
+            let end_of_run = end.clone();
             thread::Builder::new().spawn(move || {
+                // Nobody waits for this any more if the run has ended while the thread started.
+                if end_of_run.is_over() {
+                    return;
+                }
                 let line = read_line(&console);
                 // First, because the next question can come as soon as this one has its answer.
                 drop(reader);

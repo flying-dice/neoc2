@@ -108,7 +108,11 @@ impl Question<'_> {
         let start = if terminal.wants_reset() { RESET } else { "\n" };
         write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
-        terminal.drop_input(end)?;
+        if let Err(error) = terminal.drop_input(end) {
+            // What comes next starts on a line of its own.
+            writeln!(output)?;
+            return Err(error);
+        }
         // Again, because somebody could have made the window smaller.
         self.ensure_fits()?;
         terminal.start_input()?;

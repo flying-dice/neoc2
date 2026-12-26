@@ -312,7 +312,7 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     );
 }
 
-/// Only a path from there leads to its files, and that would lead to others from another one.
+/// Only a path from there leads to its files. From the current directory, that would lead to others.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_worker_in_a_very_long_path_gets_no_file_of_another_folder() {
@@ -327,8 +327,6 @@ fn a_worker_in_a_very_long_path_gets_no_file_of_another_folder() {
             local vm, env = require('@lute/vm'), require('@rust/std').env
             print(vm.create('./pears').where())
             env.set_current_dir('sub')
-            print(pcall(function() return vm.create('./pears').where() end))
-            env.set_current_dir('..')
             print(vm.create('./pears').where())
 END
         "$0" -A main.luau"#;
@@ -338,14 +336,7 @@ END
     let output = shell.current_dir(&dir).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<_> = stdout.lines().collect();
-    assert!(lines[1].starts_with("false\t"), "{stdout}{stderr}");
-    let again = lines.last();
-    assert_eq!(
-        (lines[0], again),
-        ("above", Some(&"above")),
-        "{stdout}{stderr}"
-    );
+    assert_eq!(stdout, "above\nabove\n", "{stderr}");
 }
 
 /// `sub/C:pears` is no path in `sub`, and none in the current directory of the drive either. Nor is `~/C:/shop`

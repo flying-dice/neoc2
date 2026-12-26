@@ -1,6 +1,6 @@
 //! Each way in which a script can be held up, ended in each way that a run can end.
 
-use std::{cell::Cell, future::pending, sync::LazyLock};
+use std::{cell::Cell, future::pending};
 
 use super::*;
 use crate::{HeldOutput, Permissions, RunEnd};
@@ -244,6 +244,8 @@ fn stoppable_vm() -> Vm {
         .unwrap();
     vm.offer(c"act", act).unwrap();
     vm.offer_async(c"act_later", async || act()).unwrap();
+    vm.offer_async(c"stop_later", async || STOPPED.with_borrow(RunEnd::end))
+        .unwrap();
     vm
 }
 
@@ -260,6 +262,8 @@ fn no_function_of_rust_runs_after_the_end() {
         // A call that has not started, with and without another turn.
         "task.defer(function() task.spawn(act_later) end) task.defer(stop)",
         "task.defer(function() task.spawn(act_later) task.defer(math.abs, 1) end) task.defer(stop)",
+        // Two that start together.
+        "task.spawn(stop_later) task.spawn(act_later)",
         // What a coroutine, a task or the script has left for its end.
         "local one = coroutine.create(stop) coroutine.finally(one, act) task.defer(one)",
         "task.defer(coroutine.create(stop)) coroutine.finally(coroutine.running(), function() task.wait() end, act)",
@@ -311,29 +315,31 @@ fn what_is_over_before_its_start_is_not_even_compiled() {
     assert_eq!(result, Err("the script must end".into()));
 }
 
-/// The host can stop one worker by itself. The script goes on.
+/// Whatever the worker is in then, so that nobody waits for it for ever.
 #[test]
-fn a_worker_also_ends_with_what_its_own_vm_was_given() {
-    static OF_WORKERS: LazyLock<RunEnd> = LazyLock::new(RunEnd::new);
+fn what_ends_the_vm_of_a_worker_ends_its_script() {
+    static OF_WORKERS: Mutex<Option<RunEnd>> = Mutex::new(None);
 
-    let mut vm = with_notes(worker_vm().unwrap());
+    let mut vm = worker_vm().unwrap();
     vm.add_workers(WorkerLimits::default(), || {
         let mut vm = worker_vm()?;
-        vm.end_with(&OF_WORKERS);
+        vm.end_with(OF_WORKERS.lock().unwrap().as_ref().unwrap());
         Ok(vm)
     });
-    vm.offer(c"end_workers", || OF_WORKERS.end()).unwrap();
-    let source = "
-        local busy = vm.create('./busy')
-        task.delay(0.05, end_workers)
-        note(select(2, pcall(busy.spin)))
-        note(select(2, pcall(function() vm.create('./echo') end)))";
-    let (notes, result) = run_in(&mut vm, source);
-    assert_eq!(result, Ok(()));
-    assert_eq!(
-        notes,
-        "nothing in the worker goes on with this call main.luau:5: the script must end"
-    );
+    for source in [
+        "vm.create('./busy').spin()",
+        "vm.create('./loads_forever')",
+        "vm.create('./echo') while true do pcall(error) end",
+    ] {
+        let end = RunEnd::new();
+        *OF_WORKERS.lock().unwrap() = Some(end.clone());
+        thread::spawn(move || {
+            thread::sleep(SOON);
+            end.end();
+        });
+        let error = run_in(&mut vm, source).1.unwrap_err();
+        assert!(error.ends_with("the script must end"), "{source}: {error}");
+    }
 }
 
 /// Its caller could catch what it hears, and do something before the script ends.

@@ -124,12 +124,12 @@ impl RunEnd {
             parent: Some(self.clone()),
             ..Node::default()
         }));
-        self.end_with_this(&new);
+        self.end_also(&new);
         new
     }
 
-    /// From now on, that one is over when this is, at the latest. It can have a parent of its own, to which it still belongs.
-    pub(crate) fn end_with_this(&self, other: &Self) {
+    /// From now on, that one is over when this is, at the latest. It still belongs to its own parent, so [`Self::is_within`] says nothing of this.
+    pub(crate) fn end_also(&self, other: &Self) {
         let mut state = self.lock();
         if state.end.is_some() {
             drop(state);
@@ -207,10 +207,14 @@ impl RunEnd {
         self.lock_after_deadline().end.is_some()
     }
 
-    /// The watchdog may need a moment, in which the script could do something.
+    /// The watchdog may need a moment, in which the script could do something. The time of a run above counts too.
     pub(crate) fn end_if_past_deadline(&self) {
-        if self.is_past_deadline() {
-            self.end_for(Reason::Limit);
+        let mut next = Some(self);
+        while let Some(end) = next {
+            if end.is_past_deadline() {
+                end.end_for(Reason::Limit);
+            }
+            next = end.0.parent.as_ref();
         }
     }
 
@@ -274,7 +278,8 @@ impl RunEnd {
         self.0.has_told_script.store(false, Ordering::Relaxed);
     }
 
-    /// Waits for the end. A panic in what wakes this ends the process.
+    /// Waits for the end. As for all futures, what wakes this must not block: it can run on the one thread that ends runs in time. A panic there
+    /// ends the process.
     pub async fn over(&self) {
         let has_ended = {
             let state = self.lock_after_deadline();
@@ -358,16 +363,19 @@ pub(crate) fn block_on<T>(last: Option<Instant>, result: impl Future<Output = T>
         if let Poll::Ready(result) = result.as_mut().poll(&mut context) {
             return Some(result);
         }
-        while !unpark.is_woken.swap(false, Ordering::Acquire) {
-            let Some(last) = last else {
-                thread::park();
-                continue;
-            };
-            let time_left = last.saturating_duration_since(Instant::now());
-            if time_left.is_zero() {
+        loop {
+            // Also if it was woken, because something can do that each time.
+            let time_left = last.map(|last| last.saturating_duration_since(Instant::now()));
+            if time_left == Some(Duration::ZERO) {
                 return None;
             }
-            thread::park_timeout(time_left);
+            if unpark.is_woken.swap(false, Ordering::Acquire) {
+                break;
+            }
+            match time_left {
+                Some(time_left) => thread::park_timeout(time_left),
+                None => thread::park(),
+            }
         }
     }
 }
@@ -494,11 +502,11 @@ mod tests {
     fn a_run_can_end_with_two_others() {
         let (parent, other) = (RunEnd::new(), RunEnd::new());
         let below = parent.below();
-        other.end_with_this(&below);
+        other.end_also(&below);
         other.end();
         assert!(below.is_over() && !parent.is_over());
         let late = parent.below();
-        other.end_with_this(&late);
+        other.end_also(&late);
         assert!(late.is_over() && late.is_within(&parent));
     }
 
@@ -553,6 +561,26 @@ mod tests {
             Poll::<()>::Pending
         }));
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn a_wait_ends_in_time_whatever_wakes_it() {
+        let restless = poll_fn(|context| {
+            context.waker().wake_by_ref();
+            Poll::<()>::Pending
+        });
+        let soon = Some(Instant::now() + Duration::from_millis(5));
+        assert_eq!(block_on(soon, restless), None);
+    }
+
+    /// The watchdog only comes a moment later, and here never.
+    #[test]
+    fn the_time_of_a_run_above_counts_at_once() {
+        let above = RunEnd::new();
+        let below = above.below().below();
+        drop(above.end_at(Instant::now()).unwrap());
+        assert!(below.is_over());
+        assert_eq!(above.reason(), Some(Reason::Limit));
     }
 
     /// Tokio gives a task 128 results of channels before it has to let others run.

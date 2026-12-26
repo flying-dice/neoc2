@@ -59,8 +59,8 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// The script waits 5 seconds for all of these together, and then ends without them. Each still counts until its thread has ended: see
 /// [`Vm::count_workers`](Vm::count_workers). If Luau finds earlier, when it collects garbage, that
 /// nothing can call the worker any more, it ends once it has nothing left to do. An error in a call is one for the caller. One in
-/// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends. What ends a worker that has
-/// started, such as a limit of its VM, ends the script too, which cannot catch that. If a worker cannot start, that is only an error of `create`.
+/// another task of the worker is [reported](Vm::report_failed_tasks) by its VM, and the script has failed when it ends. An error that ends a worker
+/// which has started, such as that of a limit of its VM, ends the script too, which cannot catch that. If a worker cannot start, that is only an error of `create`.
 pub fn worker_functions() -> Vec<Offer> {
     // SAFETY: any script may call it.
     vec![unsafe {
