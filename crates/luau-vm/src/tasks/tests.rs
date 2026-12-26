@@ -417,7 +417,7 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
     assert_eq!(failure(source).0, "! ! !nan !");
     let source =
         "coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
-    assert_eq!(failure(source), ("!late".into(), "".into()));
+    assert_eq!(failure(source), ("".into(), "late".into()));
 }
 
 /// As in Lute.
@@ -469,7 +469,7 @@ fn something_else_can_resume_a_coroutine_that_waits() {
 /// Each turn brings its own values, in the same order whatever the coroutine waits for.
 #[test]
 fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
-    let [time, call] = ["task.wait(0.02)", "echo(20, 1)"].map(|wait| {
+    let [time, call] = ["task.wait(0.3)", "echo(300, 1)"].map(|wait| {
         notes(&format!(
             "local waits = task.spawn(function()
                 note(table.concat({{ {wait} }}, '-'))
@@ -485,6 +485,66 @@ fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
         call.rsplit_once(' ').unwrap().0
     );
     assert!(call.ends_with(" string"), "{call}");
+}
+
+/// As in Lute, a wait that is over comes before the next turn, not after all that have theirs already.
+#[test]
+fn what_has_waited_gets_its_values_before_the_next_turn() {
+    let source = "
+        local waits = task.defer(function() note(tostring(task.wait())) end)
+        task.defer(function() task.defer(waits, 'early') end)";
+    assert_eq!(notes(source), "early");
+}
+
+/// As in Lute, where a timer that has run out is something left to do until after the next turn.
+#[test]
+fn an_error_right_after_a_wait_for_a_time_does_not_count() {
+    let mut vm = vm();
+    for (source, is_ignored) in [
+        ("task.wait() error('no', 0)", true),
+        (
+            "task.defer(function() task.wait() error('no', 0) end) task.defer(note, 'other')",
+            false,
+        ),
+        ("task.wait() task.deferSelf() error('no', 0)", false),
+        ("error('no', 0)", false),
+    ] {
+        assert_eq!(run_in(&mut vm, source).1.unwrap_err(), "no", "{source}");
+        assert_eq!(vm.is_last_error_ignored(), is_ignored, "{source}");
+    }
+}
+
+/// Also if something else runs for its end.
+#[test]
+fn a_coroutine_is_returned_as_it_was_given() {
+    for last in ["", "task.wait() note('waited')", "error('no', 0)"] {
+        let source = format!(
+            "local function work() coroutine.finally(coroutine.running(), function() {last} end) end
+            for _, start in {{ task.spawn, task.resume, task.defer }} do
+                local given = coroutine.create(work)
+                assert(start(given) == given)
+            end
+            note('same')"
+        );
+        assert!(failure(&source).0.contains("same"), "{last}");
+    }
+}
+
+/// As in Lute, it gets one value more than a script can give it.
+#[test]
+fn a_coroutine_with_a_full_stack_can_wait() {
+    let source = "
+        local waits = task.spawn(function()
+            note(tostring(select('#', task.wait(0.05))))
+            note(tostring(select('#', coroutine.yield())))
+        end)
+        while pcall(task.defer, waits, table.unpack(table.create(100, 1))) do end
+        while pcall(task.defer, waits, 1) do end
+        local calls = task.spawn(function() echo(10, 'x') note('called') end)
+        while pcall(task.delay, 0.02, calls, table.unpack(table.create(100, 1))) do end
+        task.delay(0.1, note, 'other')";
+    let notes = notes(source);
+    assert!(notes.ends_with("other"), "{notes}");
 }
 
 /// It was closed in the call, and runs another function now.
@@ -523,7 +583,7 @@ fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
     assert!(failure(source).0.starts_with("done"));
 }
 
-/// The coroutine that would get it is closed, so nothing runs that could tell.
+/// It names the line that waits. A coroutine that is closed has none.
 #[test]
 fn a_result_over_the_limit_ends_the_script_at_once() {
     let mut vm = vm();
@@ -533,6 +593,9 @@ fn a_result_over_the_limit_ends_the_script_at_once() {
         time: None,
         memory: Some(4 << 20),
     });
+    let source = "\ntask.spawn(function() large() end)";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert!(error.starts_with("main.luau:2: the script"), "{error}");
     let source = "coroutine.close(task.spawn(large)) task.wait(3600)";
     let error = run_in(&mut vm, source).1.unwrap_err();
     assert_eq!(
@@ -664,7 +727,7 @@ fn what_cannot_be_scheduled_is_an_error() {
     assert!(failure(source).0.starts_with(&expected.join(" ")));
 }
 
-/// As in Lute: it is an error then, but for one that has returned or was closed only with arguments. After that error it is one that has failed.
+/// As in Lute: a turn without arguments does nothing to one that has returned or was closed. With arguments it is an error, and the coroutine is one that has failed from then on. For such a one, every turn is an error.
 #[test]
 fn a_coroutine_that_has_ended_can_get_a_turn() {
     const DEAD: &str = "!cannot resume dead coroutine";
@@ -1286,8 +1349,8 @@ fn an_error_can_show_the_stack() {
         line.repeat(9),
         line.repeat(9)
     );
-    assert_eq!(notes, format!("!no\n{short} !{long}"));
-    assert_eq!(result, Ok(()));
+    assert_eq!(notes, format!("!no\n{short}"));
+    assert_eq!(result, Err(long));
     // As in Luau, however long a name is.
     let name = "x".repeat(10_000);
     let source = format!("local function {name}() error('no', 0) end {name}()");

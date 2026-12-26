@@ -155,6 +155,8 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
+    // As in Lute, only the last thing that ran decides, and not always. What failed before that, or in another VM, was shown when it did.
+    let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
@@ -163,8 +165,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     drop(ending);
-    // As in Lute, only the last thing that ran decides. What failed before that, or in another VM, was shown when it did.
-    Ok(if result.is_err() {
+    Ok(if has_failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

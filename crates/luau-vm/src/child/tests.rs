@@ -360,18 +360,41 @@ impl Drop for Open {
     }
 }
 
+/// As in Lute, whose function for this returns all that has come onto the stack of its call.
+#[test]
+fn a_call_also_returns_what_others_gave_to_its_coroutine() {
+    let source = "
+        local same = create('./shop').same
+        local got = {}
+        local caller = task.spawn(function() got = { same() } end)
+        task.defer(caller, 'a')
+        task.resume(caller, 'b')
+        assert(table.concat(got, ' ') == 'a b')";
+    run(&mut vm_with_children(), source).unwrap();
+}
+
 /// The other VM is busy until nothing is left of its functions here.
 #[test]
 fn a_call_that_was_closed_runs_all_the_same() {
     static DONE: AtomicUsize = AtomicUsize::new(0);
+    static IS_COLLECTED: AtomicBool = AtomicBool::new(false);
 
     let mut vm = vm();
+    vm.offer(c"set_collected", || {
+        IS_COLLECTED.store(true, Ordering::Relaxed)
+    })
+    .unwrap();
     vm.add_child_vms(|| {
         let mut vm = self::vm();
         vm.offer(c"done", || {
             DONE.fetch_add(1, Ordering::Relaxed);
         })?;
-        vm.offer(c"block", || thread::sleep(Duration::from_millis(50)))?;
+        vm.offer(c"block", || {
+            let start = Instant::now();
+            while !IS_COLLECTED.load(Ordering::Relaxed) && start.elapsed().as_secs() < 20 {
+                thread::sleep(Duration::from_millis(1));
+            }
+        })?;
         Ok(vm)
     });
     let source = "
@@ -382,7 +405,8 @@ fn a_call_that_was_closed_runs_all_the_same() {
         end
         start()
         collect()
-        collect()";
+        collect()
+        set_collected()";
     run(&mut vm, source).unwrap();
     drop(vm);
     assert_eq!(DONE.load(Ordering::Relaxed), 1);
@@ -394,8 +418,6 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     static IS_OVER: AtomicBool = AtomicBool::new(false);
 
     let mut vm = vm();
-    vm.offer(c"end_all", || IS_OVER.store(true, Ordering::Relaxed))
-        .unwrap();
     vm.add_child_vms(|| {
         let mut vm = self::vm();
         vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
@@ -429,10 +451,12 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
                 slowest = math.max(slowest, os.clock() - start)
             end
         end
-        end_all()
         assert(refused > 5, refused)
         assert(slowest < 10, slowest)";
-    run(&mut vm, source).unwrap();
+    let result = run(&mut vm, source);
+    // Also if it has failed before, or else the end of the VM would wait for the others.
+    IS_OVER.store(true, Ordering::Relaxed);
+    result.unwrap();
 }
 
 /// One holds what the other waits for, and Luau can collect them in any order.

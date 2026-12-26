@@ -570,7 +570,7 @@ fn check_index(argument: c_int) {
 pub(crate) struct NativeFunction {
     /// Runs when a script calls the function.
     pub call: lua_CFunction,
-    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never does.
+    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never suspends it, or if what the coroutine is resumed with are its results, as for async functions.
     pub resume: Option<lua_Continuation>,
 }
 

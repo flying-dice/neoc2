@@ -20,15 +20,14 @@ local function run()
 		refuse(if problem then `Failed to spawn, target module error: {problem}\nstacktrace:\n` else `Failed to require {path}`)
 	end
 
-	-- Until nothing can call this any more, which is at once if it was refused. What still runs then goes on to its end.
+	-- Until nothing can call this any more. What still runs then goes on to its end. If the module was refused that is at once, and `refuse` has dropped all that it had started.
 	while true do
 		local call, place = next_call()
-		if call then
-			-- The order is that of the stack of `run_call` in `child.rs`: `answer_call` and `copy_arguments` each stand before what they are called with.
-			spawn(run_call, answer_call, call, functions[place], copy_arguments, call)
-		elseif call == false then
+		if not call then
 			break
 		end
+		-- The order is that of the stack of `run_call` in `child.rs`: `answer_call` and `copy_arguments` each stand before what they are called with.
+		spawn(run_call, answer_call, call, functions[place], copy_arguments, call)
 	end
 end
 

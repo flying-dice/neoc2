@@ -200,11 +200,6 @@ impl Schedule {
         Ok(())
     }
 
-    /// How many have their turn now. What comes up later is for the next round, so that calls go on in between.
-    pub fn round(&self) -> usize {
-        self.turns.len()
-    }
-
     pub fn next(&mut self) -> Option<Turn> {
         self.turns.pop_front()
     }

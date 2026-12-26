@@ -35,7 +35,7 @@ enum Item {
     EndOfTable,
 }
 
-/// A value has another type, a table contains itself, the copy is too large, nobody needs the copy any more, or there is no room on the stack, such as for tables in tables that are about 4,000
+/// A value has another type, a table contains itself, the copy is too large, the system has no memory for it, nobody needs the copy any more, or there is no room on the stack, such as for tables in tables that are about 4,000
 /// deep.
 pub(crate) struct CannotCopy;
 
@@ -108,7 +108,7 @@ impl Reader<'_> {
                     }
                     Step::Read => {
                         let item = self.plain_item_at_top()?;
-                        self.items.push(item);
+                        self.push(item)?;
                         lua_settop(l, -2);
                     }
                     Step::ReadFieldsFrom(place) => {
@@ -133,6 +133,12 @@ impl Reader<'_> {
 
     fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
         self.charge_item()?;
+        self.push(item)
+    }
+
+    /// For one that is charged already.
+    fn push(&mut self, item: Item) -> Result<(), CannotCopy> {
+        self.items.try_reserve(1).map_err(|_| CannotCopy)?;
         self.items.push(item);
         Ok(())
     }
@@ -147,14 +153,19 @@ impl Reader<'_> {
             if let Item::Text(bytes) | Item::Buffer(bytes) = &self.items[place] {
                 self.charge_bytes(bytes.len())?;
             }
-            self.items.push(self.items[place].clone());
+            let item = match &self.items[place] {
+                Item::Text(bytes) => Item::Text(try_copy(bytes)?),
+                Item::Buffer(bytes) => Item::Buffer(try_copy(bytes)?),
+                item => item.clone(),
+            };
+            self.push(item)?;
         }
         Ok(())
     }
 
     fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
         self.charge_bytes(bytes.len())?;
-        Ok(bytes.to_vec())
+        try_copy(bytes)
     }
 
     // Each of these comes before the memory is taken. While a full collection moves to one of twice the size, there are both.
@@ -206,8 +217,17 @@ impl Reader<'_> {
     }
 }
 
+/// A call that its VM has not taken keeps its copies, and a script can make many. So the system can have no memory for this.
+fn try_copy(bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(bytes.len())
+        .map_err(|_| CannotCopy)?;
+    copy.extend_from_slice(bytes);
+    Ok(copy)
+}
+
 impl Values {
-    /// Copies what is on the stack from the index `first` on, as far as [`length_as_in_lute`] says. Leaves more there if it fails.
+    /// Copies what is on the stack from the index `first` on. All of it must be what can be copied, but only as much is kept as [`length_as_in_lute`] says. Leaves more there if it fails.
     /// Stops once `is_needed` says no.
     ///
     /// # Safety

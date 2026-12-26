@@ -9,7 +9,7 @@ use std::{
 
 use luau_sys::*;
 
-use super::{NO_ROOM, check_not_stopped, make_room, with_tasks};
+use super::{check_not_stopped, with_tasks, within_limits};
 use crate::{
     schedule::{Call, Coroutine, EndedWait, Finish, ResumeWith, Turn, WaitResult},
     state::finish_call,
@@ -93,7 +93,7 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
         let was_closed = lua_isthreadreset(coroutine) != 0;
         let (given, reference) = match result {
             WaitResult::Values(count) => (Ok(ResumeWith::Values(count)), reference),
-            WaitResult::SecondsSince(start) => (give_seconds(coroutine, start), reference),
+            WaitResult::SecondsSince(start) => (give_seconds(main, coroutine, start), reference),
             WaitResult::ResultOf(finish) => give_results(main, coroutine, reference, finish),
         };
         match given {
@@ -118,17 +118,22 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
     }
 }
 
-/// How long it has waited, in whole milliseconds as in Lute.
+/// How long it has waited, in whole milliseconds as in Lute. A script can have filled this stack with as many values as it may have. As in Lute, there is room for this all the same.
 ///
 /// # Safety
-/// The coroutine must be alive.
-unsafe fn give_seconds(coroutine: Coroutine, start: Instant) -> Result<ResumeWith, Error> {
-    // SAFETY: as above, and there is room.
+/// As for [`run`](super::run). The coroutine must be alive.
+unsafe fn give_seconds(
+    main: *mut lua_State,
+    coroutine: Coroutine,
+    start: Instant,
+) -> Result<ResumeWith, Error> {
+    let seconds = start.elapsed().as_millis() as f64 / 1000.0;
+    // SAFETY: as above. Making room can fail for lack of memory.
     unsafe {
-        if lua_checkstack(coroutine, 1) == 0 {
-            return Err(NO_ROOM.into());
-        }
-        lua_pushnumber(coroutine, start.elapsed().as_millis() as f64 / 1000.0);
+        protect(main, |_| {
+            lua_rawcheckstack(coroutine, 1);
+            lua_pushnumber(coroutine, seconds);
+        })?;
     }
     Ok(ResumeWith::Values(1))
 }
@@ -157,9 +162,9 @@ unsafe fn give_results(
             lua_insert(l, -2);
             lua_pushcclosurek(l, Some(results_of_call), ptr::null(), 2, None);
             lua_pushlightuserdatatagged(l, (&raw mut finish).cast(), 0);
-            let status = lua_pcall(l, 1, LUA_MULTRET, 0);
+            let status = within_limits(l, coroutine, || lua_pcall(l, 1, LUA_MULTRET, 0));
             let count = lua_gettop(l) - 1;
-            make_room(l, coroutine, count);
+            lua_rawcheckstack(coroutine, count);
             lua_xmove(l, coroutine, count);
             given = match status {
                 LUA_OK => ResumeWith::Values(count),

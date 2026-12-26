@@ -437,6 +437,12 @@ impl Vm {
         }
     }
 
+    /// Whether the error that [`run`](Self::run) has just returned changes nothing about how the script counts, which has not failed then. As in Lute, that is so if it comes right after a wait for a time.
+    pub fn is_last_error_ignored(&self) -> bool {
+        // SAFETY: the VM is open and idle, so nothing else uses this.
+        unsafe { (*self.tasks).is_last_error_ignored }
+    }
+
     /// # Safety
     /// The VM must be open and idle. `set_globals` must be sound for a state that runs a protected call, and gets the one of the script.
     unsafe fn run_with_globals(
@@ -462,6 +468,8 @@ impl Vm {
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
+        // SAFETY: nothing runs yet.
+        unsafe { (*self.tasks).is_last_error_ignored = false };
         // SAFETY: as above. `reference` keeps the script alive, which is new, until that ends. `protect` gets an idle state each time.
         unsafe {
             protect(self.main, |main| {
@@ -482,6 +490,7 @@ impl Vm {
             };
             self.limiter.end_script();
             if self.limiter.was_stopped() {
+                (*self.tasks).is_last_error_ignored = false;
                 // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;
             }

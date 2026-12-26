@@ -45,7 +45,7 @@ A few programs differ because our Luau is newer than that of Lute 1.0.0: `task.w
 - If a script resumes a coroutine of its own, it gets control back as soon as that waits, not only when it yields. So an iterator made with `coroutine.wrap`
   must not wait: its next step is an error. Hiding the wait from the script would be possible, but then a `coroutine.wrap(...)()` that starts something in the background, as
   scripts for Lute do, would block.
-- A metamethod, the function given to `table.sort`, and a module while it loads cannot wait. Each is an error, but as in Lute the coroutine has its turn all the same, so the module goes on later.
+- A metamethod other than `__iter`, the function given to `table.sort`, and a module while it loads cannot wait. Each is an error, but as in Lute the coroutine has its turn all the same, so the module goes on later.
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - The arguments of a call of an `async` function stay in Luau until it has finished, also if its coroutine is closed or goes on before. So the call can borrow texts, and what many waiting calls take counts for the limit of the memory.

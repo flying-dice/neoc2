@@ -106,6 +106,36 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     }
 }
 
+/// As in Lute, those calls still run, so their arguments are kept. All of them would need 5 GB, so some calls fail.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
+    let dir = TempDir::new().unwrap();
+    let busy = "return { work = function() while true do end end, take = function() end }";
+    fs::write(dir.path().join("busy.luau"), busy).unwrap();
+    let main = "local task = require('@lute/task')
+        local busy = require('@lute/vm').create('./busy')
+        task.spawn(busy.work)
+        local bytes = buffer.create(64 * 1024 * 1024)
+        for _ = 1, 80 do coroutine.close(task.spawn(busy.take, bytes)) end
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut shell = Command::new("bash");
+    shell.env_remove("NEOC_ALLOW");
+    shell.args([
+        "-c",
+        "ulimit -v 3000000; exec \"$0\" -A main.luau",
+        env!("CARGO_BIN_EXE_neoc"),
+    ]);
+    let output = shell.current_dir(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        errors.contains("Failed to copy arguments between VMs"),
+        "{errors}"
+    );
+}
+
 /// `require` starts where the script has started, also in a VM that comes later.
 #[test]
 fn a_script_that_changes_its_directory_still_finds_its_modules() {
@@ -149,19 +179,23 @@ fn the_error_of_a_script_comes_after_the_end_of_its_files() {
     let pipe = dir.path().join("pipe");
     let made = Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
-    let main = "KEPT = require('@lute/fs').open('pipe', 'w') error(string.rep('x', 200000), 0)";
-    fs::write(dir.path().join("main.luau"), main).unwrap();
-    // Without a deadline, a mistake would hold up all tests.
-    let mut neoc = Command::new("timeout");
-    neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
-    neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
-    let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
-    let reader = Command::new("timeout")
-        .args(["20", "cat"])
-        .arg(&pipe)
-        .output();
-    assert!(reader.unwrap().status.success());
-    let output = neoc.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stderr.len() > 200_000);
+    for (before, status) in [("", 1), ("require('@lute/task').wait()", 0)] {
+        let main = format!(
+            "KEPT = require('@lute/fs').open('pipe', 'w') {before} error(string.rep('x', 200000), 0)"
+        );
+        fs::write(dir.path().join("main.luau"), main).unwrap();
+        // Without a deadline, a mistake would hold up all tests.
+        let mut neoc = Command::new("timeout");
+        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+        neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+        let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let reader = Command::new("timeout")
+            .args(["20", "cat"])
+            .arg(&pipe)
+            .output();
+        assert!(reader.unwrap().status.success());
+        let output = neoc.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(status));
+        assert!(output.stderr.len() > 200_000);
+    }
 }

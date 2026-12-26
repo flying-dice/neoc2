@@ -2,7 +2,7 @@
 //! [`run_turns`], which resumes them one after the other.
 //!
 //! This works as Lute's `task.cpp` and `runtime.cpp` do inside, so that scripts find no difference: what a coroutine is resumed with goes onto its own stack at once, it can have any number of turns, and
-//! nobody but its own end takes one from it. So a script can mix these up, and gets the same mixture as in Lute. Where Lute would read below the stack of a coroutine then, it gets fewer values here.
+//! nothing takes one away, not even its own end. So a script can mix these up, and gets the same mixture as in Lute. Where Lute would read below the stack of a coroutine then, it gets fewer values here.
 //!
 //! An error may only be raised on the state that is running a call. So whatever can raise one, such as making a table,
 //! happens there, and values are then moved to the coroutine, which never raises.
@@ -38,8 +38,10 @@ pub(crate) struct Tasks {
     schedule: Schedule,
     /// The error of the last turn, if nothing was left to do after that. So it is the result.
     last_error: Option<String>,
-    /// In Lute, a timer that has run out counts as something left to do until after the next turn. So the error of a script that has waited for a time just before is not `last_error`.
+    /// In Lute, a timer that has run out counts as something left to do until after the next turn.
     has_open_timer: bool,
+    /// Whether that was so when `last_error` happened. Then the script counts as one that has not failed.
+    pub is_last_error_ignored: bool,
     /// Tells of an error that nothing caught, when it happens, unless it is `last_error`.
     pub report: Rc<dyn Fn(&str)>,
     /// Whether the text of an error has the lines of the stack.
@@ -59,6 +61,7 @@ impl Tasks {
             schedule: Schedule::default(),
             last_error: None,
             has_open_timer: false,
+            is_last_error_ignored: false,
             // Nothing can be done if nobody can read it.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             shows_stack: false,
@@ -186,18 +189,12 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                     return Err(error);
                 }
             }
-            let round = with_tasks(main, |tasks| tasks.schedule.round());
-            // What has its turn is stopped in it, so that the error names its line.
-            if round == 0 && with_tasks(main, |tasks| tasks.limiter.is_too_late()) {
-                return Err("the time was up while the script waited".into());
-            }
-            for _ in 0..round {
-                let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next()) else {
-                    // The script has ended.
-                    break;
-                };
+            // Only one, because in Lute whatever has finished waiting gets its turn, and its values, before each.
+            if let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next()) {
                 run_turn(main, turn)?;
-                with_tasks(main, |tasks| tasks.has_open_timer = false);
+            } else if with_tasks(main, |tasks| tasks.limiter.is_too_late()) {
+                // What has its turn is stopped in it, so that the error names its line.
+                return Err("the time was up while the script waited".into());
             }
         }
     }
@@ -262,13 +259,13 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
             return;
         }
         // Other turns can have taken some of it, as in Lute, which then reads what is below the stack.
-        let is_there = lua_gettop(coroutine);
+        let available_values = lua_gettop(coroutine);
         match resume_with {
             ResumeWith::Values(count) => {
-                resume_with_finalizers(l, coroutine, is_there.min(*count));
+                resume_with_finalizers(l, coroutine, available_values.min(*count));
             }
             ResumeWith::Error => {
-                if is_there == 0 {
+                if available_values == 0 {
                     // The error is what is on top, so there must be something.
                     make_room(l, coroutine, 1);
                     lua_pushnil(coroutine);
@@ -280,7 +277,7 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
     }
 }
 
-/// Runs one of Luau's functions that resume a coroutine, but if that needs more memory than the limit, the error names its line.
+/// Runs something of Luau for a coroutine, such as resuming it. If that needs more memory than the limit, the error names the line of the coroutine.
 ///
 /// # Safety
 /// `l` must be running a protected call. The coroutine must be alive.
@@ -321,7 +318,7 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
     // SAFETY: as above. Each round leaves as much on `l` as there was.
     unsafe {
         // Where each finalizer goes, so that they do not pile up.
-        let finalizer_index = lua_gettop(l);
+        let mut finalizer_index = None;
         // Only what the loop itself has resumed is the last thing to do.
         let is_turn = lua_mainthread(l) == l;
         while status != LUA_YIELD && status != LUA_BREAK {
@@ -332,7 +329,10 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             let mut arguments = 0;
             if has_finalizers {
                 (coroutine, arguments) = make_finalizer(l, coroutine);
-                lua_replace(l, finalizer_index);
+                match finalizer_index {
+                    Some(index) => lua_replace(l, index),
+                    None => finalizer_index = Some(lua_gettop(l)),
+                }
             }
             // Before the finalizers run, because they may never finish.
             if let Some(error) = error {
@@ -340,9 +340,13 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             }
             if !has_finalizers {
                 // As in Lute, its results or its error stay on its stack.
-                return;
+                break;
             }
             status = within_limits(l, coroutine, || lua_resume(coroutine, l, arguments));
+        }
+        if let Some(index) = finalizer_index {
+            // What a script has added meanwhile stays.
+            lua_remove(l, index);
         }
     }
 }
@@ -390,11 +394,11 @@ unsafe fn record_failure(l: *mut lua_State, can_be_result: bool, error: String) 
         if with_tasks(l, |tasks| tasks.limiter.was_stopped()) {
             return;
         }
-        let is_last = with_tasks(l, |tasks| {
-            tasks.schedule.is_empty() && !tasks.has_open_timer
-        });
-        if can_be_result && is_last {
-            with_tasks(l, |tasks| tasks.last_error = Some(error));
+        if can_be_result && with_tasks(l, |tasks| tasks.schedule.is_empty()) {
+            with_tasks(l, |tasks| {
+                tasks.last_error = Some(error);
+                tasks.is_last_error_ignored = tasks.has_open_timer;
+            });
         } else {
             report(l, &error);
         }
@@ -508,7 +512,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         };
         let time = Instant::now() + duration;
         with_tasks(l, |tasks| tasks.schedule.add_at(time, waited));
-        // Lute returns what is below its stack.
+        // Unlike Lute, which returns what is below its stack here. Its type definitions say that this is the coroutine.
         lua_pushvalue(l, prepared.place);
     }
     1
@@ -580,7 +584,7 @@ struct Prepared {
 
 /// Puts what is behind this argument on the stack of the coroutine that the argument is, or of a new one for a function. Raises `expected` if it is something else.
 ///
-/// The steps are those of Lute. The coroutine can be the running one, which then has its arguments on top of its own stack, and so are they what the call returns.
+/// The steps are those of Lute. The coroutine can be the running one. Then the arguments are on top of its own stack, and `defer` returns the last of them, as in Lute.
 ///
 /// # Safety
 /// `l` must be running a call.
