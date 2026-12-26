@@ -458,9 +458,11 @@ mod system {
             let reader = self.reader.clone();
             let (sender, line) = oneshot::channel();
             thread::Builder::new().spawn(move || {
-                // It fails if nobody waits for this any more.
-                let _ = sender.send(read_line(&console));
+                let line = read_line(&console);
+                // First, because the next question can come as soon as this one has its answer.
                 drop(reader);
+                // It fails if nobody waits for this any more.
+                let _ = sender.send(line);
             })?;
             match end.wait(line) {
                 Some(Ok(line)) => line.map(Some),
