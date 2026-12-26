@@ -500,10 +500,45 @@ macro_rules! async_by_reference {
     };
 }
 
+/// For texts in a table. The copy of it on the stack keeps them, whatever the script does with its own meanwhile.
+macro_rules! async_by_references {
+    ($Type:ty) => {
+        impl AsyncArgument for Vec<&$Type> {
+            type Kept = Vec<KeptText<$Type>>;
+
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> Vec<KeptText<$Type>> {
+                state.replace_table_by_copy(argument);
+                let texts = Self::hold(state, argument).into_iter();
+                // SAFETY: the texts are in the argument, and the rest is as for this function.
+                texts.map(|text| unsafe { KeptText::new(text) }).collect()
+            }
+
+            fn lend_kept(kept: &Vec<KeptText<$Type>>) -> Vec<&$Type> {
+                kept.iter().map(KeptText::get).collect()
+            }
+        }
+    };
+}
+
+impl<T: AsyncArgument> AsyncArgument for Option<T> {
+    type Kept = Option<T::Kept>;
+
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Option<T::Kept> {
+        // SAFETY: as for this function.
+        (!state.is_missing(argument)).then(|| unsafe { T::keep(state, argument) })
+    }
+
+    fn lend_kept(kept: &Option<T::Kept>) -> Option<T::During<'_>> {
+        kept.as_ref().map(T::lend_kept)
+    }
+}
+
 async_by_copy!(f64);
 async_by_copy!(bool);
 async_by_reference!(str);
 async_by_reference!([u8]);
+async_by_references!(str);
+async_by_references!([u8]);
 
 impl Argument for f64 {
     type During<'call> = f64;

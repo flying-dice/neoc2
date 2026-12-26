@@ -91,6 +91,7 @@ unsafe extern "C-unwind" {
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
+    pub fn lua_clonetable(l: *mut lua_State, index: c_int);
     pub fn lua_close(l: *mut lua_State);
     pub fn lua_concat(l: *mut lua_State, n: c_int);
     pub fn lua_costatus(l: *mut lua_State, coroutine: *mut lua_State) -> c_int;

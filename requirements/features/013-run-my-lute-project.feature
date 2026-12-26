@@ -10,6 +10,8 @@ Feature: Run my Lute project
   of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
   loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
 
+  `system.cpus` of `@lute/system` only works on Linux so far. Elsewhere it is an error with the code `unsupported`.
+
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
     Then it exits with status 0
@@ -187,6 +189,19 @@ Feature: Run my Lute project
       true	true
       true	true
       """
+
+  Scenario: A script knows the processors of the computer, or why not
+    Given a file `main.luau` containing:
+      """
+      local works, cpus = pcall(require("@lute/system").cpus)
+      if works then
+        print(type(cpus[1].model) == "string" and type(cpus[1].times.idle) == "number")
+      else
+        print(cpus.code == "unsupported")
+      end
+      """
+    When I run `neoc --allow @lute/system main.luau`
+    Then stdout is "true"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

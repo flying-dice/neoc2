@@ -95,7 +95,10 @@ fn hash_with(password: &[u8], memory_kib: u32, rounds: u32) -> Result<Vec<u8>, E
     let hasher = Argon2::new(Algorithm::Argon2id, Version::V0x13, parameters);
     let hash = hasher
         .hash_password(password)
-        .map_err(Error::PasswordHash)?;
+        .map_err(|error| match error {
+            HashingError::OutOfMemory => Error::NotEnoughMemory,
+            _ => Error::PasswordHash(error),
+        })?;
     let mut hash = hash.to_string().into_bytes();
     hash.resize(SIZE, 0);
     Ok(hash)
@@ -124,7 +127,7 @@ pub fn is_password(hash: &[u8], password: &[u8]) -> Result<bool, Error> {
     }
     match Argon2::default().verify_password(password, &hash) {
         Ok(()) => Ok(true),
-        Err(error @ HashingError::OutOfMemory) => Err(Error::PasswordHash(error)),
+        Err(HashingError::OutOfMemory) => Err(Error::NotEnoughMemory),
         Err(_) => Ok(false),
     }
 }

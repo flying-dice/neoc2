@@ -700,6 +700,37 @@ fn a_text_stays_as_long_as_its_call() {
     assert_eq!(notes(source), "true true");
 }
 
+#[test]
+fn an_async_call_keeps_the_texts_of_a_table_that_changes_meanwhile() {
+    async fn joined(texts: Vec<&str>, bytes: Vec<&[u8]>, separator: Option<&str>) -> String {
+        sleep(Duration::from_millis(20)).await;
+        let bytes = bytes
+            .into_iter()
+            .map(|bytes| str::from_utf8(bytes).unwrap());
+        let all: Vec<_> = texts.into_iter().chain(bytes).collect();
+        all.join(separator.unwrap_or(" "))
+    }
+    let mut vm = vm();
+    vm.offer_async(c"joined", joined).unwrap();
+    let source = "
+        local function text(n) return string.rep('x', 1000) .. n end
+        local texts, bytes = { text(1) }, { text(2) }
+        task.spawn(function() note(tostring(joined(texts, bytes) == text(1) .. ' ' .. text(2))) end)
+        table.clear(texts)
+        bytes[1] = 'other'
+        -- Enough for Luau to collect garbage a few times.
+        for i = 1, 40000 do local _ = string.rep('x', 1000) .. i end
+        note(joined({ 'a', 'b' }, {}, '-'))
+        note(select(2, pcall(joined, { 1 }, {})))";
+    assert_eq!(
+        run_in(&mut vm, source),
+        (
+            "true a-b invalid argument #1 to 'joined' (string expected at 1, got number)".into(),
+            Ok(())
+        )
+    );
+}
+
 /// The loop has no chance to tidy up, because the script does not wait after the call.
 fn check_texts_are_let_go(call: &str) {
     async fn two(_: &str, _: f64) {}

@@ -113,6 +113,17 @@ impl<'call> State<'call> {
         results
     }
 
+    /// Puts a copy in place of a table that a script passed, so that it cannot change what a call has read from there. Other values stay.
+    pub(crate) fn replace_table_by_copy(&self, argument: c_int) {
+        if self.is_table(argument) {
+            // SAFETY: it is a table, and the call has room for one more value. An error of Luau has nothing to drop here.
+            unsafe {
+                lua_clonetable(self.0, argument);
+                lua_replace(self.0, argument);
+            }
+        }
+    }
+
     /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
     pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
         if reserved.is_err() {
@@ -132,13 +143,12 @@ impl<'call> State<'call> {
                 &format!("string expected at {place}, got {found}"),
             )
         }
-        let mut size = 0;
-        // SAFETY: it is a text, so this changes nothing. No script runs during the call, so the
-        // table keeps the text, which never moves or changes, until the call ends.
+        // SAFETY: it is a text. No script changes the table while the call has it, so the table keeps the text, which never
+        // moves or changes, until the call ends.
         unsafe {
-            let text = lua_tolstring(self.0, -1, &mut size);
+            let text = bytes_at(self.0, -1);
             lua_settop(self.0, -2);
-            slice::from_raw_parts(text.cast(), size)
+            text
         }
     }
 

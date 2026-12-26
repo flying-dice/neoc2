@@ -108,13 +108,13 @@ impl Tasks {
     }
 }
 
-/// A text of Luau that an async call borrows: an argument of the call. It stays on the stack of the coroutine that waits. So nothing else keeps
+/// A text of Luau that an async call borrows: an argument of the call, or in a table that is one. It stays on the stack of the coroutine that waits. So nothing else keeps
 /// it, or has to let go of it. Copies would be memory that Luau does not know of, which a script could fill with many calls that wait.
 pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau. What this returns must be gone when that call is, so it may only be in the
+    /// The text must be an argument of the running call of Luau, or in one that nothing changes. What this returns must be gone when that call is, so it may only be in the
     /// future of [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())

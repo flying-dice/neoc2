@@ -109,6 +109,7 @@ fn halved(nanoseconds: u128, numerator: u128, halvings: u32) -> Option<u128> {
     let lower = lower_product & LOWER_BITS;
     let half = |halvings: u32| 1_u128.checked_shl(halvings - 1).unwrap_or(0);
     if halvings > 64 {
+        // `lower` is less than one unit of `upper`, and half of the divisor is a whole number of those. So it changes nothing.
         let halvings = halvings - 64;
         return Some((upper + half(halvings)).checked_shr(halvings).unwrap_or(0));
     }
