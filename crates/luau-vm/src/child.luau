@@ -23,7 +23,7 @@ end
 while true do
 	local call, place = next_call()
 	if call then
-		spawn(run_call, call, functions[place])
+		spawn(run_call, answer_call, call, functions[place], copy_arguments, call)
 	elseif call == false then
 		break
 	end

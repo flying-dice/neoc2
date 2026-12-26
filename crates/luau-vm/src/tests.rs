@@ -98,7 +98,7 @@ fn text_is_any_bytes() {
 fn a_function_registered_after_a_hostile_script_works() {
     let hostile: [&[u8]; 2] = [
         b"one, pcall = 1, nil",
-        b"error(setmetatable({}, { __tostring = function() one, pcall = 1, nil return 'x' end }))",
+        b"coroutine.finally(coroutine.running(), function() one, pcall = 1, nil end)",
     ];
     for source in hostile {
         let mut vm = Vm::new().unwrap();
@@ -1713,7 +1713,7 @@ fn a_call_can_have_more_results_than_luau_has_room_for() {
     .unwrap();
 }
 
-/// `getfenv` and `setfenv` do, also those of the functions below. As in Lute, scripts have neither.
+/// With `getfenv` and `setfenv` a script could read and replace the globals of any function on the stack. As in Lute, scripts have neither.
 #[test]
 fn no_script_can_reach_the_globals_of_another_function() {
     let mut vm = Vm::new().unwrap();

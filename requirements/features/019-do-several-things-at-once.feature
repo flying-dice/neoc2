@@ -7,7 +7,8 @@ Feature: Do several things at once
   nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
   A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
-  as soon as the coroutine waits. If something else resumes that then, the wait returns too early, and once more when it is over.
+  as soon as the coroutine waits. If something else resumes that then, the wait returns early with what it was given. When the time is up, the
+  coroutine is resumed once more, wherever it waits by then.
 
   The main part of a script is a task as any other. An error that nothing catches is told at once. neoc exits with status 1 only if nothing else was left to do then, as in Lute. A time
   that has just run out counts as something left, so a script that fails right after `task.wait` exits with status 0.

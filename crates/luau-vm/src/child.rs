@@ -51,7 +51,7 @@ use crate::{
         text_argument, text_of_error,
     },
     tags::userdata::CALL,
-    tasks::{drop_turns, finish_wait_for_call, spawn, wait_for_call, with_tasks},
+    tasks::{drop_turns, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
     vm::{Error, Offer, Vm},
 };
@@ -92,7 +92,8 @@ struct Request {
     answer: oneshot::Sender<Answer>,
 }
 
-/// The other VM, for the functions that call it. They all have this as an upvalue, and while a call waits, its function is on the stack.
+/// The other VM, for the functions that call it. They all have this as their first upvalue, which [`wait_for_call`] keeps until a call is answered, also if its coroutine is closed. So nothing
+/// releases this before.
 #[derive(Default)]
 struct Child(RefCell<Option<Running>>);
 
@@ -259,7 +260,7 @@ unsafe fn add_functions(l: *mut lua_State, functions: c_int, child: c_int, names
             lua_pushvalue(l, child);
             lua_pushnumber(l, place.into());
             let name = lua_tolstring(l, -3, ptr::null_mut());
-            lua_pushcclosurek(l, Some(call), name, 2, Some(finish_wait_for_call));
+            lua_pushcclosurek(l, Some(call), name, 2, None);
             lua_rawset(l, functions);
         }
     }
@@ -415,10 +416,6 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
 /// `l` must be the state of that script, running a protected call. Its VM must have a [`Parent`].
 pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
     let function = |call| NativeFunction { call, resume: None };
-    let next_call = NativeFunction {
-        call: next_call,
-        resume: Some(finish_wait_for_call),
-    };
     let run_call = NativeFunction {
         call: run_call,
         resume: Some(finish_call),
@@ -430,7 +427,9 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
         for (name, function) in [
             (c"ready", function(ready)),
             (c"refuse", function(refuse)),
-            (c"next_call", next_call),
+            (c"next_call", function(next_call)),
+            (c"copy_arguments", function(copy_arguments)),
+            (c"answer_call", function(answer_call)),
             (c"run_call", run_call),
             (c"text_of", function(text_of)),
             (c"spawn", function(spawn)),
@@ -490,6 +489,8 @@ unsafe fn tell_creator(l: *mut lua_State, names: Result<Values, Failure>) {
 /// then the caller gets an error.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
+    /// Whether its function has raised an error.
+    has_failed: Cell<bool>,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
@@ -528,7 +529,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 })
                 .await;
                 let finish: Finish = Box::new(move |state| {
-                    // Only now, because other tasks can have their turn between the two. Until then the caller can take it back.
+                    // Only now, because other tasks can have their turn between the two, and end the script.
                     let request = parent.requests.take();
                     let is_over = request.is_none() && parent.requests.is_closed();
                     state.return_pushed(|l| match request {
@@ -557,6 +558,7 @@ unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
         let memory = lua_newuserdatatagged(l, size_of::<AcceptedCall>(), CALL);
         memory.cast::<AcceptedCall>().write(AcceptedCall {
             arguments: Cell::new(Some(request.arguments)),
+            has_failed: Cell::new(false),
             answer: Cell::new(Some(request.answer)),
         });
         lua_pushnumber(l, request.function as f64);
@@ -564,32 +566,44 @@ unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
     2
 }
 
-/// The places on the stack of [`run_call`].
-const ACCEPTED: c_int = 1;
-const FUNCTION: c_int = 2;
+/// The places on the stack of [`run_call`], which are its arguments. The order lets it call the functions among them without making anything, because an error of `run_call` itself would leave the
+/// caller without an answer.
+const ANSWER_CALL: c_int = 1;
+const ACCEPTED: c_int = 2;
+const FUNCTION: c_int = 3;
 
-/// `run_call(call, called)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
+/// `run_call(answer_call, call, called, copy_arguments, call)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
 /// the function finds nothing of `child.luau` below it: neither `debug.traceback` nor a line in an error shows more than in Lute.
 ///
 /// The function does not run if the caller has stopped waiting. It can find this one with `debug.info`, but not the call.
 unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau.
+    // SAFETY: called by Luau. What it calls is there, and an error of that is the only value that it leaves.
     abort_on_panic(|| unsafe {
-        let call = accepted_call(l);
-        lua_settop(l, FUNCTION);
-        let arguments = call.arguments.take();
-        let is_copied =
-            arguments.is_some_and(|arguments| arguments.push(l, &|| call.is_wanted()).is_ok());
+        let call = accepted_call(l, ACCEPTED);
+        lua_settop(l, FUNCTION + 2);
+        let status = lua_pcall(l, 1, LUA_MULTRET, 0);
         // It can have stopped during the last value.
         if !call.is_wanted() {
             return 0;
         }
-        if !is_copied {
-            call.answer(Err(CannotCopy::TEXT.into()));
-            return 0;
+        if status != LUA_OK {
+            lua_replace(l, FUNCTION);
+            return finish_call(l, status);
         }
         // Luau always goes on in `finish_call`, also if the function does not wait.
         lua_pcallyieldable(l, lua_gettop(l) - FUNCTION, LUA_MULTRET, 0)
+    })
+}
+
+/// `copy_arguments(call)` returns the arguments of the call.
+unsafe extern "C-unwind" fn copy_arguments(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let call = accepted_call(l, 1);
+        lua_settop(l, 1);
+        let arguments = call.arguments.take();
+        let count = arguments.map(|arguments| arguments.push(l, &|| call.is_wanted()));
+        count.map_or(0, |count| count.unwrap_or_else(|_| raise_cannot_copy(l)))
     })
 }
 
@@ -597,33 +611,46 @@ unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_int {
     // SAFETY: called by Luau, for `run_call`. The results are in the place of the function. An error is the last value, and others can be below it.
     abort_on_panic(|| unsafe {
-        let call = accepted_call(l);
+        let call = accepted_call(l, ACCEPTED);
+        call.has_failed.set(status != LUA_OK);
+        // What failed can have left so much below its error that there is no room for more.
+        if status != LUA_OK && lua_gettop(l) > FUNCTION {
+            lua_replace(l, FUNCTION);
+            lua_settop(l, FUNCTION);
+        }
+        // With all that is behind `answer_call`.
+        if lua_pcall(l, lua_gettop(l) - ANSWER_CALL, 0, 0) != LUA_OK {
+            call.answer(Err(text_of_error(l, 1).unwrap_or_default()));
+        }
+        0
+    })
+}
+
+/// `answer_call(call, ...)` answers with the results, or with an error that is the only one of these. If this raises an error, there is no answer yet.
+unsafe extern "C-unwind" fn answer_call(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let call = accepted_call(l, 1);
         if !call.is_wanted() {
             return 0;
         }
-        call.answer(if status == LUA_OK {
-            let results = Values::read(l, FUNCTION, &|| call.is_wanted());
-            results.map_err(|_| CannotCopy::TEXT.into())
-        } else {
-            // What failed can have left so much below it that there is no room for its text.
-            if lua_gettop(l) > FUNCTION {
-                lua_replace(l, FUNCTION);
-                lua_settop(l, FUNCTION);
-            }
-            let text = text_of_error(l, FUNCTION);
+        call.answer(if call.has_failed.get() {
             // Lute's words.
-            Err(text.unwrap_or_else(|| "cross-VM call failed".into()))
+            Err(text_of_error(l, 2).unwrap_or_else(|| "cross-VM call failed".into()))
+        } else {
+            let results = Values::read(l, 2, &|| call.is_wanted());
+            results.map_err(|_| CannotCopy::TEXT.into())
         });
         0
     })
 }
 
 /// # Safety
-/// `l` must be running [`run_call`], and the result must not be used after that.
-unsafe fn accepted_call<'call>(l: *mut lua_State) -> &'call AcceptedCall {
+/// `l` must be running a call, and the result must not be used after that, or after this place gets another value.
+unsafe fn accepted_call<'call>(l: *mut lua_State, place: c_int) -> &'call AcceptedCall {
     // SAFETY: as above. Only `push_request` makes a userdata with this tag.
     unsafe {
-        let call = lua_touserdatatagged(l, ACCEPTED, CALL).cast::<AcceptedCall>();
+        let call = lua_touserdatatagged(l, place, CALL).cast::<AcceptedCall>();
         call.as_ref().unwrap_or_else(|| raise(l, "a call expected"))
     }
 }

@@ -133,7 +133,6 @@ CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_setuserdatadtor, void (*)(lua_State*, int, lua_Destructor));
 CHECK(lua_setuserdatametatable, void (*)(lua_State*, int));
 CHECK(lua_stackdepth, int (*)(lua_State*));
-CHECK(lua_status, int (*)(lua_State*));
 CHECK(lua_toboolean, int (*)(lua_State*, int));
 CHECK(lua_tobuffer, void* (*)(lua_State*, int, size_t*));
 CHECK(lua_tocfunction, lua_CFunction (*)(lua_State*, int));

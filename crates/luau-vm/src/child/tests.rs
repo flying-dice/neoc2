@@ -14,8 +14,8 @@ use std::{
 };
 
 use crate::{
-    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions, values::CannotCopy,
-    vm_functions,
+    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions,
+    tests::ALLOCATIONS_LEFT, values::CannotCopy, vm_functions,
 };
 
 const MODULES: &[Module] = &[
@@ -71,6 +71,9 @@ return {
     end,
     wait_until_released_later = function() task.defer(wait_until_released) end,
     start = function() task.delay(0.02, done) end,
+    done = done,
+    block_later = function() task.defer(block) end,
+    refuse_after = refuse_after,
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
     fail_later = function() task.delay(0.01, error) end,
     fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
@@ -354,6 +357,58 @@ impl Drop for Open {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+/// The other VM is busy until nothing is left of its functions here.
+#[test]
+fn a_call_that_was_closed_runs_all_the_same() {
+    static DONE: AtomicUsize = AtomicUsize::new(0);
+
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"done", || drop(DONE.fetch_add(1, Ordering::Relaxed)))?;
+        vm.offer(c"block", || thread::sleep(Duration::from_millis(50)))?;
+        Ok(vm)
+    });
+    let source = "
+        local function start()
+            local shop = create('./shop')
+            shop.block_later()
+            coroutine.close(task.spawn(shop.done))
+        end
+        start()
+        collect()
+        collect()";
+    run(&mut vm, source).unwrap();
+    drop(vm);
+    assert_eq!(DONE.load(Ordering::Relaxed), 1);
+}
+
+/// Whatever step of the call that is, or else the caller would wait for ever.
+#[test]
+fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"refuse_after", |allocations: u32| {
+            ALLOCATIONS_LEFT.set(Some(allocations));
+        })?;
+        vm.report_failed_tasks(|_| ());
+        Ok(vm)
+    });
+    let source = "
+        local value = {}
+        for size = 2000, 2010 do table.insert(value, { string.rep('x', size), buffer.create(size) }) end
+        local refused = 0
+        for allocations = 0, 40 do
+            local shop = create('./shop')
+            shop.refuse_after(allocations)
+            local is_ok, problem = pcall(shop.same, value, value, 5)
+            if not is_ok then refused += 1 end
+        end
+        assert(refused > 5, refused)";
+    run(&mut vm, source).unwrap();
 }
 
 /// One holds what the other waits for, and Luau can collect them in any order.

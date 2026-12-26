@@ -10,7 +10,6 @@ use std::{
     ffi::c_int,
     future::poll_fn,
     io, mem,
-    num::NonZeroUsize,
     pin::Pin,
     rc::Rc,
     task::Poll,
@@ -38,15 +37,20 @@ pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
 /// A [`Turn`] keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
 
-/// Tells calls apart. No two calls of a script have the same.
-pub(crate) type CallId = NonZeroUsize;
-
 #[must_use = "Luau keeps what `reference` refers to until it is released"]
 pub(crate) struct Turn {
     pub coroutine: Coroutine,
-    /// In Luau's registry: the coroutine, or a table with it and what the call borrows.
+    /// In Luau's registry: the coroutine, or a table with it and what the call needs.
     pub reference: c_int,
     pub resume_with: ResumeWith,
+}
+
+impl Turn {
+    /// For one that nobody takes. What a call has returned can panic when it is dropped.
+    pub fn into_reference(self) -> c_int {
+        drop_quietly(self.resume_with);
+        self.reference
+    }
 }
 
 /// What a coroutine gets when it is resumed.
@@ -56,18 +60,14 @@ pub(crate) enum ResumeWith {
     /// How many seconds it has waited.
     SecondsSince(Instant),
     /// What this call has returned.
-    ResultOf(CallId, Finish),
+    ResultOf(Finish),
 }
 
 struct WaitingCall {
     coroutine: Coroutine,
     reference: c_int,
-    state: CallState,
-}
-
-enum CallState {
-    New(Call),
-    Started(StartedCall),
+    /// Nothing until the call starts.
+    started: Option<StartedCall>,
 }
 
 /// The task of the runtime and the schedule share the call. The runtime drops what is aborted only when the script waits, but at the end of a script the schedule can take
@@ -78,7 +78,7 @@ struct StartedCall {
 }
 
 impl StartedCall {
-    fn start(call: Call, id: CallId, background: &Background) -> Self {
+    fn start(call: Call, id: usize, background: &Background) -> Self {
         let call = Rc::new(RefCell::new(Some(call)));
         let sender = background.sender.clone();
         let running = call.clone();
@@ -113,10 +113,10 @@ pub(crate) struct Schedule {
     turns: VecDeque<Turn>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, usize), Turn>,
-    calls: BTreeMap<CallId, WaitingCall>,
-    /// Those that have not started.
-    new_calls: Vec<CallId>,
-    /// The last number that a timer or call got.
+    calls: BTreeMap<usize, WaitingCall>,
+    /// Those of `calls` that have not started.
+    new_calls: Vec<(usize, Call)>,
+    /// The last number that a timer or call got since the last [`Self::end`].
     last_number: usize,
     /// Made when a script first needs it, and gone at its end.
     background: Option<Background>,
@@ -125,8 +125,8 @@ pub(crate) struct Schedule {
 /// What waits beside the script: for times, and for the calls that have started. Those that have finished come out of the channel.
 struct Background {
     runtime: LocalRuntime,
-    sender: UnboundedSender<(CallId, Finish)>,
-    receiver: UnboundedReceiver<(CallId, Finish)>,
+    sender: UnboundedSender<(usize, Finish)>,
+    receiver: UnboundedReceiver<(usize, Finish)>,
 }
 
 impl Schedule {
@@ -142,41 +142,45 @@ impl Schedule {
     /// Resumes it at this time, or as soon after as it can.
     pub fn add_at(&mut self, time: Instant, turn: Turn) {
         let number = self.next_number();
-        self.timers.insert((time, number.get()), turn);
+        self.timers.insert((time, number), turn);
     }
 
     /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`].
-    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) -> CallId {
+    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) {
         let id = self.next_number();
-        self.new_calls.push(id);
-        let call = WaitingCall {
+        self.new_calls.push((id, call));
+        let waiting = WaitingCall {
             coroutine,
             reference,
-            state: CallState::New(call),
+            started: None,
         };
-        self.calls.insert(id, call);
-        id
+        self.calls.insert(id, waiting);
     }
 
-    fn next_number(&mut self) -> NonZeroUsize {
+    fn next_number(&mut self) -> usize {
         self.last_number += 1;
-        NonZeroUsize::new(self.last_number).expect("nobody counts that far")
+        self.last_number
     }
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         if self.new_calls.is_empty() {
             return Ok(());
         }
-        self.background_or_start()?;
-        for id in mem::take(&mut self.new_calls) {
-            if let (Some(background), Some(mut waiting)) =
-                (&self.background, self.calls.remove(&id))
-            {
-                if let CallState::New(call) = waiting.state {
-                    waiting.state = CallState::Started(StartedCall::start(call, id, background));
-                }
-                self.calls.insert(id, waiting);
+        let new_calls = mem::take(&mut self.new_calls);
+        let background = match self.background_or_start() {
+            Ok(background) => background,
+            Err(error) => {
+                self.new_calls = new_calls;
+                return Err(error);
             }
+        };
+        let started = new_calls
+            .into_iter()
+            .map(|(id, call)| (id, StartedCall::start(call, id, background)))
+            .collect::<Vec<_>>();
+        for (id, call) in started {
+            let waiting = self.calls.get_mut(&id);
+            waiting.expect("each new call waits").started = Some(call);
         }
         Ok(())
     }
@@ -226,12 +230,12 @@ impl Schedule {
         Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (CallId, Finish)) -> Option<Turn> {
+    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<Turn> {
         let waiting = self.calls.remove(&id)?;
         Some(Turn {
             coroutine: waiting.coroutine,
             reference: waiting.reference,
-            resume_with: ResumeWith::ResultOf(id, finish),
+            resume_with: ResumeWith::ResultOf(finish),
         })
     }
 
@@ -277,11 +281,13 @@ impl Schedule {
     pub fn end(&mut self) -> Vec<c_int> {
         let ended = mem::take(self);
         let turns = ended.turns.into_iter().chain(ended.timers.into_values());
-        let mut references: Vec<_> = turns.map(|turn| turn.reference).collect();
+        let mut references: Vec<_> = turns.map(Turn::into_reference).collect();
+        for (_, call) in ended.new_calls {
+            drop_quietly(call);
+        }
         for waiting in ended.calls.into_values() {
-            match waiting.state {
-                CallState::New(call) => drop_quietly(call),
-                CallState::Started(call) => call.cancel(ended.background.as_ref()),
+            if let Some(call) = waiting.started {
+                call.cancel(ended.background.as_ref());
             }
             references.push(waiting.reference);
         }
@@ -336,11 +342,10 @@ mod tests {
         schedule.add(turn(2));
         schedule.add_at(Instant::now() + Duration::from_secs(60), turn(3));
         for reference in [4, 5] {
-            let _ =
-                schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
+            schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
             assert!(schedule.wait_for_turns(None).unwrap().is_empty());
         }
-        let _ = schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
+        schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
         assert_eq!(schedule.end(), [1, 2, 3, 4, 5, 6]);
         assert!(schedule.is_empty());
     }

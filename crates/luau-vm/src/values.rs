@@ -327,17 +327,26 @@ unsafe fn ensure_stack_space(l: *mut lua_State) -> Result<(), CannotCopy> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Vm;
 
-    /// All ways to have up to nine values. This is all that Luau promises about it.
+    /// All ways to have up to nine values, against what Luau says of a table that is made as Lute makes it.
     #[test]
-    fn the_length_ends_before_a_nil() {
-        for count in 0..10 {
-            for nils in 0..1_u32 << count {
-                let is_nil = |place: c_int| nils >> place & 1 == 1;
-                let length = length_as_in_lute(count, is_nil);
-                assert!(length == 0 || !is_nil(length - 1), "{count} {nils:b}");
-                assert!(length == count || is_nil(length), "{count} {nils:b}");
-            }
-        }
+    fn the_length_is_that_of_luau() {
+        let mut vm = Vm::new().unwrap();
+        vm.offer(c"expected", |count: i32, nils: u32| {
+            length_as_in_lute(count, |place| nils >> place & 1 == 1)
+        })
+        .unwrap();
+        let source = b"
+            for count = 0, 9 do
+                for nils = 0, bit32.lshift(1, count) - 1 do
+                    local values = table.create(count)
+                    for place = 1, count do
+                        values[place] = if bit32.btest(nils, bit32.lshift(1, place - 1)) then nil else place
+                    end
+                    assert(#values == expected(count, nils), `{count} {nils}`)
+                end
+            end";
+        vm.run(c"=test", source).unwrap();
     }
 }

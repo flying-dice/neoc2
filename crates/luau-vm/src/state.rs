@@ -16,8 +16,9 @@ use crate::{
     integer::{Integer, Kind},
     memory,
     object::{self, Content, Stored},
+    place::line_of_caller,
     schedule::{Call, Finish},
-    tasks::{finish_wait_for_call, wait_for_call},
+    tasks::{coroutine_of_results, wait_for_call},
     time::{self, Timespec},
 };
 
@@ -502,14 +503,17 @@ pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
     }
 }
 
-/// Pushes a message after the line of the script that made the running call.
+/// Pushes a message after the line of the script that made the running call, or that waits for what this returns.
 ///
 /// # Safety
 /// `l` must be running a call, with room for two values.
 unsafe fn push_with_place(l: *mut lua_State, message: &str) {
     // SAFETY: as above.
     unsafe {
-        luaL_where(l, 1);
+        match coroutine_of_results(l) {
+            Some(coroutine) => push_text(l, line_of_caller(coroutine).as_bytes()),
+            None => luaL_where(l, 1),
+        }
         push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
@@ -569,7 +573,7 @@ where
     forget_function(function);
     NativeFunction {
         call: start::<F>,
-        resume: Some(finish_wait_for_call),
+        resume: None,
     }
 }
 

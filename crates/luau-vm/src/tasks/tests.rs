@@ -11,7 +11,7 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm, hash_functions,
+    Coded, Error, Everything, Files, Module, Object, Vm, hash_functions,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
@@ -79,16 +79,15 @@ const CRYPTO: Module = Module {
 };
 const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
 
-/// Files that wait or yield, and what is in them. Some of them try to go on after that.
+/// Files that wait or yield, and what is in them. One of them is resumed several times after that.
 const WAITING_FILES: [(&str, &str); 3] = [
     ("/shop/waits.luau", "task.wait()"),
     (
         "/shop/escapes.luau",
         "task.defer(function(me)
             task.defer(me)
-            for _, resume in { task.spawn, coroutine.resume } do
-                note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
-            end
+            task.spawn(me)
+            note(select(2, coroutine.resume(me)))
         end, coroutine.running())
         task.wait()",
     ),
@@ -466,6 +465,113 @@ fn something_else_can_resume_a_coroutine_that_waits() {
     assert_eq!(failure(source).0, "runs once twice");
 }
 
+/// Each turn brings its own values, in the same order whatever the coroutine waits for.
+#[test]
+fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
+    let [time, call] = ["task.wait(0.02)", "echo(20, 1)"].map(|wait| {
+        notes(&format!(
+            "local waits = task.spawn(function()
+                note(table.concat({{ {wait} }}, '-'))
+                note(table.concat({{ coroutine.yield() }}, '-'))
+                note(type((coroutine.yield())))
+            end)
+            task.defer(waits, 'a')
+            task.defer(waits, 'b', 'c')"
+        ))
+    });
+    assert_eq!(
+        time.rsplit_once(' ').unwrap().0,
+        call.rsplit_once(' ').unwrap().0
+    );
+    assert!(call.ends_with(" string"), "{call}");
+}
+
+/// It was closed in the call, and runs another function now.
+#[test]
+fn a_result_comes_to_what_the_coroutine_does_by_then() {
+    let source = "
+        local waits = task.spawn(echo, 20, 'result')
+        coroutine.close(waits)
+        task.defer(waits, function()
+            note(tostring((coroutine.yield())))
+            note(coroutine.yield())
+        end)
+        coroutine.resume(waits)";
+    assert_eq!(notes(source), "nil result");
+}
+
+/// Such as `coroutine.resume`, which leaves the results of the other on its stack without a look at how much room there is. Valgrind sees what is written behind it.
+#[test]
+fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
+    let source = "
+        local many = table.create(19, 1)
+        -- The arguments make its stack larger first, so that the values can fill it.
+        local arguments = table.create(45, 1)
+        for count = 0, 60 do
+            local values = table.create(count, 1)
+            coroutine.wrap(function(...)
+                local resumes = coroutine.running()
+                local inner = coroutine.create(function()
+                    task.defer(resumes, table.unpack(values))
+                    return table.unpack(many)
+                end)
+                assert(select('#', coroutine.resume(inner)) == 20)
+            end)(table.unpack(arguments))
+        end
+        note('done')";
+    assert!(failure(source).0.starts_with("done"));
+}
+
+/// The coroutine that would get it is closed, so nothing runs that could tell.
+#[test]
+fn a_result_over_the_limit_ends_the_script_at_once() {
+    let mut vm = vm();
+    vm.offer_async(c"large", async || "x".repeat(8 << 20))
+        .unwrap();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(4 << 20),
+    });
+    let source = "coroutine.close(task.spawn(large)) task.wait(3600)";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert_eq!(
+        error,
+        "the script needs more memory than its limit of 4 MiB"
+    );
+}
+
+/// Whichever step fails while several can go on.
+#[test]
+fn a_script_without_memory_leaves_nothing_behind() {
+    let mut vm = vm();
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
+    vm.offer(c"hold", || Object::new(Running::new())).unwrap();
+    vm.register(c"collect", |state| {
+        state.collect();
+        state.return_nothing()
+    })
+    .unwrap();
+    for allocations in 0..30 {
+        NOTES.take();
+        let source = format!(
+            "local task = require('@neoc/task')
+            local function start()
+                local held = hold()
+                return task.spawn(function() echo(0, 'x') return held end)
+            end
+            for _ = 1, 3 do coroutine.close(start()) start() end
+            refuse_after({allocations})"
+        );
+        let _ = vm.run(c"@main.luau", source.as_bytes());
+        ALLOCATIONS_LEFT.set(None);
+        vm.run(c"@main.luau", b"collect() collect()").unwrap();
+        assert_eq!(RUNNING.get(), 0, "{allocations}");
+    }
+}
+
 /// The error of its call is raised where it is, and not in the call that it was in.
 #[test]
 fn a_call_can_fail_after_something_else_has_resumed_its_coroutine() {
@@ -710,6 +816,13 @@ fn a_module_that_waits_is_refused_and_goes_on() {
         assert!(notes.starts_with("module can not yield\n"), "{notes}");
         assert!(notes.ends_with(" went on"), "{notes}");
     }
+    let (notes, error) = failure("pcall(require, './escapes')");
+    let late = "!cannot resume non-suspended coroutine";
+    assert_eq!(
+        notes,
+        format!("went on attempt to call a number value {late}")
+    );
+    assert_eq!(error, "cannot resume non-suspended coroutine");
 }
 
 #[test]
