@@ -87,7 +87,7 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
     let file = handles::get(handle)?;
     let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
     let read = up_to_one_too_many.read_to_end(&mut contents);
-    if read.map_err(|error| Error::Reading(system_error::when_reading(error)))? > size {
+    if read.map_err(Error::Reading)? > size {
         return Err(Error::Reading(io::ErrorKind::FileTooLarge.into()));
     }
     Ok(contents)
@@ -96,12 +96,11 @@ fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
 pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let mut file = &*handles::get(handle)?;
-    let failed = |error| Error::Writing(system_error::when_writing(error));
     // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
     if contents.is_empty() {
-        return file.write(contents).map(|_| ()).map_err(failed);
+        return file.write(contents).map(|_| ()).map_err(Error::Writing);
     }
-    file.write_all(contents).map_err(failed)
+    file.write_all(contents).map_err(Error::Writing)
 }
 
 /// Closes what the scripts of this thread have left open. For `neoc`, and hidden so that the bindgen does not offer it to scripts.

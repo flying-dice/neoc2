@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::system_error::words;
+use crate::system_error::{words, words_when_reading, words_when_writing};
 
 /// Why a function of this crate failed: the system refused it, or a script passed what it cannot use.
 #[derive(Debug)]
@@ -126,11 +126,11 @@ impl fmt::Display for Error {
                 words(error)
             ),
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
-            Self::Reading(error) => write!(f, "Error reading file: {}", words(error)),
+            Self::Reading(error) => write!(f, "Error reading file: {}", words_when_reading(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
-            Self::Writing(error) => write!(f, "Error writing file: {}", words(error)),
+            Self::Writing(error) => write!(f, "Error writing file: {}", words_when_writing(error)),
             Self::WrongLength { what, expected } => {
                 write!(f, "the {what} does not have {expected} bytes")
             }

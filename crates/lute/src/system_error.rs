@@ -9,7 +9,6 @@ pub(crate) fn words(error: &io::Error) -> String {
         None => match error.kind() {
             // Rust refuses a path with a zero byte before it asks the system.
             io::ErrorKind::InvalidInput => "invalid argument".into(),
-            io::ErrorKind::BrokenPipe => "broken pipe".into(),
             io::ErrorKind::FileTooLarge => "file too large".into(),
             io::ErrorKind::IsADirectory => "illegal operation on a directory".into(),
             io::ErrorKind::NotADirectory => "not a directory".into(),
@@ -19,6 +18,33 @@ pub(crate) fn words(error: &io::Error) -> String {
 }
 
 // Windows has the same code for several things. libuv tells them apart by what was asked for, so these do too.
+
+/// As `fs__read` in libuv: that access is denied means that the file is only open to write.
+#[cfg(windows)]
+pub(crate) fn words_when_reading(error: &io::Error) -> String {
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+
+    match code_of(error) {
+        Some(ERROR_ACCESS_DENIED) => NOT_OPENED_FOR_IT.into(),
+        _ => words(error),
+    }
+}
+
+/// As `fs__write` in libuv: the file is only open to read, or it is a pipe that nobody reads from. While reading from a pipe,
+/// the last two codes mean its end, and that there is nothing in it yet.
+#[cfg(windows)]
+pub(crate) fn words_when_writing(error: &io::Error) -> String {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_NO_DATA};
+
+    match code_of(error) {
+        Some(ERROR_ACCESS_DENIED) => NOT_OPENED_FOR_IT.into(),
+        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => "broken pipe".into(),
+        _ => words(error),
+    }
+}
+
+#[cfg(windows)]
+const NOT_OPENED_FOR_IT: &str = "bad file descriptor";
 
 /// A folder cannot be emptied like a file. Rust opens it first and then sets its size to 0, for which Windows has this code. libuv has another
 /// one for the same, because it asks Windows to empty the file while opening it.
@@ -32,40 +58,9 @@ pub(crate) fn when_opening(error: io::Error) -> io::Error {
     }
 }
 
-/// As `fs__read` in libuv: the file is only open to write, which is no question of permission.
-#[cfg(windows)]
-pub(crate) fn when_reading(error: io::Error) -> io::Error {
-    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_FLAGS};
-
-    match code_of(&error) {
-        Some(ERROR_ACCESS_DENIED) => with_code(ERROR_INVALID_FLAGS),
-        _ => error,
-    }
-}
-
-/// As `fs__write` in libuv: the file is only open to read, or it is a pipe that nobody reads from. While reading from a pipe,
-/// the last two codes mean its end, and that there is nothing in it yet.
-#[cfg(windows)]
-pub(crate) fn when_writing(error: io::Error) -> io::Error {
-    use windows_sys::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_INVALID_FLAGS, ERROR_NO_DATA,
-    };
-
-    match code_of(&error) {
-        Some(ERROR_ACCESS_DENIED) => with_code(ERROR_INVALID_FLAGS),
-        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA) => io::ErrorKind::BrokenPipe.into(),
-        _ => error,
-    }
-}
-
 #[cfg(windows)]
 fn code_of(error: &io::Error) -> Option<u32> {
     error.raw_os_error().map(i32::cast_unsigned)
-}
-
-#[cfg(windows)]
-fn with_code(code: u32) -> io::Error {
-    io::Error::from_raw_os_error(code.cast_signed())
 }
 
 /// Other systems have a code for each.
@@ -73,20 +68,14 @@ fn with_code(code: u32) -> io::Error {
 mod unambiguous {
     use std::io;
 
+    pub(crate) use super::{words as words_when_reading, words as words_when_writing};
+
     pub(crate) fn when_opening(error: io::Error) -> io::Error {
-        error
-    }
-
-    pub(crate) fn when_reading(error: io::Error) -> io::Error {
-        error
-    }
-
-    pub(crate) fn when_writing(error: io::Error) -> io::Error {
         error
     }
 }
 #[cfg(not(windows))]
-pub(crate) use unambiguous::{when_opening, when_reading, when_writing};
+pub(crate) use unambiguous::{when_opening, words_when_reading, words_when_writing};
 
 /// `UV_ERRNO_MAP` in libuv's `uv.h`, without what only happens when a name is looked up in the network.
 #[cfg(unix)]
