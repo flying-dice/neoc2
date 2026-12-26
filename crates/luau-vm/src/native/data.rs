@@ -17,11 +17,19 @@ use crate::state::{self, State, bytes_at, push_text, raise};
 
 /// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
 /// makes slow.
-const MOST_VALUES: usize = if cfg!(test) { 1 << 15 } else { 1 << 22 };
+const MOST_VALUES: usize = if cfg!(test) {
+    1 << 15
+} else {
+    interface::MOST_VALUES
+};
 
 /// In bytes, of all texts and names in one value. Each counts as often as it is there, because whoever gets the value can copy it each
 /// time: one long text in a large table could stand for more than any memory has.
-const MOST_TEXT: usize = if cfg!(test) { 1 << 20 } else { 1 << 28 };
+const MOST_TEXT: usize = if cfg!(test) {
+    1 << 20
+} else {
+    interface::MOST_TEXT_BYTES
+};
 
 /// How much there is in a value, with everything as often as it is there. Counting comes before copying, in both directions.
 #[derive(Clone, Copy)]

@@ -129,7 +129,7 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or("it could not make its module")?;
-            Check::default().module(module, 1)?;
+            Check::new().module(module, 1)?;
             Ok(Self(module))
         }
     }
@@ -146,13 +146,20 @@ impl NativeModule {
 
 /// Finds out whether this program can offer a module. What is there several times counts each time, because each place gets a table and
 /// names of its own.
-#[derive(Default)]
 struct Check {
     functions_and_modules: usize,
     name_bytes: usize,
 }
 
 impl Check {
+    /// Counts the module of the library, and each module then what is in it.
+    fn new() -> Self {
+        Self {
+            functions_and_modules: 1,
+            name_bytes: 0,
+        }
+    }
+
     /// `depth` counts this module and those around it.
     ///
     /// # Safety

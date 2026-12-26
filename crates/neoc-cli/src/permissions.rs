@@ -214,7 +214,10 @@ impl Permissions for Grants {
         if self.refused.borrow().contains(module) {
             return Err(refusal_for(module, origin));
         }
+        // An answer would allow what `--allow` cannot say.
+        let can_be_allowed = origin.is_none() || check_native_name(module).is_ok();
         if let Some(sources) = &self.sources_to_show
+            && can_be_allowed
             // What another thread prints could change what a question seems to say.
             && !self.of_all_vms.0.has_created_vm.load(Ordering::Relaxed)
         {

@@ -8,8 +8,7 @@
 //! before takes it for nothing.
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
-//! - A `DATA`, a list of texts and the map of an `ERROR` each have up to 4,194,304 values and 268,435,456 bytes of text. The outermost list or map is
-//!   a value too, and what is in several places counts for each. `neoc` raises an error for more.
+//! - A `DATA`, a list of texts and the map of an `ERROR` each have a limit: [`MOST_VALUES`] and [`MOST_TEXT_BYTES`].
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.
@@ -36,6 +35,13 @@ pub const MOST_FUNCTIONS_AND_MODULES: usize = 1 << 16;
 
 /// `neoc` refuses a library whose names have more bytes together, counted the same way.
 pub const MOST_NAME_BYTES: usize = 1 << 20;
+
+/// How many values one argument or result with lists or maps can have, with the outermost one. `neoc` raises an error for more. One that is
+/// in several places counts for each.
+pub const MOST_VALUES: usize = 1 << 22;
+
+/// How many bytes its texts and names can have together, counted the same way.
+pub const MOST_TEXT_BYTES: usize = 1 << 28;
 
 /// How many lists and maps can be in each other, with the outermost and the innermost one, in both directions. `neoc` raises an error for more.
 pub const DEEPEST_DATA: usize = 100;

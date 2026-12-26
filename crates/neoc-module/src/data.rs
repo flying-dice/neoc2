@@ -205,7 +205,8 @@ pub fn too_deep() -> String {
 }
 
 /// What a [`interface::Data`] points to. Both sides build theirs with this. What it returns stays valid until this is dropped,
-/// also when it is moved.
+/// also when it is moved. This has the lists, the maps, and what [`Self::text`] copies. Other texts and names in them stay with their owner, which must
+/// be there as long.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct KeptData {

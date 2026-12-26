@@ -59,7 +59,8 @@ pub trait Files {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
-    /// The library that takes the place of this file, which then only has the types of its functions. This does not open it.
+    /// The library that takes the place of this file, which then only has the types of its functions. This does not open it. The host may already
+    /// refuse another module with the same name from here on.
     /// The error says why there is one that cannot be loaded. For such a file, scripts need the permission that
     /// [`NativeLibrary::module_to_allow`] names, and not the one of [`Self::module_to_allow`].
     fn native_library(&self, _file: &Path) -> Result<Option<NativeLibrary>, String> {
@@ -457,21 +458,18 @@ unsafe extern "C-unwind" fn load(
         // Luau's library found this module just before, and has gone nowhere since.
         let native = with_navigator(context, |navigator| navigator.native_library());
         let native = native.unwrap_or_else(|message| raise(l, &message));
-        let module = match &native {
-            Some(library) => Some((library.module_to_allow.clone(), Some(&*library.origin))),
-            None => with_navigator(context, |navigator| navigator.module_to_allow())
-                .map(|module| (module, None)),
-        };
-        if let Some((module, origin)) = module {
-            let permissions = with_navigator(context, |navigator| navigator.permissions());
-            allow_or_raise(l, &*permissions, &module, origin);
-        }
-        if let Some(native_library) = native {
-            match with_navigator(context, |navigator| navigator.load_native(&native_library)) {
+        let permissions = with_navigator(context, |navigator| navigator.permissions());
+        if let Some(library) = native {
+            let origin = Some(&*library.origin);
+            allow_or_raise(l, &*permissions, &library.module_to_allow, origin);
+            match with_navigator(context, |navigator| navigator.load_native(&library)) {
                 Ok(module) => module.push(l),
                 Err(message) => raise(l, &message),
             }
             return 1;
+        }
+        if let Some(module) = with_navigator(context, |navigator| navigator.module_to_allow()) {
+            allow_or_raise(l, &*permissions, &module, None);
         }
         match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust { name, layers }) => push_module(l, context, name, &layers),

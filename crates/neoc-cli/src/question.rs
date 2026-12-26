@@ -115,23 +115,24 @@ impl Question<'_> {
 
     /// Those of the last line, which has the name. For a native module, where it is from must be seen too, so all from there on.
     fn rows_to_see(&self, columns: usize) -> usize {
-        let text = self.text() + MARK;
-        let lines = text.lines();
-        let first = if self.origin.is_some() {
-            // The origin is in the second line of the text.
-            1
-        } else {
-            lines.clone().count() - 1
-        };
+        let mut to_see = self.last_line() + MARK;
+        if self.origin.is_some() {
+            to_see = self.where_from() + &to_see;
+        }
         // One more, because some terminals go on in the next line as soon as one is full.
         let rows = |line: &str| (line.len() + 1).div_ceil(columns);
-        lines.skip(first).map(rows).sum()
+        to_see.lines().map(rows).sum()
     }
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
-        let mut text = format!("A script wants to load {}\n", visible(self.name));
-        // `rows_to_see` counts on it being the second line.
+        let first_line = format!("A script wants to load {}\n", visible(self.name));
+        first_line + &self.where_from() + &self.last_line()
+    }
+
+    /// Lines that say where the module is from, and where the script asks for it.
+    fn where_from(&self) -> String {
+        let mut text = String::new();
         if let Some(origin) = self.origin {
             // All of it, also if that is long: the start says whose package it is.
             text += &format!("  from {}\n", visible(origin));
@@ -148,7 +149,7 @@ impl Question<'_> {
             }
             text.push('\n');
         }
-        text + &self.last_line()
+        text
     }
 
     fn last_line(&self) -> String {

@@ -638,6 +638,26 @@ fn few_modules_cannot_stand_for_endlessly_many() {
 }
 
 #[test]
+fn the_module_of_the_library_counts_too() {
+    let functions = |count| {
+        let function = |_| Function {
+            name: List::new(b"f"),
+            parameters: List::new(&[]),
+            result: kind::NOTHING,
+            flags: 0,
+            call: no_call,
+        };
+        module_of(keep_all((0..count).map(function).collect()))
+    };
+    run(functions(65_535), "").unwrap();
+    let error = run(functions(65_536), "").unwrap_err();
+    assert!(
+        error.contains("it has more than 65536 functions and modules"),
+        "{error}"
+    );
+}
+
+#[test]
 fn long_names_can_share_memory_but_not_without_end() {
     let long = "x".repeat(1 << 16).leak().as_bytes();
     let functions = (0..17).map(|shorter| Function {
