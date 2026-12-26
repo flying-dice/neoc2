@@ -35,6 +35,7 @@ We stop where Lute itself reads memory that is not its own, crashes or hangs. Th
 
 - **Below the stack of a coroutine.** If a second turn finds fewer values than it was given, Lute reads what is below them. Here the coroutine gets those that are there. `task.delay` returns such a value in Lute too, and here the coroutine, as Lute's
   type definitions say.
+- **A coroutine with all 8,000 values that its stack may have** and a wait that ends. Lute writes behind the stack and crashes. Here it gets room for what it has waited for.
 - **Times below 0 and NaN** never end in Lute. Here they are no time.
 - **The same for `vm.create`** is in [the decision on `vm.create`](2026-12-26-create-vms-as-lute-does.md).
 

@@ -57,6 +57,7 @@ return {
     end,
     missing = function() return missing end,
     forget = function()
+        -- Whoever keeps the function that runs a call does not keep the call.
         KEPT = debug.info(2, 'f')
         task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)

@@ -119,7 +119,7 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
     }
 }
 
-/// How long it has waited, in whole milliseconds as in Lute. A script can have filled this stack with as many values as it may have. As in Lute, there is room for this all the same.
+/// How long it has waited, in whole milliseconds as in Lute. A script can have filled this stack with as many values as it may have. Lute then writes this behind it. Here it gets room for this all the same.
 ///
 /// # Safety
 /// As for [`run`](super::run). The coroutine must be alive.

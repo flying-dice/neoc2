@@ -160,7 +160,7 @@ impl Schedule {
         self.timers.insert((time, number), waited);
     }
 
-    /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`].
+    /// Resumes it once the call has finished. The call starts in the next [`Self::take_ended_waits`].
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) {
         let id = self.next_number();
         self.new_calls.push((id, call));
@@ -206,7 +206,7 @@ impl Schedule {
 
     /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
     /// the next of them, but not after `end`.
-    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
+    pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
         self.start_new_calls()?;
         let mut ready = self.take_due();
         if !self.turns.is_empty() || !ready.is_empty() {
@@ -341,17 +341,17 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, waited(reference));
         }
-        let ready = schedule.wait_for_turns(None).unwrap();
+        let ready = schedule.take_ended_waits(None).unwrap();
         let order: Vec<_> = ready.iter().map(|waited| waited.reference).collect();
         assert_eq!(order, [4, 2, 3, 1]);
         assert!(schedule.is_empty());
     }
 
     #[test]
-    fn who_waits_for_a_time_has_a_turn_then() {
+    fn a_wait_for_a_time_ends_then() {
         let mut schedule = Schedule::default();
         schedule.add_at(Instant::now() + Duration::from_millis(5), waited(1));
-        assert_eq!(schedule.wait_for_turns(None).unwrap().len(), 1);
+        assert_eq!(schedule.take_ended_waits(None).unwrap().len(), 1);
     }
 
     #[test]
@@ -362,7 +362,7 @@ mod tests {
         schedule.add_at(Instant::now() + Duration::from_secs(60), waited(3));
         for reference in [4, 5] {
             schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
-            assert!(schedule.wait_for_turns(None).unwrap().is_empty());
+            assert!(schedule.take_ended_waits(None).unwrap().is_empty());
         }
         schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
         assert_eq!(schedule.end(), [1, 2, 3, 4, 5, 6]);

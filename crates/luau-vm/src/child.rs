@@ -3,7 +3,7 @@
 //! The two VMs share no memory of Luau. A [`Request`] goes one way and its answer the other, with copies of the values. The other VM runs a script
 //! too, `child.luau`, which waits for requests as any script waits for something.
 //!
-//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit` or a limit of its host can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
+//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit`, a panic there or a lack of memory can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
 //! to do, or a panic or a limit of its host ends it.
 //!
 //! | The call is | and belongs to | If the caller stops | If the other VM ends |
@@ -11,7 +11,7 @@
 //! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue | the queue is closed, and drops it | the queue drops it, and so the caller gets an error |
 //! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until the function starts, and so the caller gets an error |
-//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | as above, also if only its coroutine is collected |
+//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | Luau drops it with its coroutine, when it collects that or the VM closes, and so the caller gets an error |
 //! | answered | the caller | dropped | nothing changes |
 //!
 //! And a VM through these:
@@ -554,7 +554,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 })
                 .await;
                 let finish: Finish = Box::new(move |state| {
-                    // Only now, because nobody would answer what this had taken if the script ended before.
+                    // Only now, so that until then the queue has every call that has not started.
                     let request = parent.requests.take();
                     state.return_pushed(|l| match request {
                         Some(request) => push_request(l, request),

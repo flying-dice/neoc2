@@ -173,7 +173,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             }
             let ready = with_tasks(main, |tasks| {
                 let end = tasks.limiter.deadline();
-                tasks.schedule.wait_for_turns(end)
+                tasks.schedule.take_ended_waits(end)
             })
             .map_err(|error| cannot_wait(&error))?;
             let has_open_timer = ready
@@ -284,13 +284,13 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
 unsafe fn within_limits(
     l: *mut lua_State,
     coroutine: Coroutine,
-    resume: impl FnOnce() -> c_int,
+    run: impl FnOnce() -> c_int,
 ) -> c_int {
     // SAFETY: as above.
     unsafe {
         let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
         let before = limiter.attribute_memory_to(coroutine);
-        let status = resume();
+        let status = run();
         limiter.restore_memory_attribution(before);
         status
     }
@@ -605,11 +605,11 @@ unsafe fn give_arguments(l: *mut lua_State, argument: c_int, expected: &str) -> 
         };
         let mut place = lua_gettop(l);
         // One that has not stopped is in a C function, which counts on room for a few values of its own.
-        let own = match lua_costatus(l, coroutine) {
+        let room_for_c_function = match lua_costatus(l, coroutine) {
             LUA_CORUN | LUA_CONOR => LUA_MINSTACK,
             _ => 0,
         };
-        make_room(l, coroutine, place - first + own);
+        make_room(l, coroutine, place - first + room_for_c_function);
         for index in first..place {
             lua_xpush(l, coroutine, index);
         }
