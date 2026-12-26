@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2261 | 29349 |
+| all | 2268 | 29342 |
 | associated constant | 0 | 350 |
 | associated function | 117 | 2531 |
 | associated type | 0 | 74 |
@@ -15,7 +15,7 @@
 | foreign type | 0 | 1 |
 | function | 79 | 16656 |
 | macro | 0 | 80 |
-| method | 1363 | 7593 |
+| method | 1370 | 7586 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -19793,7 +19793,7 @@
 - function `std::iter::repeat`: not available: it gives `std::iter::Repeat<f64>`
 - function `std::iter::repeat_n`: not available: it gives `RepeatN<f64>`
 - function `std::iter::repeat_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- function `std::iter::successors`: not available: none of these holds: `for<'a> f64: FnMut(&'a _)`, `for<'a> &str: FnMut(&'a _)`
+- function `std::iter::successors`: not available: none of these holds: `for<'a> f64: FnMut(&'a f64)`, `for<'a> &str: FnMut(&'a f64)`, `for<'a> f64: FnMut(&'a &str)`, `for<'a> &str: FnMut(&'a &str)`
 - function `std::iter::zip`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - macro `std::line`: not available: scripts only get functions
 - macro `std::log_syntax`: not available: it is not in stable Rust (`log_syntax`)
@@ -21854,8 +21854,8 @@
 - variant `std::option::Option::None`: not available: scripts only get functions
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - field `std::option::Option::Some::0`: not available: scripts only get functions
-- method `std::option::Option::and`: not available: it takes `Option<T>`
-- method `std::option::Option::and_then`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::option::Option::and`: offered as `(Option<f64>, Option<f64>) -> Option<f64>` or `(Option<f64>, Option<&str>) -> Option<&str>` or `(Option<&str>, Option<f64>) -> Option<f64>` or `(Option<&str>, Option<&str>) -> Option<&str>`, which a script writes as `["and"]`
+- method `std::option::Option::and_then`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
 - method `std::option::Option::as_deref`: not available: it takes `&Option<T>`
 - method `std::option::Option::as_deref_mut`: not available: it takes `&mut Option<T>`
 - method `std::option::Option::as_mut`: not available: it takes `&mut Option<T>`
@@ -21864,13 +21864,13 @@
 - method `std::option::Option::as_pin_ref`: not available: it takes `Pin<&Option<T>>`
 - method `std::option::Option::as_ref`: not available: it takes `&Option<T>`
 - method `std::option::Option::as_slice`: not available: it takes `&Option<T>`
-- method `std::option::Option::cloned`: not available: it takes `Option<&T>`
+- method `std::option::Option::cloned`: not available: `str: Sized` does not hold
 - method `std::option::Option::cloned`: not available: it takes `Option<&mut T>`
-- method `std::option::Option::copied`: not available: it takes `Option<&T>`
+- method `std::option::Option::copied`: not available: `str: Sized` does not hold
 - method `std::option::Option::copied`: not available: it takes `Option<&mut T>`
-- method `std::option::Option::expect`: not available: it takes `Option<T>`
-- method `std::option::Option::filter`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
-- method `std::option::Option::flatten`: not available: it takes `Option<Option<T>>`
+- method `std::option::Option::expect`: offered as `(Option<f64>, &str) -> f64` or `(Option<&str>, &str) -> &str`
+- method `std::option::Option::filter`: not available: none of these holds: `for<'a> f64: FnOnce(&'a f64)`, `for<'a> &str: FnOnce(&'a f64)`, `for<'a> f64: FnOnce(&'a &str)`, `for<'a> &str: FnOnce(&'a &str)`
+- method `std::option::Option::flatten`: offered as `(Option<Option<f64>>) -> Option<f64>` or `(Option<Option<&str>>) -> Option<&str>`
 - method `std::option::Option::flatten_mut`: not available: it is not in stable Rust (`option_reference_flattening`)
 - method `std::option::Option::flatten_ref`: not available: it is not in stable Rust (`option_reference_flattening`)
 - method `std::option::Option::flatten_ref`: not available: it is not in stable Rust (`option_reference_flattening`)
@@ -21879,35 +21879,35 @@
 - method `std::option::Option::get_or_insert_with`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::get_or_try_insert_with`: not available: it is not in stable Rust (`option_get_or_try_insert_with`)
 - method `std::option::Option::insert`: not available: it takes `&mut Option<f64>`
-- method `std::option::Option::inspect`: not available: none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`
+- method `std::option::Option::inspect`: not available: none of these holds: `for<'a> f64: FnOnce(&'a f64)`, `for<'a> &str: FnOnce(&'a f64)`, `for<'a> f64: FnOnce(&'a &str)`, `for<'a> &str: FnOnce(&'a &str)`
 - method `std::option::Option::into_flat_iter`: not available: it is not in stable Rust (`option_into_flat_iter`)
 - method `std::option::Option::is_none`: not available: it takes `&Option<T>`
-- method `std::option::Option::is_none_or`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::option::Option::is_none_or`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
 - method `std::option::Option::is_some`: not available: it takes `&Option<T>`
-- method `std::option::Option::is_some_and`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::option::Option::is_some_and`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
 - method `std::option::Option::iter`: not available: it takes `&Option<T>`
 - method `std::option::Option::iter_mut`: not available: it takes `&mut Option<T>`
-- method `std::option::Option::map`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::option::Option::map_or`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
-- method `std::option::Option::map_or_default`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
+- method `std::option::Option::map`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
+- method `std::option::Option::map_or`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
+- method `std::option::Option::map_or_default`: not available: none of these holds: `f64: FnOnce(f64)`, `&str: FnOnce(f64)`, `f64: FnOnce(&str)`, `&str: FnOnce(&str)`
 - method `std::option::Option::map_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::option::Option::ok_or`: not available: it takes `Option<T>`
+- method `std::option::Option::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `std::option::Option::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::option::Option::or`: not available: it takes `Option<T>`
+- method `std::option::Option::or`: offered as `(Option<f64>, Option<f64>) -> Option<f64>` or `(Option<&str>, Option<&str>) -> Option<&str>`, which a script writes as `["or"]`
 - method `std::option::Option::or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::reduce`: not available: it is not in stable Rust (`option_reduce`)
 - method `std::option::Option::replace`: not available: it takes `&mut Option<f64>`
 - method `std::option::Option::take`: not available: it takes `&mut Option<T>`
 - method `std::option::Option::take_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`
 - method `std::option::Option::transpose`: not available: it takes `Option<Result<T, E>>`
-- method `std::option::Option::unwrap`: not available: it takes `Option<T>`
+- method `std::option::Option::unwrap`: offered as `(Option<f64>) -> f64` or `(Option<&str>) -> &str`
 - method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
-- method `std::option::Option::unwrap_or_default`: not available: it takes `Option<T>`
+- method `std::option::Option::unwrap_or_default`: offered as `(Option<f64>) -> f64` or `(Option<&str>) -> &str`
 - method `std::option::Option::unwrap_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::option::Option::unwrap_unchecked`: not available: it is unsafe
 - method `std::option::Option::unzip`: not available: it takes `Option<(T, U)>`
-- method `std::option::Option::xor`: not available: it takes `Option<T>`
-- method `std::option::Option::zip`: not available: it takes `Option<T>`
+- method `std::option::Option::xor`: offered as `(Option<f64>, Option<f64>) -> Option<f64>` or `(Option<&str>, Option<&str>) -> Option<&str>`
+- method `std::option::Option::zip`: not available: it gives `Option<(f64, f64)>`
 - method `std::option::Option::zip_with`: not available: it is not in stable Rust (`option_zip`)
 - struct `std::option::OptionFlatten`: not available: it is not in stable Rust (`option_into_flat_iter`)
 - macro `std::option_env`: not available: scripts only get functions
@@ -31589,15 +31589,15 @@
 - method `std::vec::Vec::insert`: not available: it takes `&mut Vec<T, A>`
 - method `std::vec::Vec::insert_mut`: not available: it takes `&mut Vec<T, A>`
 - method `std::vec::Vec::into_array`: not available: it is not in stable Rust (`alloc_slice_into_array`)
-- method `std::vec::Vec::into_boxed_slice`: not available: it takes `Vec<T, A>`
+- method `std::vec::Vec::into_boxed_slice`: not available: it gives `Box<[T], A>`
 - method `std::vec::Vec::into_chunks`: not available: it is not in stable Rust (`vec_into_chunks`)
 - method `std::vec::Vec::into_flattened`: not available: it takes `Vec<[T; N], A>`
-- method `std::vec::Vec::into_parts`: not available: it takes `Vec<T>`
-- method `std::vec::Vec::into_parts_with_allocator`: not available: it takes `Vec<T, A>`
-- method `std::vec::Vec::into_raw_parts`: not available: it takes `Vec<T>`
-- method `std::vec::Vec::into_raw_parts_with_allocator`: not available: it takes `Vec<T, A>`
+- method `std::vec::Vec::into_parts`: not available: it gives `(NonNull<&str>, usize, usize)`
+- method `std::vec::Vec::into_parts_with_allocator`: not available: it gives `(NonNull<T>, usize, usize, A)`
+- method `std::vec::Vec::into_raw_parts`: not available: it gives `(*mut &str, usize, usize)`
+- method `std::vec::Vec::into_raw_parts_with_allocator`: not available: it gives `(*mut T, usize, usize, A)`
 - method `std::vec::Vec::is_empty`: not available: it takes `&Vec<T, A>`
-- method `std::vec::Vec::leak`: not available: it takes `Vec<T, A>`
+- method `std::vec::Vec::leak`: not available: it gives `&mut [&str]`
 - method `std::vec::Vec::len`: not available: it takes `&Vec<T, A>`
 - associated function `std::vec::Vec::new`: not available: it gives `Vec<T>`
 - associated function `std::vec::Vec::new_in`: not available: none of these holds: `f64: Allocator`, `&str: Allocator`

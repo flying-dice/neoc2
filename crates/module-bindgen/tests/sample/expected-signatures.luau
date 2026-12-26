@@ -145,8 +145,11 @@ return (nil :: any) :: {
         known_later: ((number, number) -> ()) & ((number, string) -> ()),
         --- Here the last argument tells it as the inside of an `Option`.
         known_later_inside_an_option: ((number, number) -> ()) & ((number, string) -> ()),
+        --- `luau-vm` takes no list of numbers.
+        list: (list: {string}) -> number,
         number: (value: number) -> number,
         one_of_each: (number, string) -> (),
+        optional: ((value: number?) -> boolean) & ((value: string?) -> boolean),
         text: (string) -> (),
         --- Only `str` fits behind the reference.
         text_behind_a_reference: (text: string) -> number,

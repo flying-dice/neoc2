@@ -139,6 +139,7 @@ Feature: Run my Lute project
       """
       local duration = require("@lute/time").duration
       print(tostring(duration.seconds(1.2)), tostring(duration.milliseconds(1200)))
+      print(duration.milliseconds(1000.3):subsecnanos())
       print(tostring(duration.create(10000000, 1) * 1), tostring(duration.seconds(2 ^ 40)))
       print(tostring(duration.create(4, 2) / 3))
       print(tostring(duration.seconds(3) / 2.5), tostring(duration.milliseconds(800) * 1.5))
@@ -151,6 +152,7 @@ Feature: Run my Lute project
     Then stdout is:
       """
       1.199999999	1.200000000
+      300000
       10000000.000000001	1099511627776.000000000
       1.333333334
       1.200000000	1.200000000
@@ -158,6 +160,39 @@ Feature: Run my Lute project
       8589934592.999999488
       4611686018427413.504000000
       87960930222080.019531250
+      """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its durations and secrets
+    Given a file `main.luau` containing:
+      """
+      local time = require("@lute/time")
+      local crypto = require("@lute/crypto")
+      local second, now = time.duration.seconds(1), time.now()
+      local function why(...) print((select(2, pcall(...)))) end
+      why(function() return now - second end)
+      why(function() return second + 1 end)
+      why(function() return second < now end)
+      why(time.since, second)
+      why(second.toSeconds, now)
+      print(second == now)
+      why(crypto.digest, crypto.hash.md5, "pears", "plums")
+      why(crypto.digest, "md5", "pears")
+      why(crypto.secretbox.seal, "pears", nil)
+      why(crypto.secretbox.open, {})
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      main.luau:5: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+      main.luau:6: invalid argument #2 to 'Duration__add' (duration expected, got number)
+      main.luau:7: attempt to compare table < table
+      invalid argument #1 to 'since' (instant expected, got duration)
+      invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
+      false
+      digest: expected 2 arguments, but got 3
+      invalid argument #1 to 'digest' (hash function expected, got string)
+      invalid argument #2 to 'seal' (buffer expected, got nil)
+      invalid argument #2 to 'open' (buffer expected, got nil)
       """
 
   Scenario Outline: A script can hash a text or a buffer
@@ -193,8 +228,9 @@ Feature: Run my Lute project
   Scenario: A script knows the processors of the computer, or why not
     Given a file `main.luau` containing:
       """
-      local works, cpus = pcall(require("@lute/system").cpus)
-      if works then
+      local system = require("@lute/system")
+      local works, cpus = pcall(system.cpus)
+      if string.lower(system.os) == "linux" then
         print(type(cpus[1].model) == "string" and type(cpus[1].times.idle) == "number")
       else
         print(cpus.code == "unsupported")

@@ -11,14 +11,22 @@ const SCRIPT: &str = r#"
 local function walk(module, path)
     local functions, inside = {}, {}
     for name, value in module do
-        table.insert(if type(value) == "table" then inside else functions, name)
+        if type(value) == "table" then
+            table.insert(inside, name)
+        elseif type(value) == "function" then
+            table.insert(functions, name)
+        end
     end
     table.sort(functions)
     table.sort(inside)
     if #functions > 0 then print(`{path}: {table.concat(functions, " ")}`) end
     for _, name in inside do walk(module[name], `{path}.{name}`) end
 end
+walk(require("@lute/crypto"), "@lute/crypto")
 walk(require("@lute/task"), "@lute/task")
+walk(require("@lute/time"), "@lute/time")
+walk(require("@rust/lute").crypto, "@rust/lute/crypto")
+walk(require("@rust/lute").time, "@rust/lute/time")
 walk(require("@rust/std"), "std")
 "#;
 
