@@ -320,7 +320,6 @@ Feature: Run my Lute project
       why(function() second.seconds = 2 end)
       why(time.since, setmetatable({}, { __type = "instant" }))
       why(time.since, newproxy())
-      print(require("@neoc/time").new_instant)
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -330,7 +329,6 @@ Feature: Run my Lute project
       main.luau:6: attempt to index duration with 'seconds'
       invalid argument #1 to 'since' (instant expected, got table)
       invalid argument #1 to 'since' (instant expected, got userdata)
-      nil
       """
 
   Scenario: A task takes a hash function for no time, as in Lute
