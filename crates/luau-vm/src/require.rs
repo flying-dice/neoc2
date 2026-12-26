@@ -24,8 +24,9 @@ use crate::{
     integer::add_types,
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
+    run_end::MUST_END,
     state::{abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::{Tasks, retire, with_tasks},
+    tasks::{retire, with_tasks},
     vm::{Offer, load_source},
 };
 
@@ -597,8 +598,11 @@ unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, modul
         let place = text_at(l, -1);
         lua_settop(l, -2);
         let place = place.strip_suffix(": ").unwrap_or(&place);
-        let must_end = || with_tasks(l, Tasks::must_end);
-        if let Err(denial) = abort_on_panic(|| permissions.ask(module, place, &must_end)) {
+        let end = with_tasks(l, |tasks| tasks.end.clone());
+        let answer = abort_on_panic(|| permissions.ask(module, place, &end));
+        let answer = end.accept(answer).unwrap_or(Err(MUST_END.into()));
+        drop(end);
+        if let Err(denial) = answer {
             raise(l, &denial);
         }
     }

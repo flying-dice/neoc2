@@ -10,7 +10,7 @@ use std::{
     mem,
     ptr::{self, NonNull},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
 
@@ -19,6 +19,7 @@ use luau_sys::*;
 use crate::{
     copied::Failure,
     limits::Limiter,
+    run_end::{MUST_END, Reason, RunEnd},
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, push_failure_value, raise, text_at},
     vm::{Error, Offer, protect},
@@ -33,7 +34,9 @@ pub(crate) struct Tasks {
     /// What the coroutine that is about to go on was waiting for.
     finish: Option<Finish>,
     phase: Phase,
-    /// Of this run. A worker has that of its script.
+    /// Of the run that there is, or was last.
+    pub end: RunEnd,
+    /// Of the same run. A worker has that of its script.
     pub outcome: Arc<Outcome>,
     /// Tells of an error that a coroutine other than the script did not catch, when it happens.
     pub report: Rc<dyn Fn(&str)>,
@@ -43,8 +46,6 @@ pub(crate) struct Tasks {
     pub workers: Option<Workers>,
     /// If the script is a worker itself.
     pub serving: Option<Rc<Serving>>,
-    /// Whether the script has got an error because it [is stopped](Self::is_stopped), or gets it next.
-    pub was_interrupted: bool,
 }
 
 /// How far the script is. While it runs, it only goes from one to the next. Then `release_all` sets it back.
@@ -104,41 +105,30 @@ impl Phase {
 
 impl Tasks {
     pub fn new(limiter: Rc<Limiter>) -> Self {
+        /// For all VMs that have not run anything yet, so that this adds nothing to what a new one costs.
+        static NO_RUN: LazyLock<Arc<Outcome>> =
+            LazyLock::new(|| Arc::new(Outcome::new(RunEnd::new())));
+
         Self {
             limiter,
             schedule: Schedule::default(),
             finish: None,
             phase: Phase::Idle,
-            outcome: Arc::default(),
+            end: NO_RUN.end_of_script().clone(),
+            outcome: NO_RUN.clone(),
             // If nobody can read it, the result of the script still says that there was one.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             start: Instant::now(),
             workers: None,
             serving: None,
-            was_interrupted: false,
         }
     }
 
-    /// Whether something other than a limit ends this script. A worker must end when it was told to, and any other script when a worker of it has failed.
-    pub fn is_stopped(&self) -> bool {
-        self.serving.as_ref().map_or_else(
-            || self.outcome.worker_failure().is_some(),
-            |serving| serving.is_stopped(),
-        )
-    }
-
-    /// For what neither Luau nor the event loop can interrupt: whether to stop waiting. After a yes, the script must get an
-    /// error, because this notes that it is one of the stop.
-    pub fn must_end(&mut self) -> bool {
-        self.was_interrupted |= self.is_stopped();
-        self.limiter.is_too_late() || self.was_interrupted
-    }
-
-    /// The error of a worker, if this script has been interrupted for it. Whatever went wrong in the script since then came of that.
-    fn reason_of_interrupt(&self) -> Option<Arc<Failure>> {
+    /// The error of a worker, if the script has got one for that. Whatever went wrong in the script since then came of it.
+    fn failure_behind_error(&self) -> Option<Arc<Failure>> {
         let failure = self.outcome.worker_failure();
         failure
-            .filter(|_| self.serving.is_none() && self.was_interrupted)
+            .filter(|_| self.serving.is_none() && self.end.has_told_script())
             .cloned()
     }
 }
@@ -240,11 +230,6 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             with_tasks(l, |tasks| {
                 tasks.schedule.add(script, anchor);
                 tasks.phase = Phase::Running(script);
-                tasks.was_interrupted = false;
-                if tasks.serving.is_none() {
-                    // Not the one before, which a worker that has outlived its script can still have.
-                    tasks.outcome = Arc::default();
-                }
             });
         })
         .and_then(|()| run_turns(main));
@@ -256,57 +241,52 @@ pub(crate) unsafe fn run(main: *mut lua_State, script: Coroutine) -> Result<(), 
             }
             Ok(())
         });
-        let result = end_workers(main, result);
-        let result = conclude(main, result);
+        let result = finish(main, result);
         release_all(main);
         result
     }
 }
 
-/// Ends the workers of a script that has ended with this result, and returns the result of all. Of several errors the first of these counts: that of a
-/// limit, that of the script, that of a worker, and that a task has failed. That of the script only counts if it did not come of a worker's: see
-/// [`record_failure`]. No worker may have interrupted what shows it either: see [`end_with_error`].
+/// Ends the run of a script that has nothing left to do and ended with this result, and returns the result of all.
+///
+/// Of several errors the first of these counts: that of a limit, that of the script, that of a worker, and that a task has failed. That of the
+/// script only counts if it did not come of a worker's: see [`record_failure`]. No worker may have interrupted what shows it either: see
+/// [`end_with_error`].
 ///
 /// # Safety
 /// As for [`run`].
-unsafe fn end_workers(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
+unsafe fn finish(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
     // SAFETY: as above.
     unsafe {
-        let (serving, scope, outcome) = with_tasks(main, |tasks| {
-            let scope = tasks.workers.as_mut().map(Workers::finish_run);
-            (tasks.serving.clone(), scope, tasks.outcome.clone())
+        let (end, outcome, limiter) = with_tasks(main, |tasks| {
+            (
+                tasks.end.clone(),
+                tasks.outcome.clone(),
+                tasks.limiter.clone(),
+            )
         });
-        if let Some(serving) = serving {
-            // The rest is for the script to wait for and to tell.
-            serving.stop_below();
-            result
-        } else {
-            if let Some(scope) = scope {
-                // They have nobody left to work for, whatever the result is.
-                scope.end();
-            }
-            outcome.detach();
-            result.and_then(|()| outcome.result())
+        let (serving, scope) = with_tasks(main, |tasks| {
+            let workers = tasks.workers.as_ref();
+            let scope = workers.map(|workers| workers.scope.clone());
+            (tasks.serving.clone(), scope)
+        });
+        // If the time is up, that is the reason.
+        if !end.is_over() {
+            // The workers have nobody left to work for, whatever the result is.
+            end.end_for(Reason::Finished);
         }
-    }
-}
-
-/// Puts the error of a limit first, and tells the callers of a worker of its error. Returns the result.
-///
-/// # Safety
-/// As for [`run`].
-unsafe fn conclude(main: *mut lua_State, result: Result<(), Error>) -> Result<(), Error> {
-    // SAFETY: as above.
-    unsafe {
-        let result = with_tasks(main, |tasks| {
-            // The wait for the workers can have taken a while.
-            if tasks.limiter.is_too_late() {
-                tasks.limiter.end_script();
+        let Some(serving) = serving else {
+            if let Some(scope) = scope {
+                end.wait_for_cleanup(scope.wait_for_all_within(&end));
             }
-            tasks.limiter.limit_error_or(result)
-        });
-        let serving = with_tasks(main, |tasks| tasks.serving.clone());
-        if let (Err(error), Some(serving)) = (&result, serving) {
+            let result = result.and_then(|()| outcome.result());
+            limiter.end_script(&end);
+            return limiter.limit_error_or(result);
+        };
+        // What the worker has started is for the script to wait for and to tell.
+        limiter.end_script(&end);
+        let result = limiter.limit_error_or(result);
+        if let Err(error) = &result {
             // Before the calls without an answer go, whose callers look for the reason then.
             serving.fail(error);
         }
@@ -347,18 +327,19 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
-            let is_too_late = with_tasks(main, |tasks| {
-                let end = tasks.limiter.deadline();
-                tasks.schedule.wait_for_turns(end)?;
-                // What has its turn is stopped in it, so that the error names its line.
-                Ok(tasks.limiter.is_too_late() && tasks.schedule.end_of_round().is_none())
+            let (end, has_turns) = with_tasks(main, |tasks| {
+                tasks.schedule.wait_for_turns(&tasks.end)?;
+                Ok((tasks.end.clone(), tasks.schedule.end_of_round().is_some()))
             })
             .map_err(|error| cannot_wait(&error))?;
-            if is_too_late {
-                return Err("the time was up while the script waited".into());
-            }
-            if let Some(failure) = with_tasks(main, |tasks| tasks.schedule.take_watch_failure()) {
-                return Err(failure);
+            if end.is_over() {
+                let is_limit = end.reason() == Some(Reason::Limit);
+                // What has its turn is stopped in it, so that the error of a limit names its line.
+                if !(is_limit && has_turns) {
+                    let outcome = with_tasks(main, |tasks| tasks.outcome.clone());
+                    let failure = outcome.worker_failure();
+                    return Err(failure.map_or(MUST_END.into(), |failure| failure.to_string()));
+                }
             }
             let end = with_tasks(main, |tasks| tasks.schedule.end_of_round());
             while let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next(end)) {
@@ -397,13 +378,13 @@ unsafe fn end_with_error(main: *mut lua_State, error: c_int) -> Error {
     unsafe {
         let mut shown = (String::new(), None);
         // Only what happens from here on is a reason not to have the text.
-        with_tasks(main, |tasks| tasks.was_interrupted = false);
+        with_tasks(main, |tasks| tasks.end.forget_told_script());
         let result = protect(main, |l| {
             lua_rawgeti(l, LUA_REGISTRYINDEX, error);
             let finalizer = push_text_of_error(l);
             shown = (text_at(l, -1), finalizer);
         });
-        let reason = with_tasks(main, |tasks| tasks.reason_of_interrupt());
+        let reason = with_tasks(main, |tasks| tasks.failure_behind_error());
         let (text, finalizer) = shown;
         if let Some(turn) = finalizer {
             // As for the script itself: until it waits. Nothing else gets another turn, not even what an error of this leaves in the same way.
@@ -624,14 +605,16 @@ unsafe fn keep_as_script(l: *mut lua_State, coroutine: Coroutine) {
 unsafe fn record_failure(l: *mut lua_State, is_script: bool) {
     // SAFETY: as above.
     unsafe {
-        let (is_stopped, reason) = with_tasks(l, |tasks| {
-            let reason = tasks.reason_of_interrupt();
-            let is_stopped_worker = tasks.serving.is_some() && tasks.is_stopped();
-            let is_stopped = tasks.limiter.was_stopped() || is_stopped_worker || reason.is_some();
-            (is_stopped, reason)
+        let (is_over, reason) = with_tasks(l, |tasks| {
+            let reason = tasks.failure_behind_error();
+            // Nobody wants to hear of what goes wrong in a worker after its end.
+            let is_over = tasks.end.has_told_script()
+                || tasks.serving.is_some() && tasks.end.is_over()
+                || tasks.limiter.was_stopped();
+            (is_over, reason)
         });
         // What stops all can come up in any coroutine.
-        if is_script || is_stopped {
+        if is_script || is_over {
             if with_tasks(l, |tasks| tasks.phase.error().is_none()) {
                 if let Some(failure) = reason {
                     push_failure_value(l, &failure);
@@ -1045,7 +1028,8 @@ pub(crate) unsafe fn check_can_wait(l: *mut lua_State) {
 }
 
 /// The one way out for a coroutine, however it ends: it returned or failed, whoever had resumed it, or it is about to be closed. Takes its turn
-/// away, and drops the call that it waits for, before Luau touches its stack. If it is the script, that goes on to its cleanup. `Tasks` has the only
+/// away, and drops the call that it waits for, before Luau touches its stack. If it runs a call of a worker, the caller hears of it, before anything
+/// that the coroutine has left for its end can fail. If it is the script, that goes on to its cleanup. `Tasks` has the only
 /// copy of all that and gives it away, so nothing is released twice, and a call or time that comes later finds nobody. Raises nothing.
 ///
 /// # Safety
@@ -1055,6 +1039,11 @@ pub(crate) unsafe fn retire(l: *mut lua_State, coroutine: Coroutine) {
     unsafe {
         unschedule(l, coroutine);
         set_waiting(coroutine, false);
+        with_tasks(l, |tasks| {
+            if let Some(serving) = &tasks.serving {
+                serving.coroutine_ended(coroutine, tasks.limiter.was_stopped());
+            }
+        });
         if is_script(l, coroutine) {
             let finalizer = with_tasks(l, |tasks| {
                 tasks

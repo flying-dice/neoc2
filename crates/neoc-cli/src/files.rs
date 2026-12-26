@@ -80,7 +80,7 @@ impl FilesAndLibrary {
 
     /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
     /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
-    /// a folder.
+    /// a folder. If the script has changed the current directory, that way would lead to something else.
     fn with_relative_fallback<T>(
         &self,
         path: &Path,
@@ -88,7 +88,12 @@ impl FilesAndLibrary {
     ) -> io::Result<T> {
         operation(path.to_owned()).or_else(|error| {
             // The other way leads to nothing either.
-            if error.kind() == io::ErrorKind::NotFound {
+            let leads_nowhere = error.kind() == io::ErrorKind::NotFound;
+            let is_still_there = || {
+                let now = env::current_dir();
+                now.is_ok_and(|now| now == self.current_directory)
+            };
+            if leads_nowhere || !is_still_there() {
                 return Err(error);
             }
             operation(self.relative_path(path))

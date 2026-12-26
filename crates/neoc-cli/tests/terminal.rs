@@ -1,4 +1,6 @@
 //! The questions of neoc, answered at a terminal. The features run it without one.
+
+#![allow(clippy::disallowed_methods, reason = "no script waits for a test")]
 #![cfg(unix)]
 
 use std::{
@@ -7,12 +9,13 @@ use std::{
     io::{Read, Write},
     os::unix::fs::{OpenOptionsExt, symlink},
     path::Path,
-    process::Command,
+    process::{Command, ExitStatus},
     thread,
     time::{Duration, Instant},
 };
 
 use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
     fs::{Mode, OFlags},
     pty,
     termios::{Winsize, tcsetwinsize},
@@ -45,11 +48,27 @@ fn run_on(size: (u16, u16), dir: &Path, answers: &[&str]) -> String {
 /// Runs this command for `neoc` in `shop`, and calls `react` with all that the terminal has shown each time that there is
 /// more. What that writes to the terminal is typed. Returns what the terminal showed in the end.
 fn talk(
+    neoc: Command,
+    dir: &Path,
+    size: (u16, u16),
+    react: impl FnMut(&[u8], &mut File),
+) -> String {
+    talk_until_status(neoc, dir, size, react).0
+}
+
+/// The same, with the status of the command.
+fn talk_until_status(
     mut neoc: Command,
     dir: &Path,
     (rows, columns): (u16, u16),
     mut react: impl FnMut(&[u8], &mut File),
-) -> String {
+) -> (String, ExitStatus) {
+    /// Without anything new for this long, something waits for ever.
+    const LONGEST_SILENCE: Timespec = Timespec {
+        tv_sec: 30,
+        tv_nsec: 0,
+    };
+
     let (mut controller, path) = open_terminal();
     let terminal = rustix::fs::open(
         path,
@@ -77,13 +96,21 @@ fn talk(
 
     let mut shown = Vec::new();
     let mut part = [0; 1024];
-    // Linux reports the end as an error.
-    while let Ok(size @ 1..) = controller.read(&mut part) {
+    loop {
+        let mut state = [PollFd::new(&controller, PollFlags::IN)];
+        if poll(&mut state, Some(&LONGEST_SILENCE)).unwrap() == 0 {
+            child.kill().unwrap();
+            panic!("nothing happens: {}", String::from_utf8_lossy(&shown));
+        }
+        // Linux reports the end as an error.
+        let Ok(size @ 1..) = controller.read(&mut part) else {
+            break;
+        };
         shown.extend(&part[..size]);
         react(&shown, &mut controller);
     }
-    child.wait().unwrap();
-    String::from_utf8(shown).unwrap()
+    let status = child.wait().unwrap();
+    (String::from_utf8(shown).unwrap(), status)
 }
 
 /// The end of a new terminal that types and sees what is shown, and the path of the other one.
@@ -177,7 +204,7 @@ fn a_worker_cannot_write_over_a_question() {
     let mut is_answered = false;
     let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
         // Without what holds the worker up, its lines can come before the end of the question.
-        let mark = b"allow [o]nce";
+        let mark = b"allow [o]nce > ";
         if !is_answered && shown.windows(mark.len()).any(|part| part == mark) {
             is_answered = true;
             thread::sleep(Duration::from_millis(300));
@@ -218,6 +245,91 @@ fn a_question_without_an_answer_does_not_hold_up_the_end() {
         assert!(shown.ends_with(last), "{shown}");
         assert!(start.elapsed() < Duration::from_secs(4), "{shown}");
     }
+}
+
+/// The question holds the output, so the script waits to print, and the second worker for its turn to ask.
+#[test]
+fn a_worker_can_exit_while_all_others_wait_for_an_answer() {
+    let dir = shop(
+        "local task, vm = require('@lute/task'), require('@lute/vm')
+        task.spawn(vm.create('./exits').exit_after, 0.7)
+        for _, name in { '@lute/fs', '@lute/system' } do
+            task.spawn(vm.create('./loads').load, name)
+        end
+        task.wait(0.3)
+        print('after the question')
+        while true do end",
+    );
+    let shop = dir.path().join("shop");
+    let worker = "return { load = function(name) require(name) end }";
+    fs::write(shop.join("loads.luau"), worker).unwrap();
+    let exits = "local task, process = require('@lute/task'), require('@lute/process')
+        return { exit_after = function(seconds) task.wait(seconds) process.exit(3) end }";
+    fs::write(shop.join("exits.luau"), exits).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["--allow", "@lute/process", "main.luau"]);
+    let start = Instant::now();
+    let (shown, status) = talk_until_status(neoc, dir.path(), SCREEN, |_, _| {});
+    assert_eq!(status.code(), Some(3), "{shown}");
+    assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
+    let (_, rest) = shown.split_once("[o]nce > ").unwrap();
+    assert!(
+        ["\r\n", "\r\nafter the question\r\n"].contains(&rest),
+        "{shown}"
+    );
+    assert!(start.elapsed() < Duration::from_secs(4), "{shown}");
+}
+
+/// A question about another module is still open, which may never get an answer.
+#[test]
+fn a_no_counts_at_once_while_a_worker_asks() {
+    let dir = shop(
+        "local task, vm = require('@lute/task'), require('@lute/vm')
+        local worker = vm.create('./loads')
+        print(pcall(require, '@lute/system'))
+        task.spawn(worker.load, '@lute/fs')
+        task.wait(0.5)
+        pcall(require, '@lute/system')
+        error('at once')",
+    );
+    let worker = "return { load = function(name) require(name) end }";
+    fs::write(dir.path().join("shop/loads.luau"), worker).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.arg("main.luau");
+    let mut is_answered = false;
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        if !is_answered && shown.ends_with(b"> ") {
+            is_answered = true;
+            controller.write_all(b"n\n").unwrap();
+        }
+    });
+    assert_eq!(shown.matches("A script wants").count(), 2, "{shown}");
+    assert!(shown.ends_with("main.luau:7: at once\r\n"), "{shown}");
+}
+
+/// The other one can read an answer after neoc has seen that there is one.
+#[test]
+fn a_question_ends_with_the_run_if_another_program_takes_the_answers() {
+    let dir = shop(
+        "local task, vm = require('@lute/task'), require('@lute/vm')
+        task.spawn(vm.create('./loads').load, '@lute/fs')
+        task.wait(1.5)
+        error('gave up')",
+    );
+    let worker = "return { load = function(name) require(name) end }";
+    fs::write(dir.path().join("shop/loads.luau"), worker).unwrap();
+    let mut shell = Command::new("sh");
+    let command = "exec 3<&0; cat <&3 > /dev/null & \"$0\" main.luau; kill $!";
+    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+    let start = Instant::now();
+    let shown = talk(shell, dir.path(), SCREEN, |shown, controller| {
+        // This is no answer, so neoc asks again each time that it gets one.
+        if shown.ends_with(b"> ") {
+            controller.write_all(b"yes\n").unwrap();
+        }
+    });
+    assert!(shown.contains("main.luau:4: gave up"), "{shown}");
+    assert!(start.elapsed() < Duration::from_secs(5), "{shown}");
 }
 
 #[test]

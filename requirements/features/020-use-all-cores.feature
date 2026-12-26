@@ -6,7 +6,7 @@ Feature: Use all cores
   A worker is a module that runs on a thread of its own, in a VM of its own. The script calls its functions like any others, and waits for them
   like for anything else, so other tasks go on. As in Lute, `vm.create(path)` starts one, and holds up the script until the module is loaded, as `require` does.
 
-  As in Lute, a call returns its arguments and then the results.
+  As in Lute, a call returns its arguments, which are the same values as before, and then copies of the results.
 
   Each worker has its own values, and none of them are those of the script. Arguments and results are copied: `nil`, booleans, numbers, `u64`, `i64`, texts, and tables of these.
   In a copy, tables that are one stay one, also inside themselves, but it has no metatables, and can be changed even if the original was frozen.

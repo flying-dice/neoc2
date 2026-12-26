@@ -13,6 +13,7 @@ luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
 neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
+tokio = { version = "1.55", default-features = false, features = ["sync"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["event", "fs", "process", "pty", "std", "termios"] }

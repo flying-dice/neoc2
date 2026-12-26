@@ -1,0 +1,15 @@
+# A script must be able to end whatever waits on its behalf, so all of that goes through `RunEnd` of `luau-vm`. Where something else is right, an
+# `expect` says why.
+disallowed-methods = [
+    { path = "std::sync::Condvar::wait", reason = "wait with `RunEnd`" },
+    { path = "std::sync::Condvar::wait_timeout", reason = "wait with `RunEnd`" },
+    { path = "std::sync::Condvar::wait_while", reason = "wait with `RunEnd`" },
+    { path = "std::sync::Condvar::wait_timeout_while", reason = "wait with `RunEnd`" },
+    { path = "std::sync::Barrier::wait", reason = "wait with `RunEnd`" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "wait with `RunEnd`" },
+    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "wait with `RunEnd`" },
+    { path = "std::thread::park", reason = "wait with `RunEnd`" },
+    { path = "std::thread::park_timeout", reason = "wait with `RunEnd`" },
+    { path = "std::thread::sleep", reason = "wait with `RunEnd`" },
+    { path = "tokio::runtime::LocalRuntime::block_on", reason = "wait with `RunEnd`" },
+]

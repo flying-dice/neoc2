@@ -22,7 +22,7 @@ struct Account {
 /// Why there is no room. Nobody waits for it: who would have to give some back can be the one who asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Full {
-    /// Until others give theirs back.
+    /// More than there is left. That can be more than the whole limit, and then waiting for others does not help.
     Budget { limit_bytes: usize },
     /// The system has no memory, although the budget has room.
     Memory,

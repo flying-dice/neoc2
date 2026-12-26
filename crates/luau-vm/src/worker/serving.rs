@@ -1,10 +1,11 @@
 //! The worker's side of its calls.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
     ffi::{CStr, c_int, c_void},
-    rc::Rc,
-    sync::{Arc, mpsc},
+    rc::{Rc, Weak},
+    sync::Arc,
     time::Duration,
 };
 
@@ -16,19 +17,18 @@ use super::{
     message::{Reply, Request, Start},
     queue::Queue,
     read,
-    scope::{Member, WorkerId},
-    stop::STOPPED,
+    scope::Scope,
 };
 use crate::{
     budget::Budget,
     copied::{Copied, Failure},
     limits::collect,
-    schedule::Finish,
+    run_end::{Reason, RunEnd},
+    schedule::{Coroutine, Finish},
     state::{NativeFunction, abort_on_panic, set_function},
     tags,
     tasks::{
-        cannot_wait, finish_wait_for_call, push_text_and_schedule_finalizer, spawn, wait_for_call,
-        with_tasks,
+        finish_wait_for_call, push_text_and_schedule_finalizer, spawn, wait_for_call, with_tasks,
     },
     vm::Error,
 };
@@ -36,14 +36,26 @@ use crate::{
 /// What a worker has of its calls.
 pub(crate) struct Serving {
     queue: Arc<Queue<Request>>,
-    /// For the names of the functions, once.
-    ready: Cell<Option<mpsc::Sender<Reply>>>,
-    /// Whether a task has failed that the script does not know of yet, because the worker has not started.
-    has_failed_task: Cell<bool>,
+    /// Nothing once whoever starts this has its answer.
+    loading: RefCell<Option<Loading>>,
+    end: RunEnd,
     outcome: Arc<Outcome>,
-    worker: Member,
+    /// That of the script, for the calls.
+    pub copy_budget: Arc<Budget>,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
+    /// The calls that have begun, by the coroutine that runs each. It may be gone without a word if nothing goes on with it.
+    running: RefCell<BTreeMap<Coroutine, Weak<PendingCall>>>,
+    /// Calls that nothing may drop before the caller can find out why the worker ends.
+    kept: RefCell<Vec<Rc<PendingCall>>>,
+}
+
+/// A worker that is loading its module.
+struct Loading {
+    /// For the names of the functions.
+    ready: oneshot::Sender<Reply>,
+    /// Whether a task has failed that the script does not know of yet.
+    has_failed_task: bool,
 }
 
 /// What a worker does next.
@@ -67,41 +79,48 @@ impl Drop for Serving {
 impl Serving {
     pub(super) fn new(
         queue: Arc<Queue<Request>>,
-        ready: mpsc::Sender<Reply>,
+        ready: oneshot::Sender<Reply>,
+        end: RunEnd,
         outcome: Arc<Outcome>,
-        worker: Member,
+        copy_budget: Arc<Budget>,
     ) -> Self {
         Self {
             queue,
-            ready: Cell::new(Some(ready)),
-            has_failed_task: Cell::new(false),
+            loading: RefCell::new(Some(Loading {
+                ready,
+                has_failed_task: false,
+            })),
+            end,
             outcome,
-            worker,
+            copy_budget,
             open_calls: Rc::default(),
+            running: RefCell::default(),
+            kept: RefCell::default(),
         }
     }
 
     /// Tells whoever starts this. Does nothing if that has its answer. A worker that cannot start ends here, whatever its module has begun: the
     /// script has the reason, and nothing that goes wrong later is a matter of it.
     fn report_start(&self, result: impl FnOnce() -> Reply) {
-        if let Some(ready) = self.ready.take() {
+        let loading = self.loading.take();
+        if let Some(loading) = loading {
             let result = result();
             if result.is_err() {
-                self.worker.stop.stop();
-            } else if self.has_failed_task.get() {
+                self.end.end();
+            } else if loading.has_failed_task {
                 self.outcome.task_failed();
             }
-            // It fails if the script was stopped while it waited for this.
-            let _ = ready.send(result);
+            // It fails if the script had to end while it waited for this.
+            let _ = loading.ready.send(result);
         }
     }
 
     /// Tells why the worker ends. For one that has not started, that is an error of `create`. Otherwise the script
-    /// has failed, also if it ends as soon as a caller has heard of it. A worker that [is stopped](Self::is_stopped) has not failed.
+    /// has failed, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
     pub fn fail(&self, error: &Error) {
-        let copy = || Failure::of_text(error, self.copy_budget());
+        let copy = || Failure::of_text(error, &self.copy_budget);
         self.report_start(|| Err(copy()));
-        if self.is_stopped() {
+        if self.end.reason() == Some(Reason::Stopped) {
             return;
         }
         let failure = match copy() {
@@ -116,37 +135,33 @@ impl Serving {
 
     /// For an error that a task of the worker did not catch. If the worker cannot start, only the error of `create` counts.
     pub fn task_failed(&self) {
-        if self.has_reported_start() {
-            self.outcome.task_failed();
-        } else {
-            self.has_failed_task.set(true);
+        match &mut *self.loading.borrow_mut() {
+            Some(loading) => loading.has_failed_task = true,
+            None => self.outcome.task_failed(),
         }
     }
 
-    fn has_reported_start(&self) -> bool {
-        // A `Cell` shows what is in it only to those who take it out.
-        let ready = self.ready.take();
-        let has_reported = ready.is_none();
-        self.ready.set(ready);
-        has_reported
+    /// Notes which coroutine runs this call.
+    fn begin(&self, coroutine: Coroutine, call: &Rc<PendingCall>) {
+        let mut running = self.running.borrow_mut();
+        // Forgotten ones leave theirs behind. Looking only this often costs little for each call.
+        if running.len() > 2 * Rc::strong_count(&self.open_calls) {
+            running.retain(|_, call| call.strong_count() > 0);
+        }
+        running.insert(coroutine, Rc::downgrade(call));
     }
 
-    /// That of the script, for the calls.
-    pub fn copy_budget(&self) -> &Arc<Budget> {
-        &self.worker.scope.copy_budget
-    }
-
-    pub fn worker_id(&self) -> WorkerId {
-        self.worker.id
-    }
-
-    pub fn stop_below(&self) {
-        self.worker.scope.stop_below(self.worker.id);
-    }
-
-    /// Whether this has been told to end: its script has ended, nobody waits for its start any more, or it could not start.
-    pub fn is_stopped(&self) -> bool {
-        self.worker.stop.is_stopped()
+    /// Tells the caller if this one ran a call that has no answer yet. If the worker ends for that, the caller hears why instead.
+    pub fn coroutine_ended(&self, coroutine: Coroutine, is_stopped: bool) {
+        let call = self.running.borrow_mut().remove(&coroutine);
+        let Some(call) = call.and_then(|call| call.upgrade()) else {
+            return;
+        };
+        if is_stopped || self.end.is_over() {
+            self.kept.borrow_mut().push(call);
+        } else {
+            answer_call(&call, Err(Failure::Fixed("the call was cancelled")));
+        }
     }
 
     /// Waits for a call, or for the end when nobody can call any more.
@@ -164,7 +179,7 @@ impl Serving {
     }
 }
 
-/// A call of the worker, as `worker.luau` holds it. It can be answered once. The caller hears of it when Luau has collected this
+/// A call of the worker. `worker.luau` holds an [`Rc`] of it. It can be answered once. The caller hears of it when Luau has collected this
 /// without an answer. Scripts cannot make one, or get at that of another call.
 type PendingCall = Cell<Option<OpenCall>>;
 
@@ -176,45 +191,66 @@ struct OpenCall {
 
 unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_void) {
     // SAFETY: Luau calls this once, for what `push_request` has written.
-    abort_on_panic(|| unsafe { call.cast::<PendingCall>().drop_in_place() });
+    abort_on_panic(|| unsafe { call.cast::<Rc<PendingCall>>().drop_in_place() });
 }
 
 /// Pushes the call, the place of the function and the arguments, and returns how many values that are.
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
-unsafe fn push_request(l: *mut lua_State, request: Request, open: Rc<()>) -> c_int {
-    const { assert!(align_of::<PendingCall>() <= 8, "Luau aligns to 8 bytes") };
-    // SAFETY: as above, and Luau gives it as much memory as this needs.
-    unsafe {
-        let memory =
-            lua_newuserdatatagged(l, size_of::<PendingCall>(), tags::userdata::PENDING_CALL);
-        memory.cast::<PendingCall>().write(Cell::new(Some(OpenCall {
-            reply: request.reply,
-            _open: open,
-        })));
+unsafe fn push_request(l: *mut lua_State, request: Request, serving: &Serving) -> c_int {
+    let call = Rc::new(Cell::new(Some(OpenCall {
+        reply: request.reply,
+        _open: serving.open_calls.clone(),
+    })));
+    // Without memory for one of these values, the worker ends.
+    serving.kept.borrow_mut().push(call.clone());
+    // SAFETY: as above, and Luau gives it as much memory as this needs, for which 8 bytes is the alignment.
+    let count = unsafe {
+        let size = size_of::<Rc<PendingCall>>();
+        let memory = lua_newuserdatatagged(l, size, tags::userdata::PENDING_CALL);
+        memory.cast::<Rc<PendingCall>>().write(call);
         lua_pushnumber(l, request.function as f64);
         2 + request.arguments.push(l)
+    };
+    serving.kept.borrow_mut().pop();
+    count
+}
+
+/// Does nothing if the call has its answer.
+fn answer_call(call: &PendingCall, result: Reply) {
+    if let Some(call) = call.take() {
+        // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
+        let _ = call.reply.send(result);
     }
 }
 
-/// Answers the call that is the first argument. Does nothing if it has its answer.
+/// The call that is the first argument.
+///
+/// # Safety
+/// `l` must be running a call in the VM of a worker, and the result must not be used after it.
+unsafe fn call_argument<'call>(l: *mut lua_State) -> Option<&'call Rc<PendingCall>> {
+    // SAFETY: as above. Only `push_request` makes something with this tag.
+    unsafe {
+        lua_touserdatatagged(l, 1, tags::userdata::PENDING_CALL)
+            .cast::<Rc<PendingCall>>()
+            .as_ref()
+    }
+}
+
+/// Answers the call that is the first argument.
 ///
 /// # Safety
 /// `l` must be running a call in the VM of a worker.
 unsafe fn reply(l: *mut lua_State, result: Reply) {
-    // SAFETY: as above. Only `push_request` makes something with this tag.
-    unsafe {
-        let call = lua_touserdatatagged(l, 1, tags::userdata::PENDING_CALL).cast::<PendingCall>();
-        if let Some(call) = call.as_ref().and_then(Cell::take) {
-            // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
-            let _ = call.reply.send(result);
-        }
+    // SAFETY: as above.
+    if let Some(call) = unsafe { call_argument(l) } {
+        answer_call(call, result);
     }
 }
 
 /// Runs a worker from its start to its end, on its own thread. An error goes to [`Serving::fail`].
-pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving) {
+pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving, scope: Arc<Scope>) {
     let mut vm = match new_vm() {
         Ok(vm) => vm,
         Err(error) => {
@@ -227,36 +263,22 @@ pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving) {
     let serving = Rc::new(serving);
     let tasks = vm.tasks();
     tasks.serving = Some(serving.clone());
-    tasks.outcome = start.outcome;
+    tasks.end = serving.end.clone();
+    tasks.outcome = serving.outcome.clone();
     if let Some(workers) = &mut tasks.workers {
         // Whatever limits its VM got for workers, it shares those of the script.
-        workers.scope = serving.worker.scope.clone();
+        workers.scope = scope;
     }
-    let stop = serving.worker.stop.clone();
-    let stopped = {
-        let stop = stop.clone();
-        async move {
-            stop.stopped().await;
-            Err(STOPPED.into())
-        }
-    };
-    let watched = tasks
-        .schedule
-        .watch(stopped)
-        .map_err(|error| cannot_wait(&error));
     // Dropped as soon as the VM has it.
     let mut path = Some(start.path);
-    // SAFETY: the VM is open, and stays so until this is detached below. `add_globals` gets the state that it needs.
-    let result = watched.and_then(|()| unsafe {
-        stop.attach(vm.main());
-        let result = vm.run_with(start.script.get(), include_bytes!("../worker.luau"), |l| {
+    // SAFETY: the VM is open. `add_globals` gets the state that it needs.
+    let result = unsafe {
+        vm.run_with(start.script.get(), include_bytes!("../worker.luau"), |l| {
             if let Some(path) = path.take() {
                 add_globals(l, &path);
             }
-        });
-        stop.detach();
-        result
-    });
+        })
+    };
     if let Err(error) = result {
         serving.fail(&error);
     }
@@ -264,10 +286,11 @@ pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving) {
 
 /// What `worker.luau` uses. It takes them out of its globals before it loads a module. A script can still get one with `debug.info`
 /// while that runs, so each must do no harm whatever it is given.
-const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 6] = [
+const FUNCTIONS: [(&CStr, lua_CFunction, Option<lua_Continuation>); 7] = [
     (c"ready", ready, None),
     (c"refuse", refuse, None),
     (c"next_call", next_call, Some(finish_wait_for_call)),
+    (c"begin", begin, None),
     (c"answer", answer, None),
     (c"fail", fail_call, None),
     (c"spawn", spawn, None),
@@ -330,7 +353,7 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 let finish: Finish = Box::new(move |state| match next {
                     // SAFETY: the state is that of this call.
                     Next::Serve(request) => {
-                        let count = push_request(state.0, request, serving.open_calls.clone());
+                        let count = push_request(state.0, request, &serving);
                         state.return_pushed(count)
                     }
                     Next::Collect => {
@@ -344,6 +367,16 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
             }),
         )
     }
+}
+
+unsafe extern "C-unwind" fn begin(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau, with the call that this coroutine runs from here on.
+    unsafe {
+        if let Some(call) = call_argument(l) {
+            serving(l).begin(l, call);
+        }
+    }
+    0
 }
 
 unsafe extern "C-unwind" fn answer(l: *mut lua_State) -> c_int {

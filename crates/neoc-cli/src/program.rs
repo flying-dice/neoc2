@@ -1,11 +1,19 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
-use std::{ffi::CStr, io, process, sync::atomic::Ordering};
+use std::{
+    ffi::{CStr, c_int},
+    io::{self, Write},
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output};
+use luau_vm::{Coded, HeldOutput, Module, Offer, Refused, RunEnd};
 
-use crate::{arguments::Arguments, question::IS_EXITING};
+use crate::arguments::Arguments;
 
 pub const MODULE: Module = Module {
     name: c"@neoc/program",
@@ -74,10 +82,42 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
 }
 
 fn exit(status: i32) {
-    // A question of a worker would hold up the output, and so this.
-    IS_EXITING.store(true, Ordering::Relaxed);
-    flush_output();
-    process::exit(status)
+    unsafe extern "C" {
+        /// Of the C library on each system. Unlike `exit`, it runs nothing first.
+        safe fn _exit(status: c_int) -> !;
+    }
+
+    if IS_EXITING.swap(true, Ordering::Relaxed) {
+        // Another worker, or the script, was first.
+        wait_for_exit();
+    }
+    // A question of a worker would hold up the output. The others also stop here, so that they do nothing more.
+    END.end();
+    // This writes out what C still holds. From here on, no other thread shows anything.
+    let _output = HeldOutput::new();
+    let _ = io::stdout().flush();
+    // Without the destructors of C++, because other threads still run. If one of them gets an error of Luau meanwhile, it would crash.
+    _exit(status)
+}
+
+/// Whether a script is ending the program. Who does it decides the status, and what is still shown.
+static IS_EXITING: AtomicBool = AtomicBool::new(false);
+
+/// Above the runs of all scripts in this process.
+pub static END: LazyLock<RunEnd> = LazyLock::new(RunEnd::new);
+
+/// Must come after a script that has ended, before anything is shown for it: if a worker is ending the program, the script has ended because of that.
+pub fn stay_if_exiting() {
+    if IS_EXITING.load(Ordering::Relaxed) {
+        wait_for_exit();
+    }
+}
+
+#[expect(clippy::disallowed_methods, reason = "the process ends")]
+fn wait_for_exit() -> ! {
+    loop {
+        thread::park();
+    }
 }
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.

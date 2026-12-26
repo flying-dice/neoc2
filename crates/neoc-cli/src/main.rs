@@ -116,8 +116,11 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    new_vm(files, arguments.wants_native_code, permissions)?.run(&name, &source)?;
-    Ok(())
+    let mut vm = new_vm(files, arguments.wants_native_code, permissions)?;
+    vm.end_with(&program::END);
+    let result = vm.run(&name, &source);
+    program::stay_if_exiting();
+    Ok(result?)
 }
 
 /// For the script and for each of its workers, which can do the same. An answer about permissions counts for all of them.

@@ -1,9 +1,8 @@
 -- What a worker runs: it loads its module, and then answers calls until nobody can call it any more.
 
 -- The functions that it calls could reach the globals of this script, and change or use them, but not its locals.
-local path, ready, refuse, next_call, answer, fail, spawn = path, ready, refuse, next_call, answer, fail, spawn
+local path, ready, refuse, next_call, begin, answer, fail, spawn = path, ready, refuse, next_call, begin, answer, fail, spawn
 local pcall, type, require, next = pcall, type, require, next
-local finally, running = coroutine.finally, coroutine.running
 table.clear(getfenv())
 
 -- The words of Lute, whose stack is always empty here.
@@ -36,15 +35,9 @@ local function reply(call, is_ok, ...)
 end
 
 local function run(call, module_function, ...)
-	-- For a call that closes its own coroutine.
-	local is_answered = false
-	finally(running(), function()
-		if not is_answered then
-			fail(call, "the call was cancelled")
-		end
-	end)
+	-- If something closes this coroutine from here on, the caller hears that the call was cancelled.
+	begin(call)
 	reply(call, pcall(module_function, ...))
-	is_answered = true
 end
 
 -- How often the worker has collected garbage since its last call. The more often, the longer `next_call` waits until the next time.

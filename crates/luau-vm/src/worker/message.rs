@@ -5,17 +5,19 @@ use std::{ffi::CStr, sync::Arc};
 
 use tokio::sync::oneshot;
 
-use super::Outcome;
 use crate::{
     budget::{Budget, Full},
     copied::{Copied, Failure},
 };
+
+use super::Outcome;
 
 /// What a new worker gets.
 pub(super) struct Start {
     pub script: ScriptName,
     /// Of its module, as the script gave it.
     pub path: Copied,
+    /// Of the script that all workers work for.
     pub outcome: Arc<Outcome>,
 }
 

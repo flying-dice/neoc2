@@ -2,12 +2,9 @@
 //! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
 //! what was typed before it is no answer.
 
-use std::{
-    io::{self, Write},
-    sync::atomic::AtomicBool,
-};
+use std::io::{self, Write};
 
-use luau_vm::HeldOutput;
+use luau_vm::RunEnd;
 
 use crate::{
     terminal::{Terminal, output, size, wait_until_shown},
@@ -46,12 +43,9 @@ const LONGEST_PATH: usize = 160;
 pub enum Answer {
     Allow,
     Deny,
-    /// The script had to end first.
-    Never,
+    /// The script had to end first. This says nothing about the module.
+    Cancelled,
 }
-
-/// Ends all questions, because the process is about to end.
-pub static IS_EXITING: AtomicBool = AtomicBool::new(false);
 
 enum Reply {
     Final(Answer),
@@ -69,44 +63,60 @@ pub struct Question<'a> {
 }
 
 impl Question<'_> {
-    /// Asks at the terminal of stdin and stderr. It is a no if that fails. Gives up soon after `must_end` says yes.
-    pub fn ask(&self, must_end: &dyn Fn() -> bool) -> Answer {
-        // The script may have other threads, which could write over the question, or something that looks like another one.
-        let _output = HeldOutput::new();
+    /// Asks at the terminal of stdin and stderr. It is a no if that fails. Gives up when `end` is over.
+    pub fn ask(&self, end: &RunEnd) -> Answer {
+        let answer = Terminal::open().and_then(|mut terminal| self.ask_at(&mut terminal, end));
+        match answer {
+            // Also if there is an answer: it came too late.
+            _ if end.is_over() => Answer::Cancelled,
+            Ok(answer) => answer,
+            Err(error) => {
+                warn(format_args!("neoc could not ask: {error}"));
+                Answer::Deny
+            }
+        }
+    }
+
+    fn ask_at(&self, terminal: &mut Terminal, end: &RunEnd) -> io::Result<Answer> {
+        // `exit` ends the run first, and then waits for whoever holds the output. So after this look, it waits until the terminal is as before.
+        if end.is_over() {
+            return Ok(Answer::Cancelled);
+        }
         let mut note = "";
         loop {
-            match self.show_and_read(note, must_end) {
-                Ok(Reply::Final(answer)) => return answer,
+            match self.show_and_read(note, terminal, end)? {
+                Reply::Final(answer) => return Ok(answer),
                 // The whole question comes again, because each try moves it up on the screen.
-                Ok(Reply::AskAgain(why)) => note = why,
-                Err(error) => {
-                    warn(format_args!("neoc could not ask: {error}"));
-                    return Answer::Deny;
-                }
+                Reply::AskAgain(why) => note = why,
             }
         }
     }
 
     /// The note is a line in front of the question.
-    fn show_and_read(&self, note: &str, must_end: &dyn Fn() -> bool) -> io::Result<Reply> {
+    fn show_and_read(
+        &self,
+        note: &str,
+        terminal: &mut Terminal,
+        end: &RunEnd,
+    ) -> io::Result<Reply> {
         // Before anything is changed, shown or dropped.
         self.ensure_fits()?;
         let mut output = output()?;
-        let terminal = Terminal::prepared()?;
+        terminal.stop_input()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
-        terminal.drop_input()?;
+        terminal.drop_input(end)?;
         let start = if terminal.wants_reset() { RESET } else { "\n" };
         write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
-        terminal.drop_input()?;
+        terminal.drop_input(end)?;
         // Again, because somebody could have made the window smaller.
         self.ensure_fits()?;
         terminal.start_input()?;
         write!(output, "{MARK}")?;
-        let Some(line) = terminal.read_line(must_end)? else {
+        let Some(line) = terminal.read_line(end)? else {
             // What comes next starts on a line of its own.
             writeln!(output)?;
-            return Ok(Reply::Final(Answer::Never));
+            return Ok(Reply::Final(Answer::Cancelled));
         };
         Ok(match reply_of(&line) {
             // Somebody can also change the size while neoc waits.

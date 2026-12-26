@@ -716,6 +716,7 @@ unsafe extern "C-unwind" fn print(l: *mut lua_State) -> c_int {
 
 /// Ends the process, and gives what scripts have printed 5 seconds to get out.
 #[cold]
+#[expect(clippy::disallowed_methods, reason = "the process ends")]
 fn flush_and_abort() -> ! {
     let (sender, flushed) = mpsc::channel();
     // On its own thread, because this never ends while another thread is stuck in `stdout`, or

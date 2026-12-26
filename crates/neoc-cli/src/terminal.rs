@@ -5,7 +5,62 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use system::{Terminal, output, size, wait_until_shown};
+use luau_vm::{HeldOutput, RunEnd};
+
+use system::Input;
+pub use system::{output, size, wait_until_shown};
+
+/// The terminal of stdin and stderr while there is a question. The one who asks has it to themselves: no script can write, and nothing else in
+/// this process reads.
+pub struct Terminal {
+    /// Goes first, so that the terminal is as before when others can write again.
+    input: Input,
+    /// The script may have other threads, which could write over the question, or something that looks like another one.
+    _output: HeldOutput,
+}
+
+impl Terminal {
+    /// Fails if a question that was given up still reads.
+    pub fn open() -> io::Result<Self> {
+        Ok(Self {
+            input: Input::open()?,
+            _output: HeldOutput::new(),
+        })
+    }
+
+    /// Until [`Self::start_input`], people do not see what they type, where the system allows that.
+    pub fn stop_input(&mut self) -> io::Result<()> {
+        self.input.stop()
+    }
+
+    /// Drops what was typed. The terminal only holds the start of a large paste, and the rest comes once there is room again. So this goes on until
+    /// nothing more comes, and fails if that takes too long or the run is over.
+    pub fn drop_input(&self, end: &RunEnd) -> io::Result<()> {
+        const LONGEST: Duration = Duration::from_secs(10);
+
+        drop_until_quiet(
+            LONGEST,
+            end,
+            || self.input.drop_all(),
+            || self.input.comes_more(),
+        )
+    }
+
+    /// Whether to undo what a script can have done with escape sequences.
+    pub fn wants_reset(&self) -> bool {
+        self.input.wants_reset()
+    }
+
+    /// From now on people see what they type again.
+    pub fn start_input(&mut self) -> io::Result<()> {
+        self.input.start()
+    }
+
+    /// What was typed until Enter, or until people sent it without that. `None` if the run is over before that.
+    pub fn read_line(&self, end: &RunEnd) -> io::Result<Option<String>> {
+        self.input.read_line(end)
+    }
+}
 
 /// Whether somebody can see a question and answer it, both at the same terminal. What a script wrote into a pipe can come to the same terminal after the
 /// question, such as with `| tee log`, and look like another one. So nobody is asked then.
@@ -20,16 +75,15 @@ pub fn can_prompt() -> bool {
 /// Without input for this long, a paste is over.
 const QUIET: Duration = Duration::from_millis(50);
 
-/// Drops what was typed. The terminal only holds the start of a large paste, and the rest comes once there is room
-/// again. So this goes on until nothing more comes, and fails if that takes too long. `comes_more` waits for [`QUIET`].
+/// See [`Terminal::drop_input`]. `comes_more` waits for [`QUIET`].
 fn drop_until_quiet(
+    longest: Duration,
+    end: &RunEnd,
     drop_all: impl Fn() -> io::Result<()>,
     comes_more: impl Fn() -> io::Result<bool>,
 ) -> io::Result<()> {
-    const LONGEST: Duration = Duration::from_secs(10);
-
     let start = Instant::now();
-    while start.elapsed() < LONGEST {
+    while start.elapsed() < longest && !end.is_over() {
         drop_all()?;
         if !comes_more()? {
             return Ok(());
@@ -60,40 +114,53 @@ impl Size {
 mod system {
     use std::{
         fs::File,
-        io::{self, Read},
+        io::{self, PipeWriter, Read, Write},
         os::{fd::AsFd, unix::fs::FileTypeExt},
+        pin::pin,
+        sync::Arc,
+        task::{Context, Wake},
     };
 
     use rustix::{
         event::{PollFd, PollFlags, poll},
-        fs::fstat,
+        fs::{Mode, OFlags, fstat, open},
         io::Errno,
         process::getsid,
         pty::ptsname,
         termios::{
             InputModes, LocalModes, OptionalActions, OutputModes, QueueSelector, SpecialCodeIndex,
-            Termios, tcdrain, tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr,
+            Termios, tcdrain, tcflush, tcgetattr, tcgetsid, tcgetwinsize, tcsetattr, ttyname,
         },
     };
 
-    use super::{QUIET, Size, drop_until_quiet, unusable_settings};
-    use crate::locks::LOOK_AGAIN;
+    use luau_vm::RunEnd;
 
-    /// The terminal behind stdin. Until [`Self::start_input`], it does not show what people type. That would come between
-    /// the question and its answer, and a script can make the terminal itself type by asking it something.
-    pub struct Terminal {
-        /// Not `io::stdin`, which can still hold what it read for the script.
-        input: File,
-        before: Termios,
+    use super::{QUIET, Size, unusable_settings};
+
+    /// The terminal behind stdin.
+    pub struct Input {
+        /// Opened for this, so that a read never waits: another program can take what is there first. For stdin itself, that would change it for
+        /// all programs that have it.
+        terminal: File,
+        /// What people get back when they can type again.
+        before: Option<Termios>,
     }
 
-    impl Terminal {
-        pub fn prepared() -> io::Result<Self> {
-            let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    impl Input {
+        pub fn open() -> io::Result<Self> {
+            Ok(Self {
+                terminal: open_terminal_of_stdin()?,
+                before: None,
+            })
+        }
+
+        /// From here on the terminal does not show what people type. That would come between the question and its answer, and a script can make the
+        /// terminal itself type by asking it something.
+        pub fn stop(&mut self) -> io::Result<()> {
             // Before anything else, because this waits if neoc runs in the background of a shell. The settings are those
             // for the shell until neoc is in front.
             wait_until_shown()?;
-            let before = tcgetattr(&input)?;
+            let before = tcgetattr(&self.terminal)?;
             if !is_usual(&before) {
                 return Err(unusable_settings());
             }
@@ -103,60 +170,89 @@ mod system {
             silent.local_modes -= LocalModes::ICANON | LocalModes::ECHO | LocalModes::ISIG;
             silent.special_codes[SpecialCodeIndex::VMIN] = 1;
             silent.special_codes[SpecialCodeIndex::VTIME] = 0;
-            tcsetattr(&input, OptionalActions::Now, &silent)?;
-            Ok(Self { input, before })
+            tcsetattr(&self.terminal, OptionalActions::Now, &silent)?;
+            self.before = Some(before);
+            Ok(())
         }
 
-        pub fn drop_input(&self) -> io::Result<()> {
-            let drop_all = || Ok(tcflush(&self.input, QueueSelector::IFlush)?);
-            drop_until_quiet(drop_all, || {
-                let mut state = [PollFd::new(&self.input, PollFlags::IN)];
-                poll(&mut state, Some(&QUIET.try_into().unwrap()))?;
-                let found = state[0].revents();
-                // Such as on macOS, which cannot wait for `/dev/tty`.
-                if !(found - PollFlags::IN).is_empty() {
-                    return Err(io::Error::other("the terminal does not say what is typed"));
-                }
-                Ok(!found.is_empty())
-            })
+        pub fn drop_all(&self) -> io::Result<()> {
+            Ok(tcflush(&self.terminal, QueueSelector::IFlush)?)
         }
 
-        /// Whether to undo what a script can have done with escape sequences. All terminals here are taken to obey them.
+        /// Whether something comes within [`QUIET`].
+        pub fn comes_more(&self) -> io::Result<bool> {
+            let mut state = [PollFd::new(&self.terminal, PollFlags::IN)];
+            poll(&mut state, Some(&QUIET.try_into().unwrap()))?;
+            let found = state[0].revents();
+            // Such as on macOS, which cannot wait for `/dev/tty`.
+            if !(found - PollFlags::IN).is_empty() {
+                return Err(io::Error::other("the terminal does not say what is typed"));
+            }
+            Ok(!found.is_empty())
+        }
+
+        /// All terminals here are taken to obey escape sequences.
         pub fn wants_reset(&self) -> bool {
             true
         }
 
-        /// From now on people see what they type again.
-        pub fn start_input(&self) -> io::Result<()> {
-            Ok(tcsetattr(
-                &self.input,
-                OptionalActions::Flush,
-                &self.before,
-            )?)
+        pub fn start(&mut self) -> io::Result<()> {
+            if let Some(before) = self.before.take() {
+                tcsetattr(&self.terminal, OptionalActions::Flush, &before)?;
+            }
+            Ok(())
         }
 
-        /// What was typed until Enter, or until people sent it without that. `None` if `must_end` says yes before that.
-        pub fn read_line(&self, must_end: &dyn Fn() -> bool) -> io::Result<Option<String>> {
-            // More than a terminal gives at once.
-            let mut line = [0; 8192];
+        pub fn read_line(&self, end: &RunEnd) -> io::Result<Option<String>> {
             // A read that has begun would take the answer to the next question if this one is given up. So it only begins once there is something.
+            // What wakes this for the end is a pipe, because the system can wait for that and for the terminal together.
+            let (wakes, waker) = io::pipe()?;
+            let waker = Arc::new(PipeWaker(waker)).into();
+            let mut over = pin!(end.over());
             loop {
-                let mut state = [PollFd::new(&self.input, PollFlags::IN)];
-                match poll(&mut state, Some(&LOOK_AGAIN.try_into().unwrap())) {
-                    Ok(0) | Err(Errno::INTR) if must_end() => return Ok(None),
-                    Ok(0) | Err(Errno::INTR) => {}
-                    // Only once, because a second read could wait: people can also send what they have typed without Enter.
-                    Ok(_) => match (&self.input).read(&mut line) {
-                        Ok(size) => {
-                            let line = String::from_utf8_lossy(&line[..size]);
-                            return Ok(Some(line.into_owned()));
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                        Err(error) => return Err(error),
-                    },
-                    Err(error) => return Err(error.into()),
+                if over
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_ready()
+                {
+                    return Ok(None);
+                }
+                let mut state = [
+                    PollFd::new(&self.terminal, PollFlags::IN),
+                    PollFd::new(&wakes, PollFlags::IN),
+                ];
+                match poll(&mut state, None) {
+                    Err(Errno::INTR) => continue,
+                    result => result?,
+                };
+                if state[0].revents().is_empty() {
+                    continue;
+                }
+                // More than a terminal gives at once.
+                let mut line = [0; 8192];
+                // Only once, because people can also send what they have typed without Enter.
+                match (&self.terminal).read(&mut line) {
+                    // Something else was faster.
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) => {}
+                    size => {
+                        let line = String::from_utf8_lossy(&line[..size?]);
+                        return Ok(Some(line.into_owned()));
+                    }
                 }
             }
+        }
+    }
+
+    struct PipeWaker(PipeWriter);
+
+    impl Wake for PipeWaker {
+        fn wake(self: Arc<Self>) {
+            // The pipe has room for this one byte, and its other end is there for as long as somebody waits.
+            let _ = (&self.0).write(&[0]);
         }
     }
 
@@ -174,10 +270,32 @@ mod system {
             && settings.output_modes == shows_lines
     }
 
-    impl Drop for Terminal {
+    impl Drop for Input {
         fn drop(&mut self) {
-            let _ = tcsetattr(&self.input, OptionalActions::Now, &self.before);
+            if let Some(before) = &self.before {
+                let _ = tcsetattr(&self.terminal, OptionalActions::Now, before);
+            }
         }
+    }
+
+    /// Opens it anew, to read without waiting.
+    fn open_terminal_of_stdin() -> io::Result<File> {
+        let stdin = io::stdin();
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+        let expected = fstat(&stdin)?;
+        let by_name = || {
+            let found = open(ttyname(&stdin, Vec::new())?, flags, Mode::empty())?;
+            let is_same = fstat(&found)?.st_rdev == expected.st_rdev;
+            is_same.then_some(found).ok_or(Errno::NODEV)
+        };
+        // Such as in a container, where the terminal has no name.
+        let of_our_session = |error| {
+            if tcgetsid(&stdin) != getsid(None) {
+                return Err(error);
+            }
+            open("/dev/tty", flags, Mode::empty())
+        };
+        Ok(by_name().or_else(of_our_session)?.into())
     }
 
     /// Whether stdin and stderr are the same.
@@ -231,12 +349,13 @@ mod system {
         io::{self, BufRead, BufReader},
         os::windows::io::{AsHandle, AsRawHandle},
         sync::{
+            Arc,
             atomic::{AtomicBool, Ordering},
-            mpsc,
         },
         thread,
     };
 
+    use tokio::sync::oneshot;
     use windows_sys::Win32::System::Console::{
         CONSOLE_SCREEN_BUFFER_INFO, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_ECHO_INPUT,
         ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT,
@@ -244,23 +363,55 @@ mod system {
         GetConsoleMode, GetConsoleScreenBufferInfo, GetNumberOfConsoleInputEvents,
     };
 
-    use super::{QUIET, Size, drop_until_quiet, unusable_settings};
-    use crate::locks::LOOK_AGAIN;
+    use luau_vm::RunEnd;
+
+    use super::{QUIET, Size, unusable_settings};
 
     /// The console. It only shows what people type once somebody reads it. All programs in it share its modes, and those
     /// stay as they are if a key ends neoc. So neoc changes none.
-    pub struct Terminal {
+    pub struct Input {
+        reader: Arc<OnlyReader>,
         /// Not `io::stdin`, which can still hold what it read for the script.
-        input: File,
+        console: File,
         output_mode: u32,
     }
 
-    impl Terminal {
-        pub fn prepared() -> io::Result<Self> {
-            let input = File::from(io::stdin().as_handle().try_clone_to_owned()?);
-            let output = output()?;
-            let input_mode = mode(&input)?;
-            let output_mode = mode(&output)?;
+    /// Nothing ends a read that has begun. If its question is given up, it takes what is typed next, which could be the answer to another question. So
+    /// whoever asks has this before anything is shown, and a read keeps it until somebody has pressed Enter. Nobody can ask before.
+    struct OnlyReader;
+
+    static HAS_READER: AtomicBool = AtomicBool::new(false);
+
+    impl OnlyReader {
+        fn new() -> io::Result<Arc<Self>> {
+            if HAS_READER.swap(true, Ordering::Acquire) {
+                return Err(io::Error::other(
+                    "an earlier question still waits for its answer",
+                ));
+            }
+            Ok(Arc::new(Self))
+        }
+    }
+
+    impl Drop for OnlyReader {
+        fn drop(&mut self) {
+            HAS_READER.store(false, Ordering::Release);
+        }
+    }
+
+    impl Input {
+        pub fn open() -> io::Result<Self> {
+            Ok(Self {
+                reader: OnlyReader::new()?,
+                console: io::stdin().as_handle().try_clone_to_owned()?.into(),
+                output_mode: 0,
+            })
+        }
+
+        /// It only shows what people type once somebody reads it, so there is nothing to change.
+        pub fn stop(&mut self) -> io::Result<()> {
+            let input_mode = mode(&self.console)?;
+            let output_mode = mode(&output()?)?;
             let gives_lines = ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT;
             let shows_lines = ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT;
             let is_usual = input_mode & gives_lines == gives_lines
@@ -270,20 +421,27 @@ mod system {
             if !is_usual {
                 return Err(unusable_settings());
             }
-            Ok(Self { input, output_mode })
+            self.output_mode = output_mode;
+            Ok(())
         }
 
-        pub fn drop_input(&self) -> io::Result<()> {
-            let handle = self.input.as_raw_handle();
+        pub fn drop_all(&self) -> io::Result<()> {
             // SAFETY: the handle is open.
-            let drop_all = || check(unsafe { FlushConsoleInputBuffer(handle) });
-            drop_until_quiet(drop_all, || {
-                thread::sleep(QUIET);
-                let mut count = 0;
-                // SAFETY: the handle is open, and the call only writes the number.
-                check(unsafe { GetNumberOfConsoleInputEvents(handle, &mut count) })?;
-                Ok(count > 0)
-            })
+            check(unsafe { FlushConsoleInputBuffer(self.console.as_raw_handle()) })
+        }
+
+        /// Whether something has come after [`QUIET`].
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "it is short, and `drop_until_quiet` looks at the end after it"
+        )]
+        pub fn comes_more(&self) -> io::Result<bool> {
+            thread::sleep(QUIET);
+            let mut count = 0;
+            let console = self.console.as_raw_handle();
+            // SAFETY: the handle is open, and the call only writes the number.
+            check(unsafe { GetNumberOfConsoleInputEvents(console, &mut count) })?;
+            Ok(count > 0)
         }
 
         /// If the console does not obey escape sequences, a script could change nothing with them, and it would show ours.
@@ -291,42 +449,23 @@ mod system {
             self.output_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
         }
 
-        /// It already shows what people type, once somebody reads it.
-        pub fn start_input(&self) -> io::Result<()> {
+        pub fn start(&mut self) -> io::Result<()> {
             Ok(())
         }
 
-        /// What was typed until Enter or the end of the input. `None` if `must_end` says yes before that. Nothing ends a read that has begun, so
-        /// after that this fails until somebody has pressed Enter: that read would take the answer.
-        pub fn read_line(&self, must_end: &dyn Fn() -> bool) -> io::Result<Option<String>> {
-            static IS_READING: AtomicBool = AtomicBool::new(false);
-
-            let input = self.input.try_clone()?;
-            if IS_READING.swap(true, Ordering::Relaxed) {
-                return Err(io::Error::other(
-                    "an earlier question still waits for its answer",
-                ));
-            }
-            let (sender, line) = mpsc::channel();
-            let reader = thread::Builder::new().spawn(move || {
-                let line = read_line(&input);
-                IS_READING.store(false, Ordering::Relaxed);
+        pub fn read_line(&self, end: &RunEnd) -> io::Result<Option<String>> {
+            let console = self.console.try_clone()?;
+            let reader = self.reader.clone();
+            let (sender, line) = oneshot::channel();
+            thread::Builder::new().spawn(move || {
                 // It fails if nobody waits for this any more.
-                let _ = sender.send(line);
-            });
-            if let Err(error) = reader {
-                IS_READING.store(false, Ordering::Relaxed);
-                return Err(error);
-            }
-            loop {
-                match line.recv_timeout(LOOK_AGAIN) {
-                    Ok(line) => return line.map(Some),
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        return Err(io::Error::other("the answer was lost"));
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) if must_end() => return Ok(None),
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                }
+                let _ = sender.send(read_line(&console));
+                drop(reader);
+            })?;
+            match end.wait(line) {
+                Some(Ok(line)) => line.map(Some),
+                Some(Err(_)) => Err(io::Error::other("the answer was lost")),
+                None => Ok(None),
             }
         }
     }
@@ -409,7 +548,24 @@ mod tests {
             Ok(())
         };
         let comes_more = || Ok(left.replace(left.get() - 1) > 0);
-        drop_until_quiet(drop_all, comes_more).unwrap();
+        drop_until_quiet(Duration::MAX, &RunEnd::new(), drop_all, comes_more).unwrap();
         assert_eq!((dropped.get(), left.get()), (4, -1));
+    }
+
+    #[test]
+    fn input_that_never_stops_is_dropped_until_the_run_is_over() {
+        let end = RunEnd::new();
+        let dropped = Cell::new(0);
+        let drop_all = || {
+            dropped.set(dropped.get() + 1);
+            if dropped.get() == 3 {
+                end.end();
+            }
+            Ok(())
+        };
+        assert!(drop_until_quiet(Duration::MAX, &end, drop_all, || Ok(true)).is_err());
+        assert_eq!(dropped.get(), 3);
+        let too_long = drop_until_quiet(Duration::ZERO, &RunEnd::new(), || Ok(()), || Ok(true));
+        assert!(too_long.is_err());
     }
 }

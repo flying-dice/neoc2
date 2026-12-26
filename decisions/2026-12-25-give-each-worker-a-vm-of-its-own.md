@@ -5,7 +5,7 @@ Date: 2026-12-25
 ## Status
 
 Proposed. [A panel of experts](../.debates/2026-12-25-workers.md) decided what was still open, as the owner had asked. The owner then reviewed the architecture and asked for
-what is now below about limits that all workers share, and about the end of a worker. The rest still waits for the owner.
+what is now below about limits that all workers share, about the end of a worker, and for one owner of the end of a run. The rest still waits for the owner.
 
 Answers what [one thread first](2026-12-23-run-on-one-thread-first.md) left open about many threads. Builds on [coroutines that wait](2026-12-25-let-coroutines-wait-as-in-lute.md).
 
@@ -29,6 +29,13 @@ another thread, and gives the script its functions.
 - **The host sets both limits**, with `Vm::add_workers`. They are apart from the limits for time and memory, which each VM has for itself. None of
   them says how much memory the process needs: a native library allocates what it likes.
 - **A call waits as any async function does**, and gets exactly one answer: the results, the error, or why no other answer can come: the worker cancelled it, forgot it or has ended.
+- **Each run has one owner of its end**, `RunEnd`. It only says when to stop: when nothing is left to run, for a limit, or because something else ended it, and the first of these counts. Those of a script and
+  its workers form a tree, so the end of one reaches all below it at once, and a host can put its own above them, as `neoc` does for `exit`. Whatever holds up a script waits with it: for a worker to be ready or to end, for room, for
+  the next event, for a permission. What such a wait brings after the end is not used. A lint refuses the other ways to wait. What no lint can see is listed in `run_end.rs`, with what ends it. Reviews had found one wait after the
+  other that did not hear of an end.
+- **How the run went is said in one other place**, `Outcome`, which a script shares with all of its workers: the first error that ended one, and whether a task has failed. A worker that fails notes that there, and then ends the run
+  of the script. Of several errors the host gets the first of these: that of a limit, that of the script, that of a worker, and that a task has failed.
+- **An error of the script is not the end yet.** What it has left for its end still runs, and the time limit goes on for that.
 - **The end of a script stops all of its workers**, whatever they are doing, and waits for them, 5 seconds at most for all together. Only one that blocks in
   Rust takes longer. Nobody takes its results any more, but it stays a worker until its thread has ended: `Vm::count_workers` counts it, and
   `Vm::wait_for_workers` waits for it.
@@ -36,8 +43,8 @@ another thread, and gives the script its functions.
   threads wait before they print, so that none can write over the question.
 - **A worker that nothing can call any more ends** when it has nothing left to do, once Luau has collected everything that could. So work that must be
   finished needs a call that the script waits for.
-- **An error that ends a worker which has started ends the script**, such as that of a limit, also if another worker has started it. It stops the script in the same way as a script stops its workers, so catching errors or never waiting does not help. All of them share one record for this. If a worker cannot start, that is only an error of `vm.create`, which the script can catch.
-- **An error that nothing in a worker catches ends only its task**, as in the script. It is reported at once, and the script has failed when it ends.
+- **An error that ends a worker which has started ends the script**, such as that of a limit, also if another worker has started it. Catching errors or never waiting does not help. If a worker cannot start, that is only an error of `vm.create`, which the script can catch.
+- **An error in a task that a worker has started in the background ends only that task** if nothing catches it, as in the script. It is reported at once, and the script has failed when it ends.
 - **A call returns its arguments, and then the results**, as in Lute and the first neoc. The arguments are the same values as before, not copies.
 - **Where Lute and we could differ otherwise, we do as the first neoc does**, also in the words of errors. We differ in two things: an error of a call that is
   a table arrives as one, or as its text if it cannot be copied, and a table can be inside itself or as deep as you like. The first neoc has a fixed text for these.
@@ -61,6 +68,7 @@ another thread, and gives the script its functions.
 - At the most workers, `vm.create` first lets Luau look for those that nothing can call any more, and waits a tenth of a second for them to end.
 - Nothing can stop a function of Rust that blocks, such as one that sleeps. The thread of such a worker ends when the function returns, or with the program. A
   module that must be stopped at any time needs a process of its own, for that job.
+- A question of `neoc` at the terminal ends with its run too. On Unix, neoc opens the terminal anew for it, so that a read never waits. Windows cannot end a read that has begun: there, nobody is asked again before somebody has pressed Enter.
 - A cancelled call goes on in the worker if that has begun it, and its answer is dropped. If not, it never runs, and its arguments are dropped at once.
 - A call whose coroutine nobody can resume any more fails, once Luau has collected that in the worker. An idle worker with open calls looks after a
   second, and then after twice as long each time, up to a minute.

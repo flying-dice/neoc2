@@ -1,35 +1,23 @@
-//! One thread for the whole process that sets a pointer when a time has come.
-//!
-//! So a script with a time limit does not have to look at the clock. The pointer is Luau's `interrupt`:
-//! see `interrupt_of` in `limits.rs`.
+//! One thread for the whole process that ends runs when their time has come, so that a script does not have to look at the clock.
 
 use std::{
     collections::BTreeMap,
     io,
-    sync::{
-        Condvar, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicPtr, Ordering},
-    },
+    sync::{Condvar, Mutex, MutexGuard, PoisonError},
     thread,
     time::Instant,
 };
+
+use crate::run_end::{Reason, RunEnd};
 
 /// The number keeps apart what ends at the same time.
 type Key = (Instant, u64);
 
 struct Pending {
-    alarms: BTreeMap<Key, Target>,
+    alarms: BTreeMap<Key, RunEnd>,
     next_number: u64,
     has_started: bool,
 }
-
-struct Target {
-    pointer: *const AtomicPtr<()>,
-    value: *mut (),
-}
-
-// SAFETY: whoever makes an `Alarm` promises that the pointer is there. The value is only stored.
-unsafe impl Send for Target {}
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
     alarms: BTreeMap::new(),
@@ -38,15 +26,11 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending {
 });
 static EARLIER_ALARM: Condvar = Condvar::new();
 
-/// Sets a pointer when a time has come, or a moment later. If it is dropped before that has happened, it
-/// never does.
+/// Ends a run when a time has come, or a moment later, unless it is dropped before.
 pub(crate) struct Alarm(Key);
 
 impl Alarm {
-    /// # Safety
-    /// Until the `Alarm` is dropped, `pointer` must be there, and any access to it atomic, because another
-    /// thread sets it. The `Alarm` must be dropped, and not forgotten.
-    pub unsafe fn new(at: Instant, pointer: &AtomicPtr<()>, value: *mut ()) -> io::Result<Self> {
+    pub fn new(at: Instant, end: RunEnd) -> io::Result<Self> {
         let mut pending = lock();
         if !pending.has_started {
             thread::Builder::new()
@@ -56,7 +40,7 @@ impl Alarm {
         }
         let key = (at, pending.next_number);
         pending.next_number += 1;
-        pending.alarms.insert(key, Target { pointer, value });
+        pending.alarms.insert(key, end);
         if pending.alarms.first_key_value().map(|(first, _)| *first) == Some(key) {
             EARLIER_ALARM.notify_one();
         }
@@ -66,11 +50,11 @@ impl Alarm {
 
 impl Drop for Alarm {
     fn drop(&mut self) {
-        // Waits for the lock, under which pointers are set.
         lock().alarms.remove(&self.0);
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "no script waits for this thread")]
 fn watch() {
     let mut pending = lock();
     loop {
@@ -83,9 +67,10 @@ fn watch() {
         };
         let (at, _) = *first.key();
         if at <= now {
-            let target = first.remove();
-            // SAFETY: its `Alarm` is not dropped yet, which would need the lock.
-            unsafe { &*target.pointer }.store(target.value, Ordering::Relaxed);
+            let end = first.remove();
+            drop(pending);
+            end.end_for(Reason::Limit);
+            pending = lock();
             continue;
         }
         (pending, _) = EARLIER_ALARM

@@ -7,7 +7,7 @@
 use std::{
     ffi::{CStr, c_int, c_void},
     io, mem, ptr,
-    sync::{Arc, mpsc},
+    sync::Arc,
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -19,17 +19,17 @@ use crate::{
     budget::Budget,
     copied::{Copied, Failure, MAX_VALUES},
     limits::collect,
+    run_end::{MUST_END, NotDone, RunEnd, block_on},
     schedule::Finish,
     state::{NativeFunction, Returned, State, abort_on_panic, raise_failure_with_place},
-    tasks::{Tasks, cannot_wait, check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
+    tasks::{check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
     typed::drop_quietly,
     vm::{Error, Offer, Vm},
 };
 use message::{Reply, Request, ScriptName, Start};
 use queue::Queue;
-use scope::{LONGEST_END, LOOK_AGAIN, Refused, Scope, Slot};
+use scope::{Refused, Scope, Slot};
 use serving::serve;
-use stop::{MUST_END, STOPPED};
 
 pub(crate) use outcome::Outcome;
 pub use scope::WorkerLimits;
@@ -40,7 +40,6 @@ mod outcome;
 mod queue;
 mod scope;
 mod serving;
-mod stop;
 
 pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 
@@ -93,8 +92,6 @@ pub(crate) struct Workers {
     new_vm: NewVm,
     /// Shared with all of them, and with those that they start.
     pub scope: Arc<Scope>,
-    /// Whether the script looks for errors that end its workers. It does so from its first worker on.
-    is_watching: bool,
 }
 
 impl Workers {
@@ -108,14 +105,7 @@ impl Workers {
         Self {
             new_vm,
             scope: Scope::new(limits),
-            is_watching: false,
         }
-    }
-
-    /// For a script that has ended. Unless it is a worker itself, it must [end](Scope::end) what this returns: this ends nothing.
-    pub fn finish_run(&mut self) -> Arc<Scope> {
-        self.is_watching = false;
-        self.scope.clone()
     }
 }
 
@@ -168,52 +158,61 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(WorkerHandle, Copied), Fail
         })
         .ok_or(Failure::Fixed("this program has no workers"))?;
         let budget = &scope.copy_budget;
-        let script = script_of_caller(l, budget)?;
-        let path = Copied::read(l, 1, budget)?;
-        let slot = admit(l, &scope)?;
-        let id = slot.0.id;
-        watch_workers(l).map_err(|error| Failure::of_text(&cannot_wait(&error), budget))?;
+        let (end, outcome) = with_tasks(l, |tasks| (tasks.end.clone(), tasks.outcome.clone()));
+        // First, because this can find workers that nothing can call, and what these have of the budget.
+        let slot = end.accept(admit(l, &scope, &end));
+        let slot = slot.ok_or(Failure::Fixed(MUST_END))??;
+        let end_of_worker = slot.end.clone();
         let start = Start {
-            script,
-            path,
-            outcome: with_tasks(l, |tasks| tasks.outcome.clone()),
+            script: script_of_caller(l, budget)?,
+            path: Copied::read(l, 1, budget)?,
+            outcome,
         };
-        let Started { handle, names } = spawn_worker(new_vm, start, slot).map_err(|error| {
-            Failure::of_text(&format!("cannot start a thread: {error}"), budget)
-        })?;
-        let must_end = || with_tasks(l, Tasks::must_end);
-        let names = wait_until_ready(&names, must_end).inspect_err(|_| {
-            // Its module can have started tasks before it was refused.
-            let stopped = scope.stop(id);
-            scope.wait_for(&stopped, LONGEST_END, must_end);
-        })?;
-        Ok((handle, names))
+        let Started { handle, names } =
+            spawn_worker(new_vm, start, slot, scope.clone()).map_err(|error| {
+                Failure::of_text(&format!("cannot start a thread: {error}"), budget)
+            })?;
+        let failure = match end.wait(names) {
+            Some(Ok(Ok(names))) => return Ok((handle, names)),
+            Some(Ok(Err(failure))) => failure,
+            Some(Err(_)) => Failure::Fixed("the worker ended before it was ready"),
+            None => Failure::Fixed(MUST_END),
+        };
+        // Its module can have started tasks and workers before it was refused.
+        end_of_worker.end();
+        // If the run is over, the end of the script waits for all of its workers together.
+        let wait = end.wait_until(
+            end_of_worker.end_of_cleanup(),
+            scope.wait_for_all_within(&end_of_worker),
+        );
+        Err(match wait {
+            Err(NotDone::RunIsOver) => Failure::Fixed(MUST_END),
+            Ok(()) | Err(NotDone::TimeIsUp) => failure,
+        })
     }
 }
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> {
+unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>, end: &RunEnd) -> Result<Slot, Failure> {
     /// For those that Luau has just found that nothing can call. One that is busy with a cancelled call takes longer, and this does not wait for it.
     const LONGEST_WAIT: Duration = Duration::from_millis(100);
 
     // SAFETY: as above.
     unsafe {
-        let parent = with_tasks(l, |tasks| {
-            tasks.serving.as_ref().map(|serving| serving.worker_id())
-        });
-        let admitted = scope.admit(parent).or_else(|refused| {
+        let admitted = scope.admit(end).or_else(|refused| {
             // Where there can be none, no other makes room.
             if refused == Refused::TooMany && scope.max_workers() > 0 {
                 // Luau may not have found yet that nothing can call some of them.
                 collect(l);
-                scope.wait_for_room(LONGEST_WAIT);
-                return scope.admit(parent);
+                // Without room, this says why.
+                let _: Result<(), NotDone> = scope.wait_for_room(end, LONGEST_WAIT);
+                return scope.admit(end);
             }
             Err(refused)
         });
         admitted.map_err(|refused| match refused {
-            Refused::Stopped => Failure::Fixed(STOPPED),
+            Refused::Stopped => Failure::Fixed(MUST_END),
             Refused::TooMany => {
                 let most = scope.max_workers();
                 let problem = format!("a script and its workers can have {most} workers at once");
@@ -223,49 +222,25 @@ unsafe fn admit(l: *mut lua_State, scope: &Arc<Scope>) -> Result<Slot, Failure> 
     }
 }
 
-/// Lets the error that ends a worker end the script. A worker leaves this to its script, also for those that it starts.
-///
-/// # Safety
-/// `l` must be running a call.
-unsafe fn watch_workers(l: *mut lua_State) -> io::Result<()> {
-    // SAFETY: as above. `tasks::run` ends this with the script, when it calls `Outcome::detach`.
-    unsafe {
-        with_tasks(l, |tasks| {
-            if let Some(workers) = &mut tasks.workers
-                && tasks.serving.is_none()
-                && !workers.is_watching
-            {
-                let outcome = tasks.outcome.clone();
-                tasks
-                    .schedule
-                    .watch(async move { Err(outcome.wait_for_worker_failure().await) })?;
-                tasks.outcome.attach(l);
-                workers.is_watching = true;
-            }
-            Ok(())
-        })
-    }
-}
-
 struct Started {
     handle: WorkerHandle,
     /// What comes in when the worker is ready, in a list, or why it cannot start.
-    names: mpsc::Receiver<Reply>,
+    names: oneshot::Receiver<Reply>,
 }
 
-fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> {
+fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot, scope: Arc<Scope>) -> io::Result<Started> {
     /// For a thread that only waits.
     const SMALL_STACK: usize = 128 << 10;
 
     let queue = Arc::new(Queue::new());
-    let (ready, names) = mpsc::channel();
-    let member = slot.0.clone();
+    let (ready, names) = oneshot::channel();
+    let end = slot.end.clone();
     // Only who waits for a thread knows when it has ended for good, with all that is local to it. The script cannot: that can take for ever.
-    let (thread_sender, thread_receiver) = mpsc::channel::<JoinHandle<()>>();
+    let (thread_sender, thread_receiver) = oneshot::channel::<JoinHandle<()>>();
     thread::Builder::new()
         .stack_size(SMALL_STACK)
         .spawn(move || {
-            if let Ok(worker_thread) = thread_receiver.recv() {
+            if let Some(Ok(worker_thread)) = block_on(None, thread_receiver) {
                 // Rust has shown the panic already, if there was one.
                 drop_quietly(worker_thread.join());
             }
@@ -274,12 +249,13 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
     let serving = {
         let queue = queue.clone();
         let outcome = start.outcome.clone();
-        move || Serving::new(queue, ready, outcome, member)
+        let copy_budget = scope.copy_budget.clone();
+        move || Serving::new(queue, ready, end, outcome, copy_budget)
     };
     let worker_thread = thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)
         .spawn(move || {
-            serve(&new_vm, start, serving());
+            serve(&new_vm, start, serving(), scope);
         })?;
     // It waits for this, or until `thread_sender` is gone without one.
     let _ = thread_sender.send(worker_thread);
@@ -287,22 +263,6 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot) -> io::Result<Started> 
         handle: WorkerHandle { queue },
         names,
     })
-}
-
-/// Holds up the script until the worker is ready or cannot start, or until the script must end.
-fn wait_until_ready(names: &mpsc::Receiver<Reply>, must_end: impl Fn() -> bool) -> Reply {
-    loop {
-        match names.recv_timeout(LOOK_AGAIN) {
-            Ok(result) => return result,
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(Failure::Fixed("the worker ended before it was ready"));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) if must_end() => {
-                return Err(Failure::Fixed(MUST_END));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-    }
 }
 
 /// That of the script that this VM belongs to. A worker has it also if its own VM can have no workers.
@@ -315,7 +275,7 @@ unsafe fn copy_budget(l: *mut lua_State) -> Arc<Budget> {
         with_tasks(l, |tasks| {
             let of_workers = tasks.workers.as_ref();
             let of_workers = of_workers.map(|workers| &workers.scope.copy_budget);
-            let of_script = tasks.serving.as_ref().map(|serving| serving.copy_budget());
+            let of_script = tasks.serving.as_ref().map(|serving| &serving.copy_budget);
             let budget = of_script.or(of_workers);
             budget.expect("this has or is a worker").clone()
         })
@@ -366,11 +326,9 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                             Failure::Fixed("nothing in the worker goes on with this call");
                         // The error of any worker ends the script, so there is only the first one to tell of.
                         let outcome = with_tasks(state.0, |tasks| tasks.outcome.clone());
-                        state.raise_failure(
-                            outcome
-                                .worker_failure()
-                                .map_or(&FORGOTTEN, |failure| failure),
-                        )
+                        let failure = outcome.worker_failure().cloned();
+                        drop(outcome);
+                        state.raise_failure(failure.as_deref().unwrap_or(&FORGOTTEN))
                     }
                 });
                 finish

@@ -16,13 +16,14 @@ use crate::{
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
+    run_end::RunEnd,
     state::{
         NativeFunction, PRINT, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
     },
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
-    worker::{WorkerLimits, Workers},
+    worker::{Outcome, WorkerLimits, Workers},
 };
 
 /// One Luau VM, for one thread.
@@ -35,6 +36,8 @@ pub struct Vm {
     navigator: *mut Navigator,
     /// From a `Box`, for the same reason. The functions that wait use it.
     tasks: *mut Tasks,
+    /// The run of each script is below this.
+    end_above: Option<RunEnd>,
 }
 
 /// Why something could not be done in the VM.
@@ -70,6 +73,7 @@ impl Vm {
             limiter,
             navigator: ptr::null_mut(),
             tasks,
+            end_above: None,
         };
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
@@ -381,13 +385,15 @@ impl Vm {
         workers.is_none_or(|workers| workers.scope.wait_for_all(time))
     }
 
+    /// Ends every script that runs from now on when `end` is over, wherever it is. A script that starts later fails at once. The same `end` can be for
+    /// several VMs.
+    pub fn end_with(&mut self, end: &RunEnd) {
+        self.end_above = Some(end.clone());
+    }
+
     pub(crate) fn tasks(&mut self) -> &mut Tasks {
         // SAFETY: it lives as long as the VM, which is idle, so nothing else is using it.
         unsafe { &mut *self.tasks }
-    }
-
-    pub(crate) fn main(&self) -> *mut lua_State {
-        self.main
     }
 
     /// Calls `report` with each error that ends a task but not the script, when it happens. Without this, they go to stderr. A
@@ -402,8 +408,9 @@ impl Vm {
         self.tasks().report = Rc::new(report);
     }
 
-    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do. Only the thread of a
-    /// worker can outlast that, if a function of Rust blocks it: see [`wait_for_workers`](Self::wait_for_workers).
+    /// Runs a script with globals and modules of its own, until neither it nor anything that it started has something left to do. What a function of
+    /// Rust does on another thread can outlast that. So can the thread of a worker, if such a function blocks it: see
+    /// [`wait_for_workers`](Self::wait_for_workers), which knows of those threads only.
     ///
     /// An error that nothing in the script catches ends it. It still runs what it left for its end, until that waits. Its tasks
     /// just stop where they wait, and what they left for their end does not run.
@@ -438,10 +445,19 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
+        let end_above = self.end_above.as_ref();
+        let new_end = end_above.map_or_else(RunEnd::new, RunEnd::below);
+        let tasks = self.tasks();
+        if tasks.serving.is_none() {
+            // Not those before, which a worker that has outlived its script can still have.
+            tasks.outcome = Arc::new(Outcome::new(new_end.clone()));
+            tasks.end = new_end;
+        }
+        let end = tasks.end.clone();
         // SAFETY: the VM is open, and `&mut self` means it is idle. `run_script` has Luau catch all errors. `add_globals` is as above.
         unsafe {
             self.limiter
-                .within(|| self.run_script(name, source, add_globals))
+                .within(&end, || self.run_script(name, source, add_globals, &end))
         }
     }
 
@@ -453,6 +469,7 @@ impl Vm {
         name: &CStr,
         source: &[u8],
         add_globals: impl FnMut(*mut lua_State),
+        end: &RunEnd,
     ) -> Result<(), Error> {
         let mut script = ptr::null_mut();
         let mut reference = 0;
@@ -466,9 +483,9 @@ impl Vm {
                 reference = lua_ref(main, -1);
             })?;
             self.limiter.start_script(script);
-            let result = load_script(self.main, script, name, source, add_globals, &self.limiter)
+            let result = load_script(self.main, script, name, source, add_globals, end)
                 .and_then(|()| tasks::run(self.main, script));
-            self.limiter.end_script();
+            self.limiter.end_script(end);
             lua_unref(self.main, reference);
             if self.limiter.was_stopped() {
                 // Before `Limiter::within` collects, so that what its modules hold is released too.
@@ -617,7 +634,7 @@ unsafe fn load_script(
     name: &CStr,
     source: &[u8],
     mut add_globals: impl FnMut(*mut lua_State),
-    limiter: &Limiter,
+    end: &RunEnd,
 ) -> Result<(), Error> {
     // SAFETY: as above, and each has room for the few values pushed here. The function is on `main` for a moment, because a
     // protected call leaves nothing on its own state.
@@ -626,7 +643,8 @@ unsafe fn load_script(
             luaL_sandboxthread(l);
             add_globals(l);
             let is_loaded = load_source(l, name, source);
-            limiter.stop_if_too_late(l);
+            // Then the script stops as it begins. Compiling can take longer than its time.
+            end.is_over();
             if !is_loaded {
                 lua_error(l);
             }

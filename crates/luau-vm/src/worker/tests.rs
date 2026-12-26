@@ -40,7 +40,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 23] = [
+const FILES: [(&str, &str); 24] = [
     (
         "gate",
         "local calls = 0
@@ -105,6 +105,17 @@ const FILES: [(&str, &str); 23] = [
                     return table.concat(found, ' ')
                 end }))
             end,
+            cancel_badly = function()
+                coroutine.finally(coroutine.running(), function() error('late') end)
+                task.delay(0, coroutine.close, coroutine.running())
+                coroutine.yield()
+            end,
+            fill_after = function(seconds)
+                task.wait(seconds)
+                local all = {}
+                while true do table.insert(all, string.rep('x', 1000) .. #all) end
+            end,
+            ask = function(name) require(name) end,
             break_later = function() task.delay(0, error, 'broken') end,
             not_a_function = 1,
         }",
@@ -139,7 +150,11 @@ const FILES: [(&str, &str); 23] = [
     ("fails_and_starts", "task.spawn(error, 'early') return {}"),
     (
         "starts_blocked_and_is_refused",
-        "task.spawn(vm.create('./gate').wait) while count_blocked() < 2 do end return 1",
+        "task.spawn(vm.create('./gate').wait) while count_arrivals() < 2 do end return 1",
+    ),
+    (
+        "starts_one_blocked_and_is_refused",
+        "task.spawn(vm.create('./gate').wait) while count_arrivals() < 1 do end return 1",
     ),
     ("starts_at_gate", "is_gate_open() return {}"),
     ("nothing", "return 1"),
@@ -342,6 +357,7 @@ fn an_error_of_a_call_reaches_its_caller() {
         why(worker.fail, { code = 'gone' })
         why(worker.fail, nil)
         why(worker.cancel)
+        why(worker.cancel_badly)
         why(worker.give_function)
         why(worker.fail_badly)
         why(worker.fail_with_function)
@@ -356,6 +372,7 @@ fn an_error_of_a_call_reaches_its_caller() {
             "text;",
             "gonetable: ",
             "nil;",
+            "the call was cancelled;",
             "the call was cancelled;",
             "Failed to copy arguments between VMs: a function;",
             "an error that cannot be shown;",
@@ -679,48 +696,50 @@ const ONE_WORKER: WorkerLimits = WorkerLimits {
 
 /// What a function of Rust waits for, which can take for ever.
 struct Gate {
-    blocked: AtomicUsize,
+    /// Only ever goes up.
+    arrivals: AtomicUsize,
     is_open: AtomicBool,
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
-static BLOCKING_GATES: [Gate; 4] = [const {
+static BLOCKING_GATES: [Gate; 7] = [const {
     Gate {
-        blocked: AtomicUsize::new(0),
+        arrivals: AtomicUsize::new(0),
         is_open: AtomicBool::new(false),
     }
-}; 4];
+}; 7];
 
 fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;
     vm.offer(c"is_gate_open", || {
         BLOCKING_GATES[INDEX]
-            .blocked
+            .arrivals
             .fetch_add(1, Ordering::Relaxed);
         while !BLOCKING_GATES[INDEX].is_open.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(1));
         }
         true
     })?;
-    vm.offer(c"count_blocked", count_blocked::<INDEX>)?;
+    vm.offer(c"count_arrivals", count_arrivals::<INDEX>)?;
     vm.add_workers(WorkerLimits::default(), blocking_vm::<INDEX>);
     Ok(vm)
 }
 
-/// How many workers have been at this gate, or are there.
-fn count_blocked<const INDEX: usize>() -> usize {
-    BLOCKING_GATES[INDEX].blocked.load(Ordering::Relaxed)
+/// How many workers have come to this gate, also those that are through.
+fn count_arrivals<const INDEX: usize>() -> usize {
+    BLOCKING_GATES[INDEX].arrivals.load(Ordering::Relaxed)
 }
 
 /// Its script has ended without its only worker, which is there until the gate opens.
 fn vm_with_blocked_worker<const INDEX: usize>() -> Vm {
     let mut vm = with_notes(worker_vm().unwrap());
     vm.add_workers(ONE_WORKER, blocking_vm::<INDEX>);
-    vm.offer(c"count_blocked", count_blocked::<INDEX>).unwrap();
+    vm.offer(c"count_arrivals", count_arrivals::<INDEX>)
+        .unwrap();
     let source = "
         local blocks = task.spawn(vm.create('./gate').wait)
         for _ = 1, 10000 do
-            if count_blocked() == 1 then break end
+            if count_arrivals() == 1 then break end
             task.wait(0.001)
         end
         coroutine.close(blocks)";
@@ -1013,9 +1032,27 @@ fn copies_have_a_budget_together() {
     assert_eq!(notes.matches(full).count(), 8, "{notes}");
 }
 
+/// The first still has the name of the script when the second starts.
+#[test]
+fn a_worker_that_nobody_can_call_gives_back_its_copies_for_the_next() {
+    let mut vm = worker_vm().unwrap();
+    vm.add_workers(
+        WorkerLimits {
+            copied_bytes: 1 << 20,
+            ..ONE_WORKER
+        },
+        worker_vm,
+    );
+    let name = CString::new(format!("@{}", "x".repeat(600_000))).unwrap();
+    let source = format!("{PRELUDE} for _ = 1, 5 do vm.create('./echo').count() end");
+    assert_eq!(vm.run(&name, source.as_bytes()), Ok(()));
+}
+
 /// `debug.info` gives a script the functions that run in a coroutine that it knows.
 #[test]
 fn a_module_can_do_no_harm_with_functions_of_its_worker() {
     let source = "note(tostring(select(2, pcall(vm.create('./echo').pry))))";
     assert_eq!(notes(source), "fail");
 }
+
+mod ends;

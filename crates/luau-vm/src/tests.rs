@@ -19,7 +19,7 @@ use luau_sys::{
 };
 
 use crate::{
-    Anything, Coded, Either, ErrorCode, Item, Key, Limits, Object, Vm,
+    Anything, Coded, Either, ErrorCode, Item, Key, Limits, Object, RunEnd, Vm,
     limits::Limiter,
     state::{Returned, State},
     typed::Value,
@@ -928,9 +928,11 @@ fn a_script_that_ends_too_late_has_not_succeeded() {
         assert!(!main.is_null());
         limiter.attach(main);
         limiter.set_limits(time_limit(Duration::from_millis(1)));
-        let error = limiter.within(|| {
+        let end = RunEnd::new();
+        let error = limiter.within(&end, || {
             thread::sleep(Duration::from_millis(5));
-            limiter.end_script();
+            assert!(end.is_over());
+            limiter.end_script(&end);
             Ok(())
         });
         assert_eq!(
@@ -1068,7 +1070,7 @@ fn a_collection_keeps_to_the_limit_and_stops_nothing() {
                 assert!(limiter.used() > TABLE_BYTES);
             }
         }
-        limiter.end_script();
+        limiter.end_script(&RunEnd::new());
         limiter.detach();
         lua_close(main);
     }

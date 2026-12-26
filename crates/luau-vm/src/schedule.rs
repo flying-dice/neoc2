@@ -22,9 +22,9 @@ use tokio::{
 };
 
 use crate::{
+    run_end::RunEnd,
     state::{Returned, State},
     typed::drop_quietly,
-    vm::Error,
 };
 
 /// Gives the script what an async Rust function returned, or raises its error.
@@ -87,11 +87,11 @@ impl StartedCall {
             .await;
             running.take();
             // It fails only when the script is over.
-            let _ = sender.send(Event::Finished(Finished {
+            let _ = sender.send(Finished {
                 coroutine,
                 entry_id,
                 finish,
-            }));
+            });
         });
         Self {
             call,
@@ -124,25 +124,17 @@ pub(crate) struct Schedule {
     turns: BTreeMap<u64, Coroutine>,
     /// Of two for the same moment, the one that was scheduled first comes first.
     timers: BTreeMap<(Instant, u64), Coroutine>,
-    /// The first error of what is [watched](Self::watch).
-    watch_failure: Option<Error>,
     /// The calls that have not started.
     new_calls: BTreeMap<u64, (Coroutine, Call)>,
     /// Made when a script first needs it, and gone at its end.
     background: Option<Background>,
 }
 
-/// What waits beside the script: for times, for the calls that have started, and the futures of [`Schedule::watch`]. What has finished comes out of the
-/// channel.
+/// What waits beside the script: for times, and for the calls that have started. What has finished comes out of the channel.
 struct Background {
     runtime: LocalRuntime,
-    sender: UnboundedSender<Event>,
-    receiver: UnboundedReceiver<Event>,
-}
-
-enum Event {
-    Finished(Finished),
-    WatchFailed(Error),
+    sender: UnboundedSender<Finished>,
+    receiver: UnboundedReceiver<Finished>,
 }
 
 struct Finished {
@@ -200,27 +192,6 @@ impl Schedule {
             }
         }
         Ok(())
-    }
-
-    /// Keeps the first error that this gives for [`Self::take_watch_failure`]. The loop has to end the script with it. A script can end before
-    /// this gives something.
-    pub fn watch(
-        &mut self,
-        watch: impl Future<Output = Result<(), Error>> + 'static,
-    ) -> io::Result<()> {
-        let background = self.background_or_start()?;
-        let sender = background.sender.clone();
-        background.runtime.spawn_local(async move {
-            if let Err(error) = watch.await {
-                // It fails only when the script is over.
-                let _ = sender.send(Event::WatchFailed(error));
-            }
-        });
-        Ok(())
-    }
-
-    pub fn take_watch_failure(&mut self) -> Option<Error> {
-        self.watch_failure.take()
     }
 
     fn next_sequence(&mut self) -> u64 {
@@ -291,9 +262,13 @@ impl Schedule {
         })
     }
 
-    /// Starts new calls, lets all go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, but
-    /// not after `end`.
-    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<()> {
+    /// Starts new calls, lets all go on, and gives those a turn whose time has come. If nothing has its turn then, this waits for the next event, or for
+    /// the end of the run.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the script's own loop, which ends with the run"
+    )]
+    pub fn wait_for_turns(&mut self, end: &RunEnd) -> io::Result<()> {
         self.start_new_calls()?;
         self.wake_due();
         if !self.turns.is_empty() {
@@ -304,37 +279,29 @@ impl Schedule {
             }
         } else if !self.entries.is_empty() {
             let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
-            let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Background {
                 runtime, receiver, ..
             } = self.background_or_start()?;
-            let event = runtime.block_on(async {
-                match deadline {
-                    Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
+            let event = end.unless_over(async {
+                match next_time {
+                    Some(time) => timeout_at(time.into(), receiver.recv()).await.ok()?,
                     None => receiver.recv().await,
                 }
             });
-            match event {
-                Some(event) => self.accept(event),
+            match runtime.block_on(event).flatten() {
+                Some(finished) => self.accept(finished),
                 None => self.wake_due(),
             }
         }
         while let Some(background) = &mut self.background
-            && let Ok(event) = background.receiver.try_recv()
+            && let Ok(finished) = background.receiver.try_recv()
         {
-            self.accept(event);
+            self.accept(finished);
         }
         Ok(())
     }
 
-    fn accept(&mut self, event: Event) {
-        let finished = match event {
-            Event::Finished(finished) => finished,
-            Event::WatchFailed(error) => {
-                self.watch_failure.get_or_insert(error);
-                return;
-            }
-        };
+    fn accept(&mut self, finished: Finished) {
         // The coroutine may be gone, or wait for something else by now.
         let entry = self.entries.get(&finished.coroutine);
         if entry.is_some_and(|entry| entry.entry_id == finished.entry_id) {
@@ -427,7 +394,7 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
         }
-        schedule.wait_for_turns(None).unwrap();
+        schedule.wait_for_turns(&RunEnd::new()).unwrap();
         let end = schedule.end_of_round();
         let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
             .map(|turn| turn.coroutine.addr())
@@ -444,7 +411,7 @@ mod tests {
         };
         let time = Instant::now() + Duration::from_millis(5);
         schedule.add_at(time, ptr::null_mut(), anchor);
-        schedule.wait_for_turns(None).unwrap();
+        schedule.wait_for_turns(&RunEnd::new()).unwrap();
         assert!(schedule.next(schedule.end_of_round()).is_some());
     }
 

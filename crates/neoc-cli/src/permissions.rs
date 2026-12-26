@@ -6,16 +6,16 @@ use std::{
     cell::LazyCell,
     collections::BTreeSet,
     env,
-    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
-use luau_vm::{Module, Permissions};
+use luau_vm::{Module, Permissions, RunEnd};
 
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
-    locks::{lock, lock_unless},
-    question::{Answer, IS_EXITING, Question},
+    locks::lock,
+    question::{Answer, Question},
     sources::Sources,
     terminal,
 };
@@ -50,7 +50,7 @@ struct Shared {
     sources_to_show: Option<Sources>,
     names: Mutex<Names>,
     /// Whoever asks at the terminal holds this, so that there is one question at a time.
-    turn: Mutex<()>,
+    turn: tokio::sync::Mutex<()>,
 }
 
 struct Names {
@@ -82,12 +82,22 @@ impl Grants {
                 allowed: arguments.allowed.iter().cloned().chain(variable).collect(),
                 refused: BTreeSet::new(),
             }),
-            turn: Mutex::default(),
+            turn: tokio::sync::Mutex::default(),
         })))
     }
 
     fn names(&self) -> MutexGuard<'_, Names> {
         lock(&self.0.names)
+    }
+
+    /// If the module needs no question any more.
+    fn earlier_answer(&self, module: &str) -> Option<Result<(), String>> {
+        let names = self.names();
+        if is_covered(module, &names.allowed) {
+            return Some(Ok(()));
+        }
+        let is_refused = names.refused.contains(module);
+        is_refused.then(|| Err(refusal_for(module)))
     }
 
     /// Where to add what is loaded, if a question can show it.
@@ -167,21 +177,18 @@ impl Permissions for Grants {
             || is_covered(module, &self.names().allowed)
     }
 
-    fn ask(&self, module: &str, place: &str, must_end: &dyn Fn() -> bool) -> Result<(), String> {
-        let must_end = || must_end() || IS_EXITING.load(Ordering::Relaxed);
+    fn ask(&self, module: &str, place: &str, end: &RunEnd) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        let Some(_turn) = lock_unless(&self.0.turn, must_end) else {
+        // Without waiting for a question about another module.
+        if let Some(answer) = self.earlier_answer(module) {
+            return answer;
+        }
+        let Some(_turn) = end.wait(self.0.turn.lock()) else {
             return Err(refusal_for(module));
         };
-        {
-            // A worker, or the script, may have got the answer just now.
-            let names = self.names();
-            if is_covered(module, &names.allowed) {
-                return Ok(());
-            }
-            if names.refused.contains(module) {
-                return Err(refusal_for(module));
-            }
+        // A worker, or the script, may have got the answer just now.
+        if let Some(answer) = self.earlier_answer(module) {
+            return answer;
         }
         if let Some(sources) = &self.0.sources_to_show {
             let line = sources.line_at(place);
@@ -190,7 +197,7 @@ impl Permissions for Grants {
                 place,
                 line: line.as_deref(),
             };
-            match question.ask(&must_end) {
+            match question.ask(end) {
                 Answer::Allow => {
                     self.names().allowed.insert(module.to_owned());
                     return Ok(());
@@ -198,7 +205,7 @@ impl Permissions for Grants {
                 Answer::Deny => {
                     self.names().refused.insert(module.to_owned());
                 }
-                Answer::Never => {}
+                Answer::Cancelled => {}
             }
         }
         Err(refusal_for(module))

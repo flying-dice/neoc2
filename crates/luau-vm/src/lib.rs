@@ -7,6 +7,11 @@
 //! # Ok::<(), luau_vm::Error>(())
 //! ```
 
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_methods, reason = "no script waits for a test")
+)]
+
 #[cfg(not(panic = "unwind"))]
 compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
@@ -23,6 +28,7 @@ mod object;
 mod permissions;
 mod place;
 mod require;
+mod run_end;
 mod schedule;
 mod state;
 mod tags;
@@ -41,6 +47,7 @@ pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
+pub use run_end::RunEnd;
 pub use state::{HeldOutput, Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use typed::{Either, ErrorCode};
