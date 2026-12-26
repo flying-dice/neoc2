@@ -19,6 +19,8 @@ Feature: Use all cores
   Rust, one of Luau's own such as `string.find` for plain text in a long one, or compiling its module. The script waits 5 seconds for all of these together, and
   then ends without them, but each counts until its thread has ended. The host can ask how many are left, and wait for them.
 
+  An error in a call is one for the caller, which can catch it. An error that ends the worker itself, such as that of a limit, ends the script too.
+
   Scenario: A worker calculates while the script goes on
     Given a file `main.luau` containing:
       """

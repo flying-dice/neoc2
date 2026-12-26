@@ -43,7 +43,7 @@ const LONGEST_PATH: usize = 160;
 pub enum Answer {
     Allow,
     Deny,
-    /// The script had to end first. This says nothing about the module.
+    /// The script had to end first, or an earlier question still reads. This says nothing about the module.
     Cancelled,
 }
 
@@ -72,7 +72,12 @@ impl Question<'_> {
             Ok(answer) => answer,
             Err(error) => {
                 warn(format_args!("neoc could not ask: {error}"));
-                Answer::Deny
+                // Later it can be possible to ask.
+                if error.kind() == io::ErrorKind::ResourceBusy {
+                    Answer::Cancelled
+                } else {
+                    Answer::Deny
+                }
             }
         }
     }

@@ -20,7 +20,7 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    /// Fails if a question that was given up still reads.
+    /// Fails as busy if a question that was given up still reads.
     pub fn open() -> io::Result<Self> {
         Ok(Self {
             input: Input::open()?,
@@ -392,7 +392,8 @@ mod system {
     impl OnlyReader {
         fn new() -> io::Result<Arc<Self>> {
             if HAS_READER.swap(true, Ordering::Acquire) {
-                return Err(io::Error::other(
+                return Err(io::Error::new(
+                    io::ErrorKind::ResourceBusy,
                     "an earlier question still waits for its answer",
                 ));
             }

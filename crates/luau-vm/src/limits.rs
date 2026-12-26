@@ -170,7 +170,8 @@ impl Limiter {
         }
     }
 
-    /// Ends the limits of a run that is over.
+    /// Ends the limits of a run that is over. The first time is before anybody hears how it went. The second, in `Vm::run_script`, is for a script that
+    /// could not even start, and does nothing after the first.
     ///
     /// # Safety
     /// A main state must be [attached](Self::attach).

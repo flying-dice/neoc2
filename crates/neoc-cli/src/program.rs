@@ -81,7 +81,7 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 
-fn exit(status: i32) {
+pub fn exit(status: i32) {
     unsafe extern "C" {
         /// Of the C library on each system. Unlike `exit`, it runs nothing first.
         safe fn _exit(status: c_int) -> !;

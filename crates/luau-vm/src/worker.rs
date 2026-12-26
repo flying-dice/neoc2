@@ -6,20 +6,27 @@
 
 use std::{
     ffi::{CStr, c_int, c_void},
-    io, mem, ptr,
+    future::poll_fn,
+    io, mem,
+    pin::{Pin, pin},
+    ptr,
     sync::Arc,
+    task::Poll,
     thread::{self, JoinHandle},
     time::Duration,
 };
 
 use luau_sys::*;
-use tokio::sync::oneshot;
+use tokio::{
+    sync::oneshot::{self, error::RecvError},
+    time::timeout_at,
+};
 
 use crate::{
     budget::Budget,
     copied::{Copied, Failure, MAX_VALUES},
     limits::collect,
-    run_end::{MUST_END, NotDone, RunEnd, block_on},
+    run_end::{MUST_END, NotDone, Reason, RunEnd, block_on},
     schedule::Finish,
     state::{NativeFunction, Returned, State, abort_on_panic, raise_failure_with_place},
     tasks::{check_can_wait, finish_with_arguments, wait_for_call, with_tasks},
@@ -78,6 +85,7 @@ pub fn worker_functions() -> Vec<Offer> {
 /// end when it is gone.
 struct WorkerHandle {
     queue: Arc<Queue<Request>>,
+    end: RunEnd,
 }
 
 impl Drop for WorkerHandle {
@@ -168,18 +176,43 @@ unsafe fn start_worker(l: *mut lua_State) -> Result<(WorkerHandle, Copied), Fail
             path: Copied::read(l, 1, budget)?,
             outcome,
         };
-        let Started { handle, names } =
-            spawn_worker(new_vm, start, slot, scope.clone()).map_err(|error| {
+        let Started { handle, mut names } = spawn_worker(new_vm, start, slot, scope.clone())
+            .map_err(|error| {
                 Failure::of_text(&format!("cannot start a thread: {error}"), budget)
             })?;
-        let failure = match end.wait(names) {
-            Some(Ok(Ok(names))) => return Ok((handle, names)),
-            Some(Ok(Err(failure))) => failure,
-            Some(Err(_)) => Failure::Fixed("the worker ended before it was ready"),
+        let mut reply = end.wait(reply_or_end(&mut names, &end_of_worker));
+        if let Some(None) = reply {
+            reply = match end.wait_until(end_of_worker.end_of_cleanup(), names) {
+                Ok(names) => Some(Some(names)),
+                Err(NotDone::TimeIsUp) => Some(None),
+                Err(NotDone::RunIsOver) => None,
+            };
+        }
+        let failure = match reply {
+            Some(Some(Ok(Ok(names)))) => return Ok((handle, names)),
+            Some(Some(Ok(Err(failure)))) => failure,
+            Some(Some(Err(_))) => Failure::Fixed("the worker ended before it was ready"),
+            Some(None) => Failure::Fixed(HELD_UP),
             None => Failure::Fixed(MUST_END),
         };
         Err(clean_up_refused(&scope, &end, &end_of_worker, failure))
     }
+}
+
+/// Of a worker that is over, but in something that nothing can stop. So it cannot tell itself what ended it, such as its limit.
+const HELD_UP: &str = "a worker had to end, but it is in a function that does not return";
+
+/// What a worker replies, or nothing if it is over first. It then has the time of its cleanup to reply why. Nobody waits for longer.
+async fn reply_or_end(
+    mut reply: &mut oneshot::Receiver<Reply>,
+    worker: &RunEnd,
+) -> Option<Result<Reply, RecvError>> {
+    let mut over = pin!(worker.over());
+    poll_fn(|context| match Pin::new(&mut reply).poll(context) {
+        Poll::Ready(reply) => Poll::Ready(Some(reply)),
+        Poll::Pending => over.as_mut().poll(context).map(|()| None),
+    })
+    .await
 }
 
 /// Ends a worker that could not start, and waits for what its module has begun before that: tasks, and workers of its own. Returns what to raise.
@@ -233,6 +266,7 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot, scope: Arc<Scope>) -> i
     let queue = Arc::new(Queue::new());
     let (ready, names) = oneshot::channel();
     let end = slot.end.clone();
+    let end_of_handle = end.clone();
     // Only who waits for a thread knows when it has ended for good, with all that is local to it. The script cannot: that can take for ever.
     let (thread_sender, thread_receiver) = oneshot::channel::<JoinHandle<()>>();
     thread::Builder::new()
@@ -258,7 +292,10 @@ fn spawn_worker(new_vm: NewVm, start: Start, slot: Slot, scope: Arc<Scope>) -> i
     // It waits for this, or until `thread_sender` is gone without one.
     let _ = thread_sender.send(worker_thread);
     Ok(Started {
-        handle: WorkerHandle { queue },
+        handle: WorkerHandle {
+            queue,
+            end: end_of_handle,
+        },
         names,
     })
 }
@@ -303,7 +340,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         let arguments =
             read(l, 1, "arguments").unwrap_or_else(|failure| raise_failure_with_place(l, &failure));
         let handle = &*lua_touserdata(l, HANDLE_UPVALUE).cast::<WorkerHandle>();
-        let (reply, answer) = oneshot::channel();
+        let (reply, mut answer) = oneshot::channel();
         let request = Request {
             function: luaL_checknumber(l, PLACE_UPVALUE) as usize,
             arguments,
@@ -311,15 +348,24 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         };
         // If the worker has ended, this drops the request, and so there is no answer.
         let place_in_queue = handle.queue.add(request);
+        let worker = handle.end.clone();
         wait_for_call(
             l,
             Box::pin(async move {
                 // Dropped with this call, so a cancelled one never runs unless it has begun.
                 let _place = place_in_queue;
-                let answer = answer.await;
-                let finish: Finish = Box::new(move |state| match answer {
-                    Ok(reply) => finish_with_reply(state, &reply),
-                    Err(_) => {
+                let mut reply = reply_or_end(&mut answer, &worker).await;
+                if let (None, Some(last)) = (&reply, worker.end_of_cleanup()) {
+                    reply = timeout_at(last.into(), answer).await.ok();
+                }
+                let finish: Finish = Box::new(move |state| match reply {
+                    Some(Ok(reply)) => finish_with_reply(state, &reply),
+                    None if worker.reason() == Some(Reason::Limit) => {
+                        let outcome = with_tasks(state.0, |tasks| tasks.outcome.clone());
+                        outcome.worker_failed(Failure::Fixed(HELD_UP).into());
+                        state.raise(HELD_UP)
+                    }
+                    None | Some(Err(_)) => {
                         const FORGOTTEN: Failure =
                             Failure::Fixed("nothing in the worker goes on with this call");
                         // The error of any worker ends the script, so there is only the first one to tell of.

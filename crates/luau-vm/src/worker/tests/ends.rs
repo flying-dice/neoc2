@@ -1,6 +1,6 @@
 //! Each way in which a script can be held up, ended in each way that a run can end.
 
-use std::{cell::Cell, future::pending};
+use std::{cell::Cell, future::pending, sync::LazyLock};
 
 use super::*;
 use crate::{HeldOutput, Permissions, RunEnd};
@@ -315,31 +315,63 @@ fn what_is_over_before_its_start_is_not_even_compiled() {
     assert_eq!(result, Err("the script must end".into()));
 }
 
-/// Whatever the worker is in then, so that nobody waits for it for ever.
+/// The host can stop one worker by itself. The script goes on.
 #[test]
-fn what_ends_the_vm_of_a_worker_ends_its_script() {
-    static OF_WORKERS: Mutex<Option<RunEnd>> = Mutex::new(None);
+fn a_worker_also_ends_with_what_its_own_vm_was_given() {
+    static OF_WORKERS: LazyLock<RunEnd> = LazyLock::new(RunEnd::new);
 
-    let mut vm = worker_vm().unwrap();
+    let mut vm = with_notes(worker_vm().unwrap());
     vm.add_workers(WorkerLimits::default(), || {
         let mut vm = worker_vm()?;
-        vm.end_with(OF_WORKERS.lock().unwrap().as_ref().unwrap());
+        vm.end_with(&OF_WORKERS);
         Ok(vm)
     });
-    for source in [
-        "vm.create('./busy').spin()",
-        "vm.create('./loads_forever')",
-        "vm.create('./echo') while true do pcall(error) end",
-    ] {
-        let end = RunEnd::new();
-        *OF_WORKERS.lock().unwrap() = Some(end.clone());
-        thread::spawn(move || {
-            thread::sleep(SOON);
-            end.end();
+    vm.offer(c"end_workers", || OF_WORKERS.end()).unwrap();
+    let source = "
+        local busy = vm.create('./busy')
+        task.delay(0.05, end_workers)
+        note(select(2, pcall(busy.spin)))
+        note(select(2, pcall(function() vm.create('./echo') end)))";
+    let (notes, result) = run_in(&mut vm, source);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        notes,
+        "nothing in the worker goes on with this call main.luau:5: the script must end"
+    );
+}
+
+/// It cannot tell of its own limit, because it is in a function of Rust. Its script has no limit.
+#[test]
+fn nobody_waits_for_ever_for_a_worker_that_is_held_up_past_its_limit() {
+    fn check<const INDEX: usize>(source: &str) -> (String, Result<(), Error>) {
+        let mut vm = with_notes(worker_vm().unwrap());
+        vm.add_workers(WorkerLimits::default(), || {
+            let mut vm = blocking_vm::<INDEX>()?;
+            vm.limit(Limits {
+                time: Some(SOON),
+                memory: None,
+            });
+            Ok(vm)
         });
-        let error = run_in(&mut vm, source).1.unwrap_err();
-        assert!(error.ends_with("the script must end"), "{source}: {error}");
+        let start = Instant::now();
+        let result = run_in(&mut vm, source);
+        let time = start.elapsed();
+        assert!(time < Duration::from_secs(9), "{source}: {time:?}");
+        BLOCKING_GATES[INDEX].is_open.store(true, Ordering::Relaxed);
+        result
     }
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let (notes, result) = check::<7>("pcall(vm.create('./gate').wait) note('goes on')");
+            assert_eq!((&*notes, result), ("", Err(HELD_UP.into())));
+        });
+        scope.spawn(|| {
+            let source = "note(select(2, pcall(function() vm.create('./starts_at_gate') end)))";
+            let (notes, result) = check::<8>(source);
+            assert!(notes.ends_with(HELD_UP), "{notes}");
+            assert_eq!(result, Ok(()));
+        });
+    });
 }
 
 /// Its caller could catch what it hears, and do something before the script ends.

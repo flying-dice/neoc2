@@ -23,7 +23,7 @@ pub struct FilesAndLibrary {
     current_directory: PathBuf,
     /// The same directory, whatever the current one is later. `None` if the system does not open it.
     #[cfg(target_os = "linux")]
-    start: Option<Arc<OwnedFd>>,
+    start_directory: Option<Arc<OwnedFd>>,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
 }
@@ -33,7 +33,7 @@ impl FilesAndLibrary {
         Self {
             current_directory: env::current_dir().unwrap_or_default(),
             #[cfg(target_os = "linux")]
-            start: {
+            start_directory: {
                 use rustix::fs::{Mode, OFlags, open};
 
                 let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
@@ -104,16 +104,19 @@ impl FilesAndLibrary {
         operation(path.to_owned()).or_else(|error| {
             // The other way leads to nothing either.
             let leads_nowhere = error.kind() == io::ErrorKind::NotFound;
-            match self.way_from_start(path) {
-                Some(way) if !leads_nowhere => operation(way),
-                _ => Err(error),
+            if leads_nowhere {
+                return Err(error);
             }
+            self.way_from_start(path).map_or(Err(error), operation)
         })
     }
 
     #[cfg(target_os = "linux")]
     fn way_from_start(&self, path: &Path) -> Option<PathBuf> {
-        let start = format!("/proc/self/fd/{}", self.start.as_ref()?.as_raw_fd());
+        let start = format!(
+            "/proc/self/fd/{}",
+            self.start_directory.as_ref()?.as_raw_fd()
+        );
         Some(Path::new(&start).join(self.relative_path(path)))
     }
 

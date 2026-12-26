@@ -400,6 +400,7 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a text.
     unsafe {
+        lua_settop(l, 1);
         let problem =
             Copied::read(l, 1, &copy_budget(l)).map_or_else(|failure| failure, Failure::Value);
         serving(l).tell_start(Err(problem));

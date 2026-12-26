@@ -1,7 +1,8 @@
 //! The end of a run: when it comes, why, and the ways to wait for something until then.
 //!
 //! A run is over once, for the first reason that comes up. Whatever holds up a script waits with a function of [`RunEnd`], and so ends with the run,
-//! at once and without looking at a clock. What such a wait brings can only be used if the run is not over. How the run went is not said here, but
+//! at once: nothing asks a clock again and again. Whoever looks whether a run is over also compares its time, and that of those above, because the
+//! watchdog can come a moment later. What such a wait brings can only be used if the run is not over. How the run went is not said here, but
 //! in [`Outcome`](crate::worker::Outcome).
 //!
 //! Luau looks for the end at each call, return and turn of a loop. It does not when it resumes a coroutine, whose first or next step can be a

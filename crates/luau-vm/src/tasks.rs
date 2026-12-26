@@ -479,6 +479,12 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
 unsafe fn resume_unless_over(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) -> c_int {
     // SAFETY: as above.
     unsafe {
+        // Memory can have been refused where nothing of Luau has raised the error for it yet.
+        with_tasks(l, |tasks| {
+            if tasks.limiter.was_stopped() {
+                tasks.end.end_for(Reason::Limit);
+            }
+        });
         raise_if_over(l, coroutine);
         resume_within_limits(l, coroutine, arguments)
     }

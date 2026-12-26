@@ -114,7 +114,7 @@ impl Scope {
     }
 
     /// Waits until all workers have ended whose run is this one or below it. This one must be over. Each has the time for its cleanup from its own end
-    /// on. If this is for a script that goes on, the wait ends with that.
+    /// on, but no more than this one. If this is for a script that goes on, the wait ends with that.
     pub fn wait_for_cleanup(&self, end: &RunEnd, script: Option<&RunEnd>) {
         loop {
             // It also hears of a change that comes between the look and the wait.

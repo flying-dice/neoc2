@@ -36,7 +36,7 @@ pub struct Vm {
     navigator: *mut Navigator,
     /// From a `Box`, for the same reason. The functions that wait use it.
     tasks: *mut Tasks,
-    /// The run of each script is below this.
+    /// The run of each script is below this, and that of a worker ends with it.
     end_above: Option<RunEnd>,
 }
 
@@ -386,7 +386,7 @@ impl Vm {
     }
 
     /// Ends every script that runs from now on when `end` is over, wherever it is. A script that starts later fails at once. The same `end` can be for
-    /// several VMs. If the VM is that of a worker, this ends its script with all of its workers.
+    /// several VMs. If the VM is that of a worker, this ends only that. It ends with its script all the same.
     pub fn end_with(&mut self, end: &RunEnd) {
         self.end_above = Some(end.clone());
     }
@@ -448,9 +448,9 @@ impl Vm {
         let end_above = self.end_above.clone();
         let tasks = self.tasks();
         if tasks.serving.is_some() {
-            // A worker has those that it got from whoever started it. What ends a worker ends its script.
+            // A worker has those that it got from whoever started it, and ends with what its own VM was given too.
             if let Some(above) = end_above {
-                above.end_also(tasks.outcome.end_of_script());
+                above.end_also(&tasks.end);
             }
         } else {
             let new_end = end_above.map_or_else(RunEnd::new, |above| above.below());

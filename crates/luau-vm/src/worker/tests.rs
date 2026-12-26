@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::scope::Scope;
+use super::{HELD_UP, scope::Scope};
 use crate::{
     Coded, Error, Everything, Files, Module, Vm, WorkerLimits, limits::Limits, task_functions,
     tests::ALLOCATIONS_LEFT, worker_functions,
@@ -708,12 +708,12 @@ struct Gate {
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
-static BLOCKING_GATES: [Gate; 7] = [const {
+static BLOCKING_GATES: [Gate; 9] = [const {
     Gate {
         arrivals: AtomicUsize::new(0),
         is_open: AtomicBool::new(false),
     }
-}; 7];
+}; 9];
 
 fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;

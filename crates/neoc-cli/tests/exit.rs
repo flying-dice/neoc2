@@ -70,3 +70,29 @@ fn whatever_holds_up_a_script_does_not_hold_up_an_exit() {
         assert!(start.elapsed() < Duration::from_secs(4), "{source}");
     }
 }
+
+/// It searches a long text for another one, which nothing can stop. The end waits 5 seconds for that, and then leaves it behind.
+#[test]
+fn a_script_with_a_worker_that_nothing_can_stop_ends_with_its_own_error() {
+    let dir = TempDir::new().unwrap();
+    let searches = "return { search = function()
+            local part = string.rep('a', 2000000)
+            string.find(string.rep('a', 5000000) .. 'b', part .. 'b' .. part, 1, true)
+            string.find(string.rep(part, 3), part .. 'b', 1, true)
+        end }";
+    fs::write(dir.path().join("searches.luau"), searches).unwrap();
+    let main = "local task = require('@lute/task')
+        task.spawn(require('@lute/vm').create('./searches').search)
+        task.wait(0.5)
+        print('shown')
+        error('own')";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]).current_dir(&dir);
+    neoc.env_remove("NEOC_ALLOW");
+    let output = neoc.output().unwrap();
+    let shown = |bytes| String::from_utf8_lossy(bytes).trim_end().to_owned();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(shown(&output.stdout), "shown");
+    assert_eq!(shown(&output.stderr), "main.luau:5: own");
+}

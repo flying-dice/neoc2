@@ -50,10 +50,14 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
     run_command_line().unwrap_or_else(|error| {
-        // If nobody can read the error, the status still says it. `eprintln!` would panic.
-        let _ = writeln!(io::stderr(), "{error}");
+        show_error(error);
         ExitCode::FAILURE
     })
+}
+
+/// If nobody can read the error, the status still says it. `eprintln!` would panic.
+fn show_error(error: impl Display) {
+    let _ = writeln!(io::stderr(), "{error}");
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
@@ -120,6 +124,17 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     vm.end_with(&program::END);
     let result = vm.run(&name, &source);
     program::stay_if_exiting();
+    if vm.count_workers() > 0 {
+        // Nothing could stop them, so they still run while the program ends. Only `exit` is made for that.
+        let status = match &result {
+            Ok(()) => 0,
+            Err(error) => {
+                show_error(error);
+                1
+            }
+        };
+        program::exit(status);
+    }
     Ok(result?)
 }
 
