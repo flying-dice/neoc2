@@ -1,37 +1,30 @@
 //! The end of a run: when it comes, why, and the ways to wait for something until then.
 //!
 //! A run is over once, for the first reason that comes up. Whatever holds up a script waits with a function of [`RunEnd`], and so ends with the run,
-//! at once: nothing asks a clock again and again. Whoever looks whether a run is over also compares its time, and that of those above, because the
-//! watchdog can come a moment later. What such a wait brings can only be used if the run is not over. How the run went is not said here, but
-//! in [`Outcome`](crate::worker::Outcome).
+//! at once: nothing asks a clock again and again. Whoever looks whether a run is over also compares the time of the script, because the
+//! watchdog can come a moment later. What such a wait brings can only be used if the run is not over. Who ends whom is in `scope.rs`.
 //!
 //! Luau looks for the end at each call, return and turn of a loop. It does not when it resumes a coroutine, whose first or next step can be a
-//! function of Rust. So [`raise_if_over`] is in front of all that the loop, a task or a cleanup resumes.
+//! function of Rust. So [`raise_if_over`] is in front of all that the loop, a task or a cleanup resumes, and `print` and each finalizer look too.
+//! What is left are functions of Rust that Luau's own code calls, such as a metamethod or what `table.sort` got. They can run until the next call,
+//! return or turn of a loop.
 //!
 //! `clippy.toml` refuses the ways of the standard library to wait. These can hold up a script too, and no lint sees them:
-//! - A function of Rust that blocks. Nothing ends it. The end of a run waits for [`LONGEST_CLEANUP`] for the threads of its workers.
-//! - `print`, while a question is open. It waits for a lock of C, which the question holds. That ends with its run.
-//! - A question at the terminal of `neoc`. It only reads once there is something, or on a thread that it can leave behind.
+//! - A function of Rust that blocks. Nothing ends it. The end of a run waits for 5 seconds for the threads of its workers.
+//! - A question at the terminal of `neoc`, which only its answer ends, and `print` meanwhile: the question holds the lock of C that it waits for.
 //! - Any output, after somebody has stopped the terminal with Ctrl+S. Only they can let it go on.
 //! - Luau's compiler, and functions of Luau that take long. These end by themselves.
 //! - The script in a `.config.luau`. It has a VM and 2 seconds of its own.
-//! - The thread that joins that of a worker. It can wait for ever, but nobody waits for it for longer than [`LONGEST_CLEANUP`].
-//!
-//! # Locks
-//!
-//! Each run has one lock, over its state and the runs below it. A wait looks whether the run is over and signs up in one go under that
-//! lock, and so does a new run below. So no wait misses the end, and neither does a run. Nothing blocks while it holds the lock, and
-//! nothing holds two of them: a run that ends lets go of its own before it ends those below. Only when all of them are over, it wakes who waits,
-//! because what that wakes can belong to a host.
+//! - The thread that joins that of a worker. It can wait for ever, but nobody waits for it for longer than that.
 
 use std::{
     ffi::c_int,
     future::poll_fn,
-    io, mem,
+    io,
     pin::pin,
     sync::{
-        Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
-        atomic::{AtomicBool, AtomicPtr, Ordering, fence},
+        Arc,
+        atomic::{AtomicBool, Ordering, fence},
     },
     task::{Context, Poll, Wake},
     thread::{self, Thread},
@@ -39,66 +32,15 @@ use std::{
 };
 
 use luau_sys::*;
-use tokio::{sync::Notify, task::unconstrained};
+use tokio::task::unconstrained;
 
 use crate::{
     limits::{self, interrupt_of},
-    state::{abort_on_panic, raise},
+    state::raise,
+    scope::{Reason, RunEnd},
     tasks::with_tasks,
     watchdog::Alarm,
 };
-
-/// When a run of a script is over, for all that waits on its behalf.
-///
-/// Those of a script and its workers form a tree: when one is over, so are all below it, but not those above. A host can put one above the runs of a
-/// [`Vm`](crate::Vm), and so end them: see [`Vm::end_with`](crate::Vm::end_with).
-///
-/// ```
-/// use luau_vm::{RunEnd, Vm};
-///
-/// let program = RunEnd::new();
-/// let mut vm = Vm::new()?;
-/// vm.end_with(&program);
-/// # let ending = program.clone();
-/// std::thread::spawn(move || program.end());
-/// assert!(vm.run(c"=example", b"while true do pcall(error) end").is_err());
-/// # assert!(ending.is_over());
-/// # Ok::<(), luau_vm::Error>(())
-/// ```
-#[derive(Clone, Default)]
-pub struct RunEnd(Arc<Node>);
-
-#[derive(Default)]
-struct Node {
-    parent: Option<RunEnd>,
-    state: Mutex<State>,
-    /// If the time of the run is limited.
-    deadline: OnceLock<Instant>,
-    /// Wakes all that wait when the run is over. They sign up under the lock of the state.
-    has_ended: Notify,
-    /// See [`RunEnd::has_told_script`].
-    has_told_script: AtomicBool,
-}
-
-#[derive(Default)]
-struct State {
-    /// Set once. Each run below is over a moment later.
-    end: Option<(Reason, Instant)>,
-    below: Vec<Weak<Node>>,
-    /// Luau's `interrupt`, from [`RunEnd::attach`] to [`RunEnd::detach`].
-    interrupt: Option<&'static AtomicPtr<()>>,
-}
-
-/// Why a run is over.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Reason {
-    /// Nothing of the script is left to run. After an error of its own, that is when its cleanup is done.
-    Finished,
-    /// Its time or memory. The limiter has the text.
-    Limit,
-    /// Somebody else has ended it: the run above is over, a worker has failed, this one could not start, or it was the host.
-    Stopped,
-}
 
 /// Why something that a script waited for did not come.
 #[derive(Debug, PartialEq)]
@@ -110,187 +52,12 @@ pub(crate) enum NotDone {
 /// At most an error handler of the script sees it, before the end stops that too. Its host gets the reason.
 pub(crate) const MUST_END: &str = "the script must end";
 
-/// How long to wait for the workers of a run after its end. Luau code ends at once. But nothing can stop what is listed at the top, such as a function
-/// of Rust that sleeps or reads. The thread of that ends when it returns, or with the program.
-const LONGEST_CLEANUP: Duration = Duration::from_secs(5);
-
 impl RunEnd {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// For a run that is over when this one is, at the latest.
-    pub(crate) fn below(&self) -> Self {
-        let new = Self(Arc::new(Node {
-            parent: Some(self.clone()),
-            ..Node::default()
-        }));
-        self.end_also(&new);
-        new
-    }
-
-    /// From now on, that one is over when this is, at the latest. It still belongs to its own parent, so [`Self::is_within`] says nothing of this.
-    pub(crate) fn end_also(&self, other: &Self) {
-        let mut state = self.lock();
-        if state.end.is_some() {
-            drop(state);
-            other.end();
-        } else {
-            state.below.retain(|node| node.strong_count() > 0);
-            state.below.push(Arc::downgrade(&other.0));
-        }
-    }
-
-    /// Whether this is that one, or below it.
-    pub(crate) fn is_within(&self, other: &Self) -> bool {
-        let mut next = Some(self);
-        while let Some(end) = next {
-            if Arc::ptr_eq(&end.0, &other.0) {
-                return true;
-            }
-            next = end.0.parent.as_ref();
-        }
-        false
-    }
-
-    /// Nothing panics halfway through a change.
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Ends the run, whatever its script is doing or waiting for, and all runs below. Waits for nothing. The script cannot catch it.
-    pub fn end(&self) {
-        self.end_for(Reason::Stopped);
-    }
-
-    /// Does nothing if there is a reason already.
-    pub(crate) fn end_for(&self, reason: Reason) {
-        let now = Instant::now();
-        let Some(mut below) = self.end_this(reason, now) else {
-            return;
-        };
-        let mut ended_below = Vec::new();
-        while let Some(node) = below.pop() {
-            if let Some(node) = node.upgrade().map(Self)
-                && let Some(mut more) = node.end_this(Reason::Stopped, now)
-            {
-                below.append(&mut more);
-                ended_below.push(node);
-            }
-        }
-        self.wake_all();
-        ended_below.iter().for_each(Self::wake_all);
-    }
-
-    /// Returns those below, which have to end too, or nothing if this is over already. It wakes nobody.
-    fn end_this(&self, reason: Reason, now: Instant) -> Option<Vec<Weak<Node>>> {
-        let mut state = self.lock();
-        if state.end.is_some() {
-            return None;
-        }
-        state.end = Some((reason, now));
-        if reason != Reason::Finished
-            && let Some(interrupt) = state.interrupt
-        {
-            interrupt.store(RAISE_END, Ordering::Release);
-        }
-        Some(mem::take(&mut state.below))
-    }
-
-    /// The only place that wakes who waits for an end. That can be a waker of a host, which may look at this again at once. If it panics, others
-    /// would wait for ever, so that ends the process, as a panic in other functions that a host gives us.
-    fn wake_all(&self) {
-        abort_on_panic(|| self.0.has_ended.notify_waiters());
-    }
-
-    /// Whether the run is over, so that nobody needs what is done for it.
-    pub fn is_over(&self) -> bool {
-        self.lock_after_deadline().end.is_some()
-    }
-
-    /// The watchdog may need a moment, in which the script could do something. The time of a run above counts too.
-    pub(crate) fn end_if_past_deadline(&self) {
-        let mut next = Some(self);
-        while let Some(end) = next {
-            if end.is_past_deadline() {
-                end.end_for(Reason::Limit);
-            }
-            next = end.0.parent.as_ref();
-        }
-    }
-
-    fn lock_after_deadline(&self) -> MutexGuard<'_, State> {
-        self.end_if_past_deadline();
-        self.lock()
-    }
-
-    pub(crate) fn reason(&self) -> Option<Reason> {
-        self.lock().end.map(|(reason, _)| reason)
-    }
-
-    /// Limits the run to this time. Only the first call counts. The watchdog ends it then, unless what this returns is dropped before. Whoever looks
-    /// whether the run is over still finds that the time is up.
-    pub(crate) fn end_at(&self, time: Instant) -> io::Result<Alarm> {
-        let time = *self.0.deadline.get_or_init(|| time);
-        Alarm::new(time, self.clone())
-    }
-
-    pub(crate) fn is_past_deadline(&self) -> bool {
-        let deadline = self.0.deadline.get();
-        deadline.is_some_and(|deadline| *deadline <= Instant::now())
-    }
-
-    /// Until when to wait for what the run has left. `None` before its end.
-    pub(crate) fn end_of_cleanup(&self) -> Option<Instant> {
-        self.lock().end.map(|(_, at)| at + LONGEST_CLEANUP)
-    }
-
-    /// Lets the end of the run stop the script of a VM, wherever that is and whatever it catches.
-    ///
-    /// # Safety
-    /// `l` must belong to an open [`Vm`](crate::Vm) whose tasks have this. Call [`detach`](Self::detach) when its script has ended.
-    pub(crate) unsafe fn attach(&self, l: *mut lua_State) {
-        // SAFETY: as above, so nothing uses it after the VM.
-        let interrupt = unsafe { interrupt_of(l) };
-        let mut state = self.lock();
-        state.interrupt = Some(interrupt);
-        if state.end.is_some() {
-            interrupt.store(RAISE_END, Ordering::Release);
-        }
-    }
-
-    pub(crate) fn detach(&self) {
-        self.lock().interrupt = None;
-    }
-
-    /// Whether the script has got an error because the run is over. What goes wrong in it from then on comes of that.
-    pub(crate) fn has_told_script(&self) -> bool {
-        self.0.has_told_script.load(Ordering::Relaxed)
-    }
-
-    /// For an error that the script gets because the run is over. There are only two: from a wait that the end cut short, and that of
-    /// [`raise_at_end`].
-    fn tell_script(&self) {
-        self.0.has_told_script.store(true, Ordering::Relaxed);
-    }
-
-    /// Only what the script hears from here on counts for [`Self::has_told_script`].
-    pub(crate) fn forget_told_script(&self) {
-        self.0.has_told_script.store(false, Ordering::Relaxed);
-    }
-
-    /// Waits for the end. As for all futures, what wakes this must not block: it can run on the one thread that ends runs in time. A panic there
-    /// ends the process.
-    pub async fn over(&self) {
-        let has_ended = {
-            let state = self.lock_after_deadline();
-            if state.end.is_some() {
-                return;
-            }
-            // From here on it hears of the end, also before the first poll.
-            self.0.has_ended.notified()
-        };
-        has_ended.await;
+    /// Has the watchdog end the script when its time is up, unless what this returns is dropped before. Whoever looks whether the run is over finds
+    /// that anyway.
+    pub fn watch_deadline(&self) -> io::Result<Option<Alarm>> {
+        let deadline = self.deadline().filter(|_| self.is_script());
+        deadline.map(|at| Alarm::new(at, self.clone())).transpose()
     }
 
     /// The result of this, or nothing if the run is over first.
@@ -309,7 +76,7 @@ impl RunEnd {
 
     /// What the script has waited for in another way, or nothing if the run is over by now. The script then has to get an error.
     /// At most an error handler of it sees that.
-    pub(crate) fn accept<T>(&self, result: T) -> Option<T> {
+    pub fn accept<T>(&self, result: T) -> Option<T> {
         if self.is_over() {
             self.tell_script();
             return None;
@@ -326,7 +93,7 @@ impl RunEnd {
     }
 
     /// As [`Self::wait`], but also not longer than until this time.
-    pub(crate) fn wait_until<T>(
+    pub fn wait_until<T>(
         &self,
         last: Option<Instant>,
         result: impl Future<Output = T>,
@@ -382,7 +149,7 @@ pub(crate) fn block_on<T>(last: Option<Instant>, result: impl Future<Output = T>
 }
 
 /// [`raise_end`], as Luau holds it. Nothing takes its place until the script has ended.
-const RAISE_END: *mut () = raise_end as *mut ();
+pub(crate) const RAISE_END: *mut () = raise_end as *mut ();
 
 /// Once this is set, Luau raises an error wherever the script is, and again if it catches that. `phase` is as for the one in `limits.rs`.
 unsafe extern "C-unwind" fn raise_end(l: *mut lua_State, phase: c_int) {
@@ -396,6 +163,15 @@ unsafe extern "C-unwind" fn raise_end(l: *mut lua_State, phase: c_int) {
     }
 }
 
+/// Whether Luau raises an error for the end of the run at the next call, return or turn of a loop.
+///
+/// # Safety
+/// `l` must belong to an open VM.
+pub(crate) unsafe fn is_end_noticed(l: *mut lua_State) -> bool {
+    // SAFETY: as above.
+    unsafe { interrupt_of(l) }.load(Ordering::Relaxed) == RAISE_END
+}
+
 /// Raises the same error if the run is over. Call it before Rust has a coroutine go on, which gets its line named if a limit ended the run.
 ///
 /// # Safety
@@ -403,7 +179,7 @@ unsafe extern "C-unwind" fn raise_end(l: *mut lua_State, phase: c_int) {
 pub(crate) unsafe fn raise_if_over(l: *mut lua_State, coroutine: *mut lua_State) {
     // SAFETY: as above. This only looks at one field, because it is in front of each turn.
     unsafe {
-        if interrupt_of(l).load(Ordering::Relaxed) == RAISE_END {
+        if is_end_noticed(l) {
             raise_at_end(l, coroutine);
         }
     }
@@ -417,8 +193,9 @@ unsafe fn raise_at_end(l: *mut lua_State, coroutine: *mut lua_State) -> ! {
     // SAFETY: as above.
     unsafe {
         let is_limit = with_tasks(l, |tasks| {
-            tasks.end.tell_script();
-            tasks.end.reason() == Some(Reason::Limit)
+            let end = tasks.end();
+            end.tell_script();
+            end.reason() == Some(Reason::Limit)
         });
         if is_limit {
             limits::raise_for_limit(l, coroutine);
@@ -433,120 +210,38 @@ mod tests {
     use std::future::pending;
 
     use super::*;
-
-    #[test]
-    fn an_end_reaches_all_below_and_none_above() {
-        let top = RunEnd::new();
-        let (middle, other) = (top.below(), top.below());
-        let bottom = middle.below();
-        middle.end_for(Reason::Finished);
-        assert!(middle.is_over() && bottom.is_over());
-        assert!(!top.is_over() && !other.is_over());
-        assert!(middle.below().is_over());
-        assert!(bottom.is_within(&top) && !bottom.is_within(&other));
-        assert_eq!(bottom.reason(), Some(Reason::Stopped));
-        // Also one that nothing above holds any more.
-        drop(other);
-        let last = top.below().below();
-        top.end();
-        assert!(last.is_over());
-    }
-
-    #[test]
-    fn the_first_reason_counts() {
-        let end = RunEnd::new();
-        end.end_for(Reason::Limit);
-        end.end_for(Reason::Finished);
-        assert_eq!(end.reason(), Some(Reason::Limit));
-    }
+    use crate::scope::{Scope, WorkerLimits, tests::script};
 
     #[test]
     fn a_wait_ends_with_the_run() {
-        let end = RunEnd::new();
-        let above = RunEnd::new();
-        let below = above.below();
-        let timed = RunEnd::new();
-        let _alarm = timed
-            .end_at(Instant::now() + Duration::from_millis(20))
-            .unwrap();
+        let stopped = script();
+        let scope = Scope::new(WorkerLimits::default());
+        let above = scope.start_script(None);
+        let worker = scope.admit(&above.end).unwrap();
+        let soon = Instant::now() + Duration::from_millis(20);
+        let timed = Scope::new(WorkerLimits::default()).start_script(Some(soon));
+        let _alarm = timed.end.watch_deadline().unwrap();
         thread::scope(|scope| {
-            let waits = [&end, &below, &timed].map(|end| scope.spawn(|| end.wait(pending::<()>())));
+            let waits = [&stopped, &worker, &timed]
+                .map(|slot| scope.spawn(|| slot.end.wait(pending::<()>())));
             thread::sleep(Duration::from_millis(10));
-            end.end();
-            above.end_for(Reason::Finished);
+            stopped.end.end_for(Reason::Stopped);
+            above.end.end_for(Reason::Finished);
             for wait in waits {
                 assert_eq!(wait.join().unwrap(), None);
             }
         });
-        assert!(end.has_told_script() && timed.has_told_script());
+        assert!(stopped.end.has_told_script() && timed.end.has_told_script());
         // Nothing starts after it either, and what has come by then is of no use.
-        assert_eq!(end.wait(async { 1 }), None);
-        assert_eq!(end.accept(1), None);
-    }
-
-    /// Otherwise a wait that begins as the run ends would go on for ever.
-    #[test]
-    fn neither_a_wait_nor_a_run_misses_an_end_at_the_same_time() {
-        for _ in 0..500 {
-            let end = RunEnd::new();
-            thread::scope(|scope| {
-                let wait = scope.spawn(|| end.wait(pending::<()>()));
-                let below = scope.spawn(|| end.below().wait(pending::<()>()));
-                end.end();
-                assert_eq!((wait.join().unwrap(), below.join().unwrap()), (None, None));
-            });
-        }
-    }
-
-    /// It has a parent, and ends with another one too, which can be over already.
-    #[test]
-    fn a_run_can_end_with_two_others() {
-        let (parent, other) = (RunEnd::new(), RunEnd::new());
-        let below = parent.below();
-        other.end_also(&below);
-        other.end();
-        assert!(below.is_over() && !parent.is_over());
-        let late = parent.below();
-        other.end_also(&late);
-        assert!(late.is_over() && late.is_within(&parent));
-    }
-
-    /// A waker of a host can do anything, so it must not come before the rest of the end.
-    #[test]
-    fn all_below_are_over_before_anybody_is_woken() {
-        struct Look {
-            below: RunEnd,
-            was_over: AtomicBool,
-        }
-
-        impl Wake for Look {
-            fn wake(self: Arc<Self>) {
-                self.was_over.store(self.below.is_over(), Ordering::Relaxed);
-            }
-        }
-
-        let end = RunEnd::new();
-        let look = Arc::new(Look {
-            below: end.below().below(),
-            was_over: AtomicBool::new(false),
-        });
-        let mut over = pin!(end.over());
-        let waker = look.clone().into();
-        assert!(
-            over.as_mut()
-                .poll(&mut Context::from_waker(&waker))
-                .is_pending()
-        );
-        assert!(!look.below.is_over());
-        end.end();
-        assert!(look.was_over.load(Ordering::Relaxed));
+        assert_eq!(stopped.end.wait(async { 1 }), None);
+        assert_eq!(stopped.end.accept(1), None);
     }
 
     #[test]
     fn a_result_that_ends_the_run_does_not_count() {
-        let end = RunEnd::new();
+        let end = &script().end;
         let result = end.unless_over(async {
-            end.end();
+            end.end_for(Reason::Stopped);
             1
         });
         assert_eq!(block_on(None, result), Some(None));
@@ -555,9 +250,9 @@ mod tests {
     /// Otherwise this would wait for ever.
     #[test]
     fn a_wait_hears_of_the_end_whatever_else_parks_its_thread() {
-        let end = RunEnd::new();
+        let end = &script().end;
         let result = end.wait(poll_fn(|_| {
-            end.end();
+            end.end_for(Reason::Stopped);
             thread::park_timeout(Duration::ZERO);
             Poll::<()>::Pending
         }));
@@ -574,36 +269,26 @@ mod tests {
         assert_eq!(block_on(soon, restless), None);
     }
 
-    /// The watchdog only comes a moment later, and here never.
-    #[test]
-    fn the_time_of_a_run_above_counts_at_once() {
-        let above = RunEnd::new();
-        let below = above.below().below();
-        drop(above.end_at(Instant::now()).unwrap());
-        assert!(below.is_over());
-        assert_eq!(above.reason(), Some(Reason::Limit));
-    }
-
     /// Tokio gives a task 128 results of channels before it has to let others run.
     #[test]
     fn a_task_of_tokio_can_wait_as_often_as_it_likes() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let end = RunEnd::new();
+        let script = script();
         let soon = || Some(Instant::now() + Duration::from_secs(5));
         runtime.block_on(async {
             for number in 0..300 {
                 let (sender, receiver) = tokio::sync::oneshot::channel();
                 sender.send(number).unwrap();
-                assert_eq!(end.wait_until(soon(), receiver), Ok(Ok(number)));
+                assert_eq!(script.end.wait_until(soon(), receiver), Ok(Ok(number)));
             }
         });
     }
 
     #[test]
     fn a_wait_can_have_a_time_of_its_own() {
-        let end = RunEnd::new();
+        let end = &script().end;
         let soon = Some(Instant::now() + Duration::from_millis(5));
         assert_eq!(
             end.wait_until(soon, pending::<()>()),

@@ -2,16 +2,17 @@
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
 use std::{
+    env,
     ffi::{CStr, c_int},
     io::{self, Write},
     sync::{
-        LazyLock,
+        OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
 };
 
-use luau_vm::{Coded, HeldOutput, Module, Offer, Refused, RunEnd};
+use luau_vm::{Coded, HeldOutput, Module, Offer, Refused, Stopper};
 
 use crate::arguments::Arguments;
 
@@ -36,6 +37,10 @@ const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
+            Module {
+                functions: || vec![Offer::new(c"set_current_dir", set_current_dir)],
+                ..nothing_in(c"env")
+            },
             Module {
                 functions: || vec![Offer::new(c"exit", exit)],
                 refused: || refuse("abort", "it would lose what the script has printed"),
@@ -81,43 +86,67 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 
-pub fn exit(status: i32) {
-    unsafe extern "C" {
-        /// Of the C library on each system. Unlike `exit`, it runs nothing first.
-        safe fn _exit(status: c_int) -> !;
-    }
+/// Ends the run of the script, and so of its workers. `main` sets it.
+pub static STOPPER: OnceLock<Stopper> = OnceLock::new();
 
-    if IS_EXITING.swap(true, Ordering::Relaxed) {
-        // Another worker, or the script, was first.
-        wait_for_exit();
+/// For scripts and workers.
+fn exit(status: i32) {
+    let end = End::begin();
+    // Nobody does anything more. A question at the terminal goes on, and holds the output until it has its answer.
+    if let Some(stopper) = STOPPER.get() {
+        stopper.stop();
     }
-    // A question of a worker would hold up the output. The others also stop here, so that they do nothing more.
-    END.end();
-    // This writes out what C still holds. From here on, no other thread shows anything.
-    let _output = HeldOutput::new();
-    let _ = io::stdout().flush();
-    // Without the destructors of C++, because other threads still run. If one of them gets an error of Luau meanwhile, it would crash.
-    _exit(status)
+    end.finish(status)
 }
 
-/// Whether a script is ending the program. Who does it decides the status, and what is still shown.
-static IS_EXITING: AtomicBool = AtomicBool::new(false);
+/// The end of the program, whether a script asks for it or has run to its end. There is one: whoever begins it first decides the status, and what is
+/// still shown.
+pub struct End(());
 
-/// Above the runs of all scripts in this process.
-pub static END: LazyLock<RunEnd> = LazyLock::new(RunEnd::new);
+impl End {
+    /// Never returns if there is one already.
+    #[expect(clippy::disallowed_methods, reason = "the process ends")]
+    pub fn begin() -> Self {
+        static HAS_BEGUN: AtomicBool = AtomicBool::new(false);
 
-/// Must come after a script that has ended, before anything is shown for it: if a worker is ending the program, the script has ended because of that.
-pub fn stay_if_exiting() {
-    if IS_EXITING.load(Ordering::Relaxed) {
-        wait_for_exit();
+        if HAS_BEGUN.swap(true, Ordering::Relaxed) {
+            loop {
+                thread::park();
+            }
+        }
+        Self(())
+    }
+
+    /// Writes out what scripts have printed. As for any program, that takes until somebody reads it.
+    pub fn finish(self, status: i32) -> ! {
+        unsafe extern "C" {
+            /// Of the C library on each system. Unlike `exit`, it runs nothing first.
+            safe fn _exit(status: c_int) -> !;
+        }
+
+        // From here on, no other thread shows anything.
+        let _output = HeldOutput::new();
+        let _ = io::stdout().flush();
+        // Without the destructors of C++, because workers can still run. If one of them gets an error of Luau meanwhile, it would crash.
+        _exit(status)
     }
 }
 
-#[expect(clippy::disallowed_methods, reason = "the process ends")]
-fn wait_for_exit() -> ! {
-    loop {
-        thread::park();
+static HAS_WORKERS: AtomicBool = AtomicBool::new(false);
+
+/// Call this before a worker runs anything. The script waits meanwhile, so it is not about to change the directory.
+pub fn note_worker() {
+    HAS_WORKERS.store(true, Ordering::Relaxed);
+}
+
+/// All threads of a process share its current directory, so with workers, any path could lead somewhere else at any time.
+fn set_current_dir(path: &str) -> Result<(), Coded> {
+    if HAS_WORKERS.load(Ordering::Relaxed) {
+        let problem = "the current directory cannot change once the script has started a worker";
+        return Err(Coded::new(&io::Error::other(problem), "has_workers"));
     }
+    env::set_current_dir(path)
+        .map_err(|error| Coded::of_kind(error.to_string(), &error.kind(), "error"))
 }
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.

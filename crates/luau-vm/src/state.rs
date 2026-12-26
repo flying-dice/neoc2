@@ -18,6 +18,7 @@ use crate::{
     integer::{Integer, Kind},
     memory,
     object::{self, Content, Stored},
+    run_end::raise_if_over,
     schedule::{Call, Finish},
     tasks::{finish_wait_for_call, wait_for_call},
 };
@@ -325,18 +326,17 @@ impl<'call> State<'call> {
         }
     }
 
-    /// Returns the arguments, and then what came from another VM.
-    pub(crate) fn return_after_arguments(self, values: &Copied) -> Returned<'call> {
-        let arguments = self.argument_count();
-        // SAFETY: the call is running, and these are the arguments, which it left where they were, and what this pushes.
+    /// Returns what came from another VM.
+    pub(crate) fn return_copied(self, values: &Copied) -> Returned<'call> {
+        // SAFETY: the call is running, and this pushes so many.
         unsafe {
-            let results = values.push(self.0);
-            self.return_pushed(arguments + results)
+            let count = values.push(self.0);
+            self.return_pushed(count)
         }
     }
 
     /// # Safety
-    /// So many values must be on top of the stack for the script. They can be arguments of the call.
+    /// So many values must be on top of the stack for the script.
     pub(crate) unsafe fn return_pushed(self, count: c_int) -> Returned<'call> {
         Returned(count, PhantomData)
     }
@@ -371,21 +371,45 @@ impl<'call> State<'call> {
     }
 }
 
+/// The `__tostring` of an error from [`raise_table`]. Its text is its first upvalue.
+unsafe extern "C-unwind" fn show_text_of_error(l: *mut lua_State) -> c_int {
+    // SAFETY: the call is running, and has room for this one value.
+    unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+    1
+}
+
+/// Whether to show the value on top of the stack calls a function of Rust or C that a script has chosen. Luau stops one of its own at the end of a run,
+/// but not such a one.
+///
+/// # Safety
+/// `l` must be running a call, with a value on its stack and room for two more.
+pub(crate) unsafe fn is_shown_by_foreign_function(l: *mut lua_State) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        let top = lua_gettop(l);
+        if lua_getmetatable(l, -1) == 0 {
+            return false;
+        }
+        let is_foreign = match lua_rawgetfield(l, -1, c"__tostring".as_ptr()) {
+            LUA_TNIL => false,
+            LUA_TFUNCTION => lua_tocfunction(l, -1)
+                .is_some_and(|function| !ptr::fn_addr_eq(function, show_text_of_error as lua_CFunction)),
+            // Anything else can be called too if it has a `__call`.
+            _ => true,
+        };
+        lua_settop(l, top);
+        is_foreign
+    }
+}
+
 /// Raises the table below the text on top of the stack, as an error that shows as that text.
 ///
 /// # Safety
 /// `l` must be running a call, with these two on its stack and room for one more value.
 unsafe fn raise_table(l: *mut lua_State) -> ! {
-    /// The `__tostring` of the error. Its text is its first upvalue.
-    unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
-        // SAFETY: the call is running, and has room for this one value.
-        unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
-        1
-    }
-
     // SAFETY: as above.
     unsafe {
-        lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+        lua_pushcclosurek(l, Some(show_text_of_error), c"__tostring".as_ptr(), 1, None);
         // Each error has its own metatable, so there is none that scripts could change for all.
         lua_createtable(l, 0, 1);
         lua_insert(l, -2);
@@ -704,6 +728,8 @@ unsafe extern "C-unwind" fn print(l: *mut lua_State) -> c_int {
         for index in 1..=count {
             luaL_tolstring(l, index, ptr::null_mut());
             lua_replace(l, index);
+            // What shows the next one can be a function of Rust, and nothing is printed after the end.
+            raise_if_over(l, l);
         }
         let (texts, sizes): (Vec<_>, Vec<_>) = (1..=count)
             .map(|index| bytes_at(l, index))

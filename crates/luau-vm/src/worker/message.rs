@@ -10,15 +10,11 @@ use crate::{
     copied::{Copied, Failure},
 };
 
-use super::Outcome;
-
 /// What a new worker gets.
 pub(super) struct Start {
     pub script: ScriptName,
     /// Of its module, as the script gave it.
     pub path: Copied,
-    /// Of the script that all workers work for.
-    pub outcome: Arc<Outcome>,
 }
 
 /// The name of the script that starts a worker. The worker goes by it, so that `require` finds the module from there.

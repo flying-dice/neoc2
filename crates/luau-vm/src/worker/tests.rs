@@ -13,10 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{HELD_UP, scope::Scope};
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm, WorkerLimits, limits::Limits, task_functions,
-    tests::ALLOCATIONS_LEFT, worker_functions,
+    Coded, Error, Everything, Files, Module, Vm, WorkerLimits, limits::Limits, scope::Scope,
+    task_functions, tests::ALLOCATIONS_LEFT, worker_functions,
 };
 
 /// Few enough for a test to start all of them.
@@ -40,7 +39,7 @@ const MODULES: &[Module] = &[
     Module::of_functions(c"@neoc/vm", worker_functions),
 ];
 
-const FILES: [(&str, &str); 25] = [
+const FILES: [(&str, &str); 27] = [
     (
         "gate",
         "local calls = 0
@@ -74,7 +73,7 @@ const FILES: [(&str, &str); 25] = [
             fail_and_change = function()
                 error(setmetatable({ code = 'changes' }, { __tostring = function(self) self.f = print return 'changed' end }))
             end,
-            nest = function(depth) return if depth == 0 then 0 else 1 + select(2, vm.create('./echo').nest(depth - 1)) end,
+            nest = function(depth) return if depth == 0 then 0 else 1 + vm.create('./echo').nest(depth - 1) end,
             give_text = function(size) return string.rep('x', size) end,
             fail_with_text = function(size) error(string.rep('x', size)) end,
             fail_with_code = function(size)
@@ -115,9 +114,7 @@ const FILES: [(&str, &str); 25] = [
                 local all = {}
                 while true do table.insert(all, string.rep('x', 1000) .. #all) end
             end,
-            ask = function(name) require(name) end,
             break_later = function() task.delay(0, error, 'broken') end,
-            fail_for_ever = function() error(setmetatable({}, { __tostring = function() while true do end end })) end,
             fail_too_large = function() error(setmetatable({}, { __tostring = function() return string.rep('x', 5000000) end })) end,
             not_a_function = 1,
         }",
@@ -161,6 +158,18 @@ const FILES: [(&str, &str); 25] = [
     (
         "starts_one_blocked_and_is_refused",
         "task.spawn(vm.create('./gate').wait) while count_arrivals() < 1 do end return 1",
+    ),
+    (
+        "cleans_up",
+        "return { fill = function()
+            coroutine.finally(coroutine.running(), clean_up)
+            local all = {} while true do table.insert(all, string.rep('x', 1000) .. #all) end
+        end }",
+    ),
+    (
+        "cleans_up_as_it_loads",
+        "coroutine.finally(coroutine.running(), clean_up)
+        local all = {} while true do table.insert(all, string.rep('x', 1000) .. #all) end",
     ),
     ("starts_at_gate", "is_gate_open() return {}"),
     ("nothing", "return 1"),
@@ -284,7 +293,7 @@ fn notes(source: &str) -> String {
 fn values_arrive_as_they_were() {
     let source = "
         local worker = vm.create('./echo')
-        local function echo(...) return select(select('#', ...) + 1, worker.echo(...)) end
+        local echo = worker.echo
         local list = { 1, 2, 3, nil, 5, name = 'pears', [0.5] = true, [false] = 'no' }
         list.itself, list.twice, list.again = list, { 'x' }, nil
         list.again = list.twice
@@ -318,9 +327,9 @@ fn integers_keep_every_digit() {
     vm.offer(c"smallest", || i64::MIN).unwrap();
     let source = "
         local worker = vm.create('./echo')
-        note(tostring(select(2, worker.larger(largest()))))
-        note(tostring(select(2, worker.larger(smallest()))))
-        assert(select(2, worker.echo(largest())) == largest())";
+        note(tostring(worker.larger(largest())))
+        note(tostring(worker.larger(smallest())))
+        assert(worker.echo(largest()) == largest())";
     assert_eq!(
         run_in(&mut vm, source),
         ("18446744073709551615 -9223372036854775807".into(), Ok(()))
@@ -396,19 +405,15 @@ fn an_error_of_a_call_reaches_its_caller() {
 fn a_call_has_room_for_so_many_values() {
     let source = "
         why(worker.count_all, table.unpack(table.create(7001, 1)))
-        note(select(7000, worker.count_all(table.unpack(table.create(6999, 1)))) .. ';')
-        why(worker.count_all, table.unpack(table.create(7000, 1)))
-        why(worker.give, 7000)
+        note(worker.count_all(table.unpack(table.create(7000, 1))) .. ';')
         why(worker.give, 7001)
         why(worker.give, 7990)
-        note(select('#', worker.give(6999)) .. ';')";
+        note(select('#', worker.give(7000)) .. ';')";
     check_notes(
         source,
         &[
             "a worker has room for 7000 arguments;",
-            "6999;",
-            "a call of a worker has room for 7000 arguments and results together;",
-            "a call of a worker has room for 7000 arguments and results together;",
+            "7000;",
             "a worker has room for 7000 results;",
             "a worker has room for 7000 results;",
             "7000;",
@@ -443,8 +448,8 @@ fn a_worker_that_cannot_start_says_why() {
 fn a_call_gets_its_own_answer() {
     let source = "
         note(worker.forge() .. ';')
-        note(select(2, worker.nest(25)) .. ';')
-        note(select(2, worker.finish(0.01)))";
+        note(worker.nest(25) .. ';')
+        note(worker.finish(0.01))";
     check_notes(source, &["mine;", "25;", "done"]);
 }
 
@@ -708,12 +713,12 @@ struct Gate {
 }
 
 /// One for each test that needs one, because a function for scripts cannot hold anything.
-static BLOCKING_GATES: [Gate; 9] = [const {
+static BLOCKING_GATES: [Gate; 7] = [const {
     Gate {
         arrivals: AtomicUsize::new(0),
         is_open: AtomicBool::new(false),
     }
-}; 9];
+}; 7];
 
 fn blocking_vm<const INDEX: usize>() -> Result<Vm, Error> {
     let mut vm = worker_vm()?;
@@ -862,7 +867,7 @@ fn run_with_failing_worker(source: &str) -> Error {
         time: Some(Duration::from_secs(60)),
         ..Limits::default()
     });
-    SCOPE.set(Some(vm.tasks().workers.as_ref().unwrap().scope.clone()));
+    SCOPE.set(Some(vm.tasks().scope.clone()));
     vm.offer(c"let_worker_fail", let_worker_fail).unwrap();
     vm.offer(c"fail_late", || {
         let_worker_fail();
@@ -917,32 +922,12 @@ fn a_worker_that_was_refused_does_nothing_more() {
 /// Its own limit ends it while it is loading, so its end has another reason than that it was refused.
 #[test]
 fn a_worker_that_reaches_a_limit_before_it_is_ready_is_only_an_error_of_create() {
-    fn vm_with_time_limit() -> Result<Vm, Error> {
-        let mut vm = worker_vm()?;
-        vm.limit(Limits {
-            time: Some(Duration::from_millis(100)),
-            memory: None,
-        });
-        Ok(vm)
-    }
     let mut vm = with_notes(worker_vm().unwrap());
-    let mut check = |new_vm: fn() -> Result<Vm, Error>, path, expected| {
-        vm.add_workers(WorkerLimits::default(), new_vm);
-        let source = format!("note(select(2, pcall(function() vm.create('{path}') end)))");
-        let (notes, result) = run_in(&mut vm, &source);
-        assert_eq!(result, Ok(()), "{notes}");
-        assert!(notes.contains(expected), "{notes}");
-    };
-    check(
-        vm_with_time_limit,
-        "./loads_forever",
-        "takes longer than its limit",
-    );
-    check(
-        vm_with_memory_limit,
-        "./fills_as_it_loads",
-        "needs more memory",
-    );
+    vm.add_workers(WorkerLimits::default(), vm_with_memory_limit);
+    let source = "note(select(2, pcall(function() vm.create('./fills_as_it_loads') end)))";
+    let (notes, result) = run_in(&mut vm, source);
+    assert_eq!(result, Ok(()), "{notes}");
+    assert!(notes.contains("needs more memory"), "{notes}");
 }
 
 #[test]
@@ -993,7 +978,7 @@ fn a_worker_whose_vm_has_no_workers_answers() {
     });
     let source = "
         local worker = vm.create('./echo')
-        note(`{select(2, worker.larger(1))};{select(2, pcall(worker.fail, 'no'))};`)
+        note(`{worker.larger(1)};{select(2, pcall(worker.fail, 'no'))};`)
         note(select(2, pcall(worker.nest, 1)))";
     let expected = "2;echo.luau:6: no; echo.luau:20: this program has no workers";
     assert_eq!(run_in(&mut vm, source), (expected.into(), Ok(())));
@@ -1062,7 +1047,7 @@ fn copies_have_a_budget_together() {
         assert(other.echo(text) == text)
         open_gate()
         -- Nothing is lost.
-        for _ = 1, 20 do assert(select(2, other.echo(text)) == text) end";
+        for _ = 1, 20 do assert(other.echo(text) == text) end";
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(result, Ok(()));
     let full = "the values on their way between a script and its workers can have 1 MiB together: wait for some calls first;";

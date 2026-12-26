@@ -1,9 +1,10 @@
 //! The worker's side of its calls.
 
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     ffi::{CStr, c_int, c_void},
+    mem,
     rc::{Rc, Weak},
     sync::Arc,
     time::Duration,
@@ -13,22 +14,22 @@ use luau_sys::*;
 use tokio::{sync::oneshot, time::timeout};
 
 use super::{
-    NewVm, Outcome, copy_budget,
+    NewVm, copy_budget,
     message::{Reply, Request, Start},
-    queue::Queue,
+    queue::{Queue, Taken},
     read,
-    scope::Scope,
 };
 use crate::{
     budget::Budget,
     copied::{Copied, Failure},
-    limits::{Limiter, collect},
-    run_end::{MUST_END, Reason, RunEnd},
+    limits::collect,
+    run_end::MUST_END,
     schedule::{Coroutine, Finish},
+    scope::{Reason, RunEnd, Scope},
     state::{NativeFunction, abort_on_panic, set_function},
     tags,
     tasks::{
-        finish_wait_for_call, push_text_and_schedule_finalizer, spawn, wait_for_call, with_tasks,
+        end_if_memory_was_refused, finish_wait_for_call, push_text_and_schedule_finalizer, spawn, wait_for_call, with_tasks,
     },
     vm::Error,
 };
@@ -36,14 +37,9 @@ use crate::{
 /// What a worker has of its calls.
 pub(crate) struct Serving {
     queue: Arc<Queue<Request>>,
-    /// Nothing once whoever starts this has its answer.
-    loading: RefCell<Option<Loading>>,
+    phase: RefCell<Phase>,
     end: RunEnd,
-    /// That of its VM, once there is one.
-    limiter: OnceCell<Rc<Limiter>>,
-    outcome: Arc<Outcome>,
-    /// That of the script, for the calls.
-    pub copy_budget: Arc<Budget>,
+    copy_budget: Arc<Budget>,
     /// Has a clone in each call without an answer.
     open_calls: Rc<()>,
     /// The calls that have begun, by the coroutine that runs each. It may be gone without a word if nothing goes on with it.
@@ -51,31 +47,21 @@ pub(crate) struct Serving {
     /// The call that is out of the queue and not yet with `worker.luau`. If there is no memory for that, it stays here until the worker has ended,
     /// so that its caller can find out why.
     next_call: RefCell<Option<Rc<PendingCall>>>,
-    /// Calls that ended without an answer because the worker ends. They stay for the same reason.
-    unanswered: RefCell<Vec<Rc<PendingCall>>>,
-    /// Whether this could not start. Nothing that goes wrong from then on is a matter of the script.
-    is_refused: Cell<bool>,
 }
 
-/// A worker that is loading its module.
-struct Loading {
-    /// For the names of the functions.
-    ready: oneshot::Sender<Reply>,
-    /// Whether a task has failed that the script does not know of yet.
-    has_failed_task: bool,
-}
-
-/// What a worker does next.
-enum Next {
-    Serve {
-        call: Rc<PendingCall>,
-        /// Its place, from 1.
-        function: usize,
-        arguments: Copied,
+/// How far a worker is. It only goes from one to a later one.
+enum Phase {
+    /// Whoever starts it waits for this.
+    Loading {
+        /// For the names of the functions.
+        ready: oneshot::Sender<Reply>,
+        /// Whether a task has failed that the script does not know of yet.
+        has_failed_task: bool,
     },
-    /// Look for calls that nothing goes on with. Luau only does so when a script makes something, and an idle worker makes nothing.
-    Collect,
-    End,
+    /// It takes calls.
+    Ready,
+    /// It could not start, or has failed. The script knows why, and nothing that goes wrong from then on is a matter of it.
+    Failed,
 }
 
 /// How long a worker is idle before it looks for forgotten calls. This doubles each time, so that calls that take long cost little.
@@ -93,96 +79,74 @@ impl Serving {
         queue: Arc<Queue<Request>>,
         ready: oneshot::Sender<Reply>,
         end: RunEnd,
-        outcome: Arc<Outcome>,
         copy_budget: Arc<Budget>,
     ) -> Self {
         Self {
             queue,
-            loading: RefCell::new(Some(Loading {
+            phase: RefCell::new(Phase::Loading {
                 ready,
                 has_failed_task: false,
-            })),
+            }),
             end,
-            limiter: OnceCell::new(),
-            outcome,
             copy_budget,
             open_calls: Rc::default(),
             running: RefCell::default(),
             next_call: RefCell::default(),
-            unanswered: RefCell::default(),
-            is_refused: Cell::new(false),
         }
     }
 
-    /// Tells whoever starts this. Does nothing if that has its answer. A worker that cannot start ends here, whatever its module has begun: the
-    /// script has the reason, and nothing that goes wrong later is a matter of it.
-    fn report_start(&self, result: impl FnOnce() -> Reply) {
-        let loading = self.loading.take();
-        if let Some(loading) = loading {
-            let result = result();
-            if result.is_err() {
-                self.is_refused.set(true);
-                self.end.end();
-            } else if loading.has_failed_task {
-                self.outcome.task_failed();
+    /// Tells whoever starts this that it takes calls from here on.
+    fn is_ready(&self, names: Copied) {
+        let mut phase = self.phase.borrow_mut();
+        if let Phase::Loading { .. } = *phase
+            && let Phase::Loading {
+                ready,
+                has_failed_task,
+            } = mem::replace(&mut *phase, Phase::Ready)
+        {
+            drop(phase);
+            if has_failed_task {
+                self.end.task_failed();
             }
             // It fails if the script had to end while it waited for this.
-            let _ = loading.ready.send(result);
+            let _ = ready.send(Ok(names));
         }
     }
 
-    /// Tells why the worker ends. For one that has not started, that is an error of `create`. Otherwise the script
-    /// has failed, also if it ends as soon as a caller has heard of it. A worker that was told to end has not failed.
-    pub fn fail(&self, error: &Error) {
-        let copy = || Failure::of_text(error, &self.copy_budget);
-        self.report_start(|| Err(copy()));
-        // Its end can also have come of a limit while it was loading.
-        if self.is_refused.get() || self.end.reason() == Some(Reason::Stopped) {
-            return;
+    /// Ends a worker that cannot go on, and tells why, once. For one that is loading, that is an error of `create`, whatever its module has begun. Otherwise the
+    /// script ends too, and has failed. One that was told to end has not failed.
+    fn fail_with(&self, failure: Failure) {
+        match self.phase.replace(Phase::Failed) {
+            Phase::Loading { ready, .. } => {
+                self.end.end_for(Reason::Stopped);
+                let _ = ready.send(Err(failure));
+            }
+            Phase::Ready if self.end.reason() != Some(Reason::Stopped) => {
+                self.end.worker_failed(failure.into());
+            }
+            Phase::Ready | Phase::Failed => {}
         }
-        let failure = match copy() {
+    }
+
+    /// As [`Self::fail_with`], for an error of its VM.
+    pub fn fail(&self, error: &Error) {
+        self.fail_with(match Failure::of_text(error, &self.copy_budget) {
             // It is too late to wait for calls, as that would say.
             Failure::Full(_) => {
                 Failure::Fixed("a worker has failed, and there is no room to say why")
             }
             failure => failure,
-        };
-        self.outcome.worker_failed(failure.into());
-    }
-
-    /// Whether something has stopped the worker. Then nobody may hear anything of it before [`Self::fail`] has told why, because they could go on
-    /// with that. A limit of memory stops it a moment before its run is over.
-    fn is_over(&self) -> bool {
-        self.end.is_over()
-            || self
-                .limiter
-                .get()
-                .is_some_and(|limiter| limiter.was_stopped())
-    }
-
-    /// Tells whoever starts this what its module says: that it is ready, or why it cannot start.
-    fn tell_start(&self, result: Reply) {
-        if !self.is_over() {
-            self.report_start(|| result);
-        }
-    }
-
-    /// Gives a caller its answer, if it has none. This is the only way to do that. If the worker is over, the call stays open.
-    fn answer(&self, call: &PendingCall, result: Reply) {
-        if self.is_over() {
-            return;
-        }
-        if let Some(call) = call.take() {
-            // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
-            let _ = call.reply.send(result);
-        }
+        });
     }
 
     /// For an error that a task of the worker did not catch. If the worker cannot start, only the error of `create` counts.
     pub fn task_failed(&self) {
-        match &mut *self.loading.borrow_mut() {
-            Some(loading) => loading.has_failed_task = true,
-            None => self.outcome.task_failed(),
+        match &mut *self.phase.borrow_mut() {
+            Phase::Loading {
+                has_failed_task, ..
+            } => *has_failed_task = true,
+            Phase::Ready => self.end.task_failed(),
+            Phase::Failed => {}
         }
     }
 
@@ -196,49 +160,31 @@ impl Serving {
         running.insert(coroutine, Rc::downgrade(call));
     }
 
-    /// Tells the caller if this one ran a call that has no answer yet. If the worker ends for that, the caller hears why instead.
+    /// Tells the caller if this one ran a call that has no answer yet.
     pub fn coroutine_ended(&self, coroutine: Coroutine) {
         let call = self.running.borrow_mut().remove(&coroutine);
-        let Some(call) = call.and_then(|call| call.upgrade()) else {
-            return;
-        };
-        self.answer(&call, Err(Failure::Fixed("the call was cancelled")));
-        self.keep_open(call);
-    }
-
-    /// Keeps a call that has no answer until the worker has ended.
-    fn keep_open(&self, call: Rc<PendingCall>) {
-        let open = call.take();
-        if open.is_some() {
-            call.set(open);
-            self.unanswered.borrow_mut().push(call);
+        if let Some(call) = call.and_then(|call| call.upgrade()) {
+            answer_call(&call, Err(Failure::Fixed("the call was cancelled")));
         }
     }
 
-    /// Waits for a call, or for the end when nobody can call any more.
-    async fn next(&self, until_collection: Duration) -> Next {
-        let request = self.queue.next();
-        let request = if Rc::strong_count(&self.open_calls) > 1 {
-            match timeout(until_collection, request).await {
-                Ok(request) => request,
-                Err(_) => return Next::Collect,
-            }
-        } else {
-            request.await
-        };
-        let Some(request) = request else {
-            return Next::End;
-        };
-        let call = Rc::new(Cell::new(Some(OpenCall {
-            reply: request.reply,
-            _open: self.open_calls.clone(),
-        })));
-        self.next_call.replace(Some(call.clone()));
-        Next::Serve {
-            call,
-            function: request.function,
-            arguments: request.arguments,
+    /// Waits for a call, or until nobody can call any more. Returns `false` if it is time to look for calls that nothing goes on with. Luau only does
+    /// so when a script makes something, and an idle worker makes nothing.
+    async fn wait_for_call(&self, until_collection: Duration) -> bool {
+        let call = self.queue.wait();
+        if Rc::strong_count(&self.open_calls) > 1 {
+            return timeout(until_collection, call).await.is_ok();
         }
+        call.await;
+        true
+    }
+}
+
+/// Gives a caller its answer, if it has none.
+fn answer_call(call: &PendingCall, result: Reply) {
+    if let Some(call) = call.take() {
+        // It fails if the caller was cancelled, or its script has ended. Then this drops the copies.
+        let _ = call.reply.send(result);
     }
 }
 
@@ -252,16 +198,9 @@ struct OpenCall {
     _open: Rc<()>,
 }
 
-unsafe extern "C-unwind" fn drop_pending_call(l: *mut lua_State, call: *mut c_void) {
-    // SAFETY: Luau calls this once, for what `push_call` has written, in the VM of a worker.
-    abort_on_panic(|| unsafe {
-        let call = call.cast::<Rc<PendingCall>>().read();
-        let serving = serving(l);
-        // Not `Serving::is_over`: in a collection, a refusal of memory does not count yet.
-        if serving.end.is_over() {
-            serving.keep_open(call);
-        }
-    });
+unsafe extern "C-unwind" fn drop_pending_call(_: *mut lua_State, call: *mut c_void) {
+    // SAFETY: Luau calls this once, for what `push_call` has written.
+    abort_on_panic(|| unsafe { call.cast::<Rc<PendingCall>>().drop_in_place() });
 }
 
 /// Pushes the call, the place of the function and the arguments, and returns how many values that are.
@@ -304,9 +243,12 @@ unsafe fn call_argument<'call>(l: *mut lua_State) -> Option<&'call Rc<PendingCal
 /// `l` must be running a call in the VM of a worker.
 unsafe fn reply(l: *mut lua_State, result: Reply) {
     // SAFETY: as above.
-    if let Some(call) = unsafe { call_argument(l) } {
-        // SAFETY: as above.
-        unsafe { serving(l).answer(call, result) };
+    unsafe {
+        // Then the caller has to hear of that instead.
+        end_if_memory_was_refused(l);
+        if let Some(call) = call_argument(l) {
+            answer_call(call, result);
+        }
     }
 }
 
@@ -330,13 +272,9 @@ pub(super) fn serve(new_vm: &NewVm, start: Start, serving: Serving, scope: Arc<S
     let serving = Rc::new(serving);
     let tasks = vm.tasks();
     tasks.serving = Some(serving.clone());
-    tasks.end = serving.end.clone();
-    tasks.outcome = serving.outcome.clone();
-    let _ = serving.limiter.set(tasks.limiter.clone());
-    if let Some(workers) = &mut tasks.workers {
-        // Whatever limits its VM got for workers, it shares those of the script.
-        workers.scope = scope;
-    }
+    tasks.run = Some(serving.end.clone());
+    // Whatever limits its VM got for workers, it shares those of the script.
+    tasks.scope = scope;
     // Dropped as soon as the VM has it.
     let mut path = Some(start.path);
     // SAFETY: the VM is open. `add_globals` gets the state that it needs.
@@ -392,7 +330,11 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, with a list of texts.
     unsafe {
         let names = Copied::read(l, 1, &copy_budget(l));
-        serving(l).tell_start(names);
+        end_if_memory_was_refused(l);
+        match names {
+            Ok(names) => serving(l).is_ready(names),
+            Err(failure) => serving(l).fail_with(failure),
+        }
     }
     0
 }
@@ -403,7 +345,8 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
         lua_settop(l, 1);
         let problem =
             Copied::read(l, 1, &copy_budget(l)).map_or_else(|failure| failure, Failure::Value);
-        serving(l).tell_start(Err(problem));
+        end_if_memory_was_refused(l);
+        serving(l).fail_with(problem);
     }
     0
 }
@@ -418,25 +361,29 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
         wait_for_call(
             l,
             Box::pin(async move {
-                let next = serving.next(until_collection).await;
-                let finish: Finish = Box::new(move |state| match next {
-                    // SAFETY: the state is that of this call.
-                    Next::Serve {
-                        call,
-                        function,
-                        arguments,
-                    } => {
-                        let count = push_call(state.0, call, function, &arguments);
-                        // An error of Luau does not come to this.
-                        serving.next_call.take();
-                        state.return_pushed(count)
-                    }
-                    Next::Collect => {
-                        // SAFETY: as above, and no reference into the VM is held here.
+                let has_come = serving.wait_for_call(until_collection).await;
+                let finish: Finish = Box::new(move |state| {
+                    if !has_come {
+                        // SAFETY: the state is that of this call, and no reference into the VM is held here.
                         collect(state.0);
-                        state.return_boolean(false)
+                        return state.return_boolean(false);
                     }
-                    Next::End => state.return_nothing(),
+                    // Only now, so that one which was cancelled until here never runs.
+                    let request = match serving.queue.take() {
+                        Taken::Request(request) => request,
+                        Taken::Nothing => return state.return_boolean(false),
+                        Taken::End => return state.return_nothing(),
+                    };
+                    let call = Rc::new(Cell::new(Some(OpenCall {
+                        reply: request.reply,
+                        _open: serving.open_calls.clone(),
+                    })));
+                    serving.next_call.replace(Some(call.clone()));
+                    // SAFETY: as above.
+                    let count = push_call(state.0, call, request.function, &request.arguments);
+                    // An error of Luau does not come to this.
+                    serving.next_call.take();
+                    state.return_pushed(count)
                 });
                 finish
             }),
@@ -491,55 +438,4 @@ unsafe extern "C-unwind" fn fail_call(l: *mut lua_State) -> c_int {
         reply(l, Err(failure));
     }
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use tokio::sync::oneshot::error::TryRecvError;
-
-    use super::*;
-
-    fn serving(end: &RunEnd) -> (Serving, oneshot::Receiver<Reply>) {
-        let (ready, answer) = oneshot::channel();
-        let outcome = Arc::new(Outcome::new(RunEnd::new()));
-        let queue = Arc::new(Queue::new());
-        let budget = Budget::new(1 << 20);
-        (
-            Serving::new(queue, ready, end.clone(), outcome, budget),
-            answer,
-        )
-    }
-
-    /// Its time can be up while the names of its functions are copied. That is an error of `create` then, and not the end of the script.
-    #[test]
-    fn a_worker_that_is_over_is_not_ready() {
-        let end = RunEnd::new();
-        let (serving, mut answer) = serving(&end);
-        end.end_for(Reason::Limit);
-        serving.tell_start(Err(Failure::Fixed("too early")));
-        assert!(answer.try_recv().is_err());
-        serving.fail(&"too late".into());
-        let failure = answer.try_recv().unwrap().err().unwrap();
-        assert_eq!(failure.to_string(), "too late");
-        assert!(serving.outcome.worker_failure().is_none());
-    }
-
-    /// Its caller could go on before [`Serving::fail`] has ended the script.
-    #[test]
-    fn a_worker_that_is_over_answers_no_call() {
-        let end = RunEnd::new();
-        let (serving, _start) = serving(&end);
-        let call = || {
-            let (reply, answer) = oneshot::channel();
-            let _open = serving.open_calls.clone();
-            (Cell::new(Some(OpenCall { reply, _open })), answer)
-        };
-        let (first, mut answer) = call();
-        serving.answer(&first, Err(Failure::Fixed("no")));
-        assert!(answer.try_recv().is_ok());
-        let (second, mut answer) = call();
-        end.end_for(Reason::Limit);
-        serving.answer(&second, Err(Failure::Fixed("no")));
-        assert_eq!(answer.try_recv().err(), Some(TryRecvError::Empty));
-    }
 }

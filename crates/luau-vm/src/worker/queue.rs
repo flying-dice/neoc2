@@ -14,6 +14,14 @@ pub(super) struct Queue<T> {
     changed: Notify,
 }
 
+pub(super) enum Taken<T> {
+    Request(T),
+    /// The one that was there has been cancelled.
+    Nothing,
+    /// Nobody can add one.
+    End,
+}
+
 struct Waiting<T> {
     /// The first is the next.
     requests: BTreeMap<u64, T>,
@@ -55,20 +63,28 @@ impl<T> Queue<T> {
         }
     }
 
-    /// The next request, or nothing when none is left and nobody can add one.
-    pub async fn next(&self) -> Option<T> {
+    /// Waits until there is a request, or nobody can add one any more. A request stays in the queue until [`Self::take`], so that it can still be
+    /// cancelled.
+    pub async fn wait(&self) {
         loop {
             {
-                let mut waiting = self.lock();
-                if let Some((_, request)) = waiting.requests.pop_first() {
-                    return Some(request);
-                }
-                if waiting.is_closed {
-                    return None;
+                let waiting = self.lock();
+                if !waiting.requests.is_empty() || waiting.is_closed {
+                    return;
                 }
             }
             // It also returns for a change since the look above.
             self.changed.notified().await;
+        }
+    }
+
+    /// The next request.
+    pub fn take(&self) -> Taken<T> {
+        let mut waiting = self.lock();
+        match waiting.requests.pop_first() {
+            Some((_, request)) => Taken::Request(request),
+            None if waiting.is_closed => Taken::End,
+            None => Taken::Nothing,
         }
     }
 
@@ -107,7 +123,10 @@ impl<T> Drop for Place<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+    use crate::run_end::block_on;
 
     fn count(queue: &Queue<&str>) -> usize {
         queue.lock().requests.len()
@@ -125,6 +144,18 @@ mod tests {
         assert_eq!(count(&queue), 2);
         drop(first);
         assert_eq!(count(&queue), 1);
+    }
+
+    /// Its worker can be woken already, and not have come to it.
+    #[test]
+    fn what_is_cancelled_before_it_is_taken_never_runs() {
+        let queue = Arc::new(Queue::new());
+        let place = queue.add("cancelled");
+        assert!(block_on(Some(Instant::now()), queue.wait()).is_some());
+        drop(place);
+        assert!(matches!(queue.take(), Taken::Nothing));
+        queue.close();
+        assert!(matches!(queue.take(), Taken::End));
     }
 
     #[test]

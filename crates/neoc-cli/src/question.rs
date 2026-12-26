@@ -2,9 +2,9 @@
 //! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
 //! what was typed before it is no answer.
 
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 
-use luau_vm::RunEnd;
+use luau_vm::HeldOutput;
 
 use crate::{
     terminal::{Terminal, output, size, wait_until_shown},
@@ -39,16 +39,9 @@ const MARK: &str = "> ";
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
-/// What came of a question.
-pub enum Answer {
+enum Reply {
     Allow,
     Deny,
-    /// The script had to end first, or an earlier question still reads. This says nothing about the module.
-    Cancelled,
-}
-
-enum Reply {
-    Final(Answer),
     /// With the note for the next try.
     AskAgain(&'static str),
 }
@@ -63,73 +56,46 @@ pub struct Question<'a> {
 }
 
 impl Question<'_> {
-    /// Asks at the terminal of stdin and stderr. It is a no if that fails. Gives up when `end` is over.
-    pub fn ask(&self, end: &RunEnd) -> Answer {
-        let answer = Terminal::open().and_then(|mut terminal| self.ask_at(&mut terminal, end));
-        match answer {
-            // Also if there is an answer: it came too late.
-            _ if end.is_over() => Answer::Cancelled,
-            Ok(answer) => answer,
-            Err(error) => {
-                warn(format_args!("neoc could not ask: {error}"));
-                // Later it can be possible to ask.
-                if error.kind() == io::ErrorKind::ResourceBusy {
-                    Answer::Cancelled
-                } else {
-                    Answer::Deny
+    /// Asks at the terminal of stdin and stderr. It is a no if that fails.
+    ///
+    /// Nothing cuts it short, not even a worker that ends the program meanwhile: that waits for the answer.
+    pub fn ask(&self) -> bool {
+        // A worker could write over the question, or something that looks like another one.
+        let _output = HeldOutput::new();
+        let mut note = "";
+        loop {
+            match self.show_and_read(note) {
+                Ok(Reply::Allow) => return true,
+                Ok(Reply::Deny) => return false,
+                // The whole question comes again, because each try moves it up on the screen.
+                Ok(Reply::AskAgain(why)) => note = why,
+                Err(error) => {
+                    warn(format_args!("neoc could not ask: {error}"));
+                    return false;
                 }
             }
         }
     }
 
-    fn ask_at(&self, terminal: &mut Terminal, end: &RunEnd) -> io::Result<Answer> {
-        // `exit` ends the run first, and then waits for whoever holds the output. So after this look, it waits until the terminal is as before.
-        if end.is_over() {
-            return Ok(Answer::Cancelled);
-        }
-        let mut note = "";
-        loop {
-            match self.show_and_read(note, terminal, end)? {
-                Reply::Final(answer) => return Ok(answer),
-                // The whole question comes again, because each try moves it up on the screen.
-                Reply::AskAgain(why) => note = why,
-            }
-        }
-    }
-
     /// The note is a line in front of the question.
-    fn show_and_read(
-        &self,
-        note: &str,
-        terminal: &mut Terminal,
-        end: &RunEnd,
-    ) -> io::Result<Reply> {
+    fn show_and_read(&self, note: &str) -> io::Result<Reply> {
         // Before anything is changed, shown or dropped.
         self.ensure_fits()?;
         let mut output = output()?;
-        terminal.stop_input()?;
+        let terminal = Terminal::prepared()?;
         // What was typed until the question is there is dropped, and only then comes the mark that asks for an answer.
-        terminal.drop_input(end)?;
+        terminal.drop_input()?;
         let start = if terminal.wants_reset() { RESET } else { "\n" };
         write!(output, "{start}{note}{}", self.text())?;
         wait_until_shown()?;
-        if let Err(error) = terminal.drop_input(end) {
-            // What comes next starts on a line of its own.
-            writeln!(output)?;
-            return Err(error);
-        }
+        terminal.drop_input()?;
         // Again, because somebody could have made the window smaller.
         self.ensure_fits()?;
-        terminal.start_input()?;
+        let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
-        let Some(line) = terminal.read_line(end)? else {
-            // What comes next starts on a line of its own.
-            writeln!(output)?;
-            return Ok(Reply::Final(Answer::Cancelled));
-        };
-        Ok(match reply_of(&line) {
+        Ok(match read_answer(BufReader::new(input))? {
             // Somebody can also change the size while neoc waits.
-            Reply::Final(Answer::Allow) if !self.fits()? => {
+            Reply::Allow if !self.fits()? => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
             reply => reply,
@@ -201,15 +167,17 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
 }
 
 /// The end of the input is a no, also right behind an answer without a line ending.
-fn reply_of(line: &str) -> Reply {
-    if !line.ends_with('\n') {
-        return Reply::Final(Answer::Deny);
+fn read_answer(mut input: impl BufRead) -> io::Result<Reply> {
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    if !answer.ends_with('\n') {
+        return Ok(Reply::Deny);
     }
-    match line.trim().to_ascii_lowercase().as_str() {
-        "" | "n" | "no" => Reply::Final(Answer::Deny),
-        "o" | "once" => Reply::Final(Answer::Allow),
+    Ok(match answer.trim().to_ascii_lowercase().as_str() {
+        "" | "n" | "no" => Reply::Deny,
+        "o" | "once" => Reply::Allow,
         _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -218,11 +186,12 @@ mod tests {
 
     #[test]
     fn only_a_clear_answer_allows() {
+        let answer_to = |input: &[u8]| read_answer(input).unwrap();
         for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
-            assert!(matches!(reply_of(no), Reply::Final(Answer::Deny)), "{no:?}");
+            assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
         }
-        assert!(matches!(reply_of("Once\n"), Reply::Final(Answer::Allow)));
-        assert!(matches!(reply_of("yes\n"), Reply::AskAgain(_)));
+        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
+        assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
     }
 
     #[test]

@@ -130,24 +130,6 @@ fn an_alias_can_be_in_the_home_folder_or_name_a_whole_file() {
     assert_eq!(stdout.trim_end(), "3\t3", "{stderr}");
 }
 
-#[test]
-fn a_worker_is_found_after_the_script_has_changed_the_folder() {
-    let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    fs::create_dir(dir.join("sub")).unwrap();
-    fs::write(
-        dir.join("main.luau"),
-        "require('@rust/std').env.set_current_dir('sub')
-        print(require('@lute/vm').create('./worker').whose())",
-    )
-    .unwrap();
-    let worker = |whose| format!("return {{ whose = function() return '{whose}' end }}");
-    fs::write(dir.join("worker.luau"), worker("mine")).unwrap();
-    fs::write(dir.join("sub/worker.luau"), worker("of another folder")).unwrap();
-    let (stdout, stderr) = run(dir, Path::new("main.luau"));
-    assert_eq!((stdout.trim_end(), &*stderr), ("mine", ""));
-}
-
 /// Rust gives such a `HOME` as it is.
 #[cfg(unix)]
 #[test]
@@ -310,33 +292,6 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         stderr.contains("require is not supported in this context"),
         "{stderr}"
     );
-}
-
-/// Only a path from there leads to its files. From the current directory, that would lead to others.
-#[cfg(target_os = "linux")]
-#[test]
-fn a_worker_in_a_very_long_path_gets_no_file_of_another_folder() {
-    let dir = TempDir::new().unwrap();
-    let script = r#"set -e
-        name=$(printf 'a%.0s' $(seq 200))
-        for _ in $(seq 25); do mkdir $name; cd $name; done
-        mkdir sub
-        echo 'return { where = function() return "above" end }' > pears.luau
-        echo 'return { where = function() return "sub" end }' > sub/pears.luau
-        cat > main.luau <<'END'
-            local vm, env = require('@lute/vm'), require('@rust/std').env
-            print(vm.create('./pears').where())
-            env.set_current_dir('sub')
-            print(vm.create('./pears').where())
-END
-        "$0" -A main.luau"#;
-    let mut shell = Command::new("bash");
-    shell.env_remove("NEOC_ALLOW");
-    shell.args(["-c", script, env!("CARGO_BIN_EXE_neoc")]);
-    let output = shell.current_dir(&dir).output().unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(stdout, "above\nabove\n", "{stderr}");
 }
 
 /// `sub/C:pears` is no path in `sub`, and none in the current directory of the drive either. Nor is `~/C:/shop`

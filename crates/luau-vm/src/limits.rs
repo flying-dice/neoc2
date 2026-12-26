@@ -13,8 +13,8 @@ use luau_sys::*;
 
 use crate::{
     place::line_prefix,
-    run_end::{Reason, RunEnd},
-    tasks::with_tasks,
+    scope::{Reason, RunEnd},
+    tasks::end_if_memory_was_refused,
     vm::Error,
 };
 
@@ -24,6 +24,8 @@ pub struct Limits {
     /// How long one [`run`](crate::Vm::run) may take, also while the script waits. Compiling the
     /// script counts too, but cannot be interrupted: if that takes too long, the script fails as it starts.
     /// So does a call of a Rust function or of one of Luau's own: the script stops once it returns.
+    ///
+    /// It is not for the VM of a [worker](crate::Vm::add_workers), which has the time of its script.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// What Rust functions hold themselves, compiling, native code and the VM of a `.config.luau` do not count.
@@ -105,6 +107,13 @@ impl Limiter {
         self.plan_collection();
     }
 
+    /// When the time of a script is up that starts now, if it has a limit.
+    pub fn deadline(&self) -> Option<Instant> {
+        // Later than an `Instant` can be is never.
+        let time = self.limits.get().time?;
+        Instant::now().checked_add(time)
+    }
+
     /// Runs a script within the limits, until it ends or this ends it.
     ///
     /// # Safety
@@ -115,15 +124,11 @@ impl Limiter {
         run: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
         let main = self.main.get();
-        // Later than an `Instant` can be is never.
-        let time = self.limits.get().time;
-        let _alarm = time
-            .and_then(|time| Instant::now().checked_add(time))
-            .map(|time| end.end_at(time))
-            .transpose()
-            .map_err(|error| format!("cannot limit the time of a script: {error}"))?;
+        let alarm = end.watch_deadline();
+        let _alarm =
+            alarm.map_err(|error| format!("cannot limit the time of a script: {error}"))?;
         // SAFETY: the VM is open until this is detached below.
-        unsafe { end.attach(main) };
+        unsafe { end.attach(interrupt_of(main)) };
 
         let result = self.limit_error_or(run());
 
@@ -177,8 +182,8 @@ impl Limiter {
     /// A main state must be [attached](Self::attach).
     pub unsafe fn end_script(&self, end: &RunEnd) {
         self.memory_limited_coroutine.set(ptr::null_mut());
-        // Looks at the clock a last time: the workers of the script can have taken a while.
-        if end.reason() == Some(Reason::Limit) || end.is_past_deadline() {
+        // Looks at the clock a last time: the workers of the script can have taken a while. A worker has no time of its own.
+        if end.is_script() && (end.reason() == Some(Reason::Limit) || end.is_past_deadline()) {
             // If no limit has stopped the script, it has ended by itself or while it waited, but too late, so there is no line to name.
             // SAFETY: as above.
             unsafe { self.record_time_stop(self.main.get()) };
@@ -404,7 +409,7 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
         } else if limiter_of(l).was_stopped() {
             // Only now, because Luau can do without what it was refused during a collection. What a step or `collect` has not excused by here, the
             // script had asked for.
-            with_tasks(l, |tasks| tasks.end.end_for(Reason::Limit));
+            end_if_memory_was_refused(l);
             raise_for_limit(l, l);
         }
     }
@@ -507,6 +512,6 @@ pub(crate) fn size_text(size: usize) -> String {
 pub(crate) unsafe fn end_time(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        with_tasks(l, |tasks| tasks.end.end_for(Reason::Limit));
+        crate::tasks::with_tasks(l, |tasks| tasks.end().end_for(Reason::Limit));
     }
 }

@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 
-use crate::run_end::{Reason, RunEnd};
+use crate::scope::{Reason, RunEnd};
 
 /// The number keeps apart what ends at the same time.
 type Key = (Instant, u64);

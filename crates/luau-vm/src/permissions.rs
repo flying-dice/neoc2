@@ -1,7 +1,5 @@
 //! What scripts may reach outside of the VM. The host decides it for each module.
 
-use crate::run_end::RunEnd;
-
 /// Says which modules the scripts of one VM get. A grant covers all that the module can do. This is consent, and no
 /// sandbox: a script that gets a module for files or programs can use it to reach the rest.
 ///
@@ -19,13 +17,12 @@ pub trait Permissions {
 
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
     /// more. `place` is where, such as `main.luau:3`, or empty if that is not known. The error is what the script gets
-    /// to see, behind the place. If this waits for somebody, wait with [`RunEnd::wait`] or look at `end`. Once that is over, return soon,
-    /// and do not remember an answer that came after it. The script cannot end before, and nobody gets what this returns then, but only why the script had to end. The VM keeps what was allowed
+    /// to see, behind the place. The VM keeps what was allowed
     /// once until the next [`Vm::run`](crate::Vm::run), and then asks again.
     ///
     /// The host remembers its own answers, and forgets them itself if they are not for the next run. If several files need the permission for one module, or a module can be
     /// loaded in two ways, this is called for each, unless [`Self::is_allowed`] says yes by then.
-    fn ask(&self, module: &str, place: &str, end: &RunEnd) -> Result<(), String>;
+    fn ask(&self, module: &str, place: &str) -> Result<(), String>;
 }
 
 /// For scripts that you trust as your own program: they get every module.
@@ -36,7 +33,7 @@ impl Permissions for Everything {
         true
     }
 
-    fn ask(&self, _: &str, _: &str, _: &RunEnd) -> Result<(), String> {
+    fn ask(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
 }

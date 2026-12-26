@@ -22,7 +22,7 @@ use tokio::{
 };
 
 use crate::{
-    run_end::RunEnd,
+    scope::RunEnd,
     state::{Returned, State},
     typed::drop_quietly,
 };
@@ -387,6 +387,7 @@ impl Schedule {
 
 #[cfg(test)]
 mod tests {
+    use crate::scope::tests::script;
     use std::{ptr, time::Duration};
 
     use super::*;
@@ -405,7 +406,7 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, ptr::without_provenance_mut(place), anchor);
         }
-        schedule.wait_for_turns(&RunEnd::new()).unwrap();
+        schedule.wait_for_turns(&script().end).unwrap();
         let end = schedule.end_of_round();
         let order: Vec<_> = std::iter::from_fn(|| schedule.next(end))
             .map(|turn| turn.coroutine.addr())
@@ -422,7 +423,7 @@ mod tests {
         };
         let time = Instant::now() + Duration::from_millis(5);
         schedule.add_at(time, ptr::null_mut(), anchor);
-        schedule.wait_for_turns(&RunEnd::new()).unwrap();
+        schedule.wait_for_turns(&script().end).unwrap();
         assert!(schedule.next(schedule.end_of_round()).is_some());
     }
 

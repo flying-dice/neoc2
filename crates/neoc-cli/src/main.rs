@@ -1,7 +1,6 @@
 mod arguments;
 mod files;
 mod install;
-mod locks;
 mod lute;
 mod permissions;
 mod program;
@@ -10,22 +9,23 @@ mod sources;
 mod terminal;
 
 use std::{
+    convert::Infallible,
     env,
     error::Error,
     ffi::CString,
     fmt::Display,
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     thread,
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Vm, WorkerLimits, task_functions, worker_functions,
+    CountingAllocator, Files, Module, Permissions, Vm, WorkerLimits, task_functions, worker_functions,
 };
 
-use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
+use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::{Grants, GrantsOfWorker}};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -48,7 +48,6 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
        neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
-    // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
     run_command_line().unwrap_or_else(|error| {
         show_error(error);
         ExitCode::FAILURE
@@ -68,8 +67,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
-    run_with_enough_stack(Path::new(file), arguments)?;
-    Ok(ExitCode::SUCCESS)
+    match run_with_enough_stack(Path::new(file), arguments)? {}
 }
 
 /// Goes on if nobody can read it.
@@ -77,10 +75,10 @@ fn warn(problem: impl Display) {
     let _ = writeln!(io::stderr(), "warning: {problem}");
 }
 
-type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
+type Outcome<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {
+fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome<Infallible> {
     if has_enough_stack() {
         return run(file, arguments);
     }
@@ -107,7 +105,8 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path, arguments: &Arguments) -> Outcome {
+/// Ends the program with the script. It only returns why the script cannot start.
+fn run(file: &Path, arguments: &Arguments) -> Outcome<Infallible> {
     let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(permissions.sources_to_show());
@@ -121,37 +120,67 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let mut vm = new_vm(files, arguments.wants_native_code, permissions)?;
-    vm.end_with(&program::END);
+    let _ = program::STOPPER.set(vm.stopper());
     let result = vm.run(&name, &source);
-    program::stay_if_exiting();
-    if vm.count_workers() > 0 {
-        // Nothing could stop them, so they still run while the program ends. Only `exit` is made for that.
-        let status = match &result {
-            Ok(()) => 0,
-            Err(error) => {
-                show_error(error);
-                1
-            }
-        };
-        program::exit(status);
+    // A worker can have ended the program just now. Then this script has ended because of that, and nothing is shown for it.
+    let end = program::End::begin();
+    if vm.count_workers() == 0 {
+        // What scripts have left can have something to do when it is dropped, such as to write the rest of a file.
+        drop(vm);
     }
-    Ok(result?)
+    let status = match result {
+        Ok(()) => 0,
+        Err(error) => {
+            show_error(error);
+            1
+        }
+    };
+    end.finish(status)
 }
 
-/// For the script and for each of its workers, which can do the same. An answer about permissions counts for all of them.
 fn new_vm(
     files: FilesAndLibrary,
     wants_native_code: bool,
     permissions: Grants,
+) -> Result<Vm, luau_vm::Error> {
+    let current_directory = files.current_directory().to_owned();
+    let of_workers = permissions.for_workers();
+    let mut vm = new_vm_without_workers(files, wants_native_code, permissions)?;
+    add_workers(&mut vm, current_directory, wants_native_code, of_workers);
+    Ok(vm)
+}
+
+/// Each worker can load what its script can, and can have workers too.
+fn add_workers(
+    vm: &mut Vm,
+    current_directory: PathBuf,
+    wants_native_code: bool,
+    permissions: GrantsOfWorker,
+) {
+    vm.add_workers(WorkerLimits::default(), move || {
+        program::note_worker();
+        let files = FilesAndLibrary::for_worker(current_directory.clone());
+        let mut vm = new_vm_without_workers(files, wants_native_code, permissions.clone())?;
+        add_workers(
+            &mut vm,
+            current_directory.clone(),
+            wants_native_code,
+            permissions.clone(),
+        );
+        Ok(vm)
+    });
+}
+
+fn new_vm_without_workers(
+    files: FilesAndLibrary,
+    wants_native_code: bool,
+    permissions: impl Permissions + 'static,
 ) -> Result<Vm, luau_vm::Error> {
     let mut vm = if wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
-    vm.add_require(files.clone(), MODULES, permissions.clone())?;
-    vm.add_workers(WorkerLimits::default(), move || {
-        new_vm(files.clone(), wants_native_code, permissions.clone())
-    });
+    vm.add_require(files, MODULES, permissions)?;
     Ok(vm)
 }

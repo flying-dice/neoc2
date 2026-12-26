@@ -3,23 +3,18 @@
 
 use std::{
     borrow::Cow,
-    cell::LazyCell,
+    cell::{LazyCell, RefCell},
     collections::BTreeSet,
     env,
-    future::poll_fn,
-    pin::pin,
-    sync::{Arc, Mutex, MutexGuard},
-    task::Poll,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use luau_vm::{Module, Permissions, RunEnd};
-use tokio::sync::{MutexGuard as AsyncMutexGuard, Notify};
+use luau_vm::{Module, Permissions};
 
 use crate::{
     arguments::{Arguments, names_in},
     files::modules_of_lute,
-    locks::lock,
-    question::{Answer, Question},
+    question::Question,
     sources::Sources,
     terminal,
 };
@@ -44,33 +39,30 @@ const REACH_NOTHING: [&str; 10] = [
     "@rust/std/string",
 ];
 
-/// One for a script and all of its workers.
-#[derive(Clone)]
-pub struct Grants(Arc<Shared>);
-
-struct Shared {
-    everything: bool,
+/// For a script, which can ask at the terminal. Its workers have [`GrantsOfWorker`].
+pub struct Grants {
+    of_all: GrantsOfWorker,
     /// Set if somebody can answer at a terminal.
     sources_to_show: Option<Sources>,
-    names: Mutex<Names>,
-    /// Whoever asks at the terminal holds this, so that there is one question at a time.
-    turn: tokio::sync::Mutex<()>,
-    /// Told of each new answer, for those that wait for their turn.
-    has_new_answer: Notify,
-}
-
-struct Names {
-    allowed: BTreeSet<String>,
     /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
-    refused: BTreeSet<String>,
+    refused: RefCell<BTreeSet<String>>,
 }
 
-/// What comes first for whoever waits to ask about a module.
-enum Next<'a> {
-    /// Nobody else asks until this is gone.
-    Ask(AsyncMutexGuard<'a, ()>),
-    /// Somebody else has got the answer.
-    Answered(Result<(), String>),
+/// What a script and all of its workers may load. A yes at the terminal counts for all of them, but a worker does not ask: two questions at once
+/// would need an order, and an end when the script ends.
+#[derive(Clone)]
+pub struct GrantsOfWorker {
+    everything: bool,
+    /// Whether its script can ask.
+    can_script_ask: bool,
+    allowed: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl GrantsOfWorker {
+    /// Nothing panics halfway through a change.
+    fn allowed(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.allowed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Grants {
@@ -89,61 +81,25 @@ impl Grants {
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
         let can_ask = arguments.can_ask && !arguments.allows_everything && terminal::can_prompt();
-        Ok(Self(Arc::new(Shared {
-            everything: arguments.allows_everything,
+        let allowed = arguments.allowed.iter().cloned().chain(variable).collect();
+        Ok(Self {
+            of_all: GrantsOfWorker {
+                everything: arguments.allows_everything,
+                can_script_ask: can_ask,
+                allowed: Arc::new(Mutex::new(allowed)),
+            },
             sources_to_show: can_ask.then(Sources::new),
-            names: Mutex::new(Names {
-                allowed: arguments.allowed.iter().cloned().chain(variable).collect(),
-                refused: BTreeSet::new(),
-            }),
-            turn: tokio::sync::Mutex::default(),
-            has_new_answer: Notify::new(),
-        })))
+            refused: RefCell::default(),
+        })
     }
 
-    fn names(&self) -> MutexGuard<'_, Names> {
-        lock(&self.0.names)
-    }
-
-    /// If the module needs no question any more.
-    fn earlier_answer(&self, module: &str) -> Option<Result<(), String>> {
-        let names = self.names();
-        if is_covered(module, &names.allowed) {
-            return Some(Ok(()));
-        }
-        let is_refused = names.refused.contains(module);
-        is_refused.then(|| Err(refusal_for(module)))
-    }
-
-    /// Waits for the turn to ask, or for an answer about this module to a question of another one.
-    async fn turn_or_answer(&self, module: &str) -> Next<'_> {
-        let mut turn = pin!(self.0.turn.lock());
-        loop {
-            // It also hears of an answer that comes between the look and the wait.
-            let mut has_new_answer = pin!(self.0.has_new_answer.notified());
-            if let Some(answer) = self.earlier_answer(module) {
-                return Next::Answered(answer);
-            }
-            let turn = poll_fn(|context| match turn.as_mut().poll(context) {
-                Poll::Ready(turn) => Poll::Ready(Some(turn)),
-                Poll::Pending => has_new_answer.as_mut().poll(context).map(|()| None),
-            });
-            if let Some(turn) = turn.await {
-                // Whoever had it may have got the answer just now.
-                let answer = self.earlier_answer(module);
-                return answer.map_or(Next::Ask(turn), Next::Answered);
-            }
-        }
-    }
-
-    fn note_answer(&self, module: &str, answer: impl FnOnce(&mut Names) -> &mut BTreeSet<String>) {
-        answer(&mut self.names()).insert(module.to_owned());
-        self.0.has_new_answer.notify_waiters();
+    pub fn for_workers(&self) -> GrantsOfWorker {
+        self.of_all.clone()
     }
 
     /// Where to add what is loaded, if a question can show it.
     pub fn sources_to_show(&self) -> Option<Sources> {
-        self.0.sources_to_show.clone()
+        self.sources_to_show.clone()
     }
 }
 
@@ -190,7 +146,6 @@ fn lute_module_for(module: &str) -> Option<String> {
     match module {
         "@neoc/program" => Some("@lute/process".to_owned()),
         "@neoc/task" => Some("@lute/task".to_owned()),
-        "@neoc/vm" => Some("@lute/vm".to_owned()),
         _ => Some(format!("@lute{}", module.strip_prefix("@rust/lute")?)),
     }
 }
@@ -210,38 +165,47 @@ fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
     around.chain([module])
 }
 
-impl Permissions for Grants {
+impl Permissions for GrantsOfWorker {
     fn is_allowed(&self, module: &str) -> bool {
         let module = &*name_to_allow(module);
-        self.0.everything
+        self.everything
             || REACH_NOTHING.contains(&module)
-            || is_covered(module, &self.names().allowed)
+            || is_covered(module, &self.allowed())
     }
 
-    fn ask(&self, module: &str, place: &str, end: &RunEnd) -> Result<(), String> {
+    fn ask(&self, module: &str, _: &str) -> Result<(), String> {
+        let refusal = refusal_for(&name_to_allow(module));
+        if self.can_script_ask {
+            return Err(format!(
+                "{refusal}. Only the script itself can ask for it, if it loads the module before the worker does"
+            ));
+        }
+        Err(refusal)
+    }
+}
+
+impl Permissions for Grants {
+    fn is_allowed(&self, module: &str) -> bool {
+        self.of_all.is_allowed(module)
+    }
+
+    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
         let module = &*name_to_allow(module);
-        let _turn = match end.wait(self.turn_or_answer(module)) {
-            Some(Next::Ask(turn)) => turn,
-            Some(Next::Answered(answer)) => return answer,
-            None => return Err(refusal_for(module)),
-        };
-        if let Some(sources) = &self.0.sources_to_show {
+        if self.refused.borrow().contains(module) {
+            return Err(refusal_for(module));
+        }
+        if let Some(sources) = &self.sources_to_show {
             let line = sources.line_at(place);
             let question = Question {
                 name: module,
                 place,
                 line: line.as_deref(),
             };
-            match question.ask(end) {
-                Answer::Allow => {
-                    self.note_answer(module, |names| &mut names.allowed);
-                    return Ok(());
-                }
-                Answer::Deny => {
-                    self.note_answer(module, |names| &mut names.refused);
-                }
-                Answer::Cancelled => {}
+            if question.ask() {
+                self.of_all.allowed().insert(module.to_owned());
+                return Ok(());
             }
+            self.refused.borrow_mut().insert(module.to_owned());
         }
         Err(refusal_for(module))
     }

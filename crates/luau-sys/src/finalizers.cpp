@@ -8,6 +8,13 @@
 #include "lobject.h"
 #include "lstate.h"
 
+// As Luau does at each call of a script, which this may not come to between two finalizers: one can be a function of Rust.
+static void check_interrupt(lua_State* L)
+{
+    if (auto interrupt = AtomicInterrupt::Function(L->global->cb.interrupt))
+        interrupt(L, -1);
+}
+
 static int run_finalizers(lua_State* L)
 {
     // While it runs, a script can get it with `debug.info`. But only its first call has the arguments that it needs, and that is on this state.
@@ -17,6 +24,7 @@ static int run_finalizers(lua_State* L)
     lua_replace(L, lua_upvalueindex(1));
     if (lua_gettop(L) == 0)
         luaL_error(L, "too many results to invoke finalizer");
+    check_interrupt(L);
     return luaD_runfinalizers(L, /* returnstatus */ true);
 }
 
@@ -24,6 +32,7 @@ static int resume_finalizers(lua_State* L, int status)
 {
     if (status != LUA_OK)
         luaD_throw(L, status);
+    check_interrupt(L);
     return luaD_runfinalizers(L, /* returnstatus */ true);
 }
 

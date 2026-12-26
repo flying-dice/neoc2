@@ -16,14 +16,14 @@ use crate::{
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
-    run_end::{MUST_END, RunEnd},
+    run_end::MUST_END,
+    scope::{RunEnd, Stopper, WorkerLimits},
     state::{
         NativeFunction, PRINT, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
     },
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
-    worker::{Outcome, WorkerLimits, Workers},
 };
 
 /// One Luau VM, for one thread.
@@ -36,8 +36,6 @@ pub struct Vm {
     navigator: *mut Navigator,
     /// From a `Box`, for the same reason. The functions that wait use it.
     tasks: *mut Tasks,
-    /// The run of each script is below this, and that of a worker ends with it.
-    end_above: Option<RunEnd>,
 }
 
 /// Why something could not be done in the VM.
@@ -73,7 +71,6 @@ impl Vm {
             limiter,
             navigator: ptr::null_mut(),
             tasks,
-            end_above: None,
         };
         // SAFETY: the VM is open and idle, and `l` is running a protected call.
         unsafe {
@@ -353,7 +350,8 @@ impl Vm {
     /// # Ok::<(), Error>(())
     /// ```
     ///
-    /// The script shares `limits` with all of its workers, and with those that they start. What the VM of a worker has got for that is not used.
+    /// The script shares `limits` with all of its workers, and with those that they start. What the VM of a worker has got for that is not used, and neither
+    /// is its limit of [time](Limits::time): all of them have that of the script, and end with it.
     ///
     /// To call it again changes both for the next scripts. Workers that are [still there](Self::count_workers) go on counting.
     ///
@@ -363,32 +361,41 @@ impl Vm {
         limits: WorkerLimits,
         new_vm: impl Fn() -> Result<Self, Error> + Send + Sync + 'static,
     ) {
-        let new_vm = Arc::new(new_vm);
-        match &mut self.tasks().workers {
-            Some(workers) => workers.change(new_vm, limits),
-            none => *none = Some(Workers::new(new_vm, limits)),
-        }
+        let tasks = self.tasks();
+        tasks.new_vm_of_worker = Some(Arc::new(new_vm));
+        tasks.scope.set_limits(limits);
     }
 
     /// How many workers of scripts that this VM has run are still there. [`run`](Self::run) returns when the script is over, but a worker can be
     /// in a function of Rust that has not returned, which nothing can stop. It has been told to end, nothing takes its results any more, and it
     /// counts for the [limits](WorkerLimits) until its thread has ended.
     pub fn count_workers(&mut self) -> usize {
-        let workers = self.tasks().workers.as_ref();
-        workers.map_or(0, |workers| workers.scope.count())
+        self.tasks().scope.count_workers()
     }
 
     /// Waits until [none is left](Self::count_workers), but not longer than this. Returns whether that is so. What such a worker uses, such as a
     /// library, must stay until then.
     pub fn wait_for_workers(&mut self, time: Duration) -> bool {
-        let workers = self.tasks().workers.as_ref();
-        workers.is_none_or(|workers| workers.scope.wait_for_all(time))
+        self.tasks().scope.wait_for_all(time)
     }
 
-    /// Ends every script that runs from now on when `end` is over, wherever it is. A script that starts later fails at once. The same `end` can be for
-    /// several VMs. If the VM is that of a worker, this ends only that. It ends with its script all the same.
-    pub fn end_with(&mut self, end: &RunEnd) {
-        self.end_above = Some(end.clone());
+    /// For another thread, or a function of Rust, to end the script that runs then, wherever it is. The VM can run the next one after that. In the VM of a
+    /// worker, it ends the script too, once that has loaded the module of the worker.
+    ///
+    /// ```
+    /// use std::{thread, time::Duration};
+    ///
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// let stopper = vm.stopper();
+    /// thread::spawn(move || {
+    ///     thread::sleep(Duration::from_millis(20));
+    ///     stopper.stop();
+    /// });
+    /// assert!(vm.run(c"=example", b"while true do pcall(error) end").is_err());
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn stopper(&mut self) -> Stopper {
+        Stopper(self.tasks().scope.clone())
     }
 
     pub(crate) fn tasks(&mut self) -> &mut Tasks {
@@ -445,20 +452,15 @@ impl Vm {
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
-        let end_above = self.end_above.clone();
+        let deadline = self.limiter.deadline();
         let tasks = self.tasks();
-        if tasks.serving.is_some() {
-            // A worker has those that it got from whoever started it, and ends with what its own VM was given too.
-            if let Some(above) = end_above {
-                above.end_also(&tasks.end);
-            }
-        } else {
-            let new_end = end_above.map_or_else(RunEnd::new, |above| above.below());
-            // Not those before, which a worker that has outlived its script can still have.
-            tasks.outcome = Arc::new(Outcome::new(new_end.clone()));
-            tasks.end = new_end;
-        }
-        let end = tasks.end.clone();
+        // A worker has the place that it got from whoever started it.
+        let _slot = tasks.serving.is_none().then(|| {
+            let slot = tasks.scope.start_script(deadline);
+            tasks.run = Some(slot.end.clone());
+            slot
+        });
+        let end = tasks.end().clone();
         if end.is_over() {
             // Before it compiles anything, which nothing can stop.
             return Err(MUST_END.into());

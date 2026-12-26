@@ -141,6 +141,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
     pub fn lua_rawget(l: *mut lua_State, table_index: c_int) -> c_int;
+    pub fn lua_getmetatable(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
     pub fn lua_rawgeti(l: *mut lua_State, table_index: c_int, key: c_int) -> c_int;
     pub fn lua_rawiter(l: *mut lua_State, table_index: c_int, place: c_int) -> c_int;

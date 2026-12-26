@@ -1,22 +1,15 @@
 //! The sources that were loaded, so that a question can show the line that it is about.
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex},
-};
-
-use crate::locks::lock;
+use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc};
 
 /// How many bytes are kept in all, with the names. Of what comes later, a question only shows the place.
 const MOST_KEPT: usize = 10_000_000;
 /// About what an entry needs besides.
 const PER_SOURCE: usize = 100;
 
-/// What was loaded, by the name that errors show, because the files can have changed since. A
-/// script shares it with its workers.
+/// What was loaded, by the name that errors show, because the files can have changed since.
 #[derive(Clone)]
-pub struct Sources(Arc<Mutex<Kept>>);
+pub struct Sources(Rc<RefCell<Kept>>);
 
 struct Kept {
     /// `None` if there were two different sources with this name, such as when a link was changed. Nobody can say then
@@ -27,14 +20,14 @@ struct Kept {
 
 impl Sources {
     pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(Kept {
+        Self(Rc::new(RefCell::new(Kept {
             by_name: HashMap::new(),
             room: MOST_KEPT,
         })))
     }
 
     pub fn add(&self, name: &Path, source: &[u8]) {
-        let kept = &mut *lock(&self.0);
+        let kept = &mut *self.0.borrow_mut();
         let name = name.to_string_lossy();
         if let Some(other) = kept.by_name.get_mut(&*name) {
             if other.as_deref() != Some(source) {
@@ -61,7 +54,7 @@ impl Sources {
             return None;
         }
         let index = line.parse::<usize>().ok()?.checked_sub(1)?;
-        let kept = lock(&self.0);
+        let kept = self.0.borrow();
         let source = kept.by_name.get(name)?.as_ref()?;
         let line = source.split(|&byte| byte == b'\n').nth(index)?;
         Some(String::from_utf8_lossy(line).into_owned())
