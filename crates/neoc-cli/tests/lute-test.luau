@@ -1,14 +1,12 @@
 -- Runs one of Lute's own test files, as `lute test` does. `features.rs` puts its name in
 -- place of FILE, and writes the `.config.luau` that says where `@tests` is.
+local luau = require("@std/luau")
 local process = require("@std/process")
 local test = require("@std/test")
 local reporter = require("@std/test/reporter")
 local runner = require("@std/test/runner")
 
--- A test file has no result, which is an error once all of it has run. The error names the file, so it is not
--- about another one that the test file loads.
-local _, problem = pcall(require, "@tests/FILE")
-assert(string.find(tostring(problem), "FILE.luau: module must return a single value", 1, true), problem)
+luau.loadModule("tests/FILE.luau")
 
 local result = runner.run(test._registered())
 reporter.simple(result)

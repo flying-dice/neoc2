@@ -1,4 +1,4 @@
-use std::{fmt, io, path::PathBuf};
+use std::{fmt, io};
 
 use crate::system_error::{words, words_when_reading, words_when_writing};
 
@@ -15,30 +15,12 @@ pub enum Error {
     CurrentDirectory(io::Error),
     EndOfInput,
     ExecutablePath(io::Error),
+    /// About a file or folder that the caller knows.
+    File(io::Error),
     HandlesExhausted,
     HostName(io::Error),
-    /// For [`fs::list_directory`](crate::fs::list_directory).
-    Listing {
-        path: PathBuf,
-        error: io::Error,
-    },
     NoHomeDirectory,
     NotEnoughMemory,
-    /// Windows cannot have it in a path.
-    NotUtf8(String),
-    /// What failed, at which path, and why.
-    Path {
-        action: &'static str,
-        path: PathBuf,
-        error: io::Error,
-    },
-    /// The same from one path to another.
-    Paths {
-        action: &'static str,
-        path: PathBuf,
-        other: PathBuf,
-        error: io::Error,
-    },
     /// What a program wrote cannot be read, or is longer than a text can be.
     ProgramOutput(io::Error),
     Random(getrandom::Error),
@@ -75,11 +57,9 @@ impl Error {
         match self {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
+            | Self::File(error)
             | Self::Stdin(error)
             | Self::Stdout(error)
-            | Self::Listing { error, .. }
-            | Self::Path { error, .. }
-            | Self::Paths { error, .. }
             | Self::Reading(error)
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
@@ -94,7 +74,6 @@ impl Error {
             Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::CannotHashPassword | Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
-            Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
@@ -130,34 +109,10 @@ impl fmt::Display for Error {
             Self::HandlesExhausted => f.write_str(
                 "This program has no number left for another file, even after closing some",
             ),
-            Self::Listing { path, error } => write!(
-                f,
-                "listdir: Error listing directory {} ({})",
-                path.display(),
-                words(error)
-            ),
             Self::NoHomeDirectory => {
                 f.write_str("failed to get home directory: no such file or directory")
             }
             Self::NotEnoughMemory => f.write_str("not enough memory"),
-            Self::NotUtf8(path) => write!(f, "not UTF-8: {path}"),
-            Self::Path {
-                action,
-                path,
-                error,
-            } => write!(f, "{action} {}: {}", path.display(), words(error)),
-            Self::Paths {
-                action,
-                path,
-                other,
-                error,
-            } => write!(
-                f,
-                "{action} from {} to {}: {}",
-                path.display(),
-                other.display(),
-                words(error)
-            ),
             Self::ProgramOutput(error) => {
                 write!(f, "Failed to read what the process wrote: {error}")
             }
@@ -166,7 +121,9 @@ impl fmt::Display for Error {
             Self::Spawning(error) => {
                 write!(f, "Failed to spawn process: {}", words(error))
             }
-            Self::Stdin(error) | Self::Stdout(error) => f.write_str(&words(error)),
+            Self::File(error) | Self::Stdin(error) | Self::Stdout(error) => {
+                f.write_str(&words(error))
+            }
             Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
             Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::TemporaryDirectory(error) => {

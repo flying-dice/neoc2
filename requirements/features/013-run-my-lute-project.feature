@@ -17,7 +17,11 @@ Feature: Run my Lute project
   `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
   of Lute wherever Lute has an error too.
 
-  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process` and the errors of `@lute/fs`, line by line, with
+  `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
+  cannot wait: while a module loads, or in a metamethod. Lute does what was asked in a metamethod all the same, and gives its result to
+  whatever the script waits for next. Here it is only the error.
+
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process` and `@lute/fs`, line by line, with
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The last two only on Linux, because the system decides some of it. The files that end in
   `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
@@ -106,6 +110,40 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	Error opening file shop: no such file or directory"
+
+  Scenario: Others go on while a script waits for a file
+    Given a file `main.luau` containing:
+      """
+      local fs, task = require("@lute/fs"), require("@lute/task")
+      task.spawn(function()
+        print("asks")
+        print(fs.exists("main.luau"))
+      end)
+      print("goes on")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      asks
+      goes on
+      true
+      """
+
+  Scenario: A script cannot wait for a file where Luau cannot wait
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local kinds = setmetatable({}, { __index = function(_, path) return fs.type(path) end })
+      print(pcall(function() return kinds.shop end))
+      print(select(2, pcall(require, "./prices")))
+      """
+    And a file `prices.luau` containing:
+      """
+      return { are_there = require("@lute/fs").exists("shop") }
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then it prints a line containing "attempt to yield across metamethod/C-call boundary"
+    And it prints a line containing "module can not yield"
 
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:

@@ -55,11 +55,12 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
         "create('./pipe').read_later() KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
     );
     let own_child_writer = "task.spawn(create('./pipe').read_from_own)";
-    for start in [
-        sibling_writer,
-        own_child_writer,
-        &creator_with_file_of_lute,
-        &creator_with_file_of_rust,
+    // As in Lute, an error is only for the status if nothing else is left to do.
+    for (start, status) in [
+        (sibling_writer, 0),
+        (own_child_writer, 0),
+        (&*creator_with_file_of_lute, 1),
+        (&*creator_with_file_of_rust, 1),
     ] {
         let main = format!(
             "local fs, task = require('@lute/fs'), require('@lute/task')
@@ -79,7 +80,7 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
         let shown = String::from_utf8(output.stderr).unwrap();
         assert_eq!(
             (output.status.code(), shown.lines().next()),
-            (Some(0), Some("own")),
+            (Some(status), Some("own")),
             "{start}"
         );
         // Nothing failed in another VM.
@@ -102,23 +103,24 @@ fn a_script_that_changes_its_directory_still_finds_its_modules() {
     assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
 }
 
-/// A file belongs to the VM that opened it. Its handle is a table, and the copy of it is no handle. Lute 1.0.0 never ends here.
+/// A file belongs to the VM that opened it. A handle cannot be copied. Lute 1.0.0 never ends here.
 #[test]
 fn a_file_handle_from_another_vm_is_no_other_file() {
     let dir = TempDir::new().unwrap();
     let writer = "local fs = require('@lute/fs')
-        local log = fs.open('log', 'w')
-        return { write = function(file) fs.write(file, 'pears') end }";
+        local log
+        return {
+            open = function() log = fs.open('log', 'w') end,
+            write = function(file) fs.write(file, 'pears') end,
+        }";
     fs::write(dir.path().join("writer.luau"), writer).unwrap();
-    let main = "local write = require('@lute/vm').create('./writer').write
-        print(pcall(write, require('@lute/fs').open('report', 'w')))";
+    let main = "local writer = require('@lute/vm').create('./writer')
+        writer.open()
+        print(pcall(writer.write, require('@lute/fs').open('report', 'w')))";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let (status, shown) = run(dir.path());
     assert_eq!(status, Some(0), "{shown}");
-    assert!(
-        shown.starts_with("false\t") && shown.contains("Error: expected file handle"),
-        "{shown}"
-    );
+    assert_eq!(shown, "false\tFailed to copy arguments between VMs\n");
     assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
 }
 

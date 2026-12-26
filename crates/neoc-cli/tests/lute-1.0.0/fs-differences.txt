@@ -1,0 +1,5 @@
+# Lute writes `./` in front of a script in the current folder.
+handle.fd => false, fs.luau:179: attempt to index userdata with 'fd'
+handle.fd = 1 => false, fs.luau:182: attempt to index userdata with 'fd'
+length of a handle => false, fs.luau:185: attempt to get length of a userdata value
+wrong arguments in sort => false, fs.luau:227: invalid argument #1 to 'exists' (string expected, got table)

@@ -252,7 +252,7 @@ return (nil :: any) :: {
         --- A number has no lifetime.
         value: (number) -> (),
     },
-    --- `luau-vm` has no way yet to pass these.
+    --- The bindgen has no way yet to offer these.
     not_yet: {
         later_object: () -> not_yet_Object,
     },

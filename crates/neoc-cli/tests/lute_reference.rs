@@ -22,6 +22,13 @@ fn errors_of_fs_are_those_of_lute() {
     compare("fs-errors");
 }
 
+/// With programs of Linux that change the times and permissions of a file.
+#[cfg(target_os = "linux")]
+#[test]
+fn fs_does_what_it_does_in_lute() {
+    compare("fs");
+}
+
 /// A shell runs most of the programs, and some of the reasons are those of the system.
 #[cfg(target_os = "linux")]
 #[test]
