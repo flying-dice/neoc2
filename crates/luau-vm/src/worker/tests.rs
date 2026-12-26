@@ -915,24 +915,32 @@ fn a_worker_that_was_refused_does_nothing_more() {
 /// Its own limit ends it while it is loading, so its end has another reason than that it was refused.
 #[test]
 fn a_worker_that_reaches_a_limit_before_it_is_ready_is_only_an_error_of_create() {
-    fn limited_vm() -> Result<Vm, Error> {
-        let mut vm = vm_with_memory_limit()?;
+    fn vm_with_time_limit() -> Result<Vm, Error> {
+        let mut vm = worker_vm()?;
         vm.limit(Limits {
             time: Some(Duration::from_millis(100)),
-            memory: Some(4 << 20),
+            memory: None,
         });
         Ok(vm)
     }
     let mut vm = with_notes(worker_vm().unwrap());
-    vm.add_workers(WorkerLimits::default(), limited_vm);
-    let source = "
-        for _, path in { './loads_forever', './fills_as_it_loads' } do
-            note(`{select(2, pcall(function() vm.create(path) end))};`)
-        end";
-    let (notes, result) = run_in(&mut vm, source);
-    assert_eq!(result, Ok(()), "{notes}");
-    assert!(notes.contains("takes longer than its limit"), "{notes}");
-    assert!(notes.contains("needs more memory"), "{notes}");
+    let mut check = |new_vm: fn() -> Result<Vm, Error>, path, expected| {
+        vm.add_workers(WorkerLimits::default(), new_vm);
+        let source = format!("note(select(2, pcall(function() vm.create('{path}') end)))");
+        let (notes, result) = run_in(&mut vm, &source);
+        assert_eq!(result, Ok(()), "{notes}");
+        assert!(notes.contains(expected), "{notes}");
+    };
+    check(
+        vm_with_time_limit,
+        "./loads_forever",
+        "takes longer than its limit",
+    );
+    check(
+        vm_with_memory_limit,
+        "./fills_as_it_loads",
+        "needs more memory",
+    );
 }
 
 #[test]

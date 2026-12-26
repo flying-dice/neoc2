@@ -271,10 +271,9 @@ unsafe fn end_run(main: *mut lua_State, result: Result<(), Error>) -> Result<(),
             (tasks.serving.clone(), scope)
         });
         // If the time is up, that is the reason.
-        if !end.is_over() {
-            // The workers have nobody left to work for, whatever the result is.
-            end.end_for(Reason::Finished);
-        }
+        end.end_if_past_deadline();
+        // The workers have nobody left to work for, whatever the result is.
+        end.end_for(Reason::Finished);
         let Some(serving) = serving else {
             if let Some(scope) = scope {
                 end.wait_for_cleanup(scope.wait_for_all_within(&end));

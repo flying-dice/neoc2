@@ -125,7 +125,7 @@ fn open_terminal() -> (File, CString) {
 /// For a script that goes on once a question is there, however long that takes: see [`tell_of_question`].
 const WAIT_FOR_QUESTION: &str = "while not pcall(require, './asked') do task.wait(0.01) end";
 
-/// Call this each time that the terminal shows more.
+/// Once this question is there, makes the module `asked`, which such a script can load from then on. Call this each time that the terminal shows more.
 fn tell_of_question(dir: &Path, shown: &[u8], is_the_one: impl Fn(&str) -> bool) {
     let (new, asked) = (dir.join("asked"), dir.join("shop/asked.luau"));
     if shown.ends_with(b"> ") && is_the_one(&String::from_utf8_lossy(shown)) && !asked.exists() {
@@ -379,6 +379,7 @@ fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
         print('loaded')",
     );
     let shop = dir.path().join("shop");
+    // A module cannot wait while it loads.
     let gives_up = "local task, vm = require('@lute/task'), require('@lute/vm')
         task.spawn(vm.create('./loads').load, '@lute/fs')
         while not pcall(require, './asked') do end
@@ -390,12 +391,12 @@ fn a_question_that_was_given_up_takes_no_answer_of_the_next() {
     neoc.arg("main.luau");
     let mut is_answered = false;
     let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
-        // If the first takes the answer, the test must end too.
         tell_of_question(dir.path(), shown, |_| true);
         let is_second = String::from_utf8_lossy(shown).contains("Allow @lute/system?");
         if is_second && shown.ends_with(b"> ") && !is_answered {
             is_answered = true;
             controller.write_all(b"o\n").unwrap();
+            // If the first takes the answer, the test must end too.
             thread::sleep(Duration::from_millis(500));
             controller.write_all(b"n\n").unwrap();
         }
