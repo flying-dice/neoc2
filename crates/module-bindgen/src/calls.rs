@@ -471,11 +471,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
             return Some((input, vec![types.f64, text]));
         }
-        let ty::Ref(_, to, Mutability::Not) = *input.kind() else {
-            return None;
-        };
-        let to = self.infcx.shallow_resolve(to);
-        to.is_ty_var().then(|| (to, vec![types.str_]))
+        match *input.kind() {
+            ty::Ref(_, to, Mutability::Not) => {
+                let to = self.infcx.shallow_resolve(to);
+                to.is_ty_var().then(|| (to, vec![types.str_]))
+            }
+            // A choice that `luau-vm` does not take there, such as a list of numbers, is refused later.
+            ty::Adt(of, inside)
+                if [sym::Option, sym::Vec]
+                    .iter()
+                    .any(|&name| self.tcx.is_diagnostic_item(name, of.did())) =>
+            {
+                self.open_type(inside.type_at(0))
+            }
+            _ => None,
+        }
     }
 
     /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after
@@ -568,7 +578,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
                 format!("{}{path}", mutability.ref_prefix_str())
             }
-            _ => self.tcx.erase_and_anonymize_regions(input).to_string(),
+            _ => in_source(self.tcx.erase_and_anonymize_regions(input)),
         }))
     }
 
@@ -705,15 +715,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             _ if !self.implements(self.calls.value, value) => return None,
             ty::Ref(..) => (self.luau_type(value)?, Returns::Text),
-            _ => {
-                // The short name can be one that only the crate has for it.
-                let start = if value.is_adt() { "::" } else { "" };
-                let of = with_no_trimmed_paths!(value.to_string());
-                (
-                    self.luau_type(value)?,
-                    Returns::AsItIs(format!("{start}{of}")),
-                )
-            }
+            _ => (self.luau_type(value)?, Returns::AsItIs(in_source(value))),
         })
     }
 
@@ -778,7 +780,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Type { rust, luau }
     }
 
-    /// What a script has for a type that is not made of others, if bindings can have it.
+    /// What a script has for a type, if bindings can have it. An `Option` here is one of a parameter: `given` takes those of results apart.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
             ty::Int(IntTy::I64) => Some(LuauType::I64),
@@ -790,8 +792,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
             ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
-                self.is_owned_text(of.type_at(0)).then_some(LuauType::Texts)
+                let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
+                is_text.then_some(LuauType::Texts)
             }
+            _ if let Some(inside) = self.inside_option(of) => match self.luau_type(inside)? {
+                LuauType::Nothing | LuauType::Optional(_) | LuauType::Held(_) => None,
+                inside => Some(LuauType::Optional(Box::new(inside))),
+            },
             ty::Tuple(of) if of.is_empty() => Some(LuauType::Nothing),
             ty::Ref(_, to, _) => self.held_type(to).map(LuauType::Held),
             _ => self.held_type(of).map(LuauType::Held),
@@ -824,4 +831,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let of = if is_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
     }
+}
+
+/// A type of `std` or of Rust itself with its whole path, and a `::` in front of the outermost one, because the short one can be the name of something else in the crate.
+fn in_source(of: Ty<'_>) -> String {
+    let start = if of.is_adt() { "::" } else { "" };
+    let of = with_no_trimmed_paths!(of.to_string());
+    format!("{start}{of}")
 }
