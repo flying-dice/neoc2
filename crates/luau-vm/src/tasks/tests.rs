@@ -18,8 +18,6 @@ use crate::{
     time_functions,
 };
 
-mod corners;
-
 thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RUNNING: Cell<usize> = const { Cell::new(0) };
@@ -511,23 +509,6 @@ fn a_coroutine_is_returned_as_it_was_given() {
     }
 }
 
-/// As in Lute, it gets one value more than a script can give it.
-#[test]
-fn a_coroutine_with_a_full_stack_can_wait() {
-    let source = "
-        local waits = task.spawn(function()
-            note(tostring(select('#', task.wait(0.05))))
-            note(tostring(select('#', coroutine.yield())))
-        end)
-        while pcall(task.defer, waits, table.unpack(table.create(100, 1))) do end
-        while pcall(task.defer, waits, 1) do end
-        local calls = task.spawn(function() echo(10, 'x') note('called') end)
-        while pcall(task.delay, 0.02, calls, table.unpack(table.create(100, 1))) do end
-        task.delay(0.1, note, 'other')";
-    let notes = notes(source);
-    assert!(notes.ends_with("other"), "{notes}");
-}
-
 /// It was closed in the call, and runs another function now.
 #[test]
 fn a_result_comes_to_what_the_coroutine_does_by_then() {
@@ -540,28 +521,6 @@ fn a_result_comes_to_what_the_coroutine_does_by_then() {
         end)
         coroutine.resume(waits)";
     assert_eq!(notes(source), "nil result");
-}
-
-/// Such as `coroutine.resume`, which leaves the results of the other on its stack without a look at how much room there is. Valgrind sees what is written behind it.
-#[test]
-fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
-    let source = "
-        local many = table.create(19, 1)
-        -- The arguments make its stack larger first, so that the values can fill it.
-        local arguments = table.create(45, 1)
-        for count = 0, 60 do
-            local values = table.create(count, 1)
-            coroutine.wrap(function(...)
-                local resumes = coroutine.running()
-                local inner = coroutine.create(function()
-                    task.defer(resumes, table.unpack(values))
-                    return table.unpack(many)
-                end)
-                assert(select('#', coroutine.resume(inner)) == 20)
-            end)(table.unpack(arguments))
-        end
-        note('done')";
-    assert!(failure(source).0.starts_with("done"));
 }
 
 /// It names the line that waits. A coroutine that is closed has none.
@@ -1421,3 +1380,5 @@ fn an_error_can_show_the_stack() {
     let error = run_in(&mut vm, &source).1.unwrap_err();
     assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
 }
+
+mod corners;

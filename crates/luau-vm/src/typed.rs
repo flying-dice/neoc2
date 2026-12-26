@@ -121,8 +121,7 @@ pub trait AsyncArgument: Argument {
     /// Reads the argument, as [`Argument::hold`] does.
     ///
     /// # Safety
-    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
-    /// It may only borrow an argument, or what a table that is one has where no script can reach it, because `wait_for_call` keeps nothing else.
+    /// What this returns may only be in the future that the running call of Luau gives to `wait_for_call`.
     unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;

@@ -548,7 +548,7 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
 pub(crate) const NO_MEMORY: &str = "not enough memory";
 
 /// A script can raise a text that is so long that the system has no memory for a copy.
-fn copy_of_error(text: &[u8]) -> Vec<u8> {
+pub(crate) fn copy_of_error(text: &[u8]) -> Vec<u8> {
     let mut copy = Vec::new();
     match copy.try_reserve_exact(text.len()) {
         Ok(()) => copy.extend_from_slice(text),
@@ -573,16 +573,6 @@ pub(crate) unsafe fn text_of_error(l: *mut lua_State, index: c_int) -> Option<Ve
             LUA_TTABLE => text_of_coded_error(l, index),
             _ => None,
         }
-    }
-}
-
-/// # Safety
-/// `l` must be running a call.
-pub(crate) unsafe fn text_argument(l: *mut lua_State, index: c_int) -> Vec<u8> {
-    // SAFETY: as above.
-    unsafe {
-        luaL_checklstring(l, index, &mut 0);
-        bytes_at(l, index).to_vec()
     }
 }
 

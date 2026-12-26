@@ -126,3 +126,25 @@ fn what_a_coroutine_has_waited_for_fits_on_a_full_stack() {
         assert!(noted.contains(text), "{noted}");
     }
 }
+
+/// Such as one of `coroutine.wrap`, which leaves the results of the other on its stack without a look at how much room there is. Valgrind sees what is written behind it.
+#[test]
+fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
+    let source = "
+        local many = table.create(19, 1)
+        -- The arguments make its stack larger first, so that the values can fill it.
+        local arguments = table.create(45, 1)
+        for count = 0, 60 do
+            local values = table.create(count, 1)
+            coroutine.wrap(function(...)
+                local resumes = coroutine.running()
+                local inner = coroutine.wrap(function()
+                    task.defer(resumes, table.unpack(values))
+                    return table.unpack(many)
+                end)
+                assert(select('#', inner()) == 19)
+            end)(table.unpack(arguments))
+        end
+        note('done')";
+    assert!(failure(source).0.starts_with("done"));
+}

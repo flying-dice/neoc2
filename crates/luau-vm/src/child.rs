@@ -47,8 +47,8 @@ use self::queue::Queue;
 use crate::{
     schedule::Finish,
     state::{
-        NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function,
-        text_argument, text_of_error,
+        NativeFunction, abort_on_panic, bytes_at, copy_of_error, push_text, raise, raise_text,
+        set_function, text_of_error,
     },
     tags::userdata::CALL,
     tasks::{Report, drop_turns, spawn, wait_for_call, with_tasks},
@@ -83,6 +83,9 @@ pub fn vm_functions() -> Vec<Offer> {
 type Failure = Vec<u8>;
 
 type Answer = Result<Values, Failure>;
+
+/// Where `create` waits for the names of the functions.
+type Creator = mpsc::Sender<Result<Values, Failure>>;
 
 /// A call on its way to the other VM.
 struct Request {
@@ -175,7 +178,7 @@ fn join<T>(thread: JoinHandle<T>) {
 pub(crate) struct Parent {
     requests: Arc<Queue<Request>>,
     /// Gets the names of the functions, in a table, or why there are none. Nothing once it was told.
-    ready: Cell<Option<mpsc::Sender<Result<Values, Failure>>>>,
+    ready: Rc<Cell<Option<Creator>>>,
     /// The call that `next_call` has returned, until [`run_call`] has it. So `refuse_calls` can answer it if there is no memory for its coroutine: Luau could take long to collect it.
     not_started: Cell<Option<Rc<AcceptedCall>>>,
 }
@@ -295,14 +298,18 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     // Both senders move to the new threads, so that `recv` below ends if the VM ends without a word.
     let ready_of_vm = ready.clone();
     let run_vm = move || {
-        let ready = ready_of_vm;
+        let ready = Rc::new(Cell::new(Some(ready_of_vm)));
         let parent = Parent {
             requests: requests_of_thread,
-            ready: Cell::new(Some(ready.clone())),
+            ready: ready.clone(),
             not_started: Cell::new(None),
         };
-        // After `create` nobody hears it, but then it is reported.
-        let refuse = |error: &Error| drop(ready.send(Err(error.clone().into())));
+        // Nobody hears it once `create` knows how it went, but then it is reported.
+        let refuse = |error: &Error| {
+            if let Some(ready) = ready.take() {
+                let _ = ready.send(Err(copy_of_error(error.as_bytes())));
+            }
+        };
         match new_vm() {
             Ok(mut vm) => {
                 let result = vm.run_as_child(&script, &path, parent);
@@ -497,7 +504,7 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        let problem = text_argument(l, 1);
+        let problem = text_of_error(l, 1).unwrap_or_default();
         tell_creator(l, Err(problem));
         0
     })

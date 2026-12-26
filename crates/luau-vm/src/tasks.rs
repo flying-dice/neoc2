@@ -338,20 +338,18 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             // What a limit stops can be any coroutine, and it ends all. The limiter tells the reason.
             let was_stopped = with_tasks(l, |tasks| tasks.limiter.was_stopped());
             let error = (status != LUA_OK && !was_stopped).then(|| text_of_failure(l, coroutine));
-            let mut arguments = 0;
-            if has_finalizers {
-                (coroutine, arguments) = make_finalizer(l, coroutine);
-                match finalizer_index {
-                    Some(index) => lua_replace(l, index),
-                    None => finalizer_index = Some(lua_gettop(l)),
-                }
-            }
             if !has_finalizers {
                 if let Some(error) = error {
                     record_failure(l, is_turn, error);
                 }
                 // As in Lute, its results or its error stay on its stack.
                 break;
+            }
+            let arguments;
+            (coroutine, arguments) = make_finalizer(l, coroutine);
+            match finalizer_index {
+                Some(index) => lua_replace(l, index),
+                None => finalizer_index = Some(lua_gettop(l)),
             }
             status = within_limits(l, coroutine, || lua_resume(coroutine, l, arguments));
             if let Some(error) = error {
@@ -626,7 +624,7 @@ unsafe fn is_in_coroutine_resume(l: *mut lua_State, coroutine: Coroutine) -> boo
 /// What [`give_arguments`] has made ready.
 struct Prepared {
     coroutine: Coroutine,
-    /// How many are on top of its stack.
+    /// How many it was given. They are on top of its stack, unless it is in `coroutine.resume`, which would drop them.
     arguments: c_int,
     /// Where the coroutine is on the stack of the call.
     place: c_int,

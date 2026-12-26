@@ -333,7 +333,9 @@ impl Vm {
     }
 
     /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. Without this, they go to stderr. A
-    /// panic in `report` ends the process. The error that ends a VM from [`vm_functions`](crate::vm_functions) comes on another thread, once all that this VM had is released.
+    /// panic in `report` ends the process.
+    ///
+    /// If the coroutine left something for its end with `coroutine.finally`, the error comes after that has run or has begun to wait: who reads it can be waiting for something that this releases. The error that ends a VM from [`vm_functions`](crate::vm_functions) comes on another thread, once all that this VM had is released.
     ///
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
