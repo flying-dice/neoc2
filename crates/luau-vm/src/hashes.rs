@@ -28,7 +28,10 @@ pub fn hash_functions() -> Vec<Offer> {
                 let name = if state.is_text(1) { state.text(1) } else { b"" };
                 let mut hashes = HASHES.iter().enumerate();
                 match hashes.find(|(_, (hash, _))| hash.as_bytes() == name) {
-                    Some((place, (_, key))) => state.return_kept_userdata(HASH, key, place),
+                    // SAFETY: nothing else makes any with this tag. It has no destructor, and `place` is always a `usize`.
+                    Some((place, (_, key))) => unsafe {
+                        state.return_kept_userdata(HASH, key, place)
+                    },
                     None => state.return_nil(),
                 }
             }),

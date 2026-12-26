@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 1884 | 29726 |
+| all | 2296 | 29314 |
 | associated constant | 0 | 350 |
-| associated function | 117 | 2531 |
+| associated function | 119 | 2529 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -13,9 +13,9 @@
 | enum | 30 | 33 |
 | field | 0 | 419 |
 | foreign type | 0 | 1 |
-| function | 76 | 16659 |
+| function | 80 | 16655 |
 | macro | 0 | 80 |
-| method | 990 | 7966 |
+| method | 1395 | 7561 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -23,7 +23,7 @@
 | trait alias | 0 | 1 |
 | type alias | 26 | 205 |
 | union | 1 | 0 |
-| variant | 9 | 380 |
+| variant | 10 | 379 |
 
 ## Every public item
 
@@ -137,7 +137,7 @@
 - method `std::alloc::Layout::alignment`: not available: it is not in stable Rust (`ptr_alignment_type`)
 - associated function `std::alloc::Layout::array`: not available: nothing in a call tells rustc its type parameter `T`
 - method `std::alloc::Layout::dangling_ptr`: not available: it gives `NonNull<u8>`
-- method `std::alloc::Layout::extend`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::extend`: offered as `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`
 - method `std::alloc::Layout::extend_packed`: offered as `(&Layout, Layout) -> Layout, or the error 'layout_error'`
 - associated function `std::alloc::Layout::for_value`: offered as `(&str) -> Layout`
 - associated function `std::alloc::Layout::for_value_raw`: not available: it is unsafe
@@ -148,7 +148,7 @@
 - associated function `std::alloc::Layout::new`: not available: nothing in a call tells rustc its type parameter `T`
 - method `std::alloc::Layout::pad_to_align`: offered as `(&Layout) -> Layout`
 - method `std::alloc::Layout::padding_needed_for`: not available: it is not in stable Rust (`ptr_alignment_type`)
-- method `std::alloc::Layout::repeat`: not available: it gives `(Layout, usize)`
+- method `std::alloc::Layout::repeat`: offered as `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`, which a script writes as `["repeat"]`
 - method `std::alloc::Layout::repeat_packed`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
 - method `std::alloc::Layout::size`: offered as `(&Layout) -> usize`
 - type alias `std::alloc::LayoutErr`: not available: scripts only get functions
@@ -10889,7 +10889,7 @@
 - constant `std::arch::x86_64::_XCR_XFEATURE_ENABLED_MASK`: not available: scripts only get functions (only on x86_64)
 - function `std::arch::x86_64::__cpuid`: offered as `(u32) -> CpuidResult` (only on x86_64)
 - function `std::arch::x86_64::__cpuid_count`: offered as `(u32, u32) -> CpuidResult` (only on x86_64)
-- function `std::arch::x86_64::__get_cpuid_max`: not available: it gives `(u32, u32)` (only on x86_64)
+- function `std::arch::x86_64::__get_cpuid_max`: offered as `(u32) -> (u32, u32)` (only on x86_64)
 - struct `std::arch::x86_64::__m128`: a table (only on x86_64)
 - struct `std::arch::x86_64::__m128bh`: a table (only on x86_64)
 - struct `std::arch::x86_64::__m128d`: a table (only on x86_64)
@@ -18305,7 +18305,7 @@
 - constant `std::env::consts::OS`: not available: scripts only get functions
 - function `std::env::current_dir`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
 - function `std::env::current_exe`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
-- function `std::env::home_dir`: not available: it gives `Option<PathBuf>`
+- function `std::env::home_dir`: offered as `() -> Option<PathBuf>`
 - function `std::env::join_paths`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - function `std::env::remove_var`: not available: it is unsafe
 - function `std::env::set_current_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
@@ -18313,7 +18313,7 @@
 - function `std::env::split_paths`: not available: it gives `SplitPaths<'_>`
 - function `std::env::temp_dir`: offered as `() -> PathBuf`
 - function `std::env::var`: offered as `(&str) -> String, or the error 'var_error'`
-- function `std::env::var_os`: not available: it gives `Option<OsString>`
+- function `std::env::var_os`: offered as `(&str) -> Option<OsString>`
 - function `std::env::vars`: offered as `() -> Vars`
 - function `std::env::vars_os`: offered as `() -> VarsOs`
 - macro `std::eprint`: not available: scripts only get functions
@@ -19425,7 +19425,7 @@
 - associated function `std::io::Error::last_os_error`: offered as `() -> std::io::Error`
 - associated function `std::io::Error::new`: offered as `(ErrorKind, &str) -> std::io::Error`
 - associated function `std::io::Error::other`: offered as `(&str) -> std::io::Error`
-- method `std::io::Error::raw_os_error`: not available: it gives `Option<i32>`
+- method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
 - enum `std::io::ErrorKind`: a table
 - variant `std::io::ErrorKind::AddrInUse`: not available: scripts only get functions
 - variant `std::io::ErrorKind::AddrNotAvailable`: not available: scripts only get functions
@@ -19608,7 +19608,7 @@
 - macro `std::io::const_error`: not available: it is not in stable Rust (`io_const_error`)
 - function `std::io::copy`: not available: it takes `&mut R`
 - function `std::io::empty`: offered as `() -> std::io::Empty`
-- function `std::io::pipe`: not available: it gives `(PipeReader, PipeWriter)`
+- function `std::io::pipe`: offered as `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`
 - module `std::io::prelude`: a table
 - function `std::io::read_to_string`: not available: none of these holds: `f64: std::io::Read`, `&str: std::io::Read`
 - function `std::io::repeat`: offered as `(u8) -> std::io::Repeat`, which a script writes as `["repeat"]`
@@ -20059,8 +20059,8 @@
 - method `std::net::Ipv6Addr::segments`: not available: it gives `[u16; 8]`
 - method `std::net::Ipv6Addr::to_bits`: not available: it gives `u128`
 - method `std::net::Ipv6Addr::to_canonical`: offered as `(&Ipv6Addr) -> IpAddr`
-- method `std::net::Ipv6Addr::to_ipv4`: not available: it gives `Option<Ipv4Addr>`
-- method `std::net::Ipv6Addr::to_ipv4_mapped`: not available: it gives `Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4_mapped`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
 - enum `std::net::Ipv6MulticastScope`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::AdminLocal`: not available: it is not in stable Rust (`ip`)
 - variant `std::net::Ipv6MulticastScope::Global`: not available: it is not in stable Rust (`ip`)
@@ -20113,7 +20113,7 @@
 - method `std::net::SocketAddrV6::set_port`: offered as `(&mut SocketAddrV6, u16) -> ()`
 - method `std::net::SocketAddrV6::set_scope_id`: offered as `(&mut SocketAddrV6, u32) -> ()`
 - struct `std::net::TcpListener`: a table
-- method `std::net::TcpListener::accept`: not available: it gives `(TcpStream, std::net::SocketAddr)`
+- method `std::net::TcpListener::accept`: offered as `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`
 - associated function `std::net::TcpListener::bind`: offered as `(&str) -> TcpListener, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::incoming`: not available: it gives `std::net::Incoming<'_>`
 - method `std::net::TcpListener::into_incoming`: not available: it is not in stable Rust (`tcplistener_into_incoming`)
@@ -20122,7 +20122,7 @@
 - method `std::net::TcpListener::set_nonblocking`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpListener::set_only_v6`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpListener::set_ttl`: offered as `(&TcpListener, u32) -> (), or an error by its kind, else 'error'`
-- method `std::net::TcpListener::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpListener::take_error`: offered as `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::try_clone`: offered as `(&TcpListener) -> TcpListener, or an error by its kind, else 'error'`
 - method `std::net::TcpListener::ttl`: offered as `(&TcpListener) -> u32, or an error by its kind, else 'error'`
 - struct `std::net::TcpStream`: a table
@@ -20134,7 +20134,7 @@
 - method `std::net::TcpStream::nodelay`: offered as `(&TcpStream) -> bool, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::peek`: not available: it takes `&mut [u8]`
 - method `std::net::TcpStream::peer_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
-- method `std::net::TcpStream::read_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::TcpStream::read_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::set_keepalive`: not available: it is not in stable Rust (`tcp_keepalive`)
 - method `std::net::TcpStream::set_linger`: not available: it is not in stable Rust (`tcp_linger`)
 - method `std::net::TcpStream::set_nodelay`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
@@ -20143,10 +20143,10 @@
 - method `std::net::TcpStream::set_ttl`: offered as `(&TcpStream, u32) -> (), or an error by its kind, else 'error'`
 - method `std::net::TcpStream::set_write_timeout`: not available: it takes `Option<Duration>`
 - method `std::net::TcpStream::shutdown`: offered as `(&TcpStream, Shutdown) -> (), or an error by its kind, else 'error'`
-- method `std::net::TcpStream::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::TcpStream::take_error`: offered as `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::try_clone`: offered as `(&TcpStream) -> TcpStream, or an error by its kind, else 'error'`
 - method `std::net::TcpStream::ttl`: offered as `(&TcpStream) -> u32, or an error by its kind, else 'error'`
-- method `std::net::TcpStream::write_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::TcpStream::write_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
 - trait `std::net::ToSocketAddrs`: not available: scripts only get functions
 - associated type `std::net::ToSocketAddrs::Iter`: not available: scripts only get functions
 - method `std::net::ToSocketAddrs::to_socket_addrs`: not available: it belongs to a trait
@@ -20165,7 +20165,7 @@
 - method `std::net::UdpSocket::peek`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::peek_from`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::peer_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
-- method `std::net::UdpSocket::read_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::UdpSocket::read_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::recv`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::recv_from`: not available: it takes `&mut [u8]`
 - method `std::net::UdpSocket::send`: offered as `(&UdpSocket, &[u8]) -> usize, or an error by its kind, else 'error'`
@@ -20178,10 +20178,10 @@
 - method `std::net::UdpSocket::set_read_timeout`: not available: it takes `Option<Duration>`
 - method `std::net::UdpSocket::set_ttl`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::set_write_timeout`: not available: it takes `Option<Duration>`
-- method `std::net::UdpSocket::take_error`: not available: it gives `Option<std::io::Error>`
+- method `std::net::UdpSocket::take_error`: offered as `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
-- method `std::net::UdpSocket::write_timeout`: not available: it gives `Option<Duration>`
+- method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
 - function `std::net::hostname`: not available: it is not in stable Rust (`gethostname`)
 - module `std::num`: a table
 - struct `std::num::Complex`: not available: it is not in stable Rust (`complex_numbers`)
@@ -21852,7 +21852,7 @@
 - struct `std::option::IterMut`: a table
 - enum `std::option::Option`: a table
 - variant `std::option::Option::None`: not available: scripts only get functions
-- variant `std::option::Option::Some`: not available: it gives `Option<f64>`
+- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - field `std::option::Option::Some::0`: not available: scripts only get functions
 - method `std::option::Option::and`: not available: it takes `Option<T>`
 - method `std::option::Option::and_then`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
@@ -22198,11 +22198,11 @@
 - method `std::os::unix::net::UnixDatagram::connect`: offered as `(&UnixDatagram, &str) -> (), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::connect_addr`: offered as `(&UnixDatagram, &std::os::unix::net::SocketAddr) -> (), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::local_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- associated function `std::os::unix::net::UnixDatagram::pair`: not available: it gives `(UnixDatagram, UnixDatagram)` (only on linux and macos)
+- associated function `std::os::unix::net::UnixDatagram::pair`: offered as `() -> (UnixDatagram, UnixDatagram), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peek_from`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::peer_addr`: offered as `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::read_timeout`: offered as `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv`: not available: it takes `&mut [u8]` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv_from`: not available: it takes `&mut [u8]` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
@@ -22217,28 +22217,28 @@
 - method `std::os::unix::net::UnixDatagram::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::shutdown`: offered as `(&UnixDatagram, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::take_error`: offered as `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::try_clone`: offered as `(&UnixDatagram) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixDatagram::unbound`: offered as `() -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixDatagram::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixDatagram::write_timeout`: offered as `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - struct `std::os::unix::net::UnixListener`: a table (only on linux and macos)
-- method `std::os::unix::net::UnixListener::accept`: not available: it gives `(UnixStream, std::os::unix::net::SocketAddr)` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::accept`: offered as `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind`: offered as `(&str) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::incoming`: not available: it gives `std::os::unix::net::Incoming<'_>` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::local_addr`: offered as `(&UnixListener) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::set_nonblocking`: offered as `(&UnixListener, bool) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixListener::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixListener::take_error`: offered as `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixListener::try_clone`: offered as `(&UnixListener) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - struct `std::os::unix::net::UnixStream`: a table (only on linux and macos)
 - associated function `std::os::unix::net::UnixStream::connect`: offered as `(&str) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixStream::connect_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::local_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
-- associated function `std::os::unix::net::UnixStream::pair`: not available: it gives `(UnixStream, UnixStream)` (only on linux and macos)
+- associated function `std::os::unix::net::UnixStream::pair`: offered as `() -> (UnixStream, UnixStream), or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peek`: not available: it is not in stable Rust (`unix_socket_peek`) (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peer_addr`: offered as `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::peer_cred`: not available: it is not in stable Rust (`peer_credentials_unix_socket`) (only on linux and macos)
-- method `std::os::unix::net::UnixStream::read_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::read_timeout`: offered as `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::recv_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::send_vectored_with_ancillary`: not available: it is not in stable Rust (`unix_socket_ancillary_data`) (only on linux)
 - method `std::os::unix::net::UnixStream::set_mark`: not available: it is not in stable Rust (`unix_set_mark`) (only on linux)
@@ -22246,9 +22246,9 @@
 - method `std::os::unix::net::UnixStream::set_read_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::set_write_timeout`: not available: it takes `Option<Duration>` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::shutdown`: offered as `(&UnixStream, Shutdown) -> (), or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::take_error`: not available: it gives `Option<std::io::Error>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::take_error`: offered as `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixStream::try_clone`: offered as `(&UnixStream) -> UnixStream, or an error by its kind, else 'error'` (only on linux and macos)
-- method `std::os::unix::net::UnixStream::write_timeout`: not available: it gives `Option<Duration>` (only on linux and macos)
+- method `std::os::unix::net::UnixStream::write_timeout`: offered as `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
 - module `std::os::unix::prelude`: a table (only on linux and macos)
 - trait `std::os::unix::prelude::ChildExt`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
 - method `std::os::unix::prelude::ChildExt::kill_process_group`: not available: it is not in stable Rust (`unix_send_signal`) (only on linux and macos)
@@ -22630,7 +22630,7 @@
 - method `std::primitive::bool::ok_or`: not available: it fails with `f64`, which is no `Error`
 - method `std::primitive::bool::ok_or_else`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::primitive::bool::then`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
-- method `std::primitive::bool::then_some`: not available: it gives `Option<f64>`
+- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>` or `(bool, &str) -> Option<&str>`
 - method `std::primitive::bool::toggle`: not available: it takes `&mut bool`
 - primitive type `std::primitive::char`: a table
 - associated constant `std::primitive::char::MAX`: not available: scripts only get functions
@@ -22885,7 +22885,7 @@
 - method `std::primitive::f64::round_ties_even`: offered as `(f64) -> f64`
 - method `std::primitive::f64::signum`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sin`: offered as `(f64) -> f64`
-- method `std::primitive::f64::sin_cos`: not available: it gives `(f64, f64)`
+- method `std::primitive::f64::sin_cos`: offered as `(f64) -> (f64, f64)`
 - method `std::primitive::f64::sinh`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sqrt`: offered as `(f64) -> f64`
 - method `std::primitive::f64::tan`: offered as `(f64) -> f64`
@@ -23067,28 +23067,28 @@
 - method `std::primitive::i16::carrying_mul`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i16::carrying_mul_add`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i16::cast_unsigned`: offered as `(i16) -> u16`
-- method `std::primitive::i16::checked_abs`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_add`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_add_unsigned`: not available: it gives `Option<i16>`
+- method `std::primitive::i16::checked_abs`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add_unsigned`: offered as `(i16, u16) -> Option<i16>`
 - method `std::primitive::i16::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::i16::checked_cast_unsigned`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::i16::checked_div`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_div_euclid`: not available: it gives `Option<i16>`
+- method `std::primitive::i16::checked_div`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_div_euclid`: offered as `(i16, i16) -> Option<i16>`
 - method `std::primitive::i16::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::i16::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::i16::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::i16::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::i16::checked_isqrt`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_mul`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_neg`: not available: it gives `Option<i16>`
+- method `std::primitive::i16::checked_ilog`: offered as `(i16, i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog10`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog2`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_isqrt`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_mul`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_neg`: offered as `(i16) -> Option<i16>`
 - method `std::primitive::i16::checked_next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i16::checked_pow`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_rem`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_rem_euclid`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_shl`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_shr`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_sub`: not available: it gives `Option<i16>`
-- method `std::primitive::i16::checked_sub_unsigned`: not available: it gives `Option<i16>`
+- method `std::primitive::i16::checked_pow`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_rem`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_rem_euclid`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_shl`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_shr`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_sub`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_sub_unsigned`: offered as `(i16, u16) -> Option<i16>`
 - method `std::primitive::i16::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::i16::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::i16::count_ones`: offered as `(i16) -> u32`
@@ -23106,7 +23106,7 @@
 - associated function `std::primitive::i16::from_le_bytes`: not available: it takes `[u8; 2]`
 - associated function `std::primitive::i16::from_ne_bytes`: not available: it takes `[u8; 2]`
 - associated function `std::primitive::i16::from_str_radix`: offered as `(&str, u32) -> i16, or an error by its kind, else 'parse_int_error'`
-- method `std::primitive::i16::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i16::highest_one`: offered as `(i16) -> Option<u32>`
 - method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
 - method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
 - method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
@@ -23117,25 +23117,25 @@
 - method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
 - method `std::primitive::i16::leading_ones`: offered as `(i16) -> u32`
 - method `std::primitive::i16::leading_zeros`: offered as `(i16) -> u32`
-- method `std::primitive::i16::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i16::lowest_one`: offered as `(i16) -> Option<u32>`
 - associated function `std::primitive::i16::max_value`: offered as `() -> i16`
 - method `std::primitive::i16::midpoint`: offered as `(i16, i16) -> i16`
 - associated function `std::primitive::i16::min_value`: offered as `() -> i16`
 - method `std::primitive::i16::next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i16::overflowing_abs`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_add`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_add_unsigned`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_div`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_div_euclid`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_mul`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_neg`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_pow`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_rem`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_rem_euclid`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_shl`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_shr`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_sub`: not available: it gives `(i16, bool)`
-- method `std::primitive::i16::overflowing_sub_unsigned`: not available: it gives `(i16, bool)`
+- method `std::primitive::i16::overflowing_abs`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add_unsigned`: offered as `(i16, u16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_mul`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_neg`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_pow`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shl`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shr`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub_unsigned`: offered as `(i16, u16) -> (i16, bool)`
 - method `std::primitive::i16::pow`: offered as `(i16, u32) -> i16`
 - method `std::primitive::i16::rem_euclid`: offered as `(i16, i16) -> i16`
 - method `std::primitive::i16::reverse_bits`: offered as `(i16) -> i16`
@@ -23222,28 +23222,28 @@
 - method `std::primitive::i32::carrying_mul`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i32::carrying_mul_add`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i32::cast_unsigned`: offered as `(i32) -> u32`
-- method `std::primitive::i32::checked_abs`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_add`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_add_unsigned`: not available: it gives `Option<i32>`
+- method `std::primitive::i32::checked_abs`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add_unsigned`: offered as `(i32, u32) -> Option<i32>`
 - method `std::primitive::i32::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::i32::checked_cast_unsigned`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::i32::checked_div`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_div_euclid`: not available: it gives `Option<i32>`
+- method `std::primitive::i32::checked_div`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_div_euclid`: offered as `(i32, i32) -> Option<i32>`
 - method `std::primitive::i32::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::i32::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::i32::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::i32::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::i32::checked_isqrt`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_mul`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_neg`: not available: it gives `Option<i32>`
+- method `std::primitive::i32::checked_ilog`: offered as `(i32, i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog10`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog2`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_isqrt`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_mul`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_neg`: offered as `(i32) -> Option<i32>`
 - method `std::primitive::i32::checked_next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i32::checked_pow`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_rem`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_rem_euclid`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_shl`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_shr`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_sub`: not available: it gives `Option<i32>`
-- method `std::primitive::i32::checked_sub_unsigned`: not available: it gives `Option<i32>`
+- method `std::primitive::i32::checked_pow`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem_euclid`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_shl`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_shr`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub_unsigned`: offered as `(i32, u32) -> Option<i32>`
 - method `std::primitive::i32::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::i32::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::i32::count_ones`: offered as `(i32) -> u32`
@@ -23261,7 +23261,7 @@
 - associated function `std::primitive::i32::from_le_bytes`: not available: it takes `[u8; 4]`
 - associated function `std::primitive::i32::from_ne_bytes`: not available: it takes `[u8; 4]`
 - associated function `std::primitive::i32::from_str_radix`: offered as `(&str, u32) -> i32, or an error by its kind, else 'parse_int_error'`
-- method `std::primitive::i32::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i32::highest_one`: offered as `(i32) -> Option<u32>`
 - method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
 - method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
@@ -23272,25 +23272,25 @@
 - method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
 - method `std::primitive::i32::leading_ones`: offered as `(i32) -> u32`
 - method `std::primitive::i32::leading_zeros`: offered as `(i32) -> u32`
-- method `std::primitive::i32::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i32::lowest_one`: offered as `(i32) -> Option<u32>`
 - associated function `std::primitive::i32::max_value`: offered as `() -> i32`
 - method `std::primitive::i32::midpoint`: offered as `(i32, i32) -> i32`
 - associated function `std::primitive::i32::min_value`: offered as `() -> i32`
 - method `std::primitive::i32::next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i32::overflowing_abs`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_add`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_add_unsigned`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_div`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_div_euclid`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_mul`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_neg`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_pow`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_rem`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_rem_euclid`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_shl`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_shr`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_sub`: not available: it gives `(i32, bool)`
-- method `std::primitive::i32::overflowing_sub_unsigned`: not available: it gives `(i32, bool)`
+- method `std::primitive::i32::overflowing_abs`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add_unsigned`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_mul`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_neg`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_pow`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shl`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shr`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub_unsigned`: offered as `(i32, u32) -> (i32, bool)`
 - method `std::primitive::i32::pow`: offered as `(i32, u32) -> i32`
 - method `std::primitive::i32::rem_euclid`: offered as `(i32, i32) -> i32`
 - method `std::primitive::i32::reverse_bits`: offered as `(i32) -> i32`
@@ -23377,28 +23377,28 @@
 - method `std::primitive::i64::carrying_mul`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i64::carrying_mul_add`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i64::cast_unsigned`: offered as `(i64) -> u64`
-- method `std::primitive::i64::checked_abs`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_add`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_add_unsigned`: not available: it gives `Option<i64>`
+- method `std::primitive::i64::checked_abs`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add_unsigned`: offered as `(i64, u64) -> Option<i64>`
 - method `std::primitive::i64::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::i64::checked_cast_unsigned`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::i64::checked_div`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_div_euclid`: not available: it gives `Option<i64>`
+- method `std::primitive::i64::checked_div`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_div_euclid`: offered as `(i64, i64) -> Option<i64>`
 - method `std::primitive::i64::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::i64::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::i64::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::i64::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::i64::checked_isqrt`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_mul`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_neg`: not available: it gives `Option<i64>`
+- method `std::primitive::i64::checked_ilog`: offered as `(i64, i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog10`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog2`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_isqrt`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_mul`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_neg`: offered as `(i64) -> Option<i64>`
 - method `std::primitive::i64::checked_next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i64::checked_pow`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_rem`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_rem_euclid`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_shl`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_shr`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_sub`: not available: it gives `Option<i64>`
-- method `std::primitive::i64::checked_sub_unsigned`: not available: it gives `Option<i64>`
+- method `std::primitive::i64::checked_pow`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_rem`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_rem_euclid`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_shl`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_shr`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_sub`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_sub_unsigned`: offered as `(i64, u64) -> Option<i64>`
 - method `std::primitive::i64::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::i64::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::i64::count_ones`: offered as `(i64) -> u32`
@@ -23416,7 +23416,7 @@
 - associated function `std::primitive::i64::from_le_bytes`: not available: it takes `[u8; 8]`
 - associated function `std::primitive::i64::from_ne_bytes`: not available: it takes `[u8; 8]`
 - associated function `std::primitive::i64::from_str_radix`: offered as `(&str, u32) -> i64, or an error by its kind, else 'parse_int_error'`
-- method `std::primitive::i64::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i64::highest_one`: offered as `(i64) -> Option<u32>`
 - method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
 - method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
 - method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
@@ -23427,25 +23427,25 @@
 - method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
 - method `std::primitive::i64::leading_ones`: offered as `(i64) -> u32`
 - method `std::primitive::i64::leading_zeros`: offered as `(i64) -> u32`
-- method `std::primitive::i64::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i64::lowest_one`: offered as `(i64) -> Option<u32>`
 - associated function `std::primitive::i64::max_value`: offered as `() -> i64`
 - method `std::primitive::i64::midpoint`: offered as `(i64, i64) -> i64`
 - associated function `std::primitive::i64::min_value`: offered as `() -> i64`
 - method `std::primitive::i64::next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i64::overflowing_abs`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_add`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_add_unsigned`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_div`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_div_euclid`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_mul`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_neg`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_pow`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_rem`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_rem_euclid`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_shl`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_shr`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_sub`: not available: it gives `(i64, bool)`
-- method `std::primitive::i64::overflowing_sub_unsigned`: not available: it gives `(i64, bool)`
+- method `std::primitive::i64::overflowing_abs`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add_unsigned`: offered as `(i64, u64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_mul`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_neg`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_pow`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shl`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shr`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub_unsigned`: offered as `(i64, u64) -> (i64, bool)`
 - method `std::primitive::i64::pow`: offered as `(i64, u32) -> i64`
 - method `std::primitive::i64::rem_euclid`: offered as `(i64, i64) -> i64`
 - method `std::primitive::i64::reverse_bits`: offered as `(i64) -> i64`
@@ -23532,28 +23532,28 @@
 - method `std::primitive::i8::carrying_mul`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i8::carrying_mul_add`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::i8::cast_unsigned`: offered as `(i8) -> u8`
-- method `std::primitive::i8::checked_abs`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_add`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_add_unsigned`: not available: it gives `Option<i8>`
+- method `std::primitive::i8::checked_abs`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add_unsigned`: offered as `(i8, u8) -> Option<i8>`
 - method `std::primitive::i8::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::i8::checked_cast_unsigned`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::i8::checked_div`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_div_euclid`: not available: it gives `Option<i8>`
+- method `std::primitive::i8::checked_div`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_div_euclid`: offered as `(i8, i8) -> Option<i8>`
 - method `std::primitive::i8::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::i8::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::i8::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::i8::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::i8::checked_isqrt`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_mul`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_neg`: not available: it gives `Option<i8>`
+- method `std::primitive::i8::checked_ilog`: offered as `(i8, i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog10`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog2`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_isqrt`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_mul`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_neg`: offered as `(i8) -> Option<i8>`
 - method `std::primitive::i8::checked_next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i8::checked_pow`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_rem`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_rem_euclid`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_shl`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_shr`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_sub`: not available: it gives `Option<i8>`
-- method `std::primitive::i8::checked_sub_unsigned`: not available: it gives `Option<i8>`
+- method `std::primitive::i8::checked_pow`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_rem`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_rem_euclid`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_shl`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_shr`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_sub`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_sub_unsigned`: offered as `(i8, u8) -> Option<i8>`
 - method `std::primitive::i8::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::i8::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::i8::count_ones`: offered as `(i8) -> u32`
@@ -23571,7 +23571,7 @@
 - associated function `std::primitive::i8::from_le_bytes`: not available: it takes `[u8; 1]`
 - associated function `std::primitive::i8::from_ne_bytes`: not available: it takes `[u8; 1]`
 - associated function `std::primitive::i8::from_str_radix`: offered as `(&str, u32) -> i8, or an error by its kind, else 'parse_int_error'`
-- method `std::primitive::i8::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i8::highest_one`: offered as `(i8) -> Option<u32>`
 - method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
 - method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
 - method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
@@ -23582,25 +23582,25 @@
 - method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
 - method `std::primitive::i8::leading_ones`: offered as `(i8) -> u32`
 - method `std::primitive::i8::leading_zeros`: offered as `(i8) -> u32`
-- method `std::primitive::i8::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::i8::lowest_one`: offered as `(i8) -> Option<u32>`
 - associated function `std::primitive::i8::max_value`: offered as `() -> i8`
 - method `std::primitive::i8::midpoint`: offered as `(i8, i8) -> i8`
 - associated function `std::primitive::i8::min_value`: offered as `() -> i8`
 - method `std::primitive::i8::next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::i8::overflowing_abs`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_add`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_add_unsigned`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_div`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_div_euclid`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_mul`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_neg`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_pow`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_rem`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_rem_euclid`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_shl`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_shr`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_sub`: not available: it gives `(i8, bool)`
-- method `std::primitive::i8::overflowing_sub_unsigned`: not available: it gives `(i8, bool)`
+- method `std::primitive::i8::overflowing_abs`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add_unsigned`: offered as `(i8, u8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_mul`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_neg`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_pow`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shl`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shr`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub_unsigned`: offered as `(i8, u8) -> (i8, bool)`
 - method `std::primitive::i8::pow`: offered as `(i8, u32) -> i8`
 - method `std::primitive::i8::rem_euclid`: offered as `(i8, i8) -> i8`
 - method `std::primitive::i8::reverse_bits`: offered as `(i8) -> i8`
@@ -23687,28 +23687,28 @@
 - method `std::primitive::isize::carrying_mul`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::isize::carrying_mul_add`: not available: it is not in stable Rust (`signed_bigint_helpers`)
 - method `std::primitive::isize::cast_unsigned`: offered as `(isize) -> usize`
-- method `std::primitive::isize::checked_abs`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_add`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_add_unsigned`: not available: it gives `Option<isize>`
+- method `std::primitive::isize::checked_abs`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add_unsigned`: offered as `(isize, usize) -> Option<isize>`
 - method `std::primitive::isize::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::isize::checked_cast_unsigned`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::isize::checked_div`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_div_euclid`: not available: it gives `Option<isize>`
+- method `std::primitive::isize::checked_div`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_div_euclid`: offered as `(isize, isize) -> Option<isize>`
 - method `std::primitive::isize::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::isize::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::isize::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::isize::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::isize::checked_isqrt`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_mul`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_neg`: not available: it gives `Option<isize>`
+- method `std::primitive::isize::checked_ilog`: offered as `(isize, isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog10`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog2`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_isqrt`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_mul`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_neg`: offered as `(isize) -> Option<isize>`
 - method `std::primitive::isize::checked_next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::isize::checked_pow`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_rem`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_rem_euclid`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_shl`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_shr`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_sub`: not available: it gives `Option<isize>`
-- method `std::primitive::isize::checked_sub_unsigned`: not available: it gives `Option<isize>`
+- method `std::primitive::isize::checked_pow`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_rem`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_rem_euclid`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_shl`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_shr`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_sub`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_sub_unsigned`: offered as `(isize, usize) -> Option<isize>`
 - method `std::primitive::isize::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::isize::clamp_magnitude`: not available: it is not in stable Rust (`clamp_magnitude`)
 - method `std::primitive::isize::count_ones`: offered as `(isize) -> u32`
@@ -23726,7 +23726,7 @@
 - associated function `std::primitive::isize::from_le_bytes`: not available: it takes `[u8; 8]`
 - associated function `std::primitive::isize::from_ne_bytes`: not available: it takes `[u8; 8]`
 - associated function `std::primitive::isize::from_str_radix`: offered as `(&str, u32) -> isize, or an error by its kind, else 'parse_int_error'`
-- method `std::primitive::isize::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::isize::highest_one`: offered as `(isize) -> Option<u32>`
 - method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
 - method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
 - method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
@@ -23737,25 +23737,25 @@
 - method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
 - method `std::primitive::isize::leading_ones`: offered as `(isize) -> u32`
 - method `std::primitive::isize::leading_zeros`: offered as `(isize) -> u32`
-- method `std::primitive::isize::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::isize::lowest_one`: offered as `(isize) -> Option<u32>`
 - associated function `std::primitive::isize::max_value`: offered as `() -> isize`
 - method `std::primitive::isize::midpoint`: offered as `(isize, isize) -> isize`
 - associated function `std::primitive::isize::min_value`: offered as `() -> isize`
 - method `std::primitive::isize::next_multiple_of`: not available: it is not in stable Rust (`int_roundings`)
-- method `std::primitive::isize::overflowing_abs`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_add`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_add_unsigned`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_div`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_div_euclid`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_mul`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_neg`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_pow`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_rem`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_rem_euclid`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_shl`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_shr`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_sub`: not available: it gives `(isize, bool)`
-- method `std::primitive::isize::overflowing_sub_unsigned`: not available: it gives `(isize, bool)`
+- method `std::primitive::isize::overflowing_abs`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add_unsigned`: offered as `(isize, usize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_mul`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_neg`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_pow`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shl`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shr`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub_unsigned`: offered as `(isize, usize) -> (isize, bool)`
 - method `std::primitive::isize::pow`: offered as `(isize, u32) -> isize`
 - method `std::primitive::isize::rem_euclid`: offered as `(isize, isize) -> isize`
 - method `std::primitive::isize::reverse_bits`: offered as `(isize) -> isize`
@@ -23851,7 +23851,7 @@
 - method `std::primitive::str::escape_debug`: not available: it gives `std::str::EscapeDebug<'_>`
 - method `std::primitive::str::escape_default`: not available: it gives `std::str::EscapeDefault<'_>`
 - method `std::primitive::str::escape_unicode`: not available: it gives `std::str::EscapeUnicode<'_>`
-- method `std::primitive::str::find`: not available: it gives `Option<usize>`
+- method `std::primitive::str::find`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
 - associated function `std::primitive::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
 - associated function `std::primitive::str::from_utf8_mut`: not available: it takes `&mut [u8]`
@@ -23877,30 +23877,30 @@
 - method `std::primitive::str::repeat`: offered as `(&str, usize) -> String`, which a script writes as `["repeat"]`
 - method `std::primitive::str::replace`: offered as `(&str, &str, &str) -> String`
 - method `std::primitive::str::replacen`: offered as `(&str, &str, &str, usize) -> String`
-- method `std::primitive::str::rfind`: not available: it gives `Option<usize>`
+- method `std::primitive::str::rfind`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::rmatch_indices`: not available: it gives `RMatchIndices<'_, &str>`
 - method `std::primitive::str::rmatches`: not available: it gives `RMatches<'_, &str>`
 - method `std::primitive::str::rsplit`: not available: it gives `std::str::RSplit<'_, &str>`
-- method `std::primitive::str::rsplit_once`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::rsplit_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
 - method `std::primitive::str::rsplit_terminator`: not available: it gives `RSplitTerminator<'_, &str>`
 - method `std::primitive::str::rsplitn`: not available: it gives `std::str::RSplitN<'_, &str>`
 - method `std::primitive::str::slice_mut_unchecked`: not available: it is unsafe
 - method `std::primitive::str::slice_unchecked`: not available: it is unsafe
 - method `std::primitive::str::split`: not available: it gives `std::str::Split<'_, &str>`
 - method `std::primitive::str::split_ascii_whitespace`: not available: it gives `SplitAsciiWhitespace<'_>`
-- method `std::primitive::str::split_at`: not available: it gives `(&str, &str)`
-- method `std::primitive::str::split_at_checked`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::split_at`: offered as `(&str, usize) -> (&str, &str)`
+- method `std::primitive::str::split_at_checked`: offered as `(&str, usize) -> Option<(&str, &str)>`
 - method `std::primitive::str::split_at_mut`: not available: it takes `&mut str`
 - method `std::primitive::str::split_at_mut_checked`: not available: it takes `&mut str`
 - method `std::primitive::str::split_inclusive`: not available: it gives `std::str::SplitInclusive<'_, &str>`
-- method `std::primitive::str::split_once`: not available: it gives `Option<(&str, &str)>`
+- method `std::primitive::str::split_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
 - method `std::primitive::str::split_terminator`: not available: it gives `SplitTerminator<'_, &str>`
 - method `std::primitive::str::split_whitespace`: not available: it gives `SplitWhitespace<'_>`
 - method `std::primitive::str::splitn`: not available: it gives `std::str::SplitN<'_, &str>`
 - method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
-- method `std::primitive::str::strip_circumfix`: not available: it gives `Option<&str>`
-- method `std::primitive::str::strip_prefix`: not available: it gives `Option<&str>`
-- method `std::primitive::str::strip_suffix`: not available: it gives `Option<&str>`
+- method `std::primitive::str::strip_circumfix`: offered as `(&str, &str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_prefix`: offered as `(&str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_suffix`: offered as `(&str, &str) -> Option<&str>`
 - method `std::primitive::str::substr_range`: not available: it gives `Option<std::range::Range<usize>>`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
@@ -24085,35 +24085,35 @@
 - associated constant `std::primitive::u16::MIN`: not available: scripts only get functions
 - method `std::primitive::u16::abs_diff`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::bit_width`: offered as `(u16) -> u32`
-- method `std::primitive::u16::borrowing_sub`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::carrying_add`: not available: it gives `(u16, bool)`
+- method `std::primitive::u16::borrowing_sub`: offered as `(u16, u16, bool) -> (u16, bool)`
+- method `std::primitive::u16::carrying_add`: offered as `(u16, u16, bool) -> (u16, bool)`
 - method `std::primitive::u16::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
-- method `std::primitive::u16::carrying_mul`: not available: it gives `(u16, u16)`
-- method `std::primitive::u16::carrying_mul_add`: not available: it gives `(u16, u16)`
+- method `std::primitive::u16::carrying_mul`: offered as `(u16, u16, u16) -> (u16, u16)`
+- method `std::primitive::u16::carrying_mul_add`: offered as `(u16, u16, u16, u16) -> (u16, u16)`
 - method `std::primitive::u16::carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u16::cast_signed`: offered as `(u16) -> i16`
-- method `std::primitive::u16::checked_add`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_add_signed`: not available: it gives `Option<u16>`
+- method `std::primitive::u16::checked_add`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_add_signed`: offered as `(u16, i16) -> Option<u16>`
 - method `std::primitive::u16::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::u16::checked_cast_signed`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::u16::checked_div`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_div_euclid`: not available: it gives `Option<u16>`
+- method `std::primitive::u16::checked_div`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_div_euclid`: offered as `(u16, u16) -> Option<u16>`
 - method `std::primitive::u16::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::u16::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::u16::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::u16::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::u16::checked_mul`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_neg`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_next_multiple_of`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_next_power_of_two`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_pow`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_rem`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_rem_euclid`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_shl`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_shr`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_signed_diff`: not available: it gives `Option<i16>`
-- method `std::primitive::u16::checked_sub`: not available: it gives `Option<u16>`
-- method `std::primitive::u16::checked_sub_signed`: not available: it gives `Option<u16>`
+- method `std::primitive::u16::checked_ilog`: offered as `(u16, u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog10`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog2`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_mul`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_neg`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_multiple_of`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_power_of_two`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_pow`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_rem`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_rem_euclid`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_shl`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_shr`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_signed_diff`: offered as `(u16, u16) -> Option<i16>`
+- method `std::primitive::u16::checked_sub`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_sub_signed`: offered as `(u16, i16) -> Option<u16>`
 - method `std::primitive::u16::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::u16::count_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::count_zeros`: offered as `(u16) -> u32`
@@ -24134,7 +24134,7 @@
 - associated function `std::primitive::u16::from_str_radix`: offered as `(&str, u32) -> u16, or an error by its kind, else 'parse_int_error'`
 - method `std::primitive::u16::funnel_shl`: not available: it is not in stable Rust (`funnel_shifts`)
 - method `std::primitive::u16::funnel_shr`: not available: it is not in stable Rust (`funnel_shifts`)
-- method `std::primitive::u16::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u16::highest_one`: offered as `(u16) -> Option<u32>`
 - method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
 - method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
 - method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
@@ -24146,25 +24146,25 @@
 - method `std::primitive::u16::isqrt`: offered as `(u16) -> u16`
 - method `std::primitive::u16::leading_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::leading_zeros`: offered as `(u16) -> u32`
-- method `std::primitive::u16::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u16::lowest_one`: offered as `(u16) -> Option<u32>`
 - associated function `std::primitive::u16::max_value`: offered as `() -> u16`
 - method `std::primitive::u16::midpoint`: offered as `(u16, u16) -> u16`
 - associated function `std::primitive::u16::min_value`: offered as `() -> u16`
 - method `std::primitive::u16::next_multiple_of`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::next_power_of_two`: offered as `(u16) -> u16`
-- method `std::primitive::u16::overflowing_add`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_add_signed`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_div`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_div_euclid`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_mul`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_neg`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_pow`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_rem`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_rem_euclid`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_shl`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_shr`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_sub`: not available: it gives `(u16, bool)`
-- method `std::primitive::u16::overflowing_sub_signed`: not available: it gives `(u16, bool)`
+- method `std::primitive::u16::overflowing_add`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_add_signed`: offered as `(u16, i16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_mul`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_neg`: offered as `(u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_pow`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shl`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shr`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub_signed`: offered as `(u16, i16) -> (u16, bool)`
 - method `std::primitive::u16::pow`: offered as `(u16, u32) -> u16`
 - method `std::primitive::u16::rem_euclid`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::reverse_bits`: offered as `(u16) -> u16`
@@ -24244,35 +24244,35 @@
 - associated constant `std::primitive::u32::MIN`: not available: scripts only get functions
 - method `std::primitive::u32::abs_diff`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::bit_width`: offered as `(u32) -> u32`
-- method `std::primitive::u32::borrowing_sub`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::carrying_add`: not available: it gives `(u32, bool)`
+- method `std::primitive::u32::borrowing_sub`: offered as `(u32, u32, bool) -> (u32, bool)`
+- method `std::primitive::u32::carrying_add`: offered as `(u32, u32, bool) -> (u32, bool)`
 - method `std::primitive::u32::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
-- method `std::primitive::u32::carrying_mul`: not available: it gives `(u32, u32)`
-- method `std::primitive::u32::carrying_mul_add`: not available: it gives `(u32, u32)`
+- method `std::primitive::u32::carrying_mul`: offered as `(u32, u32, u32) -> (u32, u32)`
+- method `std::primitive::u32::carrying_mul_add`: offered as `(u32, u32, u32, u32) -> (u32, u32)`
 - method `std::primitive::u32::carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u32::cast_signed`: offered as `(u32) -> i32`
-- method `std::primitive::u32::checked_add`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_add_signed`: not available: it gives `Option<u32>`
+- method `std::primitive::u32::checked_add`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_add_signed`: offered as `(u32, i32) -> Option<u32>`
 - method `std::primitive::u32::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::u32::checked_cast_signed`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::u32::checked_div`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_div_euclid`: not available: it gives `Option<u32>`
+- method `std::primitive::u32::checked_div`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_div_euclid`: offered as `(u32, u32) -> Option<u32>`
 - method `std::primitive::u32::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::u32::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_mul`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_neg`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_next_multiple_of`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_next_power_of_two`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_pow`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_rem`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_rem_euclid`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_shl`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_shr`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_signed_diff`: not available: it gives `Option<i32>`
-- method `std::primitive::u32::checked_sub`: not available: it gives `Option<u32>`
-- method `std::primitive::u32::checked_sub_signed`: not available: it gives `Option<u32>`
+- method `std::primitive::u32::checked_ilog`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog10`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog2`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_mul`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_neg`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_multiple_of`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_power_of_two`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_pow`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem_euclid`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shl`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shr`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_signed_diff`: offered as `(u32, u32) -> Option<i32>`
+- method `std::primitive::u32::checked_sub`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_sub_signed`: offered as `(u32, i32) -> Option<u32>`
 - method `std::primitive::u32::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::u32::count_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::count_zeros`: offered as `(u32) -> u32`
@@ -24293,7 +24293,7 @@
 - associated function `std::primitive::u32::from_str_radix`: offered as `(&str, u32) -> u32, or an error by its kind, else 'parse_int_error'`
 - method `std::primitive::u32::funnel_shl`: not available: it is not in stable Rust (`funnel_shifts`)
 - method `std::primitive::u32::funnel_shr`: not available: it is not in stable Rust (`funnel_shifts`)
-- method `std::primitive::u32::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u32::highest_one`: offered as `(u32) -> Option<u32>`
 - method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
 - method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
@@ -24304,25 +24304,25 @@
 - method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_zeros`: offered as `(u32) -> u32`
-- method `std::primitive::u32::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u32::lowest_one`: offered as `(u32) -> Option<u32>`
 - associated function `std::primitive::u32::max_value`: offered as `() -> u32`
 - method `std::primitive::u32::midpoint`: offered as `(u32, u32) -> u32`
 - associated function `std::primitive::u32::min_value`: offered as `() -> u32`
 - method `std::primitive::u32::next_multiple_of`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::next_power_of_two`: offered as `(u32) -> u32`
-- method `std::primitive::u32::overflowing_add`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_add_signed`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_div`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_div_euclid`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_mul`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_neg`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_pow`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_rem`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_rem_euclid`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_shl`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_shr`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_sub`: not available: it gives `(u32, bool)`
-- method `std::primitive::u32::overflowing_sub_signed`: not available: it gives `(u32, bool)`
+- method `std::primitive::u32::overflowing_add`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_add_signed`: offered as `(u32, i32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_mul`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_neg`: offered as `(u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_pow`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shl`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shr`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub_signed`: offered as `(u32, i32) -> (u32, bool)`
 - method `std::primitive::u32::pow`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::rem_euclid`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::reverse_bits`: offered as `(u32) -> u32`
@@ -24402,35 +24402,35 @@
 - associated constant `std::primitive::u64::MIN`: not available: scripts only get functions
 - method `std::primitive::u64::abs_diff`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::bit_width`: offered as `(u64) -> u32`
-- method `std::primitive::u64::borrowing_sub`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::carrying_add`: not available: it gives `(u64, bool)`
+- method `std::primitive::u64::borrowing_sub`: offered as `(u64, u64, bool) -> (u64, bool)`
+- method `std::primitive::u64::carrying_add`: offered as `(u64, u64, bool) -> (u64, bool)`
 - method `std::primitive::u64::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
-- method `std::primitive::u64::carrying_mul`: not available: it gives `(u64, u64)`
-- method `std::primitive::u64::carrying_mul_add`: not available: it gives `(u64, u64)`
+- method `std::primitive::u64::carrying_mul`: offered as `(u64, u64, u64) -> (u64, u64)`
+- method `std::primitive::u64::carrying_mul_add`: offered as `(u64, u64, u64, u64) -> (u64, u64)`
 - method `std::primitive::u64::carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u64::cast_signed`: offered as `(u64) -> i64`
-- method `std::primitive::u64::checked_add`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_add_signed`: not available: it gives `Option<u64>`
+- method `std::primitive::u64::checked_add`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_add_signed`: offered as `(u64, i64) -> Option<u64>`
 - method `std::primitive::u64::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::u64::checked_cast_signed`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::u64::checked_div`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_div_euclid`: not available: it gives `Option<u64>`
+- method `std::primitive::u64::checked_div`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_div_euclid`: offered as `(u64, u64) -> Option<u64>`
 - method `std::primitive::u64::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::u64::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::u64::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::u64::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::u64::checked_mul`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_neg`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_next_multiple_of`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_next_power_of_two`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_pow`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_rem`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_rem_euclid`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_shl`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_shr`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_signed_diff`: not available: it gives `Option<i64>`
-- method `std::primitive::u64::checked_sub`: not available: it gives `Option<u64>`
-- method `std::primitive::u64::checked_sub_signed`: not available: it gives `Option<u64>`
+- method `std::primitive::u64::checked_ilog`: offered as `(u64, u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog10`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog2`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_mul`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_neg`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_multiple_of`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_power_of_two`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_pow`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_rem`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_rem_euclid`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_shl`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_shr`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_signed_diff`: offered as `(u64, u64) -> Option<i64>`
+- method `std::primitive::u64::checked_sub`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_sub_signed`: offered as `(u64, i64) -> Option<u64>`
 - method `std::primitive::u64::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::u64::count_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::count_zeros`: offered as `(u64) -> u32`
@@ -24451,7 +24451,7 @@
 - associated function `std::primitive::u64::from_str_radix`: offered as `(&str, u32) -> u64, or an error by its kind, else 'parse_int_error'`
 - method `std::primitive::u64::funnel_shl`: not available: it is not in stable Rust (`funnel_shifts`)
 - method `std::primitive::u64::funnel_shr`: not available: it is not in stable Rust (`funnel_shifts`)
-- method `std::primitive::u64::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u64::highest_one`: offered as `(u64) -> Option<u32>`
 - method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
 - method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
 - method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
@@ -24462,25 +24462,25 @@
 - method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
 - method `std::primitive::u64::leading_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::leading_zeros`: offered as `(u64) -> u32`
-- method `std::primitive::u64::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u64::lowest_one`: offered as `(u64) -> Option<u32>`
 - associated function `std::primitive::u64::max_value`: offered as `() -> u64`
 - method `std::primitive::u64::midpoint`: offered as `(u64, u64) -> u64`
 - associated function `std::primitive::u64::min_value`: offered as `() -> u64`
 - method `std::primitive::u64::next_multiple_of`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::next_power_of_two`: offered as `(u64) -> u64`
-- method `std::primitive::u64::overflowing_add`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_add_signed`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_div`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_div_euclid`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_mul`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_neg`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_pow`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_rem`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_rem_euclid`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_shl`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_shr`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_sub`: not available: it gives `(u64, bool)`
-- method `std::primitive::u64::overflowing_sub_signed`: not available: it gives `(u64, bool)`
+- method `std::primitive::u64::overflowing_add`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_add_signed`: offered as `(u64, i64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_mul`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_neg`: offered as `(u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_pow`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shl`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shr`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub_signed`: offered as `(u64, i64) -> (u64, bool)`
 - method `std::primitive::u64::pow`: offered as `(u64, u32) -> u64`
 - method `std::primitive::u64::rem_euclid`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::reverse_bits`: offered as `(u64) -> u64`
@@ -24562,35 +24562,35 @@
 - method `std::primitive::u8::as_ascii`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::primitive::u8::as_ascii_unchecked`: not available: it is not in stable Rust (`ascii_char`)
 - method `std::primitive::u8::bit_width`: offered as `(u8) -> u32`
-- method `std::primitive::u8::borrowing_sub`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::carrying_add`: not available: it gives `(u8, bool)`
+- method `std::primitive::u8::borrowing_sub`: offered as `(u8, u8, bool) -> (u8, bool)`
+- method `std::primitive::u8::carrying_add`: offered as `(u8, u8, bool) -> (u8, bool)`
 - method `std::primitive::u8::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
-- method `std::primitive::u8::carrying_mul`: not available: it gives `(u8, u8)`
-- method `std::primitive::u8::carrying_mul_add`: not available: it gives `(u8, u8)`
+- method `std::primitive::u8::carrying_mul`: offered as `(u8, u8, u8) -> (u8, u8)`
+- method `std::primitive::u8::carrying_mul_add`: offered as `(u8, u8, u8, u8) -> (u8, u8)`
 - method `std::primitive::u8::carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::u8::cast_signed`: offered as `(u8) -> i8`
-- method `std::primitive::u8::checked_add`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_add_signed`: not available: it gives `Option<u8>`
+- method `std::primitive::u8::checked_add`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_add_signed`: offered as `(u8, i8) -> Option<u8>`
 - method `std::primitive::u8::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::u8::checked_cast_signed`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::u8::checked_div`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_div_euclid`: not available: it gives `Option<u8>`
+- method `std::primitive::u8::checked_div`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_div_euclid`: offered as `(u8, u8) -> Option<u8>`
 - method `std::primitive::u8::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::u8::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::u8::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::u8::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::u8::checked_mul`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_neg`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_next_multiple_of`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_next_power_of_two`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_pow`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_rem`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_rem_euclid`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_shl`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_shr`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_signed_diff`: not available: it gives `Option<i8>`
-- method `std::primitive::u8::checked_sub`: not available: it gives `Option<u8>`
-- method `std::primitive::u8::checked_sub_signed`: not available: it gives `Option<u8>`
+- method `std::primitive::u8::checked_ilog`: offered as `(u8, u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog10`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog2`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_mul`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_neg`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_multiple_of`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_power_of_two`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_pow`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_rem`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_rem_euclid`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_shl`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_shr`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_signed_diff`: offered as `(u8, u8) -> Option<i8>`
+- method `std::primitive::u8::checked_sub`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_sub_signed`: offered as `(u8, i8) -> Option<u8>`
 - method `std::primitive::u8::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::u8::count_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::count_zeros`: offered as `(u8) -> u32`
@@ -24613,7 +24613,7 @@
 - associated function `std::primitive::u8::from_str_radix`: offered as `(&str, u32) -> u8, or an error by its kind, else 'parse_int_error'`
 - method `std::primitive::u8::funnel_shl`: not available: it is not in stable Rust (`funnel_shifts`)
 - method `std::primitive::u8::funnel_shr`: not available: it is not in stable Rust (`funnel_shifts`)
-- method `std::primitive::u8::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u8::highest_one`: offered as `(u8) -> Option<u32>`
 - method `std::primitive::u8::ilog`: offered as `(u8, u8) -> u32`
 - method `std::primitive::u8::ilog10`: offered as `(u8) -> u32`
 - method `std::primitive::u8::ilog2`: offered as `(u8) -> u32`
@@ -24636,7 +24636,7 @@
 - method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
 - method `std::primitive::u8::leading_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::leading_zeros`: offered as `(u8) -> u32`
-- method `std::primitive::u8::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::u8::lowest_one`: offered as `(u8) -> Option<u32>`
 - method `std::primitive::u8::make_ascii_lowercase`: not available: it takes `&mut u8`
 - method `std::primitive::u8::make_ascii_uppercase`: not available: it takes `&mut u8`
 - associated function `std::primitive::u8::max_value`: offered as `() -> u8`
@@ -24644,19 +24644,19 @@
 - associated function `std::primitive::u8::min_value`: offered as `() -> u8`
 - method `std::primitive::u8::next_multiple_of`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::next_power_of_two`: offered as `(u8) -> u8`
-- method `std::primitive::u8::overflowing_add`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_add_signed`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_div`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_div_euclid`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_mul`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_neg`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_pow`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_rem`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_rem_euclid`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_shl`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_shr`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_sub`: not available: it gives `(u8, bool)`
-- method `std::primitive::u8::overflowing_sub_signed`: not available: it gives `(u8, bool)`
+- method `std::primitive::u8::overflowing_add`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_add_signed`: offered as `(u8, i8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_mul`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_neg`: offered as `(u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_pow`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shl`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shr`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub_signed`: offered as `(u8, i8) -> (u8, bool)`
 - method `std::primitive::u8::pow`: offered as `(u8, u32) -> u8`
 - method `std::primitive::u8::rem_euclid`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::reverse_bits`: offered as `(u8) -> u8`
@@ -24738,35 +24738,35 @@
 - associated constant `std::primitive::usize::MIN`: not available: scripts only get functions
 - method `std::primitive::usize::abs_diff`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::bit_width`: offered as `(usize) -> u32`
-- method `std::primitive::usize::borrowing_sub`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::carrying_add`: not available: it gives `(usize, bool)`
+- method `std::primitive::usize::borrowing_sub`: offered as `(usize, usize, bool) -> (usize, bool)`
+- method `std::primitive::usize::carrying_add`: offered as `(usize, usize, bool) -> (usize, bool)`
 - method `std::primitive::usize::carrying_carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
-- method `std::primitive::usize::carrying_mul`: not available: it gives `(usize, usize)`
-- method `std::primitive::usize::carrying_mul_add`: not available: it gives `(usize, usize)`
+- method `std::primitive::usize::carrying_mul`: offered as `(usize, usize, usize) -> (usize, usize)`
+- method `std::primitive::usize::carrying_mul_add`: offered as `(usize, usize, usize, usize) -> (usize, usize)`
 - method `std::primitive::usize::carryless_mul`: not available: it is not in stable Rust (`uint_carryless_mul`)
 - method `std::primitive::usize::cast_signed`: offered as `(usize) -> isize`
-- method `std::primitive::usize::checked_add`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_add_signed`: not available: it gives `Option<usize>`
+- method `std::primitive::usize::checked_add`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_add_signed`: offered as `(usize, isize) -> Option<usize>`
 - method `std::primitive::usize::checked_cast`: not available: it is not in stable Rust (`integer_casts`)
 - method `std::primitive::usize::checked_cast_signed`: not available: it is not in stable Rust (`integer_cast_extras`)
-- method `std::primitive::usize::checked_div`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_div_euclid`: not available: it gives `Option<usize>`
+- method `std::primitive::usize::checked_div`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_div_euclid`: offered as `(usize, usize) -> Option<usize>`
 - method `std::primitive::usize::checked_div_exact`: not available: it is not in stable Rust (`exact_div`)
-- method `std::primitive::usize::checked_ilog`: not available: it gives `Option<u32>`
-- method `std::primitive::usize::checked_ilog10`: not available: it gives `Option<u32>`
-- method `std::primitive::usize::checked_ilog2`: not available: it gives `Option<u32>`
-- method `std::primitive::usize::checked_mul`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_neg`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_next_multiple_of`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_next_power_of_two`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_pow`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_rem`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_rem_euclid`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_shl`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_shr`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_signed_diff`: not available: it gives `Option<isize>`
-- method `std::primitive::usize::checked_sub`: not available: it gives `Option<usize>`
-- method `std::primitive::usize::checked_sub_signed`: not available: it gives `Option<usize>`
+- method `std::primitive::usize::checked_ilog`: offered as `(usize, usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog10`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog2`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_mul`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_neg`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_multiple_of`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_power_of_two`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_pow`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_rem`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_rem_euclid`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_shl`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_shr`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_signed_diff`: offered as `(usize, usize) -> Option<isize>`
+- method `std::primitive::usize::checked_sub`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_sub_signed`: offered as `(usize, isize) -> Option<usize>`
 - method `std::primitive::usize::checked_truncate`: not available: it is not in stable Rust (`integer_widen_truncate`)
 - method `std::primitive::usize::count_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::count_zeros`: offered as `(usize) -> u32`
@@ -24787,7 +24787,7 @@
 - associated function `std::primitive::usize::from_str_radix`: offered as `(&str, u32) -> usize, or an error by its kind, else 'parse_int_error'`
 - method `std::primitive::usize::funnel_shl`: not available: it is not in stable Rust (`funnel_shifts`)
 - method `std::primitive::usize::funnel_shr`: not available: it is not in stable Rust (`funnel_shifts`)
-- method `std::primitive::usize::highest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::usize::highest_one`: offered as `(usize) -> Option<u32>`
 - method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
 - method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
 - method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
@@ -24798,25 +24798,25 @@
 - method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
 - method `std::primitive::usize::leading_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::leading_zeros`: offered as `(usize) -> u32`
-- method `std::primitive::usize::lowest_one`: not available: it gives `Option<u32>`
+- method `std::primitive::usize::lowest_one`: offered as `(usize) -> Option<u32>`
 - associated function `std::primitive::usize::max_value`: offered as `() -> usize`
 - method `std::primitive::usize::midpoint`: offered as `(usize, usize) -> usize`
 - associated function `std::primitive::usize::min_value`: offered as `() -> usize`
 - method `std::primitive::usize::next_multiple_of`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::next_power_of_two`: offered as `(usize) -> usize`
-- method `std::primitive::usize::overflowing_add`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_add_signed`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_div`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_div_euclid`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_mul`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_neg`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_pow`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_rem`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_rem_euclid`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_shl`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_shr`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_sub`: not available: it gives `(usize, bool)`
-- method `std::primitive::usize::overflowing_sub_signed`: not available: it gives `(usize, bool)`
+- method `std::primitive::usize::overflowing_add`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_add_signed`: offered as `(usize, isize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_mul`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_neg`: offered as `(usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_pow`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shl`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shr`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub_signed`: offered as `(usize, isize) -> (usize, bool)`
 - method `std::primitive::usize::pow`: offered as `(usize, u32) -> usize`
 - method `std::primitive::usize::rem_euclid`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::reverse_bits`: offered as `(usize) -> usize`
@@ -24897,7 +24897,7 @@
 - field `std::process::Child::stderr`: not available: scripts only get functions
 - field `std::process::Child::stdin`: not available: scripts only get functions
 - field `std::process::Child::stdout`: not available: scripts only get functions
-- method `std::process::Child::try_wait`: not available: it gives `Option<ExitStatus>`
+- method `std::process::Child::try_wait`: offered as `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`
 - method `std::process::Child::wait`: offered as `(&mut Child) -> ExitStatus, or an error by its kind, else 'error'`
 - method `std::process::Child::wait_with_output`: offered as `(Child) -> Output, or an error by its kind, else 'error'`
 - struct `std::process::ChildStderr`: a table
@@ -24932,7 +24932,7 @@
 - associated constant `std::process::ExitCode::SUCCESS`: not available: scripts only get functions
 - method `std::process::ExitCode::exit_process`: not available: it is not in stable Rust (`exitcode_exit_method`)
 - struct `std::process::ExitStatus`: a table
-- method `std::process::ExitStatus::code`: not available: it gives `Option<i32>`
+- method `std::process::ExitStatus::code`: offered as `(&ExitStatus) -> Option<i32>`
 - method `std::process::ExitStatus::exit_ok`: not available: it is not in stable Rust (`exit_status_error`)
 - method `std::process::ExitStatus::success`: offered as `(&ExitStatus) -> bool`
 - struct `std::process::ExitStatusError`: not available: it is not in stable Rust (`exit_status_error`)
@@ -30062,7 +30062,7 @@
 - method `std::str::Utf8Chunk::valid`: not available: it takes `&Utf8Chunk<'_>`
 - struct `std::str::Utf8Chunks`: a table
 - struct `std::str::Utf8Error`: a table
-- method `std::str::Utf8Error::error_len`: not available: it gives `Option<usize>`
+- method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`
 - method `std::str::Utf8Error::valid_up_to`: offered as `(&Utf8Error) -> usize`
 - function `std::str::from_boxed_utf8_unchecked`: not available: it is unsafe
 - function `std::str::from_raw_parts`: not available: it is not in stable Rust (`str_from_raw_parts`)
@@ -31424,7 +31424,7 @@
 - associated function `std::thread::Thread::from_raw`: not available: it is not in stable Rust (`thread_raw`)
 - method `std::thread::Thread::id`: offered as `(&Thread) -> ThreadId`
 - method `std::thread::Thread::into_raw`: not available: it is not in stable Rust (`thread_raw`)
-- method `std::thread::Thread::name`: not available: it gives `Option<&str>`
+- method `std::thread::Thread::name`: offered as `(&Thread) -> Option<&str>`
 - method `std::thread::Thread::os_id`: not available: it is not in stable Rust (`thread_os_id`)
 - method `std::thread::Thread::unpark`: offered as `(&Thread) -> ()`
 - struct `std::thread::ThreadId`: a table
@@ -31465,10 +31465,10 @@
 - method `std::time::Duration::as_secs`: offered as `(&Duration) -> u64`
 - method `std::time::Duration::as_secs_f32`: not available: it gives `f32`
 - method `std::time::Duration::as_secs_f64`: offered as `(&Duration) -> f64`
-- method `std::time::Duration::checked_add`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_div`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_mul`: not available: it gives `Option<Duration>`
-- method `std::time::Duration::checked_sub`: not available: it gives `Option<Duration>`
+- method `std::time::Duration::checked_add`: offered as `(Duration, Duration) -> Option<Duration>`
+- method `std::time::Duration::checked_div`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_mul`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_sub`: offered as `(Duration, Duration) -> Option<Duration>`
 - method `std::time::Duration::div_duration_ceil`: not available: it is not in stable Rust (`duration_integer_division`)
 - method `std::time::Duration::div_duration_f32`: not available: it gives `f32`
 - method `std::time::Duration::div_duration_f64`: offered as `(Duration, Duration) -> f64`
@@ -31499,9 +31499,9 @@
 - associated function `std::time::Duration::try_from_secs_f32`: not available: it takes `f32`
 - associated function `std::time::Duration::try_from_secs_f64`: offered as `(f64) -> Duration, or the error 'try_from_float_secs_error'`
 - struct `std::time::Instant`: a table
-- method `std::time::Instant::checked_add`: not available: it gives `Option<Instant>`
-- method `std::time::Instant::checked_duration_since`: not available: it gives `Option<Duration>`
-- method `std::time::Instant::checked_sub`: not available: it gives `Option<Instant>`
+- method `std::time::Instant::checked_add`: offered as `(&Instant, Duration) -> Option<Instant>`
+- method `std::time::Instant::checked_duration_since`: offered as `(&Instant, Instant) -> Option<Duration>`
+- method `std::time::Instant::checked_sub`: offered as `(&Instant, Duration) -> Option<Instant>`
 - method `std::time::Instant::duration_since`: offered as `(&Instant, Instant) -> Duration`
 - method `std::time::Instant::elapsed`: offered as `(&Instant) -> Duration`
 - associated function `std::time::Instant::now`: offered as `() -> Instant`
@@ -31510,8 +31510,8 @@
 - associated constant `std::time::SystemTime::MAX`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::MIN`: not available: it is not in stable Rust (`time_systemtime_limits`)
 - associated constant `std::time::SystemTime::UNIX_EPOCH`: not available: scripts only get functions
-- method `std::time::SystemTime::checked_add`: not available: it gives `Option<SystemTime>`
-- method `std::time::SystemTime::checked_sub`: not available: it gives `Option<SystemTime>`
+- method `std::time::SystemTime::checked_add`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
+- method `std::time::SystemTime::checked_sub`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
 - method `std::time::SystemTime::duration_since`: offered as `(&SystemTime, SystemTime) -> Duration, or the error 'system_time_error'`
 - method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
 - associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`

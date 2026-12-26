@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 132 | 110 |
+| all | 146 | 115 |
 | associated constant | 0 | 2 |
 | associated function | 9 | 7 |
 | associated type | 0 | 6 |
@@ -10,9 +10,9 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 57 | 53 |
-| method | 11 | 9 |
-| module | 11 | 0 |
+| function | 69 | 59 |
+| method | 12 | 8 |
+| module | 12 | 0 |
 | static | 0 | 3 |
 | struct | 32 | 0 |
 | trait | 0 | 8 |
@@ -88,7 +88,7 @@
 - method `signatures::errors::KindOfMore::kind`: offered as `(&KindOfMore, u32) -> &str`
 - struct `signatures::errors::KindOfTrait`: a table
 - struct `signatures::errors::KindOrNone`: a table
-- method `signatures::errors::KindOrNone::kind`: not available: it gives `Option<&str>`
+- method `signatures::errors::KindOrNone::kind`: offered as `(&KindOrNone) -> Option<&str>`
 - struct `signatures::errors::KindThatChanges`: a table
 - method `signatures::errors::KindThatChanges::kind`: offered as `(&mut KindThatChanges) -> String`
 - struct `signatures::errors::KindWithWords`: a table
@@ -217,9 +217,13 @@
 - function `signatures::not_yet::implementor`: not available: it gives `impl Copy`
 - function `signatures::not_yet::later`: not available: it gives `impl Future<Output = ()>`
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
+- function `signatures::not_yet::maybe_maybe`: not available: it gives `Option<Option<u32>>`
+- function `signatures::not_yet::maybe_nothing`: not available: it gives `Option<()>`
+- function `signatures::not_yet::maybe_two_and_one`: not available: it gives `(Option<(u32, bool)>, u32)`
 - function `signatures::not_yet::nested`: not available: it takes `Result<u32, u32>`
 - function `signatures::not_yet::nothing_as_error`: not available: it fails with `()`, which is no `Error`
 - function `signatures::not_yet::object_as_error`: not available: it fails with `signatures::not_yet::Object`, which is no `Error`
+- function `signatures::not_yet::one_maybe_two_and_one`: not available: it gives `((u32, Option<(u32, bool)>), u32)`
 - function `signatures::not_yet::optional`: not available: it takes `Option<u32>`
 - function `signatures::not_yet::owned`: not available: it takes `String`
 - function `signatures::not_yet::paths`: not available: it takes `&Path`
@@ -228,8 +232,8 @@
 - function `signatures::not_yet::shared`: not available: a module or a type has the same path
 - function `signatures::not_yet::slice`: not available: it takes `&[u32]`
 - function `signatures::not_yet::small`: not available: it takes `f32`
+- function `signatures::not_yet::three`: not available: it gives `(u32, u32, u32)`
 - function `signatures::not_yet::trait_object`: not available: it takes `&dyn ToString`
-- function `signatures::not_yet::tuple`: not available: it gives `(u32, u32)`
 - function `signatures::not_yet::wide`: not available: it takes `u128`
 - module `signatures::offered`: a table
 - enum `signatures::offered::EnumWithFunction`: a table
@@ -264,3 +268,18 @@
 - function `signatures::offered::text_for_ever`: offered as `() -> &str`
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`
+- module `signatures::parts`: a table
+- function `signatures::parts::borrowed`: offered as `(&str) -> Option<&str>`
+- function `signatures::parts::eight`: offered as `() -> (((u8, u8), (u8, u8)), ((u8, u8), (u8, u8)))`
+- function `signatures::parts::either`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
+- function `signatures::parts::fixed`: offered as `() -> Option<&str>`
+- function `signatures::parts::held`: offered as `() -> Option<Duration>`
+- function `signatures::parts::list`: offered as `() -> Option<Vec<String>>`
+- function `signatures::parts::millions`: not available: it gives more than 8 results
+- function `signatures::parts::nine`: not available: it gives more than 8 results
+- function `signatures::parts::number`: offered as `() -> Option<u64>`
+- function `signatures::parts::or_error`: offered as `() -> Option<(Duration, u32)>, or the error 'error'`
+- function `signatures::parts::three`: offered as `() -> ((u32, Duration), Option<&str>)`
+- function `signatures::parts::two`: offered as `() -> (u32, bool)`
+- function `signatures::parts::two_kinds`: offered as `(&str) -> (Duration, &str)`
+- function `signatures::parts::two_or_none`: offered as `(&str) -> Option<(&str, Option<Duration>)>`

@@ -19,7 +19,7 @@ use luau_sys::{
 };
 
 use crate::{
-    Anything, Coded, Either, ErrorCode, Item, Key, Limits, Object, Vm,
+    Anything, Coded, Copied, Either, ErrorCode, Item, Key, Limits, Object, Vm,
     limits::Limiter,
     state::{Returned, State},
     typed::Value,
@@ -1451,6 +1451,8 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     // The number is too large for a script, which is an error of Luau while the other result waits.
     vm.offer(c"get_both", || (usize::MAX, Object::new(Bomb)))
         .unwrap();
+    vm.offer(c"get_copy_and_bomb", || (Copied(None), Object::new(Bomb)))
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
@@ -1460,7 +1462,9 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
         local _, message = pcall(drop_both, make(), make())
         assert(string.find(message, 'drop_both: no'), message)
         local _, message = pcall(get_both)
-        assert(string.find(message, '2^53', 1, true), message)",
+        assert(string.find(message, '2^53', 1, true), message)
+        local _, message = pcall(get_copy_and_bomb)
+        assert(message == 'not enough memory', message)",
     )
     .unwrap();
 }

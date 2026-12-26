@@ -6,6 +6,7 @@ local native = require("@neoc/crypto")
 export type Hash<T> = { __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
+-- As in `crates/lute/src/crypto.rs`, which checks the sizes too. They are also checked here, so that errors come in the order of Lute.
 local NONCE_SIZE = 24
 local KEY_SIZE = 32
 -- A sealed message is longer by this.
@@ -78,13 +79,18 @@ local function text_of(value: unknown, place: number, caller: string): string
 	return tostring(value)
 end
 
-local function text_of_message(value: unknown, place: number, caller: string): string
+-- A buffer stays one, because its text is a copy.
+local function check_message(value: unknown, place: number, caller: string): string | buffer
 	if type(value) == "buffer" then
-		return buffer.tostring(value)
+		return value
 	elseif not is_text(value) then
 		refuse_type(value, place, caller, "string or buffer")
 	end
 	return tostring(value)
+end
+
+local function text_of_message(message: string | buffer): string
+	return if type(message) == "buffer" then buffer.tostring(message) else message
 end
 
 local function new_key(): buffer
@@ -98,7 +104,7 @@ return table.freeze({
 		check_count(count == 2, "digest", "2 arguments", count)
 		local hash, message = ...
 		local name = name_of_hash(hash, 1, "digest")
-		return buffer.fromstring(crypto.digest(name, text_of_message(message, 2, "digest")))
+		return buffer.fromstring(crypto.digest(name, text_of_message(check_message(message, 2, "digest"))))
 	end :: (hash: Hash<any>, message: string | buffer) -> buffer,
 	secretbox = table.freeze({
 		keygen = function(...: any): buffer
@@ -109,13 +115,14 @@ return table.freeze({
 		seal = function(...: any): SecretBox
 			local count = select("#", ...)
 			check_count(count == 1 or count == 2, "seal", "1 or 2 arguments", count)
-			local message, given_key = ...
-			local text = text_of_message(message, 1, "seal")
-			check_size_of_result(#text + TAG_SIZE)
+			local given_message, given_key = ...
+			local message = check_message(given_message, 1, "seal")
+			local size = if type(message) == "buffer" then buffer.len(message) else #message
+			check_size_of_result(size + TAG_SIZE)
 			local key = if count == 1 then new_key() else check_buffer(given_key, 2, "seal")
 			check_size(key, "key", KEY_SIZE)
 			local nonce = crypto.new_nonce()
-			local ciphertext = crypto.seal(text, nonce, buffer.tostring(key))
+			local ciphertext = crypto.seal(text_of_message(message), nonce, buffer.tostring(key))
 			return table.freeze({
 				ciphertext = buffer.fromstring(ciphertext),
 				nonce = buffer.fromstring(nonce),

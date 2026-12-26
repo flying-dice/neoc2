@@ -126,29 +126,6 @@ fn signature_in_luau(binding: &Binding) -> String {
     let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let in_luau = |rust: &str, luau: &LuauType, is_parameter| {
-        if let LuauType::Held(HeldType { path, .. }) = luau {
-            // The report has the short name.
-            let name = rust.trim_start_matches(['&', ' ']);
-            assert!(path.ends_with(name.trim_start_matches("mut ")));
-            return path.trim_start_matches("std::").replace("::", "_");
-        }
-        let of = match (rust, is_parameter) {
-            ("()", false) => "()",
-            ("bool", _) => "boolean",
-            ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
-            ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
-            ("u64", true) => "number | u64",
-            ("i64", true) => "number | i64",
-            ("u64", false) => "u64",
-            ("i64", false) => "i64",
-            ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => {
-                "number"
-            }
-            _ => panic!("std has no such type for scripts yet: {rust}"),
-        };
-        of.to_owned()
-    };
     let parameters = parameters.split(", ").filter(|of| !of.is_empty());
     let parameters = parameters.zip(&binding.parameters);
     let parameters: Vec<_> = parameters
@@ -156,6 +133,51 @@ fn signature_in_luau(binding: &Binding) -> String {
         .collect();
     let result = in_luau(result, &binding.result.luau, false);
     format!("({}) -> {result}", parameters.join(", "))
+}
+
+fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
+    let inside = |rust: &str, start, end| {
+        let inside = rust.strip_prefix(start)?.strip_suffix(end)?;
+        Some(inside.to_owned())
+    };
+    let of = match (rust, is_parameter) {
+        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
+            // The report has the short name.
+            let name = rust.trim_start_matches(['&', ' ']);
+            assert!(path.ends_with(name.trim_start_matches("mut ")));
+            return path.trim_start_matches("std::").replace("::", "_");
+        }
+        _ if let LuauType::Optional(of) = luau => {
+            let rust = inside(rust, "Option<", ">").unwrap();
+            return format!("{}?", in_luau(&rust, of, false));
+        }
+        _ if let LuauType::Several(all) = luau => {
+            let optional = inside(rust, "Option<", ">");
+            let rust = inside(optional.as_deref().unwrap_or(rust), "(", ")").unwrap();
+            let (one, other) = rust.split_once(", ").unwrap();
+            let all = [one, other]
+                .into_iter()
+                .zip(all)
+                .map(|(rust, of)| match of {
+                    LuauType::Optional(of) if optional.is_some() => {
+                        format!("{}?", in_luau(rust, of, false))
+                    }
+                    of => in_luau(rust, of, false),
+                });
+            return format!("({})", all.collect::<Vec<_>>().join(", "));
+        }
+        ("()", false) => "()",
+        ("bool", _) => "boolean",
+        ("&str" | "&[u8]" | "String" | "Vec<u8>", _) => "string",
+        ("Vec<String>" | "Vec<Vec<u8>>", false) => "{string}",
+        ("u64", true) => "number | u64",
+        ("i64", true) => "number | i64",
+        ("u64", false) => "u64",
+        ("i64", false) => "i64",
+        ("f64" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "usize" | "isize", _) => "number",
+        _ => panic!("std has no such type for scripts yet: {rust}"),
+    };
+    of.to_owned()
 }
 
 /// The functions of a file of types, in its order, each with its path and its signatures.

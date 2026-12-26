@@ -808,8 +808,8 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`,
-/// which are no userdata for Lute here.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`:
+/// in Lute they are light userdata, and it only refuses full ones.
 ///
 /// # Safety
 /// `l` must be running a call.

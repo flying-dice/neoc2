@@ -29,8 +29,8 @@ walk(require("@rust/lute").crypto, "@rust/lute/crypto")
 walk(require("@rust/std"), "std")
 "#;
 
-/// Before you accept a new function, look at what it calls: it must reach nothing outside of the script. Then run this
-/// with `ACCEPT=1`.
+/// Before you accept a new function, look at what it calls: it must reach nothing outside of the script but a clock and
+/// random bytes. Then run this with `ACCEPT=1`.
 #[test]
 fn a_function_without_a_permission_is_on_the_list() {
     let dir = TempDir::new().unwrap();
