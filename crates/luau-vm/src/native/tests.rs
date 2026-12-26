@@ -46,6 +46,7 @@ impl Files for Library {
         Ok(Some(NativeLibrary {
             path: file.with_extension("so"),
             module_to_allow: "pears".to_owned(),
+            origin: "pears/native.luau".to_owned(),
         }))
     }
 
@@ -341,7 +342,7 @@ fn plain_data_gets_through() {
             ["a key that is neither a number nor a text"] = { [true] = 1 },
             ["a name that is not UTF-8"] = { ["\xff"] = 1 },
             ["more than 100 tables in each other"] = nested(101),
-            ["more than 4096 values"] = wide,
+            ["more than 32768 values"] = wide,
             ["more than 1048576 bytes of text"] = table.create(1025, string.rep("x", 1024)),
         } do
             local expected = "invalid argument #1 to 'same' (plain data expected, without " .. problem .. ")"
@@ -453,6 +454,15 @@ fn a_module_that_this_program_does_not_understand_is_refused() {
     assert!(many.contains("'f' takes more than 8 arguments"), "{many}");
 }
 
+/// A module that has these.
+fn module_around(modules: Vec<Module>) -> Module {
+    Module {
+        name: List::new(b"inner"),
+        functions: List::new(&[]),
+        modules: List::new(keep_all(modules)),
+    }
+}
+
 #[test]
 fn a_function_on_another_thread_works_as_any_other() {
     static MODULE: OnceLock<&Module> = OnceLock::new();
@@ -504,17 +514,95 @@ fn a_function_on_another_thread_works_as_any_other() {
 #[test]
 fn modules_are_only_so_deep_in_each_other() {
     let nested = |depth| {
-        let innermost = neoc_module::Module::new().function("f", || 3);
-        let module = (1..depth).fold(innermost, |module, _| {
-            neoc_module::Module::new().module("inner", module)
-        });
-        *keep(module.into_library())
+        let innermost = module_around(Vec::new());
+        keep((1..depth).fold(innermost, |module, _| module_around(vec![module])))
     };
-    let script = "for _ = 2, 100 do native = native.inner end assert(native.f() == 3)";
+    let script = "for _ = 2, 100 do native = native.inner end assert(native.inner == nil)";
     run(nested(100), script).unwrap();
     let error = run(nested(101), "").unwrap_err();
     assert!(
         error.contains("it has more than 100 modules in each other"),
+        "{error}"
+    );
+}
+
+#[test]
+fn few_modules_cannot_stand_for_endlessly_many() {
+    // Both modules in each one have the same two inside.
+    let mut inside = List::new(&[]);
+    for _ in 0..50 {
+        let twin = || Module {
+            name: List::new(b"twin"),
+            functions: List::new(&[]),
+            modules: inside,
+        };
+        inside = List::new(keep_all(vec![twin(), twin()]));
+    }
+    let module = Module {
+        name: List::new(b""),
+        functions: List::new(&[]),
+        modules: inside,
+    };
+    let error = run(keep(module), "").unwrap_err();
+    assert!(
+        error.contains("it has more than 65536 functions and modules"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_small_result_cannot_stand_for_more_than_any_memory_has() {
+    unsafe extern "C" fn lists(_: *const Payload, result: *mut Returned) {
+        let list = |items| interface::Data {
+            kind: kind::LIST,
+            payload: Payload { list: items },
+        };
+        let mut items = List::new(&[]);
+        for _ in 0..50 {
+            items = List::new(keep_all(vec![list(items), list(items)]));
+        }
+        // SAFETY: `neoc` passes a place for the result, and what is in it is there forever.
+        unsafe {
+            (*result).kind = kind::DATA;
+            (*result).payload.data = keep_all(vec![list(items)]).as_ptr();
+        }
+    }
+
+    unsafe extern "C" fn fails(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: as above, and the data is in a map there.
+        unsafe {
+            lists(arguments, result);
+            let value = *(*result).payload.data;
+            let name = List::new(b"lists");
+            let map = List::new(keep_all(vec![NamedData { name, value }]));
+            (*result).kind = kind::ERROR;
+            (*result).payload.map = map;
+        }
+    }
+
+    /// The same text over and over.
+    unsafe extern "C" fn texts(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: as above, and the argument is a text.
+        unsafe {
+            let text = (*arguments).text;
+            (*result).kind = kind::LIST_OF_TEXT;
+            (*result).payload.texts = List::new(keep_all(vec![text; 1000]));
+        }
+    }
+
+    let too_many = "the native module made more than 32768 values";
+    let call =
+        r#"local _, problem = pcall(native.f, string.rep("a", 10000)) error(tostring(problem), 0)"#;
+    let error_of = |parameters, result, function| {
+        run(module_with(b"f", parameters, result, function), call).unwrap_err()
+    };
+    let error = error_of(&[], kind::DATA, lists);
+    assert!(error.contains(too_many), "{error}");
+    let error = error_of(&[], kind::DATA, fails);
+    assert!(error.contains(too_many), "{error}");
+    let error = error_of(&[kind::TEXT], kind::LIST_OF_TEXT, texts);
+    assert!(
+        error.contains("the native module made more than 1048576 bytes of text"),
         "{error}"
     );
 }
@@ -547,13 +635,17 @@ fn a_script_that_is_not_allowed_the_module_loads_no_library() {
             false
         }
 
-        fn ask(&self, module: &str, place: &str) -> Result<(), String> {
-            Err(format!("no {module} for {place}"))
+        fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
+            let origin = origin.unwrap_or_default();
+            Err(format!("no {module} from {origin} for {place}"))
         }
     }
 
     // Loading it would find a module that is refused for another reason.
     let module = module_with(b"f", &[99], kind::NOTHING, no_call);
     let error = run_with(Refuse, module, "").unwrap_err();
-    assert_eq!(error, "main.luau:1: no pears for main.luau:1");
+    assert_eq!(
+        error,
+        "main.luau:1: no pears from pears/native.luau for main.luau:1"
+    );
 }

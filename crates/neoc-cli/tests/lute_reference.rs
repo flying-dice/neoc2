@@ -10,7 +10,12 @@ fn time_gives_what_it_gives_in_lute() {
     compare("time");
 }
 
-/// Each line is `expression => result`.
+#[test]
+fn crypto_gives_what_it_gives_in_lute() {
+    compare("crypto");
+}
+
+/// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));

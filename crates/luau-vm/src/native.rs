@@ -10,8 +10,8 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
-        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, Text,
-        flag, kind,
+        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS, Module, NamedData, Payload,
+        Returned, Text, flag, kind,
     },
 };
 
@@ -23,19 +23,20 @@ use crate::{
 };
 
 /// All kinds of values: what each is in Rust, and how a payload has it. Everything about
-/// the kinds of arguments and results is made from this one list, but for `DATA`, which the macro handles itself, and for `ERROR` and `PANIC`, which only `give_or_raise` handles.
-/// What can be inside of `DATA` is in `data.rs`.
+/// the kinds of arguments is made from this one list, but for `DATA`, which is in `data.rs`. What can only be a result is in the macro itself, but for `ERROR`
+/// and `PANIC`, which only `give_or_raise` handles.
 macro_rules! kinds {
-    (
-        arguments { $($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)* }
-        results { $($KIND_OF_RESULT:ident, $Result:ty, $from_result:expr;)* }
-    ) => {
+    ($($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)*) => {
         fn is_argument(kind: u32) -> bool {
             matches!(kind, kind::DATA $(| kind::$KIND)*)
         }
 
         fn is_result(kind: u32) -> bool {
-            is_argument(kind) || matches!(kind, $(kind::$KIND_OF_RESULT)|*)
+            is_argument(kind)
+                || matches!(
+                    kind,
+                    kind::NOTHING | kind::LIST_OF_TEXT | kind::LIST_OF_BYTES
+                )
         }
 
         /// Whether the VM must know the types of integers for this result.
@@ -71,7 +72,10 @@ macro_rules! kinds {
                 match kind {
                     kind::DATA => data::give(state, &*payload.data),
                     $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
-                    $(kind::$KIND_OF_RESULT => <$Result as Value>::give($from_result(payload), state),)*
+                    kind::NOTHING => <()>::give((), state),
+                    kind::LIST_OF_TEXT | kind::LIST_OF_BYTES => {
+                        data::give_texts(state, payload.texts.items())
+                    }
                     _ => unreachable!("`check` refuses what is not in the list"),
                 }
             }
@@ -80,27 +84,20 @@ macro_rules! kinds {
 }
 
 kinds! {
-    arguments {
-        F64, f64, |number| Payload { number }, |payload: &Payload| payload.number;
-        BOOL, bool, |value: bool| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned != 0;
-        TEXT, &str, |text: &str| Payload { text: List::new(text.as_bytes()) }, |payload: &Payload| utf8(&payload.text);
-        BYTES, &[u8], |text| Payload { text: List::new(text) }, |payload: &Payload| payload.text.items();
-        U8, u8, |value: u8| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u8;
-        U16, u16, |value: u16| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u16;
-        U32, u32, |value: u32| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u32;
-        U64, u64, |unsigned| Payload { unsigned }, |payload: &Payload| payload.unsigned;
-        USIZE, usize, |value| Payload { unsigned: value as u64 }, |payload: &Payload| payload.unsigned as usize;
-        I8, i8, |value: i8| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i8;
-        I16, i16, |value: i16| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i16;
-        I32, i32, |value: i32| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i32;
-        I64, i64, |signed| Payload { signed }, |payload: &Payload| payload.signed;
-        ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
-    }
-    results {
-        NOTHING, (), |_: &Payload| ();
-        LIST_OF_TEXT, Vec<String>, |payload: &Payload| texts(payload, |text| utf8(text).to_owned());
-        LIST_OF_BYTES, Vec<Vec<u8>>, |payload: &Payload| texts(payload, |text| text.items().to_vec());
-    }
+    F64, f64, |number| Payload { number }, |payload: &Payload| payload.number;
+    BOOL, bool, |value: bool| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned != 0;
+    TEXT, &str, |text: &str| Payload { text: List::new(text.as_bytes()) }, |payload: &Payload| utf8(&payload.text);
+    BYTES, &[u8], |text| Payload { text: List::new(text) }, |payload: &Payload| payload.text.items();
+    U8, u8, |value: u8| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u8;
+    U16, u16, |value: u16| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u16;
+    U32, u32, |value: u32| Payload { unsigned: value.into() }, |payload: &Payload| payload.unsigned as u32;
+    U64, u64, |unsigned| Payload { unsigned }, |payload: &Payload| payload.unsigned;
+    USIZE, usize, |value| Payload { unsigned: value as u64 }, |payload: &Payload| payload.unsigned as usize;
+    I8, i8, |value: i8| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i8;
+    I16, i16, |value: i16| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i16;
+    I32, i32, |value: i32| Payload { signed: value.into() }, |payload: &Payload| payload.signed as i32;
+    I64, i64, |signed| Payload { signed }, |payload: &Payload| payload.signed;
+    ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
 }
 
 const KNOWN_FLAGS: u32 = flag::ON_THREAD;
@@ -109,7 +106,7 @@ const KNOWN_FLAGS: u32 = flag::ON_THREAD;
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, or if this
+    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, if there are too many of them, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -119,7 +116,7 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or("it could not make its module")?;
-            check(module, 1)?;
+            check(module, 1, &mut 0)?;
             Ok(Self(module))
         }
     }
@@ -134,11 +131,12 @@ impl NativeModule {
     }
 }
 
-/// `depth` counts this module and those around it.
+/// `depth` counts this module and those around it, and `count` the functions and modules up to now. One that is there several times
+/// counts each time, because each gets a table of its own.
 ///
 /// # Safety
 /// The module must be as [`NativeModule::new`] asks for it.
-unsafe fn check(module: &Module, depth: usize) -> Result<(), String> {
+unsafe fn check(module: &Module, depth: usize, count: &mut usize) -> Result<(), String> {
     if depth > DEEPEST_MODULE {
         return Err(format!(
             "it has more than {DEEPEST_MODULE} modules in each other"
@@ -146,7 +144,14 @@ unsafe fn check(module: &Module, depth: usize) -> Result<(), String> {
     }
     // SAFETY: as above.
     unsafe {
-        for function in module.functions.items() {
+        let (functions, modules) = (module.functions.items(), module.modules.items());
+        *count += functions.len() + modules.len();
+        if *count > MOST_FUNCTIONS {
+            return Err(format!(
+                "it has more than {MOST_FUNCTIONS} functions and modules"
+            ));
+        }
+        for function in functions {
             let name = name_of(&function.name)?;
             let parameters = function.parameters.items();
             if parameters.len() > MAX_PARAMETERS {
@@ -161,9 +166,9 @@ unsafe fn check(module: &Module, depth: usize) -> Result<(), String> {
                 return Err(format!("'{name}' needs a newer version of neoc"));
             }
         }
-        for inner in module.modules.items() {
+        for inner in modules {
             name_of(&inner.name)?;
-            check(inner, depth + 1)?;
+            check(inner, depth + 1, count)?;
         }
     }
     Ok(())
@@ -365,13 +370,6 @@ unsafe fn text_field<'a>(fields: &[NamedData], name: &str) -> &'a str {
         let field = field.filter(|field| field.value.kind == kind::TEXT);
         field.map_or("", |field| utf8(&field.value.payload.text))
     }
-}
-
-/// # Safety
-/// The payload must be a list of texts that are there now.
-unsafe fn texts<T>(payload: &Payload, copy: impl Fn(&Text) -> T) -> Vec<T> {
-    // SAFETY: as above.
-    unsafe { payload.texts.items() }.iter().map(copy).collect()
 }
 
 /// # Safety

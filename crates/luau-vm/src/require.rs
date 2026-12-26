@@ -102,6 +102,8 @@ pub struct NativeLibrary {
     pub path: PathBuf,
     /// The name by which scripts must be [allowed](crate::Permissions) to load it.
     pub module_to_allow: String,
+    /// The file that scripts load it by, as people get to see it.
+    pub origin: String,
 }
 
 /// Rust functions that scripts load together, as in `require("@rust/std")`.
@@ -455,12 +457,13 @@ unsafe extern "C-unwind" fn load(
         let native = with_navigator(context, |navigator| navigator.native_library());
         let native = native.unwrap_or_else(|message| raise(l, &message));
         let module = match &native {
-            Some(native_library) => Some(native_library.module_to_allow.clone()),
-            None => with_navigator(context, |navigator| navigator.module_to_allow()),
+            Some(library) => Some((library.module_to_allow.clone(), Some(&*library.origin))),
+            None => with_navigator(context, |navigator| navigator.module_to_allow())
+                .map(|module| (module, None)),
         };
-        if let Some(module) = module {
+        if let Some((module, origin)) = module {
             let permissions = with_navigator(context, |navigator| navigator.permissions());
-            allow_or_raise(l, &*permissions, &module);
+            allow_or_raise(l, &*permissions, &module, origin);
         }
         if let Some(native_library) = native {
             match with_navigator(context, |navigator| navigator.load_native(&native_library)) {
@@ -606,7 +609,12 @@ unsafe fn table_of(l: *mut lua_State, layers: &[&'static Module]) -> Table {
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for two values.
-unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, module: &str) {
+unsafe fn allow_or_raise(
+    l: *mut lua_State,
+    permissions: &dyn Permissions,
+    module: &str,
+    origin: Option<&str>,
+) {
     if abort_on_panic(|| permissions.is_allowed(module)) {
         return;
     }
@@ -616,7 +624,7 @@ unsafe fn allow_or_raise(l: *mut lua_State, permissions: &dyn Permissions, modul
         let place = text_at(l, -1);
         lua_settop(l, -2);
         let place = place.strip_suffix(": ").unwrap_or(&place);
-        if let Err(denial) = abort_on_panic(|| permissions.ask(module, place)) {
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, place)) {
             raise(l, &denial);
         }
     }
@@ -642,7 +650,7 @@ unsafe fn push_module(
         let permissions = with_navigator(context, |navigator| navigator.permissions());
         let mut table = table_of(l, layers);
         if !table.functions.is_empty() {
-            allow_or_raise(l, &*permissions, &name.to_string_lossy());
+            allow_or_raise(l, &*permissions, &name.to_string_lossy(), None);
         }
         let is_allowed = |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name));
         let modules = mem::take(&mut table.inside).into_iter();
@@ -856,7 +864,8 @@ unsafe extern "C-unwind" fn find_or_ask(l: *mut lua_State) -> c_int {
             let context = lua_touserdata(l, CONTEXT);
             let text = |index| CStr::from_ptr(lua_tolstring(l, index, ptr::null_mut()));
             let permissions = with_navigator(context, |navigator| navigator.permissions());
-            allow_or_raise(l, &*permissions, &name_to_allow(text(MODULE_NAME), text(2)));
+            let module = name_to_allow(text(MODULE_NAME), text(2));
+            allow_or_raise(l, &*permissions, &module, None);
             lua_pushvalue(l, 2);
             lua_pushvalue(l, -2);
             lua_rawset(l, ALLOWED_SINCE);

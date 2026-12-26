@@ -71,6 +71,17 @@ impl FilesAndLibrary {
         Some(result)
     }
 
+    /// `None` for a file that is not in the directory in which neoc has started.
+    fn path_from_start(&self, file: &Path) -> Option<PathBuf> {
+        let start = self.start_directory.path();
+        if let Ok(path) = file.strip_prefix(start) {
+            return Some(path.to_owned());
+        }
+        // On Windows, a path without links starts in another way than others, with `\\?\`.
+        let start = cfg!(windows).then(|| self.start_directory.real_path(start))?;
+        Some(file.strip_prefix(start.ok()?).ok()?.to_owned())
+    }
+
     /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
     fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
         let real_path = |path| self.start_directory.real_path(path).ok();
@@ -101,10 +112,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn name(&self, file: &Path) -> PathBuf {
-        let mut name = file
-            .strip_prefix(self.start_directory.path())
-            .unwrap_or(file)
-            .to_owned();
+        let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
         // A folder on the disk can have a name like one of the library, or like the home folder.
         if name.starts_with("~") || has_library_prefix(&name) && !has_library_prefix(file) {
             name = Path::new(".").join(name);
@@ -161,8 +169,12 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(file) {
             return Ok(None);
         }
-        let shown = self.name(file);
-        native::find_next_to(file, &shown, &self.start_directory, &self.native_origins)
+        native::find_next_to(
+            file,
+            |types| self.name(types),
+            &self.start_directory,
+            &self.native_origins,
+        )
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {

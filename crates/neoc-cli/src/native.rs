@@ -23,10 +23,18 @@ use crate::start_directory::StartDirectory;
 pub struct NativeOrigins(Arc<Mutex<BTreeMap<String, Origin>>>);
 
 struct Origin {
-    /// Tells modules from each other: the folder without links, for a package without its version.
-    place: PathBuf,
+    place: Place,
     /// The file with the types, as people get to see it.
     shown: String,
+}
+
+/// Tells modules from each other. The paths are without links.
+#[derive(PartialEq)]
+enum Place {
+    /// As [`neoc_packages::path_without_version`] gives it, so all versions are one module. No folder has this path, and one that happens to
+    /// be there is another module.
+    Package(PathBuf),
+    Folder(PathBuf),
 }
 
 impl NativeOrigins {
@@ -46,11 +54,6 @@ impl NativeOrigins {
         ))
     }
 
-    /// The file by which scripts load the module with this name. `None` if no script has tried to.
-    pub fn origin_of(&self, name: &str) -> Option<String> {
-        self.origins().get(name).map(|origin| origin.shown.clone())
-    }
-
     fn origins(&self) -> MutexGuard<'_, BTreeMap<String, Origin>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -59,12 +62,13 @@ impl NativeOrigins {
 /// The library for this file with types, if it is one. Without any library, it is a file as any other. The module is called like
 /// its folder, which for a package is the name of its repository.
 ///
-/// This reserves the name for the module, also if scripts are not allowed it: fails if another one has it.
+/// This reserves the name for the module, also if scripts are not allowed it: fails if another one has it, or if it looks like one of neoc's
+/// own modules.
 ///
-/// `types` must be a path without links, and `shown` is how errors name it.
+/// `types` must be a path without links, and `show` says how errors name it.
 pub fn find_next_to(
     types: &Path,
-    shown: &Path,
+    show: impl FnOnce(&Path) -> PathBuf,
     directory: &StartDirectory,
     origins: &NativeOrigins,
 ) -> Result<Option<NativeLibrary>, String> {
@@ -85,26 +89,32 @@ pub fn find_next_to(
         }
         Err(error) => return Err(error.to_string()),
     }
-    let (name, origin) = identify(types.parent().unwrap_or(types), shown);
+    let folder = types.parent().unwrap_or(types);
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    if name.starts_with('@') {
+        return Err(format!(
+            "its folder is called `{name}`, and only neoc's own modules have names with an `@` in front"
+        ));
+    }
+    let shown = show(types).display().to_string();
+    let origin = Origin {
+        place: place_of(folder),
+        shown: shown.clone(),
+    };
     origins.add(&name, origin)?;
     Ok(Some(NativeLibrary {
         path,
-        module_to_allow: name,
+        module_to_allow: name.into_owned(),
+        origin: shown,
     }))
 }
 
-/// The name and the origin of the native module in this folder.
-fn identify(folder: &Path, shown: &Path) -> (String, Origin) {
-    let name = folder.file_name().unwrap_or_default();
+fn place_of(folder: &Path) -> Place {
     // The files of a package are in a folder inside the one with its version.
     let package = folder
         .parent()
         .and_then(neoc_packages::path_without_version);
-    let origin = Origin {
-        place: package.unwrap_or_else(|| folder.to_owned()),
-        shown: shown.display().to_string(),
-    };
-    (name.to_string_lossy().into_owned(), origin)
+    package.map_or_else(|| Place::Folder(folder.to_owned()), Place::Package)
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.

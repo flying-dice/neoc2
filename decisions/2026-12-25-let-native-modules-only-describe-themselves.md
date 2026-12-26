@@ -31,7 +31,8 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - **`neoc` checks the arguments** by these kinds, before the call. So a script gets the same errors as for a function of `neoc` itself.
 - **Arguments that are texts are borrowed for one call.** What a result needs in memory belongs to the module, which gives a function to free it.
 - **Tables and optional values are one kind, plain data:** nothing, booleans, numbers, texts, bytes, lists, and maps with texts as names, up to 100 in each other. They
-  are copied. An empty table is a list for the module, which takes it for an empty map where it wants one.
+  are copied, so there is a limit for what one value can stand for: 4,194,304 values and 256 MB of text, with everything counted as often as it is there. A list of texts has the same limit.
+  A library has up to 65,536 functions and modules, counted the same way. An empty table is a list for the module, which takes it for an empty map where it wants one.
 - **An error or a panic is a result too.** An error is a map with a code, a message, and whatever else the module adds. Nothing unwinds from one side to the other.
 - **`neoc` may call on any thread, and on several at once,** and never unloads a library. The module has nothing for each VM.
 - **A function that can take long is an ordinary one with a flag,** and `neoc` calls it on another thread while the script's other coroutines go on, as the panel decided. It gets copies of its arguments. What it does on threads of its own is no matter of
@@ -42,7 +43,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - **Loading a library needs the [permission](2026-12-25-allow-scripts-modules-by-name.md) for its module,** by the name of its folder, which for a package is
   that of its repository. `neoc` checks it before it opens the file, because opening it already runs its code. A name means one module for all VMs of a run: a
   second one from somewhere else is an error, and so it is for `neoc install`. Questions and refusals say where the module is from.
-- **A package cannot have a library among its files.** `neoc install` says that a package has native code only if its release declares it.
+- **A package cannot have a library among its files,** in any folder: `native.so`, `native.dylib` or `native.dll`, in upper or lower case. `neoc install` says that a package has native code only if its release declares it.
 
 ## Consequences
 

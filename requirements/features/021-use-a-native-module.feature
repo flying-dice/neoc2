@@ -11,7 +11,8 @@ Feature: Use a native module
   name of the repository. The module can do whatever a program can, so allow only one that you trust like a program. A mistake in its unsafe code can end `neoc`.
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
-  All versions of a package in one project are one module, so one permission is for all of them.
+  All versions of a package in one project have one permission together, but each version loads its own library.
+  Behind `--allow` and a space, a name such as `-pears` would be a flag. So it is `--allow=-pears`.
 
   A call holds up the whole script until it returns, unless the module says that it can take long. Nothing can stop the function meanwhile: no limit, and no end of another VM.
 
@@ -262,6 +263,51 @@ Feature: Use a native module
         | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
         | -pears                                                 | --allow pears               | -pears     | -pears/native.luau          | --allow=-pears                        |
 
+    Scenario: A module is allowed by a name that starts like a flag
+      Given the folder `-pears` has the native module
+      And a file `main.luau` containing:
+        """
+        print(require("./-pears/native").count())
+        """
+      When I run `neoc --allow=-pears main.luau`
+      Then stdout is "3"
+
+    Scenario: A native module cannot have a name like those of neoc
+      Or else its permission could be taken for one that covers `@lute/fs` too.
+
+      Given the folder `@lute` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./@lute/native")
+        """
+      When I run `neoc --allow @lute/fs main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:1: could not load the native module './@lute/native.luau': its folder is called `@lute`, and only neoc's own modules have names with an `@` in front"
+
+    Scenario: A folder beside a package is not a version of it
+      Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
+      And the folder `neoc_packages/github.com/example/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./neoc_packages/github.com/example/pears@v1.2.0/pears/native")
+        require("./neoc_packages/github.com/example/pears/native")
+        """
+      When I run `neoc --allow pears main.luau`
+      Then it exits with status 1
+      And stderr contains "there is another native module `pears` already"
+
+    Scenario: Each version of a package says where it is from
+      Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
+      And the folder `neoc_packages/github.com/example/pears@v2.0.0/pears` has the native module
+      And a file `main.luau` containing:
+        """
+        pcall(require, "./neoc_packages/github.com/example/pears@v1.2.0/pears/native")
+        require("./neoc_packages/github.com/example/pears@v2.0.0/pears/native")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `pears` from neoc_packages/github.com/example/pears@v2.0.0/pears/native.luau"
+
     Scenario: What I have not allowed is not even opened
       Given a file `plums/native.luau` containing:
         """
@@ -316,7 +362,7 @@ Feature: Use a native module
       Then it exits with status 1
       And stderr contains "there is another native module `pears` already, from pears/native.luau"
 
-    Scenario: Two versions of a package are one module
+    Scenario: Two versions of a package have one permission
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
       And the folder `neoc_packages/github.com/example/pears@v2.0.0/pears` has the native module
       And a file `main.luau` containing:

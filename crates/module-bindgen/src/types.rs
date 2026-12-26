@@ -1,6 +1,9 @@
 //! Prints the offered functions of a plan as Luau types, for Luau's checker and editors.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    slice,
+};
 
 use crate::{
     plan::{
@@ -123,8 +126,8 @@ impl<'a> SignaturePrinter<'a> {
         format!("{}{FUNCTIONS_SUFFIX}", self.names[of])
     }
 
-    fn name_of<'b>(&'b self, luau: &LuauType) -> &'b str {
-        match luau {
+    fn name_of(&self, luau: &LuauType) -> String {
+        let name = match luau {
             LuauType::Nothing => "()",
             LuauType::Number => "number",
             LuauType::Boolean => "boolean",
@@ -133,12 +136,19 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
             // `Plan::held_types` has those of all bindings, so it is there.
-            LuauType::Held(of) => &self.names[of],
-        }
+            LuauType::Held(of) => &*self.names[of],
+            LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),
+            LuauType::Several(all) => {
+                let all: Vec<_> = all.iter().map(|one| self.name_of(one)).collect();
+                return format!("({})", all.join(", "));
+            }
+        };
+        name.to_owned()
     }
 
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
-    /// several types, and if some take 64-bit integers where others take numbers, it takes what all of them do.
+    /// several types, or `...any` if the number of results differs too. And if some take 64-bit integers where others take
+    /// numbers, it takes what all of them do.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
         fn kind(parameter: &Parameter) -> &LuauType {
             match &parameter.of.luau {
@@ -173,21 +183,48 @@ impl<'a> SignaturePrinter<'a> {
                 parameter.of.luau = kinds[place].clone();
             }
         }
-        let mut results = Vec::new();
-        for binding in bindings {
-            let result = match &binding.result.luau {
+        if bindings
+            .iter()
+            .all(|one| one.result.luau == merged.result.luau)
+        {
+            return self.signature(&merged);
+        }
+        format!(
+            "{} -> {}",
+            self.parameters(&merged),
+            self.merged_result(bindings)
+        )
+    }
+
+    /// `bindings` is not empty, as in `merged_signature`.
+    fn merged_result(&self, bindings: &[&Binding]) -> String {
+        let results = bindings.iter().map(|one| match &one.result.luau {
+            LuauType::Several(all) => &all[..],
+            one => slice::from_ref(one),
+        });
+        let results: Vec<_> = results.collect();
+        let count = results[0].len();
+        if results.iter().any(|one| one.len() != count) {
+            // Luau has no choice between different numbers of results.
+            return "...any".to_owned();
+        }
+        let places = (0..count).map(|place| self.any_of(results.iter().map(|one| &one[place])));
+        format!("({})", places.collect::<Vec<_>>().join(", "))
+    }
+
+    fn any_of<'b>(&self, all: impl Iterator<Item = &'b LuauType>) -> String {
+        let mut names = Vec::new();
+        for one in all {
+            let name = match one {
                 // The only word for nothing beside another type.
-                LuauType::Nothing => "nil",
+                LuauType::Nothing => "nil".to_owned(),
                 other => self.name_of(other),
             };
-            if !results.contains(&result) {
-                results.push(result);
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
-        match &results[..] {
-            [_] => self.signature(&merged),
-            _ => format!("{} -> ({})", self.parameters(&merged), results.join(" | ")),
-        }
+        names.join(" | ")
     }
 
     fn signature(&self, binding: &Binding) -> String {
@@ -209,7 +246,7 @@ impl<'a> SignaturePrinter<'a> {
         let of = match parameter.of.luau {
             // `luau-vm` takes whole numbers here too.
             LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-            _ => of.to_owned(),
+            _ => of,
         };
         match &parameter.name {
             Some(name) if is_luau_name(name) => format!("{name}: {of}"),

@@ -435,6 +435,20 @@ fn what_a_call_gives_can_differ_between_systems() {
         types.contains("price: (number | u64) -> (nil | string),"),
         "{types}"
     );
+    let several = |second| LuauType::Several(vec![LuauType::Number, second]);
+    let types = types_of([
+        on("linux", LuauType::Text, several(LuauType::Text)),
+        on("windows", LuauType::Text, several(LuauType::Boolean)),
+    ]);
+    assert!(
+        types.contains("price: (string) -> (number, boolean | string),"),
+        "{types}"
+    );
+    let types = types_of([
+        on("linux", LuauType::Text, several(LuauType::Text)),
+        on("windows", LuauType::Text, LuauType::Number),
+    ]);
+    assert!(types.contains("price: (string) -> ...any,"), "{types}");
 }
 
 #[test]

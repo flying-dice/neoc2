@@ -1,5 +1,5 @@
 use crate::{
-    interface::{self, List, Text, flag},
+    interface::{self, DEEPEST_MODULE, List, Text, flag},
     typed::{self, Function},
 };
 
@@ -8,6 +8,8 @@ use crate::{
 pub struct Module {
     functions: Vec<interface::Function>,
     modules: Vec<(&'static str, Self)>,
+    /// How many modules are in each other inside of this one.
+    height: usize,
 }
 
 impl Module {
@@ -89,7 +91,16 @@ impl Module {
     }
 
     /// Adds a module, which scripts get as a table in this one.
+    ///
+    /// # Panics
+    /// If more modules are in each other than `neoc` takes. Without this, a far deeper one would end the process where it is
+    /// converted or dropped.
     pub fn module(mut self, name: &'static str, module: Self) -> Self {
+        self.height = self.height.max(module.height + 1);
+        assert!(
+            self.height < DEEPEST_MODULE,
+            "more than {DEEPEST_MODULE} modules in each other"
+        );
         self.modules.push((name, module));
         self
     }
@@ -140,4 +151,26 @@ macro_rules! export {
             }
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nested(depth: usize) -> Module {
+        (1..depth).fold(Module::new(), |module, _| {
+            Module::new().module("inner", module)
+        })
+    }
+
+    #[test]
+    fn modules_can_be_in_each_other_as_deep_as_neoc_takes_them() {
+        assert_eq!(nested(DEEPEST_MODULE).height, DEEPEST_MODULE - 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "more than 100 modules in each other")]
+    fn deeper_modules_are_not_even_made() {
+        nested(1_000_000);
+    }
 }

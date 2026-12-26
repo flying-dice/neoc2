@@ -149,6 +149,21 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// What Rust has put in a userdata with this tag. Nothing if it is something else.
+    ///
+    /// # Safety
+    /// Only [`return_kept_userdata`](Self::return_kept_userdata) with a `T` may make those with this tag.
+    pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
+        check_index(argument);
+        // SAFETY: as in `number`, and as above.
+        unsafe {
+            lua_touserdatatagged(self.0, argument, tag)
+                .cast::<T>()
+                .as_ref()
+        }
+        .copied()
+    }
+
     /// Nothing if it is something else, an object of another type too.
     #[inline]
     pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
@@ -217,6 +232,30 @@ impl<'call> State<'call> {
         let stored = ptr::without_provenance_mut(integer.stored() as usize);
         // SAFETY: as in `return_number`. Luau never follows this pointer.
         unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
+        Returned(1, PhantomData)
+    }
+
+    /// The one userdata that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// metatable, and gets this value when it is first asked for.
+    ///
+    /// # Safety
+    /// Only this may make userdata with this tag, always with the same `T`, and the tag may have no destructor.
+    pub(crate) unsafe fn return_kept_userdata<T: Copy>(
+        self,
+        tag: c_int,
+        key: &CStr,
+        value: T,
+    ) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
+        unsafe {
+            if lua_getfield(self.0, LUA_REGISTRYINDEX, key.as_ptr()) == LUA_TNIL {
+                lua_newuserdatatagged(self.0, size_of::<T>(), tag)
+                    .cast::<T>()
+                    .write(value);
+                lua_pushvalue(self.0, -1);
+                lua_setfield(self.0, LUA_REGISTRYINDEX, key.as_ptr());
+            }
+        }
         Returned(1, PhantomData)
     }
 
@@ -397,7 +436,7 @@ impl<'call> State<'call> {
     }
 }
 
-/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue. [`text_of_coded_error`] knows
+/// The `__tostring` of an error from [`State::raise_with_fields`]. Its text is its first upvalue. [`text_of_coded_error`] knows
 /// these errors by it, so nothing else may use it.
 unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
     // SAFETY: the call is running, and has room for this one value.
@@ -405,12 +444,12 @@ unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
     1
 }
 
-/// How an error from [`State::raise_with_code`] shows itself. `None` for any other value.
+/// How an error from [`State::raise_with_fields`] shows itself. `None` for any other value.
 ///
 /// # Safety
 /// `l` must be running a call with a value at this index, and with room for three more.
 pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
-    // SAFETY: as above. Nothing but `raise_with_code` uses that function, which gives it a text.
+    // SAFETY: as above. Nothing but `raise_with_fields` uses that function, which gives it a text.
     unsafe {
         let top = lua_gettop(l);
         let mut text = None;

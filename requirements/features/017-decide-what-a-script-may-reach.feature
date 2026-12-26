@@ -17,8 +17,8 @@ Feature: Decide what a script may reach
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
   | `pears`         | whatever a program can, if that is a native module                                                                |
 
-  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/time`, which only reads a
-  clock and calculates, `@lute/vm`, where a module in another VM needs the same permissions as the script, and
+  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/time` and `@lute/crypto`, which only read a clock,
+  get random bytes and calculate, `@lute/vm`, where a module in another VM needs the same permissions as the script, and
   `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
 
@@ -130,6 +130,7 @@ Feature: Decide what a script may reach
       Given a file `main.luau` containing:
         """
         require("@lute/task").wait(require("@lute/time").duration.nanoseconds(1))
+        assert(buffer.len(require("@lute/crypto").secretbox.keygen()) == 32)
         print(require("@rust/std").primitive.f64.sqrt(16))
         """
       When I run `neoc main.luau`
@@ -164,7 +165,7 @@ Feature: Decide what a script may reach
     does not read what a project lists under `allow` in its `neoc.json`.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
-    for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
+    for its last line, or for a native module also for where that is from, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
     terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left. It also asks
     nothing once a script has used `vm.create`, because the other VM could print something over the question.
 

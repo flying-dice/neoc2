@@ -21,6 +21,9 @@ pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
 /// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`write_record`].
 pub const RECORD: &str = ".installed";
+/// Which checks a package has passed. A new one gets the next number, so that packages from before are installed and checked again.
+/// Since 2, none has a native module among its files.
+const CHECKS: u32 = 2;
 
 /// The folder for a package, from the project. In it are the aliases of the package, in a `.luaurc`, and next to that the
 /// folder with its files: Luau looks for the aliases of an `init.luau` only outside of the folder that this is in.
@@ -57,9 +60,10 @@ pub fn write_record(folder: &Path, package: &Package) -> io::Result<()> {
 }
 
 /// All that `neoc.lock` says about the package, which was compared with the package itself. So a package is installed again
-/// whenever something about it is not the same any more.
+/// whenever something about it is not the same any more, or neoc checks more than it did then.
 pub fn record_of(package: &Package) -> String {
     let mut record = package.record();
+    record += &format!("# Checks {CHECKS}\n");
     if !package.native.is_empty() {
         record += &format!("# On {}\n", system::THIS);
     }
