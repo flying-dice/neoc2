@@ -114,8 +114,8 @@ A line of the report says one of these:
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
     them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
     described below.
-  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
-    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": such as `with_capacity`, `reserve` or `resize` of a
+    type of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
     still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.

@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2588 | 29022 |
+| all | 2583 | 29027 |
 | associated constant | 0 | 350 |
-| associated function | 175 | 2473 |
+| associated function | 172 | 2476 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -15,7 +15,7 @@
 | foreign type | 0 | 1 |
 | function | 90 | 16645 |
 | macro | 0 | 80 |
-| method | 1614 | 7342 |
+| method | 1612 | 7344 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -17836,7 +17836,7 @@
 - method `std::collections::HashMap::values`: not available: it gives `std::collections::hash_map::Values<'_, K, V>`
 - method `std::collections::HashMap::values_mut`: not available: it gives `std::collections::hash_map::ValuesMut<'_, K, V>`
 - associated function `std::collections::HashMap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::collections::HashMap::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashMap<K, V>`
+- associated function `std::collections::HashMap::with_capacity_and_hasher`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::HashMap::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashMap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashMap::with_hasher`: offered as `(RandomState) -> HashMap<K, V>`
@@ -17874,7 +17874,7 @@
 - method `std::collections::HashSet::try_reserve`: offered as `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`
 - method `std::collections::HashSet::union`: not available: it gives `std::collections::hash_set::Union<'a, T, RandomState>`
 - associated function `std::collections::HashSet::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::collections::HashSet::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashSet<T>`
+- associated function `std::collections::HashSet::with_capacity_and_hasher`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::HashSet::with_capacity_and_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashSet::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashSet::with_hasher`: offered as `(RandomState) -> HashSet<T>`
@@ -17959,7 +17959,7 @@
 - method `std::collections::VecDeque::remove`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
 - method `std::collections::VecDeque::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::VecDeque::resize`: offered as `(&mut VecDeque<T>, usize, T) -> ()`
+- method `std::collections::VecDeque::resize`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
 - method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
 - method `std::collections::VecDeque::retain_back`: offered as `(&mut VecDeque<T>, usize) -> ()`
@@ -31611,7 +31611,7 @@
 - method `std::vec::Vec::remove`: offered as `(&mut Vec<T>, usize) -> T`
 - method `std::vec::Vec::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::vec::Vec::resize`: offered as `(&mut Vec<T>, usize, T) -> ()`
+- method `std::vec::Vec::resize`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
 - method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
 - method `std::vec::Vec::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
@@ -31632,7 +31632,7 @@
 - associated function `std::vec::Vec::try_with_capacity`: not available: it is not in stable Rust (`try_with_capacity`)
 - associated function `std::vec::Vec::try_with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::vec::Vec::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- associated function `std::vec::Vec::with_capacity_in`: offered as `(usize, std::alloc::Global) -> Vec<T>`
+- associated function `std::vec::Vec::with_capacity_in`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - module `std::view`: not available: it is not in stable Rust (`view_type_macro`)
 - macro `std::view::view_type`: not available: it is not in stable Rust (`view_type_macro`)
 - macro `std::write`: not available: scripts only get functions

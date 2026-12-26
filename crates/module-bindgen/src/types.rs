@@ -170,7 +170,8 @@ fn choices_of_method<'a>(of: &HeldType, binding: &'a Binding) -> Option<&'a [Lua
     }
 }
 
-/// For the table of the crate. The type itself has the full signature of its methods. With the type in each of them here too,
+/// A method with `any` for each type that depends on what the script chooses. Any other function stays the same. This is for the
+/// table of the crate. The type itself has the full signature of its methods. With the type in each of them here too,
 /// Luau's checker gives up on a type with many.
 fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
     let mut binding = binding.clone();
@@ -196,10 +197,11 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
         return Some(binding.clone());
     }
     let mut method = binding.clone();
-    for name in method.types_mut().flat_map(|of| of.luau.chosen_mut()) {
+    for name in method.types_mut().flat_map(|one| one.luau.chosen_mut()) {
         if let Some(place) = of_function.iter().position(|other| other == name) {
             name.clone_from(&of.parameters[place]);
         } else {
+            // A type parameter of the function itself, which must not get the name of one of the type.
             while of.parameters.contains(name) {
                 name.push('_');
             }
@@ -417,8 +419,11 @@ impl<'a> SignaturePrinter<'a> {
     fn parameters(&self, binding: &Binding) -> String {
         let parameters = binding.parameters.iter();
         let parameters = parameters.map(|parameter| self.parameter(parameter));
-        let of_types = self.type_parameters(binding);
-        format!("{of_types}({})", parameters.collect::<Vec<_>>().join(", "))
+        let type_parameters = self.type_parameters(binding);
+        format!(
+            "{type_parameters}({})",
+            parameters.collect::<Vec<_>>().join(", ")
+        )
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {

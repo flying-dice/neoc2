@@ -17,7 +17,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"Random", |a0: &_| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::Random(*a0))),
                 ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::Reading(a0.into_inner()))),
                 ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::<::lute::Error>::new(::lute::Error::Writing(a0.into_inner()))),
-                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
+                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::<_>::new(::lute::Error::kind(a0))),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
             modules: || ::std::vec![

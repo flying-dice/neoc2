@@ -835,7 +835,7 @@ pub mod containers {
             Self(BTreeMap::from([(key, value)]))
         }
 
-        /// A text and a NaN are no reason to call this in another way.
+        /// `Q` is borrowed from `K`, so the key has the type `K` in Luau.
         pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
         where
             K: Borrow<Q>,
@@ -854,9 +854,14 @@ pub mod containers {
     }
 
     impl<Name: Ord, Count> Pairs<Name, Count> {
-        /// In the type, these have the names from there.
+        /// `Name` and `Count` become `K` and `V` in the Luau type.
         pub fn put(&mut self, name: Name, count: Count) -> Option<Count> {
             self.0.insert(name, count)
+        }
+
+        /// NaN is an error here too.
+        pub fn put_if_some(&mut self, name: Option<Name>, count: Count) {
+            name.map(|name| self.0.insert(name, count));
         }
 
         /// Luau refuses a type in itself with others for its parameters.
@@ -906,6 +911,11 @@ pub mod containers {
     /// Scripts have no functions of it here, because this crate does not pass it on.
     pub fn list<T>(first: T) -> Vec<T> {
         vec![first]
+    }
+
+    /// No argument says what is in it, so the binding has to.
+    pub fn empty_list<T>() -> Vec<T> {
+        Vec::new()
     }
 
     pub fn close_list<T>(_: Vec<T>) {}

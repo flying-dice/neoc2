@@ -146,10 +146,10 @@ fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild<'_>> {
     .collect()
 }
 
-/// Goes on to the alternative, or keeps what rustc says if there is none.
+/// Goes on to the next alternative, or keeps what rustc says if there is none.
 fn refuse(call: &mut Attempt, message: String) {
     if let Ok(call) = call
-        && let Some(otherwise) = call.otherwise.take()
+        && let Some(otherwise) = call.otherwise.pop_front()
     {
         call.best = otherwise;
     } else {

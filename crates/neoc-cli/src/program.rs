@@ -50,27 +50,6 @@ pub const CHANGES_IN_STD: Module = Module {
 };
 
 fn changes_in_sync() -> Vec<Module> {
-    let of_mpsc = || {
-        vec![
-            Module {
-                refused: || {
-                    refuse(
-                        "recv recv_timeout",
-                        "nothing is sent while it waits, use `try_recv`",
-                    )
-                },
-                ..nothing_in(c"Receiver")
-            },
-            Module {
-                refused: || refuse("send", "it could wait for ever, use `try_send`"),
-                ..nothing_in(c"SyncSender")
-            },
-        ]
-    };
-    let mpsc = Module {
-        modules: of_mpsc,
-        ..nothing_in(c"mpsc")
-    };
     vec![
         Module {
             refused: || refuse("wait", NOTHING_WAKES_IT),
@@ -84,7 +63,34 @@ fn changes_in_sync() -> Vec<Module> {
             refused: || refuse("wait", NOTHING_WAKES_IT),
             ..nothing_in(c"OnceLock")
         },
-        mpsc,
+        Module {
+            modules: changes_in_mpsc,
+            refused: || {
+                refuse(
+                    "sync_channel",
+                    "it aborts the program if there is too little memory, use `channel`",
+                )
+            },
+            ..nothing_in(c"mpsc")
+        },
+    ]
+}
+
+fn changes_in_mpsc() -> Vec<Module> {
+    vec![
+        Module {
+            refused: || {
+                refuse(
+                    "recv recv_timeout",
+                    "nothing is sent while it waits, use `try_recv`",
+                )
+            },
+            ..nothing_in(c"Receiver")
+        },
+        Module {
+            refused: || refuse("send", "it could wait for ever, use `try_send`"),
+            ..nothing_in(c"SyncSender")
+        },
     ]
 }
 

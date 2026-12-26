@@ -54,10 +54,12 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
         --- Its own `T` is no parameter of the type.
         ["and"]: ((self: containers_Pairs<K, V>, number) -> number) & ((self: containers_Pairs<K, V>, string) -> string),
         first: (self: containers_Pairs<K, V>) -> (K?, V?),
-        --- A text and a NaN are no reason to call this in another way.
+        --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
         get: (self: containers_Pairs<K, V>, key: K) -> V?,
-        --- In the type, these have the names from there.
+        --- `Name` and `Count` become `K` and `V` in the Luau type.
         put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
+        --- NaN is an error here too.
+        put_if_some: (self: containers_Pairs<K, V>, name: K?, count: V) -> (),
         swap: <T>(self: any) -> (),
         --- Luau refuses a type in itself with others for its parameters.
         turned: (self: containers_Pairs<K, V>) -> any,
@@ -208,12 +210,14 @@ return (nil :: any) :: {
             first: (self: any) -> (any?, any?),
             --- The order of the parameters makes no difference.
             from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
-            --- A text and a NaN are no reason to call this in another way.
+            --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
             get: (self: any, key: any) -> any?,
             --- Nothing says what is in it, so its type has `any` for both.
             new: () -> containers_Pairs<any, any>,
-            --- In the type, these have the names from there.
+            --- `Name` and `Count` become `K` and `V` in the Luau type.
             put: (self: any, name: any, count: any) -> any?,
+            --- NaN is an error here too.
+            put_if_some: (self: any, name: any?, count: any) -> (),
             swap: (self: any) -> (),
             --- Luau refuses a type in itself with others for its parameters.
             turned: (self: any) -> any,
@@ -224,6 +228,8 @@ return (nil :: any) :: {
             new: <T>(value: T) -> containers_WithDefault<T>,
         },
         close_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
+        --- No argument says what is in it, so the binding has to.
+        empty_list: () -> std_vec_Vec<any>,
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
         is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.

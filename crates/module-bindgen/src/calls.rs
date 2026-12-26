@@ -59,6 +59,16 @@ const ABORTING: &[(Symbol, &str)] = &[
     (sym::HashMap, "::process::abort"),
 ];
 
+/// Functions of types of Rust itself. Without the memory, they end the program.
+const MEMORY_FOR_AS_MANY_AS_A_SCRIPT_SAYS: [&str; 6] = [
+    "reserve",
+    "reserve_exact",
+    "resize",
+    "with_capacity",
+    "with_capacity_and_hasher",
+    "with_capacity_in",
+];
+
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
@@ -219,8 +229,7 @@ impl<'tcx> Calls<'tcx> {
     fn has_try_reserve_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        let reserves_memory =
-            ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
+        let reserves_memory = MEMORY_FOR_AS_MANY_AS_A_SCRIPT_SAYS.contains(&name.as_str());
         let is_of_rust = [sym::Vec, sym::HashMap]
             .iter()
             .any(|of_crate| self.is_in_crate_with(*of_crate, id));
@@ -322,7 +331,8 @@ impl<'tcx> Calls<'tcx> {
     }
 }
 
-/// That of `impl Trait`, or with a letter that Luau does not have, is no name there.
+/// The name of a type parameter in the Luau types. If Luau cannot have it, as with `impl Trait` or a letter such as `ö`, it is `T`
+/// and its place, counted from 1.
 fn name_in_luau(name: Symbol, place: u32) -> String {
     let name = name.as_str();
     if is_luau_name(name) {
@@ -517,7 +527,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
-    /// we decide to try `f64` and `&str`.
+    /// we decide to try `f64` and `&str`. An argument that the function only takes can be `Anything`. For a `Vec<T>` a script has a
+    /// table of texts, or a `Vec` of `Item` that it holds.
     ///
     /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
     fn choose(&self, signature: FnSig<'tcx>, chosen: &[Choice<'tcx>]) -> Result<(), Stop<'tcx>> {
@@ -609,6 +620,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Some((id, parameters.collect::<Option<_>>()?))
     }
 
+    /// A text of the script, which lives for the call.
+    fn text(&self) -> Ty<'tcx> {
+        Ty::new_imm_ref(self.tcx, self.during, self.tcx.types.str_)
+    }
+
     fn anything(&self) -> Ty<'tcx> {
         let during = self.tcx.mk_args(&[self.during.into()]);
         Ty::new_adt(self.tcx, self.calls.anything, during)
@@ -646,8 +662,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let types = &self.tcx.types;
         let input = self.infcx.shallow_resolve(input);
         if input.is_ty_var() {
-            let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
-            return Some((input, vec![types.f64, text]));
+            return Some((input, vec![types.f64, self.text()]));
         }
         match *input.kind() {
             ty::Ref(_, to, Mutability::Not) => {
@@ -660,8 +675,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 // A script passes a table of texts, or a `Vec` that it holds.
                 let is_whole = open == self.infcx.shallow_resolve(inside);
                 let choices = if is_whole {
-                    let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
-                    vec![text, self.calls.item]
+                    vec![self.text(), self.calls.item]
                 } else {
                     choices
                 };
@@ -737,7 +751,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .collect()
     }
 
-    /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
+    /// How a binding names a held type. Without a public path, as for one of a crate that this crate only uses
     /// itself, rustc still finds it out from the function. But not what is in one with type parameters: that has to be there, with
     /// the path that rustc prints, such as `std::vec::Vec`.
     fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
@@ -759,6 +773,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 is_compared: self.compares(written.peel_refs()),
                 is_borrowed,
             });
+        }
+        if let Some(inside) = self.inside_option(input)
+            && let written = part_of(written, 0)
+            && let Some((_, false)) = self.chosen(inside, written)
+            && self.compares(written)
+        {
+            return Some(Passed::OptionalKey);
         }
         if let Some(path) = self.held_in_source(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
@@ -940,7 +961,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// What a script gets for a value, and how. `None` if it cannot have it.
     fn given(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Option<(LuauType, Returns)> {
-        if let Some(of) = self.held_type(value) {
+        if let Some(of) = self.held_in_source(value) {
             return Some((self.luau_type(value, written)?, Returns::Object(of)));
         }
         if let Some((of, is_borrowed)) = self.chosen(value, written) {
@@ -1126,10 +1147,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         short(self.tcx, self.inferred_or_written(inferred, written))
     }
 
-    /// The type as the crate has it, where rustc cannot infer all of it.
+    /// The type as the crate has it, where rustc cannot infer all of it or the script chooses a part.
     fn inferred_or_written(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
-        let is_inferred = !inferred.has_non_region_infer() && !self.has_choice(inferred);
-        let of = if is_inferred { inferred } else { written };
+        let shows_inferred = !inferred.has_non_region_infer() && !self.has_choice(inferred);
+        let of = if shows_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
     }
 }

@@ -1,16 +1,18 @@
 //! Writes a binding: the Rust expression that `Vm::offer` takes.
 
+use std::collections::VecDeque;
+
 use rustc_hir::def_id::DefPathHash;
 
-use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type};
+use crate::plan::{Binding, CodeSource, LuauType, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
     /// What the path in the bindings must lead to.
     pub function: DefPathHash,
     pub best: Binding,
-    /// If rustc refuses the best one.
-    pub otherwise: Option<Binding>,
+    /// What to try in this order if rustc refuses the best one.
+    pub otherwise: VecDeque<Binding>,
 }
 
 /// A call whose types `luau-vm` takes and gives.
@@ -40,6 +42,8 @@ pub enum Passed {
         is_compared: bool,
         is_borrowed: bool,
     },
+    /// An `Option` of what the script chooses, which the function compares.
+    OptionalKey,
 }
 
 impl Passed {
@@ -53,6 +57,7 @@ impl Passed {
                 is_compared: true, ..
             } => "::luau_vm::Key".to_owned(),
             Self::Chosen { .. } => "::luau_vm::Item".to_owned(),
+            Self::OptionalKey => "::std::option::Option<::luau_vm::Key>".to_owned(),
         }
     }
 
@@ -70,6 +75,7 @@ impl Passed {
                 let end = if *is_compared { ".0" } else { "" };
                 format!("{start}{name}{end}")
             }
+            Self::OptionalKey => format!("::std::option::Option::map({name}, |key| key.0)"),
         }
     }
 }
@@ -79,8 +85,8 @@ pub enum Returns {
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
     /// A value of this type, which the script holds from now on. The binding names the type, since
-    /// nothing else in the call has to say what its parameters are.
-    Object(HeldType),
+    /// nothing else in the call has to say what its parameters are. Without a name for it, this is `_`.
+    Object(String),
     /// A `&Item`, of which the script gets a copy.
     Borrowed,
     /// An `Option`.
@@ -112,6 +118,21 @@ impl Returns {
             Self::Pair(both) => {
                 let [one, other] = &**both;
                 Some(format!("({}, {})", one.as_it_is()?, other.as_it_is()?))
+            }
+        }
+    }
+
+    /// The same, if rustc finds out itself which types the script holds.
+    fn with_inferred_objects(&self) -> Self {
+        match self {
+            Self::Object(_) => Self::Object("_".to_owned()),
+            Self::Never => Self::Never,
+            Self::Text => Self::Text,
+            Self::Borrowed => Self::Borrowed,
+            Self::AsItIs(of) => Self::AsItIs(of.clone()),
+            Self::Optional(inside) => Self::Optional(Box::new(inside.with_inferred_objects())),
+            Self::Pair(both) => {
+                Self::Pair(Box::new(both.each_ref().map(Self::with_inferred_objects)))
             }
         }
     }
@@ -150,9 +171,7 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::luau_vm::copied".to_owned(),
-            // No source can name it.
-            Self::Object(of) if !of.hidden_on.is_empty() => "::luau_vm::Object::new".to_owned(),
-            Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.in_source()),
+            Self::Object(of) => format!("::luau_vm::Object::<{of}>::new"),
             Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
@@ -173,14 +192,25 @@ impl Fitting<'_> {
             .unzip();
         let typed = typed.join(", ");
         let call = format!("::{}({})", self.path, passed.join(", "));
-        match &self.code {
-            Some(code) => self.for_fallible_result(&typed, &call, code),
-            None => self.for_plain_result(&typed, &call),
+        let with = |returns: &Returns| match &self.code {
+            Some(code) => self.for_fallible_result(&typed, &call, code, returns),
+            None => self.for_plain_result(&typed, &call, returns),
+        };
+        let mut all = with(&self.result_in_source);
+        // The path of a type that the crate does not pass on can be wrong here, as for one of a crate that it only uses itself.
+        let mut held = self.result.luau.held().into_iter();
+        if held.any(|of| !of.hidden_on.is_empty()) {
+            all.extend(with(&self.result_in_source.with_inferred_objects()));
+        }
+        let mut all = VecDeque::from(all);
+        Alternatives {
+            function: self.function,
+            best: all.pop_front().expect("each kind of result has a binding"),
+            otherwise: all,
         }
     }
 
-    fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
-        let returns = &self.result_in_source;
+    fn for_plain_result(&self, typed: &str, call: &str, returns: &Returns) -> Vec<Binding> {
         let closure = if let Some(result) = returns.as_it_is() {
             format!("|{typed}| -> {result} {{ {call} }}")
         } else if let Returns::Never = returns {
@@ -190,27 +220,24 @@ impl Fitting<'_> {
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
-            || self.result_in_source.has_object()
+            || returns.has_object()
             || passed.any(|passed| !matches!(passed, Passed::AsItIs(_)));
         let closure = self.binding(None, closure);
         if needs_closure {
-            return Alternatives {
-                function: self.function,
-                best: closure,
-                otherwise: None,
-            };
+            return vec![closure];
         }
-        Alternatives {
-            function: self.function,
-            best: self.binding(None, format!("::{}", self.path)),
-            otherwise: Some(closure),
-        }
+        vec![self.binding(None, format!("::{}", self.path)), closure]
     }
 
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
-    fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
-        let returns = &self.result_in_source;
+    fn for_fallible_result(
+        &self,
+        typed: &str,
+        call: &str,
+        code: &str,
+        returns: &Returns,
+    ) -> Vec<Binding> {
         let call = if returns.as_it_is().is_some() {
             call.to_owned()
         } else {
@@ -229,11 +256,10 @@ impl Fitting<'_> {
         let kind = CodeSource::Kind {
             otherwise: code.to_owned(),
         };
-        Alternatives {
-            function: self.function,
-            best: self.binding(Some(kind), by_kind),
-            otherwise: Some(self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type)),
-        }
+        vec![
+            self.binding(Some(kind), by_kind),
+            self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type),
+        ]
     }
 
     fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {

@@ -114,7 +114,6 @@
 - method `std::collections::HashMap::shrink_to`: offered as `(&mut HashMap<K, V>, usize) -> ()`
 - method `std::collections::HashMap::shrink_to_fit`: offered as `(&mut HashMap<K, V>) -> ()`
 - method `std::collections::HashMap::try_reserve`: offered as `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`
-- associated function `std::collections::HashMap::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashMap<K, V>`
 - associated function `std::collections::HashMap::with_hasher`: offered as `(RandomState) -> HashMap<K, V>`
 - method `std::collections::HashSet::capacity`: offered as `(&HashSet<T>) -> usize`
 - method `std::collections::HashSet::clear`: offered as `(&mut HashSet<T>) -> ()`
@@ -133,7 +132,6 @@
 - method `std::collections::HashSet::shrink_to_fit`: offered as `(&mut HashSet<T>) -> ()`
 - method `std::collections::HashSet::take`: offered as `(&mut HashSet<T>, &Q) -> Option<T>`
 - method `std::collections::HashSet::try_reserve`: offered as `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`
-- associated function `std::collections::HashSet::with_capacity_and_hasher`: offered as `(usize, RandomState) -> HashSet<T>`
 - associated function `std::collections::HashSet::with_hasher`: offered as `(RandomState) -> HashSet<T>`
 - method `std::collections::LinkedList::append`: offered as `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`
 - method `std::collections::LinkedList::back`: offered as `(&LinkedList<T>) -> Option<&T>`
@@ -164,7 +162,6 @@
 - method `std::collections::VecDeque::push_back`: offered as `(&mut VecDeque<T>, T) -> ()`
 - method `std::collections::VecDeque::push_front`: offered as `(&mut VecDeque<T>, T) -> ()`
 - method `std::collections::VecDeque::remove`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
-- method `std::collections::VecDeque::resize`: offered as `(&mut VecDeque<T>, usize, T) -> ()`
 - method `std::collections::VecDeque::retain_back`: offered as `(&mut VecDeque<T>, usize) -> ()`
 - method `std::collections::VecDeque::rotate_left`: offered as `(&mut VecDeque<T>, usize) -> ()`
 - method `std::collections::VecDeque::rotate_right`: offered as `(&mut VecDeque<T>, usize) -> ()`
@@ -1832,7 +1829,6 @@
 - method `std::vec::Vec::pop`: offered as `(&mut Vec<T>) -> Option<T>`
 - method `std::vec::Vec::push`: offered as `(&mut Vec<T>, T) -> ()`
 - method `std::vec::Vec::remove`: offered as `(&mut Vec<T>, usize) -> T`
-- method `std::vec::Vec::resize`: offered as `(&mut Vec<T>, usize, T) -> ()`
 - method `std::vec::Vec::shrink_to`: offered as `(&mut Vec<T>, usize) -> ()`
 - method `std::vec::Vec::shrink_to_fit`: offered as `(&mut Vec<T>) -> ()`
 - method `std::vec::Vec::split_off`: offered as `(&mut Vec<T>, usize) -> Vec<T>`
@@ -1840,4 +1836,3 @@
 - method `std::vec::Vec::truncate`: offered as `(&mut Vec<T>, usize) -> ()`
 - method `std::vec::Vec::try_reserve`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`
 - method `std::vec::Vec::try_reserve_exact`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`
-- associated function `std::vec::Vec::with_capacity_in`: offered as `(usize, std::alloc::Global) -> Vec<T>`

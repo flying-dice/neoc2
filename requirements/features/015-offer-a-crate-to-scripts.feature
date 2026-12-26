@@ -45,6 +45,7 @@ Feature: Offer a crate to scripts
       impl<K: Ord, V> Stock<K, V> {
           pub fn new() -> Self { Self(Default::default()) }
           pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
+          pub fn put_if_some(&mut self, name: Option<K>, count: V) { name.map(|name| self.0.insert(name, count)); }
           pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
           pub fn names(self) -> Vec<K> { self.0.into_keys().collect() }
@@ -177,15 +178,16 @@ Feature: Offer a crate to scripts
     When the package runs a script `main.luau` containing:
       """
       local shop = require("@rust/shop")
-      shop.Stock.new():put(<name>, <count>)
+      shop.Stock.new():<call>
       """
     Then it fails with "main.luau:2:"
     And it fails with "<error>"
 
     Examples:
-      | name    | count | error |
-      | 0 / 0   | 3     | NaN   |
-      | "pears" | {}    | table |
+      | call                  | error |
+      | put(0 / 0, 3)         | NaN   |
+      | put_if_some(0 / 0, 3) | NaN   |
+      | put("pears", {})      | table |
 
   Scenario: A function that only takes a value takes any
     When the package runs a script `main.luau` containing:

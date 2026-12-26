@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 175 | 119 |
+| all | 177 | 119 |
 | associated constant | 0 | 2 |
 | associated function | 13 | 7 |
 | associated type | 0 | 6 |
@@ -10,8 +10,8 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 82 | 62 |
-| method | 19 | 9 |
+| function | 83 | 62 |
+| method | 20 | 9 |
 | module | 14 | 0 |
 | static | 0 | 3 |
 | struct | 35 | 0 |
@@ -74,6 +74,7 @@
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
 - associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
 - method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
+- method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<Name, Count>, Option<Name>, Count) -> ()`
 - method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
 - method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
 - method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
@@ -81,6 +82,7 @@
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
 - function `signatures::containers::close_list`: offered as `(Vec<&str>) -> ()` or `(Vec<T>) -> ()`
+- function `signatures::containers::empty_list`: offered as `() -> Vec<T>`
 - function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - module `signatures::errors`: a table

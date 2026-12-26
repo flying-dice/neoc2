@@ -27,7 +27,7 @@ of each.
 ## Consequences
 
 - To change what is under the current key ends the loop too, though Lua and Python allow that. The error should say what to do instead: collect the
-  keys first, or use `retain` or the like.
+  keys first. It can name `retain` once scripts can pass functions.
 - A loop costs a call into Rust for each entry, and no copy of the whole map.
 - The generic types need Luau's new solver, which its tools take by default. The old one does not put `string` for `K` inside the type of a value with
   a metatable, and reports mistakes in correct scripts. Types that both solvers take would lose the type of the key and value in a loop. This came up

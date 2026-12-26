@@ -129,6 +129,7 @@ impl LuauType {
             (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
             (Self::Any, _) | (_, Self::Any) => true,
             (Self::Held(one, _), Self::Held(other, _)) => one == other,
+            // The script chooses a boolean, a number, a text or a 64-bit integer, and never an object or a table.
             (Self::Chosen(_), other) | (other, Self::Chosen(_)) => {
                 !matches!(other, Self::Held(..) | Self::Texts | Self::Nothing)
             }
