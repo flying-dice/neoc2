@@ -10,8 +10,6 @@
 use std::{
     ffi::{CStr, c_int},
     io::{self, Write},
-    mem::{self, MaybeUninit},
-    ptr::{self, NonNull},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -22,13 +20,18 @@ use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
     place::stack_lines,
-    schedule::{Awaited, Call, Coroutine, Finish, ResumeWith, Schedule, Turn, Waited},
-    state::{NativeFunction, abort_on_panic, finish_call, raise, text_of_error},
+    schedule::{Awaited, Coroutine, ResumeWith, Schedule, Turn, Waited},
+    state::{NativeFunction, abort_on_panic, raise, text_of_error},
     tags::userdata::HASH,
     time::seconds_of_duration,
-    typed::drop_quietly,
     vm::{Error, Offer, protect},
 };
+
+mod waiting;
+
+pub use waiting::KeptText;
+use waiting::give_turn;
+pub(crate) use waiting::{coroutine_of_results, wait_for_call};
 
 pub(crate) struct Tasks {
     pub limiter: Rc<Limiter>,
@@ -63,23 +66,6 @@ impl Tasks {
             children: Children::default(),
             parent: None,
         }
-    }
-}
-
-/// A text of Luau that an async call borrows: an argument of the call. [`wait_for_call`] keeps it. Copies would be memory that Luau does not know of, which a script could fill with many
-/// calls that wait.
-pub struct KeptText<T: ?Sized>(NonNull<T>);
-
-impl<T: ?Sized> KeptText<T> {
-    /// # Safety
-    /// The text must be an argument of the running call of Luau. What this returns may only be in the future that this call gives to [`wait_for_call`].
-    pub(crate) unsafe fn new(text: &T) -> Self {
-        Self(text.into())
-    }
-
-    pub fn get(&self) -> &T {
-        // SAFETY: as for `new`. Luau never moves or changes a text, and keeps it while something refers to it.
-        unsafe { self.0.as_ref() }
     }
 }
 
@@ -217,100 +203,6 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     }
 }
 
-/// Leaves what a coroutine has waited for on its stack, and gives it a turn. As in Lute, one that was closed meanwhile only gets a turn for an error, but the values are there all the same.
-/// Fails if there is no memory for them, or if a limit has stopped the script.
-///
-/// # Safety
-/// As for [`run`].
-unsafe fn give_turn(main: *mut lua_State, waited: Waited) -> Result<(), Error> {
-    let Waited {
-        coroutine,
-        reference,
-        result,
-    } = waited;
-    // SAFETY: as for `run`. The reference keeps the coroutine alive.
-    unsafe {
-        let was_closed = lua_isthreadreset(coroutine) != 0;
-        let (given, reference) = match result {
-            Awaited::Values(count) => (Ok(ResumeWith::Values(count)), reference),
-            Awaited::SecondsSince(start) => (give_seconds(coroutine, start), reference),
-            Awaited::ResultOf(finish) => give_results(main, coroutine, reference, finish),
-        };
-        match given {
-            Ok(resume_with) if !(was_closed && matches!(resume_with, ResumeWith::Values(_))) => {
-                with_tasks(main, |tasks| {
-                    tasks.schedule.add(Turn {
-                        coroutine,
-                        reference,
-                        resume_with,
-                    });
-                });
-                Ok(())
-            }
-            other => {
-                lua_unref(main, reference);
-                other.map(drop)
-            }
-        }
-    }
-}
-
-/// How long it has waited, in whole milliseconds as in Lute.
-///
-/// # Safety
-/// The coroutine must be alive.
-unsafe fn give_seconds(coroutine: Coroutine, start: Instant) -> Result<ResumeWith, Error> {
-    // SAFETY: as above, and there is room.
-    unsafe {
-        if lua_checkstack(coroutine, 1) == 0 {
-            return Err(NO_ROOM.into());
-        }
-        lua_pushnumber(coroutine, start.elapsed().as_millis() as f64 / 1000.0);
-    }
-    Ok(ResumeWith::Values(1))
-}
-
-/// Gives what an async call has returned, or its error. The reference is that of [`reference_with_arguments`]. The result has one that must be released instead.
-///
-/// # Safety
-/// As for [`run`]. The coroutine must be the one of the reference.
-unsafe fn give_results(
-    main: *mut lua_State,
-    coroutine: Coroutine,
-    mut reference: c_int,
-    finish: Finish,
-) -> (Result<ResumeWith, Error>, c_int) {
-    let mut finish = Some(finish);
-    let mut given = ResumeWith::Values(0);
-    // SAFETY: as above. In the protected call, only the table is on the stack at first.
-    let result = unsafe {
-        protect(main, |l| {
-            lua_rawgeti(l, LUA_REGISTRYINDEX, reference);
-            lua_rawgeti(l, 1, COROUTINE_IN_TABLE);
-            // From now on, nothing keeps the arguments of the call but this stack.
-            let table = mem::replace(&mut reference, lua_ref(l, -1));
-            lua_unref(l, table);
-            lua_rawgeti(l, 1, FIRST_UPVALUE_IN_TABLE);
-            lua_insert(l, -2);
-            lua_pushcclosurek(l, Some(results_of_call), ptr::null(), 2, None);
-            lua_pushlightuserdatatagged(l, (&raw mut finish).cast(), 0);
-            let status = lua_pcall(l, 1, LUA_MULTRET, 0);
-            let count = lua_gettop(l) - 1;
-            make_room(l, coroutine, count);
-            lua_xmove(l, coroutine, count);
-            given = match status {
-                LUA_OK => ResumeWith::Values(count),
-                _ => ResumeWith::Error,
-            };
-        })
-    };
-    drop_quietly(finish);
-    // SAFETY: as above.
-    let was_stopped = unsafe { with_tasks(main, |tasks| tasks.limiter.was_stopped()) };
-    let result = result.and_then(|()| check_not_stopped(was_stopped));
-    (result.map(|()| given), reference)
-}
-
 /// The limiter tells the reason.
 fn check_not_stopped(was_stopped: bool) -> Result<(), Error> {
     if was_stopped {
@@ -382,36 +274,6 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
                 settle(l, coroutine, status);
             }
         }
-    }
-}
-
-/// The upvalues of [`results_of_call`]. The first is the name of the async function, as for every function that a [`State`](crate::State) can belong to.
-const WAITING_COROUTINE: c_int = FIRST_UPVALUE - 1;
-
-/// Returns what the [`Finish`] gives that its argument points to, or raises its error. This is not in the coroutine that called the async function, because that can be anywhere by now.
-unsafe extern "C-unwind" fn results_of_call(l: *mut lua_State) -> c_int {
-    // SAFETY: only `give_results` calls this, with an `Option<Finish>` that outlives the call. A script never runs above this, so none can find it.
-    unsafe {
-        let finish = (*lua_touserdata(l, 1).cast::<Option<Finish>>()).take();
-        lua_settop(l, 0);
-        finish.map_or(0, |finish| finish_call(l, finish))
-    }
-}
-
-/// The coroutine that gets what the running call returns or raises, if that is [`results_of_call`].
-///
-/// # Safety
-/// `l` must be running a call, with room for one value.
-pub(crate) unsafe fn coroutine_of_results(l: *mut lua_State) -> Option<Coroutine> {
-    let mut function = MaybeUninit::<lua_Debug>::uninit();
-    // SAFETY: as above. `f` only pushes the function.
-    unsafe {
-        lua_getinfo(l, 0, c"f".as_ptr(), function.as_mut_ptr());
-        let function = lua_tocfunction(l, -1);
-        lua_settop(l, -2);
-        let is_it = function
-            .is_some_and(|function| ptr::fn_addr_eq(function, results_of_call as lua_CFunction));
-        is_it.then(|| lua_tothread(l, WAITING_COROUTINE))
     }
 }
 
@@ -546,49 +408,6 @@ unsafe fn make_room(l: *mut lua_State, coroutine: Coroutine, count: c_int) {
         if lua_checkstack(coroutine, count) == 0 {
             raise(l, NO_ROOM);
         }
-    }
-}
-
-/// Starts to wait for an async Rust function. The C function that calls this must return the result at once, and needs no continuation, because the coroutine is resumed with the results.
-/// Its arguments are kept until the call has finished, also if something else resumes or closes the coroutine before.
-///
-/// # Safety
-/// `l` must be running a call of a function that keeps its name or something else in its first upvalue.
-pub(crate) unsafe fn wait_for_call(l: *mut lua_State, call: Call) -> c_int {
-    // SAFETY: as above. Luau gives each call room for a few values.
-    unsafe {
-        let reference = reference_with_arguments(l);
-        lua_settop(l, 0);
-        with_tasks(l, |tasks| tasks.schedule.add_after(call, l, reference));
-        // If this raises an error, the call goes on without anybody in it, as in Lute.
-        lua_yield(l, 0)
-    }
-}
-
-/// The places in the table of [`reference_with_arguments`]. The arguments follow.
-const COROUTINE_IN_TABLE: c_int = 1;
-/// The name of an async function, for [`State::function_name`](crate::State::function_name). For a function of another VM it is that VM, which must stay until the call is answered.
-const FIRST_UPVALUE_IN_TABLE: c_int = 2;
-
-/// A reference to a table with the running coroutine, the first upvalue of the running function, and the arguments of its call.
-///
-/// # Safety
-/// `l` must be running a call of a function with an upvalue.
-unsafe fn reference_with_arguments(l: *mut lua_State) -> c_int {
-    // SAFETY: as above.
-    unsafe {
-        let arguments = lua_gettop(l);
-        luaL_checkstack(l, 3, c"arguments".as_ptr());
-        lua_createtable(l, arguments + FIRST_UPVALUE_IN_TABLE, 0);
-        lua_insert(l, 1);
-        for place in (1..=arguments).rev() {
-            lua_rawseti(l, 1, FIRST_UPVALUE_IN_TABLE + place);
-        }
-        lua_pushvalue(l, FIRST_UPVALUE);
-        lua_rawseti(l, 1, FIRST_UPVALUE_IN_TABLE);
-        lua_pushthread(l);
-        lua_rawseti(l, 1, COROUTINE_IN_TABLE);
-        lua_ref(l, 1)
     }
 }
 
