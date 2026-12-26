@@ -39,7 +39,8 @@ pub trait ErrorCode: Display {
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
             arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or a \
             `Result` of one of these and an error with a `luau_vm::ErrorCode`",
-    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
+    note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can. \
+            `luau_vm::copied` makes a copy to return"
 )]
 pub trait Function<'call, A: Arguments, R> {
     /// As in the [`Value`] it returns.
@@ -639,6 +640,40 @@ macro_rules! borrowed_text {
 }
 
 borrowed_text!(str, [u8]);
+
+/// A copy of a text, which [`copied`] makes. Without enough memory for it, a script gets an error once it is given the result: a panic in
+/// the function could meet another one, of a value that is dropped then, and end the program.
+pub struct Copied(pub(crate) Option<Vec<u8>>);
+
+/// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
+/// there is too little memory. This gives the script an error.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"first_line", |text: &str| text.lines().next().map(luau_vm::copied))?;
+/// vm.run(c"=example", br#"assert(first_line("pears\nplums") == "pears")"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
+    let text = text.as_ref();
+    let mut copy = Vec::new();
+    let has_room = copy.try_reserve_exact(text.len()).is_ok();
+    Copied(has_room.then(|| {
+        copy.extend_from_slice(text);
+        copy
+    }))
+}
+
+impl Value for Copied {
+    type During<'call> = Self;
+
+    fn give(value: Self, state: State<'_>) -> Returned<'_> {
+        match value.0 {
+            Some(text) => state.return_text(&text),
+            None => state.raise("not enough memory"),
+        }
+    }
+}
 
 /// `nil` in place of `None`.
 impl<T: Value> Value for Option<T> {

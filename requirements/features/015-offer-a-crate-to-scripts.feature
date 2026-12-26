@@ -29,6 +29,8 @@ Feature: Offer a crate to scripts
           pub fn new() -> Self { Self(Vec::new()) }
           pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
           pub fn count(&self) -> usize { self.0.len() }
+          pub fn first(&self) -> Option<String> { self.0.first().cloned() }
+          pub fn split(self) -> (Self, Self) { let mut one = self.0; let other = one.split_off(one.len() / 2); (Self(one), Self(other)) }
           pub fn sell(self) -> Result<Coin, std::fmt::Error> { Ok(Coin(self.0.len() as u32 * 10)) }
       }
       """
@@ -68,6 +70,23 @@ Feature: Offer a crate to scripts
     Then it prints:
       """
       2
+      """
+
+  Scenario: What Rust may not have is `nil`, and a pair is two results
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local mine = shop.Basket.new()
+      print(mine:first())
+      mine:put("pear")
+      mine:put("apple")
+      local one, other = mine:split()
+      print(one:first(), other:first())
+      """
+    Then it prints:
+      """
+      nil
+      pear	apple
       """
 
   Scenario: A value that Rust copies stays with the script
