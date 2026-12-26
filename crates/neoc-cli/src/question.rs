@@ -35,7 +35,7 @@ const RESET: &str = concat!(
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
 
-/// How many characters are shown of the line of a script, and of a path. A long one could push the rest off the screen.
+/// How many characters are shown of the line of a script, and of the path to it. A long one could push the rest off the screen.
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
@@ -49,6 +49,8 @@ enum Reply {
 /// Whether a script may load a module, for the rest of this run and however often it does.
 pub struct Question<'a> {
     pub name: &'a str,
+    /// Where a native module comes from.
+    pub origin: Option<&'a str>,
     /// Where the script asks for it, such as `main.luau:3`. Can be empty.
     pub place: &'a str,
     /// What the script has there, if that is known.
@@ -106,16 +108,35 @@ impl Question<'_> {
         Err(io::Error::other("the terminal is too small"))
     }
 
-    /// Whether the last line, which has the name, is on the screen. A terminal that does not say its size is large enough.
+    /// Whether all that must be seen is on the screen. A terminal that does not say its size is large enough.
     fn fits(&self) -> io::Result<bool> {
+        Ok(size()?.is_none_or(|size| self.rows_to_see(size.columns) <= size.rows))
+    }
+
+    /// Those of the last line, which has the name. For a native module, where it is from must be seen too, so all from there on.
+    fn rows_to_see(&self, columns: usize) -> usize {
+        let mut to_see = self.last_line() + MARK;
+        if self.origin.is_some() {
+            to_see = self.where_from() + &to_see;
+        }
         // One more, because some terminals go on in the next line as soon as one is full.
-        let length = self.last_line().len() + MARK.len() + 1;
-        Ok(size()?.is_none_or(|size| length <= size.rows * size.columns))
+        let rows = |line: &str| (line.len() + 1).div_ceil(columns);
+        to_see.lines().map(rows).sum()
     }
 
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
-        let mut text = format!("A script wants to load {}\n", visible(self.name));
+        let first_line = format!("A script wants to load {}\n", visible(self.name));
+        first_line + &self.where_from() + &self.last_line()
+    }
+
+    /// Lines that say where the module is from, and where the script asks for it.
+    fn where_from(&self) -> String {
+        let mut text = String::new();
+        if let Some(origin) = self.origin {
+            // All of it, also if that is long: the start says whose package it is.
+            text += &format!("  from {}\n", visible(origin));
+        }
         if !self.place.is_empty() {
             text += &format!("  at {}", visible_end(self.place));
             if let Some(line) = self.line {
@@ -128,7 +149,7 @@ impl Question<'_> {
             }
             text.push('\n');
         }
-        text + &self.last_line()
+        text
     }
 
     fn last_line(&self) -> String {
@@ -195,6 +216,7 @@ mod tests {
     fn a_long_place_and_line_are_shortened() {
         let question = Question {
             name: "@lute/fs",
+            origin: None,
             place: &format!("{}/pears.luau:2", "/p".repeat(500)),
             line: Some(&"p".repeat(500)),
         };
@@ -204,10 +226,40 @@ mod tests {
     }
 
     #[test]
+    fn a_question_must_show_where_a_native_module_is_from() {
+        let mut question = Question {
+            name: "pears",
+            origin: Some("pears/native.luau"),
+            place: "main.luau:1",
+            line: None,
+        };
+        // The lines from `  from` on have 24, 16 and 35 characters, and the cursor comes behind each.
+        assert_eq!(question.rows_to_see(80), 3);
+        assert_eq!(question.rows_to_see(24), 5);
+        question.origin = None;
+        assert_eq!(question.rows_to_see(80), 1);
+        assert_eq!(question.rows_to_see(35), 2);
+    }
+
+    #[test]
+    fn a_long_origin_is_shown_with_its_start() {
+        let origin = format!("example/{0}@v1.2.0/{0}/native.luau", "p".repeat(100));
+        let question = Question {
+            name: "pears",
+            origin: Some(&origin),
+            place: "",
+            line: None,
+        };
+        assert!(question.text().contains(&origin));
+        assert_eq!(question.rows_to_see(80), 4);
+    }
+
+    #[test]
     fn nobody_can_change_how_a_question_looks() {
         let odd = "a\u{1b}[2J\rb\u{61c}é";
         let question = Question {
             name: odd,
+            origin: Some(odd),
             place: odd,
             line: Some(odd),
         };
@@ -216,7 +268,7 @@ mod tests {
         assert!(text.chars().all(is_plain), "{text}");
         assert_eq!(
             text.matches("a\\u{1b}[2J\\u{d}b\\u{61c}\\u{e9}").count(),
-            4,
+            5,
             "{text}"
         );
     }

@@ -81,13 +81,24 @@ pub fn names_in(text: &str) -> impl Iterator<Item = String> {
     names.filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
-fn is_flag(argument: &OsString) -> bool {
+fn is_flag(argument: &OsStr) -> bool {
     argument.as_encoded_bytes().starts_with(b"-")
+}
+
+/// How to allow this module, for people to copy.
+pub fn flag_to_allow(module: &str) -> String {
+    // Behind a space, a name like a flag would be one.
+    let separator = if is_flag(OsStr::new(module)) {
+        '='
+    } else {
+        ' '
+    };
+    format!("--allow{separator}{module}")
 }
 
 /// A file whose name starts with `-` can still be run, as `./-name.luau`.
 fn next_flag(arguments: &mut Peekable<impl Iterator<Item = OsString>>) -> Option<String> {
-    let flag = arguments.next_if(is_flag)?;
+    let flag = arguments.next_if(|next| is_flag(next))?;
     Some(OsStr::to_string_lossy(&flag).into_owned())
 }
 

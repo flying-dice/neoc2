@@ -12,8 +12,8 @@ use luau_sys::{
     NAVIGATE_AMBIGUOUS, NAVIGATE_NOT_FOUND, NAVIGATE_SUCCESS, NavigateResult,
 };
 
-use super::{Files, Module};
-use crate::permissions::Permissions;
+use super::{Files, Module, NativeLibrary};
+use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -353,6 +353,24 @@ impl Navigator {
         }
     }
 
+    /// The library that takes the place of the file that was found.
+    pub(super) fn native_library(&self) -> Result<Option<NativeLibrary>, String> {
+        let Found::File(file) = &self.found else {
+            return Ok(None);
+        };
+        let library = self.files.native_library(&file.real_path);
+        library.map_err(|error| {
+            let name = self.files.name(&file.path);
+            could_not_load(&name, &error)
+        })
+    }
+
+    /// Only for a library that scripts are allowed to load.
+    pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
+        let module = self.files.load_native(&library.path);
+        module.map_err(|error| could_not_load(&self.files.name(&library.path), &error))
+    }
+
     fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
         let modules = self.modules.iter();
         modules.filter(|module| module.name == name).collect()
@@ -396,6 +414,13 @@ impl Navigator {
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
     }
+}
+
+fn could_not_load(native: &Path, error: &str) -> String {
+    format!(
+        "could not load the native module '{}': {error}",
+        native.display()
+    )
 }
 
 /// A path from [`Files::locate`] or [`Files::alias`] in the only form that names can be added to and taken away

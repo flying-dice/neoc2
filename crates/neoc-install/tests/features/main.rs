@@ -4,7 +4,7 @@ mod github;
 
 use std::{
     collections::BTreeMap,
-    env::consts::{DLL_SUFFIX, EXE_SUFFIX},
+    env::consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX},
     fs, mem,
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -235,17 +235,26 @@ fn has_released_several(world: &mut World, repository: String, a: String, b: Str
     }
 }
 
-fn native_modules() -> Vec<String> {
-    let mine = format!("native-{MY_SYSTEM}{DLL_SUFFIX}");
-    vec![mine, format!("native-{OTHER_SYSTEM}.so")]
+/// The files that a release has for them.
+fn native_modules() -> [(String, Vec<u8>); 2] {
+    let mine = format!("debug/examples/{DLL_PREFIX}pears{DLL_SUFFIX}");
+    let mine = fs::read(Path::new(TARGET).join(mine)).unwrap();
+    [
+        (format!("native-{MY_SYSTEM}{DLL_SUFFIX}"), mine),
+        (format!("native-{OTHER_SYSTEM}.so"), b"for the other".into()),
+    ]
 }
+
+/// The example `pears` of `neoc-module` is that native module.
+#[given("its function `count` returns 3")]
+fn its_function(_: &mut World) {}
 
 #[given(regex = "^the release `(.+)` of `(.+)` has native modules for all its systems$")]
 fn has_native_modules(world: &mut World, tag: String, repository: String) {
     let modules = native_modules();
     world
         .github
-        .add_assets(&repository, &tag, &modules, str::to_owned);
+        .add_assets(&repository, &tag, &modules, <[u8]>::to_vec);
 }
 
 #[given(
@@ -253,7 +262,7 @@ fn has_native_modules(world: &mut World, tag: String, repository: String) {
 )]
 fn has_native_modules_with_wrong_checksums(world: &mut World, tag: String, repository: String) {
     let modules = native_modules();
-    let other_content = |_: &str| "something else".to_owned();
+    let other_content = |_: &[u8]| b"something else".to_vec();
     world
         .github
         .add_assets(&repository, &tag, &modules, other_content);
@@ -453,7 +462,7 @@ fn has_native_module(world: &mut World, alias: String) {
         panic!("{native:?}");
     };
     assert_eq!(**path, folder.join(format!("native{DLL_SUFFIX}")));
-    assert_eq!(**content, native_modules()[0].as_bytes());
+    assert!(**content == native_modules()[0].1);
 }
 
 /// All packages in the project, whether something leads to them or not.
@@ -502,8 +511,10 @@ fn build_programs() {
             "neoc-cli",
             "--package",
             "neoc-install",
+            "--package",
+            "neoc-module",
         ])
-        .args(["--bins", "--target-dir", TARGET])
+        .args(["--bins", "--example", "pears", "--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap();

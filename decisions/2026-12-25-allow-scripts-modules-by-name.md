@@ -26,8 +26,7 @@ anything finer.
 - **Each module of Rust's standard library is one to allow**, as `@rust/std/fs`, because `@rust/std` as a whole would be close to `-A`.
   `--allow @rust/std` does that for whoever wants it. What is further inside, such as `@rust/std/os/unix`, comes with `@rust/std/os`. Those that only calculate, such as `@rust/std/str`, need none. They are on a short list, and
   what is not on it is refused.
-- **A native module is allowed by its name**, which has no `@`, and which is tied to where it comes from: two sources with one name are an error
-  (still to come).
+- **A native module is allowed by its name**, which has no `@`, and which is tied to where it comes from: two sources with one name are an error.
 - **What `@lute` is made of has the same permission.** A script that loads `@rust/lute` itself needs `@lute/fs` for the `fs` in it, and
   `@lute/process` for `@neoc/program`. To hide these from scripts by who calls `require` fails: a function of `@std` calls it for a script.
 
@@ -55,4 +54,4 @@ anything finer.
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. It
   does not ask if the output of the script goes through a pipe, because that could come after the question. But a script can still print
   something misleading before it.
-- Still to come: native modules, what packages list, and answers that neoc keeps, with the list of a project.
+- Still to come: what packages list, and answers that neoc keeps, with the list of a project.

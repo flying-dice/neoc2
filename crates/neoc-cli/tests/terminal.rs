@@ -174,6 +174,35 @@ fn a_question_that_does_not_fit_is_a_no() {
 }
 
 #[test]
+fn the_question_for_a_native_module_shows_where_it_is_from() {
+    let dir = shop("require('./pears/native')");
+    native_module(&dir.path().join("shop/pears"));
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(shown.contains("  from pears/native.luau\r\n"), "{shown}");
+    // Its last three lines, and one less.
+    let shown = run_on((3, 60), dir.path(), &["n\n"]);
+    assert!(shown.contains("Allow pears?"), "{shown}");
+    let shown = run_on((2, 60), dir.path(), &[]);
+    assert!(shown.contains("the terminal is too small"), "{shown}");
+}
+
+#[test]
+fn nobody_is_asked_for_a_native_module_that_needs_another_name() {
+    let dir = shop("require('./my pears/native')");
+    native_module(&dir.path().join("shop/my pears"));
+    let shown = run(dir.path(), &[]);
+    assert!(!shown.contains("A script wants"), "{shown}");
+    assert!(shown.contains("so rename its folder"), "{shown}");
+}
+
+/// Without a permission, neoc does not open the library.
+fn native_module(folder: &Path) {
+    fs::create_dir_all(folder).unwrap();
+    fs::write(folder.join("native.luau"), "return nil").unwrap();
+    fs::write(folder.join(neoc_module::files::library()), "").unwrap();
+}
+
+#[test]
 fn nobody_is_asked_if_the_output_could_come_later() {
     let dir = shop("print('loaded') require('@lute/process')");
     let neoc = env!("CARGO_BIN_EXE_neoc");
