@@ -57,7 +57,7 @@ impl fmt::Display for Error {
             }
             Self::ExecutablePath(error) => write!(f, "failed to get executable path: {error}"),
             Self::HandlesExhausted => f.write_str(
-                "This thread has no number left for another file, even after closing some",
+                "This program has no number left for another file, even after closing some",
             ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),

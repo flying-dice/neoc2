@@ -16,7 +16,8 @@ Feature: Decide what a script may reach
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
 
-  These need none: `@lute/task`, which only waits and runs functions of the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
+  These need none: `@lute/task`, which only waits and runs functions of the script, `@lute/vm`, where
+  a module in another VM needs the same permissions as the script, and `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and
   `string` of `@rust/std`, which only calculate.
 
   Lute's `@std` needs none itself, but for what it loads of `@lute`.
@@ -162,7 +163,8 @@ Feature: Decide what a script may reach
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small
     for it, if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
-    terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left.
+    terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left. It also asks
+    nothing once a script has used `vm.create`, because the other VM could print something over the question.
 
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`

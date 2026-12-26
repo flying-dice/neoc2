@@ -12,6 +12,7 @@ compile_error!(
     "luau-vm needs panic = \"unwind\": Luau's errors must be able to unwind through Rust"
 );
 
+mod child;
 mod coded;
 mod integer;
 mod item;
@@ -28,9 +29,11 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 mod typed;
+mod values;
 mod vm;
 mod watchdog;
 
+pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;

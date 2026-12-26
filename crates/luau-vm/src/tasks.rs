@@ -16,6 +16,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
+    child::{Children, NewVm, Parent},
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
@@ -36,6 +37,12 @@ pub(crate) struct Tasks {
     pub report: Rc<dyn Fn(&str)>,
     /// Scripts have numbers for times, counted from here.
     start: Instant,
+    /// Makes the VMs of `vm.create`, if scripts can have some.
+    pub new_child: Option<NewVm>,
+    /// Those of the script that runs, and stopped ones that may not have ended yet.
+    pub children: Children,
+    /// Where the calls come from if this is such a VM itself.
+    pub parent: Option<Rc<Parent>>,
 }
 
 /// How far the script is. It goes from one to the next, and never back.
@@ -104,6 +111,9 @@ impl Tasks {
             // If nobody can read it, the result of the script still says that there was one.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             start: Instant::now(),
+            new_child: None,
+            children: Children::default(),
+            parent: None,
         }
     }
 }
@@ -184,7 +194,7 @@ pub(crate) unsafe fn install(l: *mut lua_State, tasks: *mut Tasks) {
 /// # Safety
 /// `l` must belong to a VM with [`install`]ed tasks. `ask` must not call what can raise an error or run a script, which could come
 /// back here. It may ask for the status of a coroutine.
-unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) -> R {
+pub(crate) unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Tasks) -> R) -> R {
     // SAFETY: as above, so nothing else is using the tasks.
     abort_on_panic(|| ask(unsafe { &mut *(*lua_callbacks(l)).userdata.cast::<Tasks>() }))
 }
@@ -233,6 +243,10 @@ unsafe fn release_all(main: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         let (phase, anchors) = with_tasks(main, |tasks| {
+            tasks.children.stop();
+            if let Some(parent) = &tasks.parent {
+                parent.refuse_calls();
+            }
             tasks.finish = None;
             let phase = mem::take(&mut tasks.phase);
             (phase, tasks.schedule.end())
@@ -648,7 +662,7 @@ pub(crate) unsafe extern "C-unwind" fn finish_wait_for_call(l: *mut lua_State, _
     }
 }
 
-unsafe extern "C-unwind" fn spawn(l: *mut lua_State) -> c_int {
+pub(crate) unsafe extern "C-unwind" fn spawn(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let coroutine = coroutine_to_schedule(
@@ -892,7 +906,7 @@ unsafe fn prepare_to_wait(l: *mut lua_State) -> Anchor {
 
 /// # Safety
 /// `l` must be running a call.
-unsafe fn check_can_wait(l: *mut lua_State) {
+pub(crate) unsafe fn check_can_wait(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
         if lua_isyieldable(l) == 0 {

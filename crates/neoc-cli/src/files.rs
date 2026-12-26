@@ -1,19 +1,18 @@
 use std::{
-    env, fs, io,
+    env, io,
     path::{self, Component, Path, PathBuf},
 };
 
 use luau_vm::Files;
 
-use crate::sources::Sources;
+use crate::{sources::Sources, start_directory::StartDirectory};
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    /// Empty if the system does not say, such as when it was deleted.
-    current_directory: PathBuf,
+    start_directory: StartDirectory,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
 }
@@ -21,9 +20,21 @@ pub struct FilesAndLibrary {
 impl FilesAndLibrary {
     pub fn new(sources: Option<Sources>) -> Self {
         Self {
-            current_directory: env::current_dir().unwrap_or_default(),
+            start_directory: StartDirectory::of_process(),
             sources,
         }
+    }
+
+    /// For a VM from `vm.create`. neoc never asks there, so no question needs the sources.
+    pub fn without_sources(start_directory: StartDirectory) -> Self {
+        Self {
+            start_directory,
+            sources: None,
+        }
+    }
+
+    pub fn start_directory(&self) -> &StartDirectory {
+        &self.start_directory
     }
 
     /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
@@ -41,7 +52,10 @@ impl FilesAndLibrary {
             }
             let parent_by_name = result.parent().unwrap_or(&result);
             let parent_by_system = result.join(part);
-            result = if self.are_one_folder(parent_by_name, &parent_by_system) {
+            result = if self
+                .start_directory
+                .are_one_folder(parent_by_name, &parent_by_system)
+            {
                 parent_by_name.to_owned()
             } else {
                 self.keep_links(&result, &parent_by_system)?
@@ -52,62 +66,12 @@ impl FilesAndLibrary {
 
     /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
     fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
-        let real_path = |path| self.with_relative_fallback(path, fs::canonicalize).ok();
+        let real_path = |path| self.start_directory.real_path(path).ok();
         let real_folder = real_path(folder)?;
         path.ancestors().find_map(|around| {
             let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
             Some(around.join(rest))
         })
-    }
-
-    #[cfg(unix)]
-    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
-        use std::os::unix::fs::MetadataExt;
-
-        let identity = |folder| {
-            let found = self.with_relative_fallback(folder, fs::metadata).ok()?;
-            Some((found.dev(), found.ino()))
-        };
-        identity(one).is_some_and(|one| identity(other) == Some(one))
-    }
-
-    #[cfg(not(unix))]
-    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
-        one == other
-    }
-
-    /// Asks the system about this path. If it cannot say, asks again by the way from the current directory. It
-    /// takes no path that is too long, such as over 4,095 bytes on Linux, but a script can run from inside of such
-    /// a folder.
-    fn with_relative_fallback<T>(
-        &self,
-        path: &Path,
-        operation: impl Fn(PathBuf) -> io::Result<T>,
-    ) -> io::Result<T> {
-        operation(path.to_owned()).or_else(|error| {
-            // The other way leads to nothing either.
-            if error.kind() == io::ErrorKind::NotFound {
-                return Err(error);
-            }
-            operation(self.relative_path(path))
-        })
-    }
-
-    fn relative_path(&self, path: &Path) -> PathBuf {
-        let both = self.current_directory.components().zip(path.components());
-        let shared = both.take_while(|(ours, its)| ours == its).count();
-        if shared == 0 {
-            return path.to_owned();
-        }
-        let up = self.current_directory.components().skip(shared);
-        let up = up.map(|_| Component::ParentDir);
-        let down = path.components().skip(shared);
-        // The dot is for the current directory itself.
-        [Component::CurDir]
-            .into_iter()
-            .chain(up)
-            .chain(down)
-            .collect()
     }
 }
 
@@ -125,13 +89,13 @@ impl Files for FilesAndLibrary {
             Err(_) => name.to_owned(),
         };
         // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
-        let path = without_parents(&self.current_directory.join(name));
+        let path = without_parents(&self.start_directory.path().join(name));
         path.is_absolute().then_some(path)
     }
 
     fn name(&self, file: &Path) -> PathBuf {
         let mut name = file
-            .strip_prefix(&self.current_directory)
+            .strip_prefix(self.start_directory.path())
             .unwrap_or(file)
             .to_owned();
         // A folder on the disk can have a name like one of the library, or like the home folder.
@@ -153,11 +117,9 @@ impl Files for FilesAndLibrary {
             library_file(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
-            let is_file = self
-                .with_relative_fallback(path, fs::metadata)
-                .is_ok_and(|found| found.is_file());
+            let is_file = self.start_directory.is_file(path);
             // It does not say the full path if that is too long. The one asked for tells the file from others then.
-            let real_path = is_file.then(|| self.with_relative_fallback(path, fs::canonicalize))?;
+            let real_path = is_file.then(|| self.start_directory.real_path(path))?;
             Some(real_path.unwrap_or_else(|_| path.to_owned()))
         }
     }
@@ -169,8 +131,7 @@ impl Files for FilesAndLibrary {
             let next = LIBRARY.get(index_after);
             next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
         } else {
-            self.with_relative_fallback(path, fs::metadata)
-                .is_ok_and(|found| found.is_dir())
+            self.start_directory.is_directory(path)
         }
     }
 
@@ -179,7 +140,7 @@ impl Files for FilesAndLibrary {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            self.with_relative_fallback(file, fs::read)
+            self.start_directory.read(file)
         }
     }
 

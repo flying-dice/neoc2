@@ -289,3 +289,22 @@ fn nobody_is_asked_in_capital_letters() {
     assert!(shown.contains("UNUSUAL SETTINGS"), "{shown}");
     assert!(!shown.contains("[N]O"), "{shown}");
 }
+
+/// It could print something over the question.
+#[test]
+fn nobody_is_asked_once_there_is_another_vm() {
+    let script = "require('@lute/system')
+        require('@lute/vm').create('./pears')
+        print(pcall(require, '@lute/system'))
+        require('@lute/process')";
+    let dir = shop(script);
+    // This one is not asked about either.
+    let pears = "return { refused = pcall(require, '@lute/fs'), found = require('@lute/system') }";
+    fs::write(dir.path().join("shop/pears.luau"), pears).unwrap();
+    let shown = run(dir.path(), &["o\n"]);
+    assert!(shown.contains("true"), "{shown}");
+    assert!(
+        shown.contains("main.luau:4: permission denied for module `@lute/process`"),
+        "{shown}"
+    );
+}

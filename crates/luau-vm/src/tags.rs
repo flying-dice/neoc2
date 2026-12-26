@@ -6,6 +6,8 @@ pub mod userdata {
 
     /// A Rust value.
     pub const OBJECT: c_int = 1;
+    /// A call from another VM.
+    pub const CALL: c_int = 2;
 }
 
 pub mod light {

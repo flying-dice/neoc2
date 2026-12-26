@@ -62,9 +62,12 @@ pub const LUA_OK: c_int = 0;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
 pub const LUA_TNUMBER: c_int = 3;
+pub const LUA_TVECTOR: c_int = 4;
 pub const LUA_TSTRING: c_int = 5;
+pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
 pub const LUA_TTHREAD: c_int = 9;
+pub const LUA_TBUFFER: c_int = 10;
 pub const LUA_YIELD: c_int = 1;
 pub const LUA_BREAK: c_int = 6;
 pub const LUA_MULTRET: c_int = -1;
@@ -104,6 +107,7 @@ unsafe extern "C-unwind" {
         info: *mut lua_Debug,
     ) -> c_int;
     pub fn lua_getlightuserdataname(l: *mut lua_State, tag: c_int) -> *const c_char;
+    pub fn lua_getmetatable(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;
@@ -112,9 +116,15 @@ unsafe extern "C-unwind" {
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_newbuffer(l: *mut lua_State, size: usize) -> *mut c_void;
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_newuserdatatagged(l: *mut lua_State, size: usize, tag: c_int) -> *mut c_void;
+    pub fn lua_newuserdatadtor(
+        l: *mut lua_State,
+        size: usize,
+        destructor: Option<lua_Destructor>,
+    ) -> *mut c_void;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
@@ -132,6 +142,7 @@ unsafe extern "C-unwind" {
     pub fn lua_pushstring(l: *mut lua_State, text: *const c_char);
     pub fn lua_pushthread(l: *mut lua_State) -> c_int;
     pub fn lua_pushvalue(l: *mut lua_State, index: c_int);
+    pub fn lua_pushvector(l: *mut lua_State, x: f32, y: f32, z: f32);
     pub fn lua_rawcheckstack(l: *mut lua_State, size: c_int);
     pub fn lua_rawget(l: *mut lua_State, table_index: c_int) -> c_int;
     pub fn lua_rawgetfield(l: *mut lua_State, table_index: c_int, name: *const c_char) -> c_int;
@@ -142,6 +153,7 @@ unsafe extern "C-unwind" {
         key: *mut c_void,
         tag: c_int,
     ) -> c_int;
+    pub fn lua_rawiter(l: *mut lua_State, table_index: c_int, place: c_int) -> c_int;
     pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
@@ -157,12 +169,16 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
+    pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn lua_topointer(l: *mut lua_State, index: c_int) -> *const c_void;
     pub fn lua_tothread(l: *mut lua_State, index: c_int) -> *mut lua_State;
     pub fn lua_touserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
+    pub fn lua_tovector(l: *mut lua_State, index: c_int) -> *const f32;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);

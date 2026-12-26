@@ -6,6 +6,7 @@ mod permissions;
 mod program;
 mod question;
 mod sources;
+mod start_directory;
 mod terminal;
 
 use std::{
@@ -20,9 +21,14 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions};
 
-use crate::{arguments::Arguments, files::FilesAndLibrary, permissions::Grants};
+use crate::{
+    arguments::Arguments,
+    files::FilesAndLibrary,
+    permissions::{Grants, SharedGrants},
+    start_directory::StartDirectory,
+};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -32,16 +38,19 @@ const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
     TASK,
+    VM,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
 
 const TASK: Module = Module {
-    name: c"@neoc/task",
     functions: task_functions,
-    modules: Vec::new,
-    refused: Vec::new,
-    methods_of: None,
+    ..program::nothing_in(c"@neoc/task")
+};
+
+const VM: Module = Module {
+    functions: vm_functions,
+    ..program::nothing_in(c"@neoc/vm")
 };
 
 const USAGE: &str = "\
@@ -117,12 +126,39 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     files.note_source(&name, &source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
-    let mut vm = if arguments.wants_native_code {
+    let other_vms = OtherVms {
+        start_directory: files.start_directory().clone(),
+        permissions: permissions.of_all_vms(),
+        wants_native_code: arguments.wants_native_code,
+    };
+    let mut vm = new_vm(files, permissions, other_vms)?;
+    let result = vm.run(&name, &source);
+    let ending = vm.close();
+    ::lute::fs::close_all();
+    // Waits for other VMs, of which one can be reading from a pipe that was open here.
+    drop(ending);
+    Ok(result?)
+}
+
+/// What each VM from `vm.create` gets, however deep they are in each other.
+#[derive(Clone)]
+struct OtherVms {
+    start_directory: StartDirectory,
+    permissions: SharedGrants,
+    wants_native_code: bool,
+}
+
+fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> Result<Vm, String> {
+    let mut vm = if other_vms.wants_native_code {
         Vm::new()?
     } else {
         Vm::without_native_code()?
     };
     vm.add_require(files, MODULES, permissions)?;
-    vm.run(&name, &source)?;
-    Ok(())
+    vm.add_child_vms(move || {
+        let files = FilesAndLibrary::without_sources(other_vms.start_directory.clone());
+        let permissions = other_vms.permissions.for_other_vm();
+        new_vm(files, permissions, other_vms.clone())
+    });
+    Ok(vm)
 }
