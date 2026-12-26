@@ -322,29 +322,41 @@ fn without_references(of: Ty<'_>) -> Option<String> {
     }
 }
 
+/// Whether two of these can get the same arguments, because one that differs can be nil in both, but have results of different types.
+/// A script would get that of the first one, whatever its own types say.
+fn is_lost_in_nil(found: &[Alternatives]) -> bool {
+    found.iter().enumerate().any(|(place, one)| {
+        found[..place].iter().any(|other| {
+            let (one, other) = (&one.best, &other.best);
+            let mut parameters = one.parameters.iter().zip(&other.parameters);
+            one.result.luau != other.result.luau
+                && parameters
+                    .all(|(one, other)| have_a_value_in_common(&one.of.luau, &other.of.luau))
+        })
+    })
+}
+
+/// Whether `luau-vm` takes some value of a script for both.
+fn have_a_value_in_common(one: &LuauType, other: &LuauType) -> bool {
+    use LuauType::{I64, Number, Optional, U64};
+
+    match (one, other) {
+        (Optional(_), Optional(_)) => true,
+        (Optional(inside), other) | (other, Optional(inside)) => {
+            have_a_value_in_common(inside, other)
+        }
+        // A number does for an integer.
+        (Number | U64 | I64, Number | U64 | I64) => true,
+        (one, other) => one == other,
+    }
+}
+
 /// Why no choice of types has fitted so far.
 #[derive(Default)]
 struct Reasons {
     /// The bounds that do not hold, each for another choice.
     unfit: Vec<String>,
     furthest: Option<(Stage, String)>,
-}
-
-/// Whether two of these take the same arguments, because each one that differs can be nil, but have results of different types. A
-/// script would get that of the first one, whatever its own types say.
-fn is_lost_in_nil(found: &[Alternatives]) -> bool {
-    let can_be_same = |one: &Parameter, other: &Parameter| match (&one.of.luau, &other.of.luau) {
-        (LuauType::Optional(_), LuauType::Optional(_)) => true,
-        (one, other) => one == other,
-    };
-    found.iter().enumerate().any(|(place, one)| {
-        found[..place].iter().any(|other| {
-            let (one, other) = (&one.best, &other.best);
-            let mut parameters = one.parameters.iter().zip(&other.parameters);
-            one.result.luau != other.result.luau
-                && parameters.all(|(one, other)| can_be_same(one, other))
-        })
-    })
 }
 
 impl Reasons {

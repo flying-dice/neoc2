@@ -67,6 +67,7 @@ pub const LUA_TNUMBER: c_int = 3;
 pub const LUA_TSTRING: c_int = 5;
 pub const LUA_TTABLE: c_int = 6;
 pub const LUA_TFUNCTION: c_int = 7;
+pub const LUA_TUSERDATA: c_int = 8;
 pub const LUA_TTHREAD: c_int = 9;
 pub const LUA_YIELD: c_int = 1;
 pub const LUA_BREAK: c_int = 6;
@@ -89,7 +90,6 @@ unsafe extern "C-unwind" {
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
 
-    pub fn lua_call(l: *mut lua_State, arguments: c_int, results: c_int);
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
     pub fn lua_clonetable(l: *mut lua_State, index: c_int);
@@ -178,7 +178,6 @@ unsafe extern "C-unwind" {
     pub fn luaL_checkboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn luaL_checklstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
     pub fn luaL_checkstack(l: *mut lua_State, space: c_int, message: *const c_char);
-    pub fn luaL_callmeta(l: *mut lua_State, index: c_int, name: *const c_char) -> c_int;
     pub fn luaL_checknumber(l: *mut lua_State, index: c_int) -> f64;
     pub fn luaL_openlibs(l: *mut lua_State);
     pub fn luaL_sandbox(l: *mut lua_State);

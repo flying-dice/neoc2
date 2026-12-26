@@ -138,7 +138,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 - To read a name that is not available is an error with the reason from the report, as in "transmute is not available: it is unsafe". Other names
   are `nil`, as in any table. What is inside a refused name, or in a type without a name, a script cannot even ask for.
 - If Rust lets the caller choose a type, what the script passes decides: a number, or a text.
-  A function that gets this type only in an `Option`, as in `fn(Option<T>) -> T`, is refused if it can return both: nil is neither.
+  A function that gets this type only in an `Option` can leave it open. An example is `fn or_default<T: Default>(value: Option<T>) -> T`: for nil it
+  could return the number 0 or an empty text, and nothing says which. So it is refused.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
   which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
   `process.exit` writes the output first. The types do not know of that.

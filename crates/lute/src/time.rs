@@ -1,9 +1,9 @@
 //! A clock, and what `@lute/time` calculates with durations. A duration is a pair: whole seconds, and the nanoseconds on top of
-//! them.
+//! them. Both are
+//! below 0, or neither, and a part of a nanosecond is left out. What has no room in a duration gives NaN for the seconds.
 //!
 //! Each function takes the steps of `lute/time/src/time.cpp` in Lute 1.0.0, in the same order, because each one rounds. So scripts
-//! get the same digits. C++ does not say what happens to a number that has no room in an `int64_t`. Here the seconds are no
-//! number then.
+//! get the same digits. C++ does not say what happens to a number that has no room in an `int64_t`, which is what gives NaN here.
 
 use std::{sync::LazyLock, time::Instant};
 
@@ -13,32 +13,38 @@ const NANOSECONDS_PER_MICROSECOND: f64 = 1e3;
 const MICROSECONDS_PER_SECOND: f64 = 1e6;
 const NO_DURATION: (f64, f64) = (f64::NAN, 0.0);
 
-/// Nanoseconds since the first call, on a clock that never goes back. Exact for 104 days, and then to
-/// two nanoseconds, and to twice as many each time that the time doubles.
-pub fn now() -> f64 {
+/// The time since the first call, on a clock that never goes back.
+pub fn now() -> (f64, f64) {
     static FIRST_CALL: LazyLock<Instant> = LazyLock::new(Instant::now);
     let first_call = *FIRST_CALL;
-    first_call.elapsed().as_nanos() as f64
+    let time = first_call.elapsed();
+    (time.as_secs() as f64, time.subsec_nanos().into())
 }
 
-/// The duration of so many seconds. A part of a nanosecond is left out, as in all of these.
+/// The duration of so many seconds, which can be below 0.
 pub fn from_seconds(seconds: f64) -> (f64, f64) {
-    let nanoseconds = (seconds.fract() * NANOSECONDS_PER_SECOND as f64).trunc();
-    whole(seconds).map_or(NO_DURATION, |seconds| (seconds as f64, nanoseconds))
+    pair(seconds, seconds.fract() * NANOSECONDS_PER_SECOND as f64)
 }
 
+/// The duration of so many milliseconds, or 0 if they are below 0.
 pub fn from_milliseconds(milliseconds: f64) -> (f64, f64) {
     from_nanoseconds(milliseconds * NANOSECONDS_PER_MILLISECOND)
 }
 
+/// The duration of so many microseconds. As in Lute, exactly 1,000,000 of them are no whole second, but 1,000,000,000 nanoseconds.
 pub fn from_microseconds(microseconds: f64) -> (f64, f64) {
-    let rest = microseconds % MICROSECONDS_PER_SECOND;
-    let nanoseconds = (rest * NANOSECONDS_PER_MICROSECOND).trunc();
-    let seconds = whole(microseconds / MICROSECONDS_PER_SECOND);
-    seconds.map_or(NO_DURATION, |seconds| (seconds as f64, nanoseconds))
+    let (seconds, rest) = if microseconds > MICROSECONDS_PER_SECOND {
+        (
+            microseconds / MICROSECONDS_PER_SECOND,
+            microseconds % MICROSECONDS_PER_SECOND,
+        )
+    } else {
+        (0.0, microseconds)
+    };
+    pair(seconds, rest * NANOSECONDS_PER_MICROSECOND)
 }
 
-/// 0 for less than that.
+/// The duration of so many nanoseconds, or 0 if they are below 0.
 pub fn from_nanoseconds(nanoseconds: f64) -> (f64, f64) {
     if nanoseconds < 0.0 {
         return (0.0, 0.0);
@@ -52,7 +58,7 @@ pub fn from_nanoseconds(nanoseconds: f64) -> (f64, f64) {
     })
 }
 
-/// A duration times `factor`. 0 if that is less.
+/// A duration times `factor`, or 0 if that is below 0.
 pub fn multiply(seconds: f64, nanoseconds: f64, factor: f64) -> (f64, f64) {
     from_nanoseconds(in_nanoseconds(seconds, nanoseconds) * factor)
 }
@@ -62,10 +68,25 @@ pub fn divide(seconds: f64, nanoseconds: f64, divisor: f64) -> (f64, f64) {
     from_nanoseconds(in_nanoseconds(seconds, nanoseconds) / divisor)
 }
 
-/// Rounded once, and not after each of the two steps.
+/// Rounded once, and not after each of the two steps. NaN if either has no room in an `i64`.
 fn in_nanoseconds(seconds: f64, nanoseconds: f64) -> f64 {
-    let seconds = seconds as i128 * i128::from(NANOSECONDS_PER_SECOND);
-    (seconds + nanoseconds as i128) as f64
+    let (Some(seconds), Some(nanoseconds)) = (whole(seconds), whole(nanoseconds)) else {
+        return f64::NAN;
+    };
+    let sum = i128::from(seconds) * i128::from(NANOSECONDS_PER_SECOND) + i128::from(nanoseconds);
+    if sum < 0 {
+        // Lute has it in a `uint64_t`, so a duration below 0 is a very long one here.
+        return sum as u64 as f64;
+    }
+    sum as f64
+}
+
+/// The duration of these two, without their fractions.
+fn pair(seconds: f64, nanoseconds: f64) -> (f64, f64) {
+    match (whole(seconds), whole(nanoseconds)) {
+        (Some(seconds), Some(nanoseconds)) => (seconds as f64, nanoseconds as f64),
+        _ => NO_DURATION,
+    }
 }
 
 /// Without its fraction, or nothing if an `i64` has no room for it.
@@ -85,7 +106,9 @@ mod tests {
         let results = [
             (from_seconds(1.2), (1.0, 199_999_999.0)),
             (from_seconds(2_f64.powi(40)), (2_f64.powi(40), 0.0)),
+            (from_seconds(-1.5), (-1.0, -500_000_000.0)),
             (from_microseconds(999_999.5), (0.0, 999_999_500.0)),
+            (from_microseconds(1_000_000.0), (0.0, 1_000_000_000.0)),
             (from_microseconds(1_000_000.3), (1.0, 300.0)),
             (from_milliseconds(1000.3), (1.0, 300_000.0)),
             // More nanoseconds than an `f64` holds exactly.
@@ -97,6 +120,7 @@ mod tests {
                 (31_536_000.0, 0.0),
             ),
             (multiply(1.0, 500_000_000.0, -1e300), (0.0, 0.0)),
+            (multiply(-1.0, 0.0, 0.1), (1_844_674_407.0, 270_955_264.0)),
             (divide(1.0, 500_000_000.0, 0.7), (2.0, 142_857_142.0)),
             (
                 divide(2_147_483_647.0, 999_999_999.0, 3.0),
@@ -119,6 +143,8 @@ mod tests {
             multiply(1.0, 0.0, f64::NAN),
             divide(1.0, 0.0, 0.0),
             divide(0.0, 0.0, 0.0),
+            multiply(2_f64.powi(120), 0.0, 1.0),
+            divide(0.0, f64::INFINITY, 1.0),
         ] {
             assert!(seconds.is_nan());
         }

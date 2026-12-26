@@ -39,8 +39,7 @@ local function refuse_type(value: unknown, place: number, caller: string, expect
 end
 
 local function name_of_hash(value: any, place: number, caller: string): string
-	-- An index cannot be `nil`.
-	local name = if type(value) == "userdata" then names_of_hashes[value] else nil
+	local name = names_of_hashes[value]
 	if not name then
 		refuse_type(value, place, caller, "hash function")
 	end
@@ -112,14 +111,15 @@ return table.freeze({
 			local count = select("#", ...)
 			check_count(count == 1, "open", "1 argument", count)
 			local box: SecretBox = ...
-			-- Lute has the parts behind the one argument when it checks them.
-			local ciphertext = text_of_buffer(box.ciphertext, 2, "open")
-			local nonce = text_of_buffer(box.nonce, 3, "open")
+			-- Lute reads all of them before it checks the first one. Then it has them behind the one argument.
+			local given_ciphertext, given_nonce, given_key = box.ciphertext, box.nonce, box.key
+			local ciphertext = text_of_buffer(given_ciphertext, 2, "open")
+			local nonce = text_of_buffer(given_nonce, 3, "open")
 			-- The crate says that too, but Lute does so before it looks at the key.
 			if #nonce ~= NONCE_SIZE then
 				error(`open: nonce buffer should be {NONCE_SIZE} bytes`, 2)
 			end
-			return buffer.fromstring(crypto.open(ciphertext, nonce, text_of_buffer(box.key, 4, "open")))
+			return buffer.fromstring(crypto.open(ciphertext, nonce, text_of_buffer(given_key, 4, "open")))
 		end :: (box: SecretBox) -> buffer,
 	}),
 	password = table.freeze({

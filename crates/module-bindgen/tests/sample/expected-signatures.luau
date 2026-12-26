@@ -152,7 +152,7 @@ return (nil :: any) :: {
         number: (value: number) -> number,
         one_of_each: (number, string) -> (),
         optional: ((value: number?) -> boolean) & ((value: string?) -> boolean),
-        --- Only a number fits.
+        --- Of a number and a text, only a number fits, so nil says the type too.
         optional_number: (value: number?) -> number?,
         --- The other argument is never nil.
         optional_or: ((value: number?, default: number) -> number) & ((value: string?, default: string) -> string),
