@@ -48,16 +48,18 @@ pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
             level += skipped;
         }
         // SAFETY: as above.
-        text += &unsafe { stack_line(l, level) }.unwrap_or_default();
+        text += &unsafe { stack_line(l, level, MOST_BYTES - text.len()) }.unwrap_or_default();
         level += 1;
     }
     text.truncate(text.floor_char_boundary(MOST_BYTES));
     format!("\nstacktrace:\n{text}")
 }
 
+/// Of a longer name of the function, only this many bytes are read and copied.
+///
 /// # Safety
 /// `l` must be alive.
-unsafe fn stack_line(l: *mut lua_State, level: c_int) -> Option<String> {
+unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Option<String> {
     let mut function = MaybeUninit::<lua_Debug>::zeroed();
     // SAFETY: as in `function_at`. A name lives as long as its function, which is on the stack.
     unsafe {
@@ -65,13 +67,16 @@ unsafe fn stack_line(l: *mut lua_State, level: c_int) -> Option<String> {
             return None;
         }
         let function = function.assume_init_ref();
-        let text = |text| CStr::from_ptr(text).to_string_lossy();
-        let mut line = text(function.short_src).into_owned();
+        let mut line = CStr::from_ptr(function.short_src)
+            .to_string_lossy()
+            .into_owned();
         if function.currentline > 0 {
             line += &format!(":{}", function.currentline);
         }
         if !function.name.is_null() {
-            line += &format!(" function {}", text(function.name));
+            let name = CStr::from_ptr(function.name).to_bytes();
+            let name = &name[..name.len().min(most_bytes)];
+            line += &format!(" function {}", String::from_utf8_lossy(name));
         }
         Some(line + "\n")
     }

@@ -36,6 +36,8 @@ pub(crate) struct Tasks {
     script_error: Option<String>,
     /// Whether an error was reported. The others go on, but the script has failed when it ends.
     has_failed_task: bool,
+    /// Whether the last script failed only because of errors that were reported. A script can have an error of its own with the text of [`TASK_FAILED`].
+    pub has_only_reported_errors: bool,
     /// Tells of that error, when it happens.
     pub report: Rc<dyn Fn(&str)>,
     /// Whether the text of an error has the lines of the stack.
@@ -66,6 +68,7 @@ impl Tasks {
             script: None,
             script_error: None,
             has_failed_task: false,
+            has_only_reported_errors: false,
             // If nobody can read it, the result of the script still says that there was one.
             report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             shows_stack: false,
@@ -106,8 +109,9 @@ impl<T: ?Sized> KeptText<T> {
 /// Nothing else can resume a coroutine that waits, in one of these two or for an async call: `coroutine.resume` returns an error, and the others
 /// raise it. One that has called `coroutine.yield` waits for just that.
 ///
-/// A coroutine has one turn or time at most. `spawn` and `resume` use it up, and `defer` and `delay` refuse a coroutine that has one.
+/// A coroutine that has not ended has one turn or time at most. `spawn` and `resume` use it up, and `defer` and `delay` refuse a coroutine that has one.
 /// `coroutine.resume` leaves one from `defer` or `delay` as it is, so the coroutine is resumed again then, unless it has ended or waits by then.
+/// One that has ended can get any number of them. Each is an error when it comes, except without arguments for one that has returned or was closed.
 ///
 /// `coroutine.close` cancels one, and drops what it waits for.
 ///
@@ -161,11 +165,6 @@ pub(crate) unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Task
 /// The error of a script in which something failed that was [reported](crate::Vm::report_failed_tasks) already.
 pub const TASK_FAILED: &str = "a task of the script failed";
 
-/// Whether this error of [`Vm::run`](crate::Vm::run) only says that others were [reported](crate::Vm::report_failed_tasks), so that nobody has to be told of it.
-pub fn was_reported(error: &Error) -> bool {
-    error == TASK_FAILED
-}
-
 /// Runs a script and everything that it starts. When this returns, no coroutine or call of it is left. Work that a call has given to
 /// another thread can go on there.
 ///
@@ -185,6 +184,7 @@ pub(crate) unsafe fn run(
                 reference,
             });
             tasks.has_failed_task = false;
+            tasks.has_only_reported_errors = false;
         });
         let result = protect(main, |l| {
             lua_pushthread(coroutine);
@@ -194,7 +194,10 @@ pub(crate) unsafe fn run(
         })
         .and_then(|()| run_turns(main));
         let result = result.and_then(|()| {
-            let has_failed = with_tasks(main, |tasks| tasks.has_failed_task);
+            let has_failed = with_tasks(main, |tasks| {
+                tasks.has_only_reported_errors = tasks.has_failed_task;
+                tasks.has_failed_task
+            });
             if has_failed {
                 Err(TASK_FAILED.into())
             } else {
@@ -365,7 +368,8 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
 /// Resumes a coroutine until it waits or ends, and then runs what it left for its end.
 ///
 /// # Safety
-/// As for [`resume_within_limits`]. The coroutine must also be suspended, and on top of the stack of `l`, which must have room for a few values.
+/// As for [`resume_within_limits`]. The coroutine must also be on top of the stack of `l`, which must have room for a few values. It must be suspended, or
+/// have ended: then Luau does not run it, and the error is that it cannot be resumed.
 unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) {
     // SAFETY: as above.
     unsafe {
@@ -760,39 +764,45 @@ unsafe fn prepare_to_schedule(
     // SAFETY: as above.
     unsafe {
         let coroutine = coroutine_to_schedule(l, argument, expected);
-        if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
-            raise(l, "this coroutine is already waiting or deferred");
-        }
+        // First, because its finalizers can run before it loses the turn that it still has.
         if has_ended(l, coroutine) {
             return stand_in_for_ended(l, argument);
+        }
+        if with_tasks(l, |tasks| tasks.schedule.contains(coroutine)) {
+            raise(l, "this coroutine is already waiting or deferred");
         }
         (coroutine, anchor_with_arguments(l, argument))
     }
 }
 
-/// Another coroutine for a turn of the one that is this argument, which has ended. When it has that turn, nothing happens for one that has returned or was closed. For one that
-/// has failed, it is an error that it cannot be resumed. Leaves the argument on top.
+/// Another coroutine for a turn of the one that is this argument, which has ended. When it has that turn, it resumes the ended one with the arguments behind it, which is an
+/// error. As in Lute, nothing happens instead for one that has returned or was closed if there are no arguments. Leaves the argument on top.
 ///
 /// # Safety
 /// `l` must be running a call.
 unsafe fn stand_in_for_ended(l: *mut lua_State, argument: c_int) -> (Coroutine, Anchor) {
     unsafe extern "C-unwind" fn resume_ended(l: *mut lua_State) -> c_int {
-        // SAFETY: called by Luau, with the coroutine that has ended. It is still on top, and has no turn of its own.
+        // SAFETY: called by Luau, with the coroutine that has ended and the arguments for it. Luau refuses to resume it, which leaves an error on it
+        // as if it had failed with that.
         unsafe {
             let ended = lua_tothread(l, 1);
-            if lua_costatus(l, ended) == LUA_COERR {
-                resume_with_finalizers(l, ended, 0);
+            let count = lua_gettop(l) - 1;
+            if count > 0 || lua_costatus(l, ended) == LUA_COERR {
+                move_arguments(l, ended, count);
+                resume_with_finalizers(l, ended, count);
             }
         }
         0
     }
-    // SAFETY: as above. Without what is behind the argument, there is room for a few values.
+    // SAFETY: as above.
     unsafe {
-        lua_settop(l, argument);
+        luaL_checkstack(l, 3, c"arguments".as_ptr());
+        lua_pushvalue(l, argument);
+        lua_insert(l, argument);
         let stand_in = lua_newthread(l);
         lua_pushcclosurek(l, Some(resume_ended), c"resume".as_ptr(), 0, None);
         lua_xmove(l, stand_in, 1);
-        lua_pushvalue(l, argument);
+        lua_insert(l, argument + 1);
         let anchor = anchor_with_arguments(l, argument + 1);
         lua_settop(l, argument);
         (stand_in, anchor)

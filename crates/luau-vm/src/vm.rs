@@ -20,7 +20,7 @@ use crate::{
         NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at,
     },
-    tasks::{self, Tasks, was_reported},
+    tasks::{self, TASK_FAILED, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
 };
 
@@ -360,7 +360,8 @@ impl Vm {
     /// The VMs that it has created can go on after that: [`close`](Self::close) tells how to wait for them.
     ///
     /// An error that nothing catches ends its coroutine, and all others go on. If that was the main one and nothing is left to do then, its error is the result. Any other goes to
-    /// what [`report_failed_tasks`](Self::report_failed_tasks) got, and the result is [`TASK_FAILED`](crate::TASK_FAILED).
+    /// what [`report_failed_tasks`](Self::report_failed_tasks) got, and the result is
+    /// [`TASK_FAILED`](crate::TASK_FAILED), if there is no such error of the main one and no limit has stopped the script. [`was_reported`](Self::was_reported) tells it from an error with the same text.
     /// One in a VM that the script has created is not in the result: see [`EndingVms::have_failed`].
     ///
     /// On a thread of tokio, a script fails when an `async` function that it called is to start, or when all
@@ -378,6 +379,14 @@ impl Vm {
         }
         // SAFETY: the VM is open, and `&mut self` means it is idle.
         unsafe { self.run_with_globals(name, source, |_| ()) }
+    }
+
+    /// Whether this error, which the last [`run`](Self::run) has returned, only says that others were [reported](Self::report_failed_tasks), so that nobody has to be told of it.
+    pub fn was_reported(&self, error: &Error) -> bool {
+        // SAFETY: the tasks live as long as the VM, and no script of it runs during `&self`.
+        let has_only_reported_errors = unsafe { (*self.tasks).has_only_reported_errors };
+        // A limit can have stopped the script after that.
+        has_only_reported_errors && error == TASK_FAILED
     }
 
     /// Gives every script that runs from now on what [`vm_functions`](crate::vm_functions) needs. `new_vm` makes the VM for each `create`, on a new
@@ -430,7 +439,7 @@ impl Vm {
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
             if let Err(error) = &result
-                && !was_reported(error)
+                && !self.was_reported(error)
             {
                 abort_on_panic(|| ((*self.tasks).report)(error));
             }

@@ -278,10 +278,8 @@ unsafe fn add_functions(l: *mut lua_State, functions: c_int, child: c_int, names
             lua_rawgeti(l, names, place);
             lua_pushvalue(l, child);
             lua_pushnumber(l, place.into());
-            // As an upvalue too, because Luau only keeps the address of the name.
-            lua_pushvalue(l, -3);
-            let name = lua_tolstring(l, -1, ptr::null_mut());
-            lua_pushcclosurek(l, Some(call), name, 3, Some(finish_wait_for_call));
+            let name = lua_tolstring(l, -3, ptr::null_mut());
+            lua_pushcclosurek(l, Some(call), name, 2, Some(finish_wait_for_call));
             lua_rawset(l, functions);
         }
     }
@@ -626,13 +624,13 @@ unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_i
             let results = Values::read(l, FUNCTION, &|| call.is_wanted());
             results.map_err(|_| CannotCopy::TEXT.into())
         } else {
-            // Lute's words.
             // What failed can have left so much below it that there is no room for its text.
             if lua_gettop(l) > FUNCTION {
                 lua_replace(l, FUNCTION);
                 lua_settop(l, FUNCTION);
             }
             let text = text_of_error(l, FUNCTION);
+            // Lute's words.
             Err(text.unwrap_or_else(|| "cross-VM call failed".into()))
         });
         0

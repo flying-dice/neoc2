@@ -21,7 +21,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions, was_reported};
+use luau_vm::{CountingAllocator, Files, Module, Vm, task_functions, vm_functions};
 
 use crate::{
     arguments::Arguments,
@@ -136,12 +136,14 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
+    let error_to_show = result
+        .as_ref()
+        .err()
+        .filter(|error| !vm.was_reported(error));
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one. What failed in a task was shown when it did.
-    if let Err(error) = &result
-        && !was_reported(error)
-    {
+    if let Some(error) = error_to_show {
         show_error(error);
     }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.

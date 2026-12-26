@@ -534,43 +534,101 @@ fn what_cannot_be_scheduled_is_an_error() {
     assert_eq!(notes(source), expected.join(" "));
 }
 
-/// As in Lute: nothing happens then for one that has returned or was closed, and it is an error for one that has failed.
+/// As in Lute: it is an error then, but for one that has returned or was closed only with arguments. After that error it is one that has failed.
 #[test]
 fn a_coroutine_that_has_ended_can_get_a_turn() {
-    let start = Instant::now();
+    const DEAD: &str = "!cannot resume dead coroutine";
+    const FAILED: &str = "!cannot resume non-suspended coroutine";
+    for end in ["coroutine.resume(ended)", "coroutine.close(ended)"] {
+        for schedule in ["task.defer(ended", "task.delay(0.01, ended"] {
+            let source = format!(
+                "local ended = coroutine.create(function() end)
+                {end}
+                assert({schedule}) == ended)
+                task.wait(0.02)
+                note('nothing')
+                {schedule}, 1, 2)
+                {schedule})
+                task.wait(0.02)
+                note(coroutine.status(ended))"
+            );
+            let expected = format!("nothing {DEAD} {FAILED} dead");
+            assert_eq!(failure(&source), (expected, TASK_FAILED.into()), "{source}");
+        }
+    }
     let source = "
-        local returned, closed = task.spawn(function() end), coroutine.create(print)
-        coroutine.close(closed)
         local failed = coroutine.create(error)
         coroutine.resume(failed)
-        for _, ended in { returned, closed, failed } do
-            assert(task.defer(ended, 1, 2) == ended)
-        end
-        task.delay(0.05, returned)
-        assert(not coroutine.resume(returned))
+        task.defer(failed)
+        assert(task.defer(failed, 1, 2) == failed)
+        assert(not coroutine.resume(failed))
         note('open')";
     assert_eq!(
-        failure(source).0,
-        "open !cannot resume non-suspended coroutine"
+        failure(source),
+        (format!("open {FAILED} {FAILED}"), TASK_FAILED.into())
     );
+    let start = Instant::now();
+    notes("task.delay(0.05, task.spawn(function() end))");
     assert!(start.elapsed() >= Duration::from_millis(50));
+}
+
+/// Where Luau cannot wait, its finalizers run before it has lost the turn that it had.
+#[test]
+fn a_finalizer_can_give_its_ended_coroutine_a_turn() {
+    let source = "
+        local ends
+        ends = coroutine.create(function()
+            coroutine.finally(coroutine.running(), function()
+                local _, found = pcall(task.defer, ends)
+                note(if found == ends then 'taken' else tostring(found))
+            end)
+            coroutine.yield()
+        end)
+        coroutine.resume(ends)
+        task.defer(ends)
+        table.sort({ 1, 2 }, function() coroutine.resume(ends) return false end)
+        note(coroutine.status(ends))";
+    assert_eq!(notes(source), "taken dead");
 }
 
 #[test]
 fn a_coroutine_with_too_many_results_for_who_resumes_it_has_ended() {
     let start = Instant::now();
     let source = "
-        local many = table.create(7999, 1)
-        for _, resume in { coroutine.resume, function(ends) coroutine.wrap(function() coroutine.resume(ends) end)() end } do
-            local ends = task.delay(60, function() return table.unpack(many) end)
-            note((string.gsub(select(2, pcall(resume, ends)), '^.*: ', '')))
+        local function many() return table.unpack(table.create(7999, 1)) end
+        local function check(ends, call)
+            note((string.gsub(select(2, pcall(call, ends)), '^.*: ', '')))
             note(coroutine.status(ends))
-        end";
+        end
+        check(task.delay(60, many), coroutine.resume)
+        local wrapped
+        local call = coroutine.wrap(function() wrapped = coroutine.running() coroutine.yield() return 1, many() end)
+        call()
+        task.delay(60, wrapped)
+        check(wrapped, call)";
     assert_eq!(
         notes(source),
         "too many results to resume dead too many results to resume dead"
     );
     assert!(start.elapsed() < Duration::from_secs(30));
+}
+
+/// Otherwise a script could fail without a word.
+#[test]
+fn an_error_with_the_text_for_reported_ones_was_not_reported() {
+    let mut vm = vm();
+    for (source, was_reported) in [
+        (format!("error('{TASK_FAILED}', 0)"), false),
+        ("task.spawn(error)".into(), true),
+        (
+            format!("task.spawn(error) error('{TASK_FAILED}', 0)"),
+            false,
+        ),
+        ("local".into(), false),
+    ] {
+        let error = run_in(&mut vm, &source).1.unwrap_err();
+        assert_eq!(vm.was_reported(&error), was_reported, "{source}");
+    }
 }
 
 #[test]

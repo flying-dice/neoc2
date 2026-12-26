@@ -219,16 +219,15 @@ fn an_error_in_a_call_is_a_text_for_the_caller() {
     run(
         &mut vm_with_children(),
         "local shop = create('./shop')
-        local function check(problem, expected)
-            local is_ok, found = pcall(shop.fail, problem)
+        local function check(fail, problem, expected)
+            local is_ok, found = pcall(fail, problem)
             assert(not is_ok and found == expected, found)
         end
-        check('no\\0pears\\xff', 'no\\0pears\\xff')
-        check(5, '5')
-        check({}, 'cross-VM call failed')
-        check(nil, 'cross-VM call failed')
-        shop.fail = shop.fail_deeply
-        check(nil, 'cross-VM call failed')",
+        check(shop.fail, 'no\\0pears\\xff', 'no\\0pears\\xff')
+        check(shop.fail, 5, '5')
+        check(shop.fail, {}, 'cross-VM call failed')
+        check(shop.fail, nil, 'cross-VM call failed')
+        check(shop.fail_deeply, nil, 'cross-VM call failed')",
     )
     .unwrap();
 }
