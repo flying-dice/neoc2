@@ -7,8 +7,6 @@
 //! - Where C++ defines none, because a number has no room in the integer that Lute puts it in, there is none here, and scripts get an
 //!   error. This has no exceptions, so each step uses the integers of Lute, also where larger ones would do.
 
-use std::time::Duration;
-
 /// Seconds, and nanoseconds on top of them. A time before another one has both below 0, unless one of them is 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Timespec {
@@ -23,6 +21,14 @@ const MICROSECONDS_PER_SECOND: f64 = 1e6;
 const MILLISECONDS_PER_SECOND: f64 = 1e3;
 
 impl Timespec {
+    /// What a clock shows: less than 1,000,000,000 nanoseconds.
+    pub fn of_clock(seconds: i64, nanoseconds: i32) -> Self {
+        Self {
+            seconds,
+            nanoseconds,
+        }
+    }
+
     /// Neither can be below 0. Lute reads both as an `int`.
     pub fn new(seconds: i32, nanoseconds: i32) -> Self {
         let rest = Self::from_nanoseconds(nanoseconds.into());
@@ -176,15 +182,6 @@ impl Timespec {
 /// Without its fraction, as an `int` of C++. `None` if there is no room for it.
 pub(super) fn to_int(number: f64) -> Option<i32> {
     to_integer(number)?.try_into().ok()
-}
-
-impl From<Duration> for Timespec {
-    fn from(duration: Duration) -> Self {
-        Self {
-            seconds: duration.as_secs().cast_signed(),
-            nanoseconds: duration.subsec_nanos().cast_signed(),
-        }
-    }
 }
 
 /// Without its fraction. `None` if there is no room for it.

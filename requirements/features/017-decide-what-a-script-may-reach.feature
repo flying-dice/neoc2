@@ -11,7 +11,7 @@ Feature: Decide what a script may reach
   | module          | what a script can do with it                                                                                      |
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
-  | `@lute/system`  | see what computer it runs on, with its name, memory and processors, and the folder for temporary files            |
+  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |

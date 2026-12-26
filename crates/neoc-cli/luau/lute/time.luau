@@ -2,20 +2,23 @@
 -- `@lute/time`. How its results compare to those of Lute 1.0.0 is at the top of `crates/luau-vm/src/time/timespec.rs`.
 local time = require("@neoc/time")
 
-export type Duration = setmetatable<{}, {
-	read __index: {
-		read toNanoseconds: (self: Duration) -> number,
-		read toMicroseconds: (self: Duration) -> number,
-		read toMilliseconds: (self: Duration) -> number,
-		read toSeconds: (self: Duration) -> number,
-		read toMinutes: (self: Duration) -> number,
-		read toHours: (self: Duration) -> number,
-		read toDays: (self: Duration) -> number,
-		read toWeeks: (self: Duration) -> number,
-		read subsecnanos: (self: Duration) -> number,
-		read subsecmicros: (self: Duration) -> number,
-		read subsecmillis: (self: Duration) -> number,
-	},
+-- The types of Lute's `definitions/time.luau`.
+type Frozen = typeof(table.freeze({}))
+export type Duration = setmetatable<Frozen, {
+	read __metatable: "The metatable is locked!",
+	read __index: typeof(table.freeze({} :: {
+		toNanoseconds: (self: Duration) -> number,
+		toMicroseconds: (self: Duration) -> number,
+		toMilliseconds: (self: Duration) -> number,
+		toSeconds: (self: Duration) -> number,
+		toMinutes: (self: Duration) -> number,
+		toHours: (self: Duration) -> number,
+		toDays: (self: Duration) -> number,
+		toWeeks: (self: Duration) -> number,
+		subsecnanos: (self: Duration) -> number,
+		subsecmicros: (self: Duration) -> number,
+		subsecmillis: (self: Duration) -> number,
+	})),
 	read __add: (Duration, Duration) -> Duration,
 	read __sub: (Duration, Duration) -> Duration,
 	read __mul: (Duration, number) -> Duration,
@@ -23,10 +26,10 @@ export type Duration = setmetatable<{}, {
 	read __eq: (Duration, Duration) -> boolean,
 	read __lt: (Duration, Duration) -> boolean,
 	read __le: (Duration, Duration) -> boolean,
-	read __tostring: (Duration) -> string,
 }>
-export type Instant = setmetatable<{}, {
-	read __index: { read elapsed: (self: Instant) -> number },
+export type Instant = setmetatable<Frozen, {
+	read __metatable: "The metatable is locked!",
+	read __index: typeof(table.freeze({} :: { elapsed: (self: Instant) -> number })),
 	read __sub: (Instant, Instant) -> Duration,
 	read __eq: (Instant, Instant) -> boolean,
 	read __lt: (Instant, Instant) -> boolean,

@@ -69,7 +69,6 @@ static_assert(LUA_COERR == 4);
 
 CHECK(lua_callbacks, lua_Callbacks* (*)(lua_State*));
 CHECK(lua_checkstack, int (*)(lua_State*, int));
-CHECK(lua_clonetable, void (*)(lua_State*, int));
 CHECK(lua_close, void (*)(lua_State*));
 CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_costatus, int (*)(lua_State*, lua_State*));

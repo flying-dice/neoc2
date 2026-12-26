@@ -15,8 +15,6 @@ Feature: Run my Lute project
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line, with a
   [list of the differences](../../crates/neoc-cli/tests/lute-1.0.0/time-differences.txt).
 
-  `system.cpus` of `@lute/system` only works on Linux so far. Elsewhere it is an error with the code `unsupported`.
-
   Scenario Outline: Lute's own tests pass
     When I run Lute's test file `<file>`
     Then it exits with status 0
@@ -41,7 +39,7 @@ Feature: Run my Lute project
       | std/json.test.luau       |
 
     @next
-    Examples: the rest of `@lute/process`, and `@lute/io`
+    Examples: the rest of `@lute/process` and `@lute/system`, and `@lute/io`
       | file                  |
       | std/io.test.luau      |
       | std/process.test.luau |
@@ -100,23 +98,6 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	not_found	true"
-
-  Scenario: A script can ask about a file
-    Given a file `main.luau` containing:
-      """
-      local fs = require("@lute/fs")
-      fs.close(fs.open("prices", "w"))
-      local prices = fs.stat("prices")
-      print(prices.type, prices.size, type(prices.permissions.readonly))
-      local year_2020 = 50 * 365 * 24 * 60 * 60 -- about, in seconds since 1970
-      print(prices.modified:toSeconds() > year_2020)
-      """
-    When I run `neoc --allow @lute/fs main.luau`
-    Then stdout is:
-      """
-      file	0	boolean
-      true
-      """
 
   Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:
@@ -285,35 +266,6 @@ Feature: Run my Lute project
       | message                    |
       | "pears"                    |
       | buffer.fromstring("pears") |
-
-  Scenario: A script knows the computer that it runs on
-    Given a file `main.luau` containing:
-      """
-      local system = require("@lute/system")
-      print(system.hostName() ~= "", system.uptime() >= 0)
-      local total, free = system.totalMemory(), system.freeMemory()
-      print(total > 0, free >= 0 and free <= total)
-      """
-    When I run `neoc --allow @lute/system main.luau`
-    Then stdout is:
-      """
-      true	true
-      true	true
-      """
-
-  Scenario: A script knows the processors of the computer, or why not
-    Given a file `main.luau` containing:
-      """
-      local system = require("@lute/system")
-      local works, cpus = pcall(system.cpus)
-      if string.lower(system.os) == "linux" then
-        print(works and type(cpus[1].model) == "string" and type(cpus[1].times.idle) == "number")
-      else
-        print(not works and cpus.code == "unsupported")
-      end
-      """
-    When I run `neoc --allow @lute/system main.luau`
-    Then stdout is "true"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

@@ -1,10 +1,6 @@
 //! Lute's `time`: its durations and instants are userdata with a [`Timespec`] in them. What scripts can do with one is all here.
 
-use std::{
-    ffi::{CStr, c_int},
-    sync::LazyLock,
-    time::Instant,
-};
+use std::ffi::{CStr, c_int};
 
 use luau_sys::*;
 
@@ -103,13 +99,26 @@ pub fn time_functions() -> Vec<Offer> {
     ]
 }
 
-/// On a clock that never goes back. Scripts only see how far two of them are apart.
+/// On a clock that never goes back, the one of Lute. Scripts only see how far two of them are apart.
+#[cfg(not(target_os = "macos"))]
 fn now() -> Timespec {
+    use std::{sync::LazyLock, time::Instant};
+
     static FIRST_CALL: LazyLock<Instant> = LazyLock::new(Instant::now);
 
     let first_call = *FIRST_CALL;
     let time = first_call.elapsed();
-    time.into()
+    Timespec::of_clock(
+        time.as_secs().cast_signed(),
+        time.subsec_nanos().cast_signed(),
+    )
+}
+
+/// The same. Here `Instant` has another clock, which stands still while the computer sleeps.
+#[cfg(target_os = "macos")]
+fn now() -> Timespec {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    Timespec::of_clock(time.tv_sec, time.tv_nsec as i32)
 }
 
 fn create(state: State<'_>) -> Returned<'_> {

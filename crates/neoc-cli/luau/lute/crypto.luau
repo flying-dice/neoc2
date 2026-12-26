@@ -3,7 +3,7 @@
 local crypto = require("@rust/lute").crypto
 local native = require("@neoc/crypto")
 
-export type Hash<T> = { read __hash: T }
+export type Hash<T> = { __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
 local NONCE_SIZE = 24
