@@ -1,28 +1,21 @@
 --!strict
 -- `@lute/crypto`. Buffers cross to Rust as texts.
 local crypto = require("@rust/lute").crypto
+local native = require("@neoc/crypto")
 
 export type Hash<T> = { read __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
 local NONCE_SIZE = 24
 
-local names_of_hashes: { [any]: string } = {}
-
--- Only says which function is meant. As in Lute it is a `userdata`, and the type is all that knows of a field.
-local function hash_marker<T>(name: T): Hash<T>
-	local marker: any = newproxy()
-	names_of_hashes[marker] = name :: any
-	return marker
-end
-
--- Not frozen, as in Lute.
+-- Each only says which function is meant. As in Lute it is a `userdata`, and the type is all that knows of a field. The table is not
+-- frozen, as in Lute.
 local hashes = {
-	md5 = hash_marker("md5" :: "md5"),
-	sha1 = hash_marker("sha1" :: "sha1"),
-	sha256 = hash_marker("sha256" :: "sha256"),
-	sha512 = hash_marker("sha512" :: "sha512"),
-	blake2b256 = hash_marker("blake2b256" :: "blake2b256"),
+	md5 = native.hash_of_name("md5") :: Hash<"md5">,
+	sha1 = native.hash_of_name("sha1") :: Hash<"sha1">,
+	sha256 = native.hash_of_name("sha256") :: Hash<"sha256">,
+	sha512 = native.hash_of_name("sha512") :: Hash<"sha512">,
+	blake2b256 = native.hash_of_name("blake2b256") :: Hash<"blake2b256">,
 }
 
 -- These are for a function that a script calls: an error is at the line of the script, and says what Lute says.
@@ -39,7 +32,7 @@ local function refuse_type(value: unknown, place: number, caller: string, expect
 end
 
 local function name_of_hash(value: any, place: number, caller: string): string
-	local name = names_of_hashes[value]
+	local name = native.name_of_hash(value)
 	if not name then
 		refuse_type(value, place, caller, "hash function")
 	end

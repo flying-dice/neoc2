@@ -25,8 +25,10 @@ end
 walk(require("@lute/crypto"), "@lute/crypto")
 walk(require("@lute/task"), "@lute/task")
 walk(require("@lute/time"), "@lute/time")
+walk(require("@neoc/crypto"), "@neoc/crypto")
+walk(require("@neoc/task"), "@neoc/task")
+walk(require("@neoc/time"), "@neoc/time")
 walk(require("@rust/lute").crypto, "@rust/lute/crypto")
-walk(require("@rust/lute").time, "@rust/lute/time")
 walk(require("@rust/std"), "std")
 "#;
 

@@ -10,6 +10,8 @@ pub mod userdata {
     pub const DURATION: c_int = 2;
     /// Its instants.
     pub const INSTANT: c_int = 3;
+    /// The hash functions of its `crypto`.
+    pub const HASH: c_int = 4;
 }
 
 pub mod light {

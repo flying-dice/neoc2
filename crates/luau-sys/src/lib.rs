@@ -112,6 +112,7 @@ unsafe extern "C-unwind" {
     pub fn lua_getthreaddata(l: *mut lua_State) -> *mut c_void;
     pub fn lua_gettop(l: *mut lua_State) -> c_int;
     pub fn lua_getupvalue(l: *mut lua_State, function: c_int, number: c_int) -> *const c_char;
+    pub fn lua_getuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
     pub fn lua_insert(l: *mut lua_State, index: c_int);
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
@@ -120,6 +121,11 @@ unsafe extern "C-unwind" {
     pub fn lua_newstate(allocate: Option<lua_Alloc>, data: *mut c_void) -> *mut lua_State;
     pub fn lua_newthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_newuserdatatagged(l: *mut lua_State, size: usize, tag: c_int) -> *mut c_void;
+    pub fn lua_newuserdatataggedwithmetatable(
+        l: *mut lua_State,
+        size: usize,
+        tag: c_int,
+    ) -> *mut c_void;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
@@ -162,6 +168,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
+    pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
     pub fn lua_tolightuserdata(l: *mut lua_State, index: c_int) -> *mut c_void;
     pub fn lua_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
@@ -170,6 +177,7 @@ unsafe extern "C-unwind" {
     pub fn lua_touserdatatagged(l: *mut lua_State, index: c_int, tag: c_int) -> *mut c_void;
     pub fn lua_type(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_unref(l: *mut lua_State, reference: c_int) -> c_int;
+    pub fn lua_userdatatag(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_xmove(from: *mut lua_State, to: *mut lua_State, values: c_int);
     pub fn lua_xpush(from: *mut lua_State, to: *mut lua_State, index: c_int);
     pub fn lua_yield(l: *mut lua_State, results: c_int) -> c_int;
