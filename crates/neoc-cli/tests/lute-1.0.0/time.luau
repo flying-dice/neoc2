@@ -63,6 +63,10 @@ for _, unit in UNITS do
 	end
 	show_readings(`{unit}(12345.678)`, duration[unit](12345.678))
 end
+-- Both sides of what fits in the integer that Lute reads each one into.
+for _, seconds in { 9223372036, 9223372037, 86400 * 2147483647, 86400 * 2147483648, 604800 * 2147483647, 604800 * 2147483648 } do
+	show_readings(`seconds({string.format("%.17g", seconds)})`, duration.seconds(seconds))
+end
 for _, seconds in { 0, 1.9, 2147483647, -0.5, -1 } do
 	for _, nanoseconds in { 0, 0.9, 999999999, 1000000000, 2147483647, -0.5, -1 } do
 		show(`create({seconds}, {nanoseconds})`, duration.create, seconds, nanoseconds)
@@ -73,7 +77,7 @@ show("create(0, 2147483648)", duration.create, 0, 2147483648)
 
 -- Wrong arguments, and values of other modules.
 local now = time.now()
-local someone = {
+local ARGUMENTS_OF_ANY_TYPE = {
 	{ "nil", nil },
 	{ "'5'", "5" },
 	{ "2", 2 },
@@ -98,7 +102,7 @@ local OPERATORS: { [string]: (any, any) -> any } = {
 	["<="] = function(a, b) return a <= b end,
 }
 local ORDER = { "+", "-", "*", "/", "//", "%", "^", "..", "==", "<", "<=" }
-for _, one in someone do
+for _, one in ARGUMENTS_OF_ANY_TYPE do
 	local name, value = one[1], one[2]
 	local is_clock = name == "an instant" or name == "a file's time"
 	for _, unit in UNITS do
@@ -151,7 +155,7 @@ show("1 s as a key", function() return ({ [duration.seconds(1)] = 1 })[duration.
 show("table.isfrozen(time)", function() return table.isfrozen(time), table.isfrozen(duration) end)
 
 -- Pairs around each limit, in both orders.
-local ONES = {
+local DURATIONS_AT_LIMITS = {
 	{ "0 s", duration.seconds(0) },
 	{ "1 ns", duration.nanoseconds(1) },
 	{ "999999999 ns", duration.nanoseconds(999999999) },
@@ -162,15 +166,16 @@ local ONES = {
 	{ "2^53 + 0.5 s", duration.seconds(2 ^ 53) + duration.seconds(0.5) },
 	{ "2^62 s", duration.seconds(2 ^ 62) },
 } :: { { any } }
-for _, one in ONES do
-	for _, other in ONES do
+for _, one in DURATIONS_AT_LIMITS do
+	for _, other in DURATIONS_AT_LIMITS do
 		for _, operator in { "+", "-", "==", "<", "<=" } do
 			show(`{one[1]} {operator} {other[1]}`, OPERATORS[operator], one[2], other[2])
 		end
 	end
 end
-for index = 1, 6 do
-	local one = ONES[index]
+for _, one in DURATIONS_AT_LIMITS do
+	-- With longer ones, C++ defines none of these results. One of them is below.
+	if one[2] > duration.seconds(1000000) then continue end
 	for _, factor in { 0, -0, 1, 0.1, 1.5, 3, 1e-9, 1e9, -1, -1e300 } do
 		show(`{one[1]} * {factor}`, OPERATORS["*"], one[2], factor)
 		show(`{one[1]} / {factor}`, OPERATORS["/"], one[2], factor)
@@ -182,6 +187,18 @@ for _, factor in { math.huge, -math.huge, 0 / 0, 9223372036.8547, 9223372036.854
 end
 show("9223372036 s * 1", OPERATORS["*"], duration.seconds(9223372036), 1)
 show("9223372037 s * 1", OPERATORS["*"], duration.seconds(9223372037), 1)
+
+-- Below 0, which a wrapped `uint64_t` gives, and with a whole second of nanoseconds, which `microseconds` gives.
+local wrapped, whole = duration.milliseconds(1e13), duration.microseconds(1000000)
+show("wrapped", function() return wrapped end)
+show_readings("wrapped", wrapped)
+show("wrapped - whole", OPERATORS["-"], wrapped, whole)
+show("whole - wrapped", OPERATORS["-"], whole, wrapped)
+show("wrapped + whole", OPERATORS["+"], wrapped, whole)
+show("whole - wrapped + whole", function() return whole - wrapped + whole end)
+show("whole - wrapped - wrapped", function() return whole - wrapped - wrapped end)
+show("whole + whole", OPERATORS["+"], whole, whole)
+show("wrapped * -1e-9", OPERATORS["*"], wrapped, -1e-9)
 
 -- Long chains, where each step takes the result of the one before.
 local state = 21

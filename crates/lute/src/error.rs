@@ -132,7 +132,7 @@ impl fmt::Display for Error {
                 PASSWORD_MEMORY_KIB >> 10
             ),
             Self::HandlesExhausted => f.write_str(
-                "This thread has no number left for another file, even after closing some",
+                "This program has no number left for another file, even after closing some",
             ),
             Self::NoHomeDirectory => f.write_str("failed to get home directory"),
             Self::NotEnoughMemory => f.write_str("not enough memory"),

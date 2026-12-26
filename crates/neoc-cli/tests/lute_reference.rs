@@ -32,13 +32,15 @@ fn compare(name: &str) {
 
     let mut wrong = vec![];
     for (line, in_lute) in printed.lines().zip(in_lute.lines()) {
-        // One that is no difference any more has to leave the list.
-        let is_wrong = match differences.remove(expression(in_lute)) {
-            Some(expected) => line != expected || line == in_lute,
-            None => line != in_lute,
-        };
-        if is_wrong {
-            wrong.push(format!("Lute: {in_lute}\nneoc: {line}"));
+        match differences.remove(expression(in_lute)) {
+            Some(_) if line == in_lute => {
+                wrong.push(format!("As in Lute now, so no difference: {line}"));
+            }
+            Some(expected) if line != expected => {
+                wrong.push(format!("Difference: {expected}\nneoc: {line}"));
+            }
+            None if line != in_lute => wrong.push(format!("Lute: {in_lute}\nneoc: {line}")),
+            _ => {}
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));

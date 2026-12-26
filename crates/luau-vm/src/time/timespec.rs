@@ -4,9 +4,10 @@
 //!
 //! - Where C++ defines the result of these steps, it is the same here. That goes for odd ones too: 1,000,000 microseconds are
 //!   1,000,000,000 nanoseconds and no second, and a count that wraps around in a `uint64_t` does so here.
-//! - Where C++ defines none, because a number has no room in an integer, there is none here, and scripts get an error. Only what is
-//!   below 0, also far below it, is 0 where Lute has 0 for the numbers that do fit. So a division by -0 gives 0.
-//! - Lute reads the arguments of `create` and `nanoseconds` as an `int`. Here they can be larger.
+//! - Where C++ defines none, because a number has no room in the integer that Lute puts it in, there is none here, and scripts get an
+//!   error. This has no exceptions, so each step uses the integers of Lute, also where larger ones would do.
+
+use std::time::Duration;
 
 /// Seconds, and nanoseconds on top of them. A time before another one has both below 0, unless one of them is 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,19 +23,13 @@ const MICROSECONDS_PER_SECOND: f64 = 1e6;
 const MILLISECONDS_PER_SECOND: f64 = 1e3;
 
 impl Timespec {
-    pub const ZERO: Self = Self {
-        seconds: 0,
-        nanoseconds: 0,
-    };
-
-    /// `None` if there are too many. Neither can be below 0.
-    pub fn new(seconds: f64, nanoseconds: f64) -> Option<Self> {
-        let nanoseconds = to_integer(nanoseconds)?;
-        let more_seconds = nanoseconds / NANOSECONDS_PER_SECOND;
-        Some(Self {
-            seconds: to_integer(seconds)?.checked_add(more_seconds)?,
-            nanoseconds: (nanoseconds % NANOSECONDS_PER_SECOND) as i32,
-        })
+    /// Neither can be below 0. Lute reads both as an `int`.
+    pub fn new(seconds: i32, nanoseconds: i32) -> Self {
+        let rest = Self::from_nanoseconds(nanoseconds.into());
+        Self {
+            seconds: i64::from(seconds) + rest.seconds,
+            ..rest
+        }
     }
 
     pub fn from_seconds(seconds: f64) -> Option<Self> {
@@ -63,6 +58,7 @@ impl Timespec {
         };
         Some(Self {
             seconds,
+            // There is room for 1,000,000 microseconds. NaN has none.
             nanoseconds: to_integer(rest * f64::from(NANOSECONDS_PER_MICROSECOND))? as i32,
         })
     }
@@ -75,29 +71,30 @@ impl Timespec {
     }
 
     pub fn add(self, other: Self) -> Option<Self> {
-        let seconds = self.seconds.checked_add(other.seconds)?;
-        // Neither has more than a second of them.
-        let nanoseconds = i64::from(self.nanoseconds) + i64::from(other.nanoseconds);
-        let carry = i64::from(nanoseconds >= NANOSECONDS_PER_SECOND);
+        let sum = Self {
+            seconds: self.seconds.checked_add(other.seconds)?,
+            nanoseconds: self.nanoseconds.checked_add(other.nanoseconds)?,
+        };
+        if i64::from(sum.nanoseconds) < NANOSECONDS_PER_SECOND {
+            return Some(sum);
+        }
         Some(Self {
-            seconds: seconds.checked_add(carry)?,
-            nanoseconds: (nanoseconds - carry * NANOSECONDS_PER_SECOND)
-                .try_into()
-                .ok()?,
+            seconds: sum.seconds.checked_add(1)?,
+            nanoseconds: sum.nanoseconds - NANOSECONDS_PER_SECOND as i32,
         })
     }
 
     /// What is below 0 becomes 0, the seconds and the nanoseconds each for itself: 1 s - 2.5 s is 0.5 s.
     pub fn subtract(self, other: Self) -> Option<Self> {
-        let seconds = self.seconds.checked_sub(other.seconds)?;
-        let nanoseconds = i64::from(self.nanoseconds) - i64::from(other.nanoseconds);
-        let borrow = i64::from(nanoseconds < 0);
+        let mut seconds = self.seconds.checked_sub(other.seconds)?;
+        let mut nanoseconds = self.nanoseconds.checked_sub(other.nanoseconds)?;
+        if nanoseconds < 0 {
+            seconds = seconds.checked_sub(1)?;
+            nanoseconds += NANOSECONDS_PER_SECOND as i32;
+        }
         Some(Self {
-            seconds: seconds.checked_sub(borrow)?.max(0),
-            nanoseconds: (nanoseconds + borrow * NANOSECONDS_PER_SECOND)
-                .max(0)
-                .try_into()
-                .ok()?,
+            seconds: seconds.max(0),
+            nanoseconds: nanoseconds.max(0),
         })
     }
 
@@ -109,18 +106,20 @@ impl Timespec {
         Self::from_calculated(self.in_nanoseconds()? / divisor)
     }
 
+    /// As in [`subtract`](Self::subtract), what is below 0 becomes 0.
     fn from_calculated(nanoseconds: f64) -> Option<Self> {
-        if nanoseconds < 0.0 {
-            return Some(Self::ZERO);
-        }
-        to_integer(nanoseconds).map(Self::from_nanoseconds)
+        to_integer(nanoseconds).map(|nanoseconds| Self::from_nanoseconds(nanoseconds.max(0)))
     }
 
     /// Lute has them in a `uint64_t`, so a duration below 0 is a very long one here.
     fn in_nanoseconds(self) -> Option<f64> {
-        let nanoseconds = self.seconds.checked_mul(NANOSECONDS_PER_SECOND)?;
+        let nanoseconds = self.whole_seconds_in_nanoseconds()?;
         let nanoseconds = nanoseconds.checked_add(self.nanoseconds.into())?;
         Some(nanoseconds.cast_unsigned() as f64)
+    }
+
+    fn whole_seconds_in_nanoseconds(self) -> Option<i64> {
+        self.seconds.checked_mul(NANOSECONDS_PER_SECOND)
     }
 
     /// The seconds from `earlier` to this one. As in Lute, only the first 7 digits or so are right, which is what an `f32` holds.
@@ -163,8 +162,28 @@ impl Timespec {
         self.seconds as f64 * MICROSECONDS_PER_SECOND + f64::from(self.subsec_microseconds())
     }
 
-    pub fn as_nanoseconds(self) -> f64 {
-        self.seconds as f64 * NANOSECONDS_PER_SECOND as f64 + f64::from(self.nanoseconds)
+    pub fn as_nanoseconds(self) -> Option<f64> {
+        let nanoseconds = self.whole_seconds_in_nanoseconds()? as f64;
+        Some(nanoseconds + f64::from(self.nanoseconds))
+    }
+
+    /// Lute has only whole days and weeks, in an `int`.
+    pub fn as_whole(self, seconds_per_unit: f64) -> Option<i32> {
+        to_int(self.as_seconds() / seconds_per_unit)
+    }
+}
+
+/// Without its fraction, as an `int` of C++. `None` if there is no room for it.
+pub(super) fn to_int(number: f64) -> Option<i32> {
+    to_integer(number)?.try_into().ok()
+}
+
+impl From<Duration> for Timespec {
+    fn from(duration: Duration) -> Self {
+        Self {
+            seconds: duration.as_secs().cast_signed(),
+            nanoseconds: duration.subsec_nanos().cast_signed(),
+        }
     }
 }
 
@@ -200,7 +219,7 @@ mod tests {
         // Lute's `uint64_t`.
         let long = Some(timespec(1_844_674_407, 270_955_264));
         assert_eq!(timespec(-1, 0).multiply(0.1), long);
-        assert_eq!(timespec(-1, 0).multiply(-1.0), Some(Timespec::ZERO));
+        assert_eq!(timespec(-1, 0).multiply(-0.1), Some(timespec(0, 0)));
     }
 
     #[test]
@@ -224,5 +243,8 @@ mod tests {
         assert_eq!(least.subtract(most), None);
         assert_eq!(most.subtract(least), None);
         assert_eq!(most.multiply(0.5), None);
+        // The nanoseconds of both are an `int`, also before the carry.
+        assert_eq!(timespec(0, i32::MAX).add(timespec(0, 1)), None);
+        assert_eq!(timespec(0, -2).subtract(timespec(0, i32::MAX)), None);
     }
 }

@@ -63,6 +63,12 @@ impl<'call> State<'call> {
         unsafe { crate::limits::end_time(self.0) }
     }
 
+    #[cfg(test)]
+    pub(crate) fn collect(&self) {
+        // SAFETY: the call is running.
+        unsafe { crate::limits::collect(self.0) }
+    }
+
     #[inline]
     pub fn number(&self, argument: c_int) -> f64 {
         check_index(argument);
@@ -216,7 +222,7 @@ impl<'call> State<'call> {
     /// What Rust has put in a userdata with this tag. Nothing if it is something else.
     ///
     /// # Safety
-    /// Only [`return_userdata`](Self::return_userdata) with a `T` may make those with this tag.
+    /// Only [`return_kept_userdata`](Self::return_kept_userdata) with a `T` may make those with this tag.
     pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
         check_index(argument);
         // SAFETY: as in `number`, and as above.
@@ -236,11 +242,11 @@ impl<'call> State<'call> {
         unsafe { object::content(self.0, argument) }
     }
 
-    /// Nothing if it is something else. The tag must be the one of durations or of instants.
-    pub(crate) fn timespec(&self, tag: c_int, argument: c_int) -> Option<Timespec> {
+    /// Nothing if it is something else.
+    pub(crate) fn timespec(&self, kind: time::Kind, argument: c_int) -> Option<Timespec> {
         check_index(argument);
         // SAFETY: as in `number`.
-        unsafe { time::read(self.0, argument, tag) }
+        unsafe { time::read(self.0, argument, kind) }
     }
 
     /// Nothing if it is no object.
@@ -278,6 +284,17 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    /// Returns what `push` leaves on the stack.
+    ///
+    /// # Safety
+    /// `push` must be sound for a running call, and return how many values it pushed.
+    pub(crate) unsafe fn return_pushed(
+        self,
+        push: impl FnOnce(*mut lua_State) -> c_int,
+    ) -> Returned<'call> {
+        Returned(push(self.0), PhantomData)
+    }
+
     /// The VM must know the types: see `integer::add_types`.
     #[inline]
     pub(crate) fn return_integer(self, integer: Integer) -> Returned<'call> {
@@ -288,13 +305,23 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// A new userdata with this tag and without a metatable, for [`userdata`](Self::userdata).
-    pub(crate) fn return_userdata<T: Copy>(self, tag: c_int, value: T) -> Returned<'call> {
+    /// The one userdata with this tag that the VM keeps under this key of its registry, for [`userdata`](Self::userdata). It has no
+    /// metatable, and gets this value when it is first asked for.
+    pub(crate) fn return_kept_userdata<T: Copy>(
+        self,
+        tag: c_int,
+        key: &CStr,
+        value: T,
+    ) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
         unsafe {
-            lua_newuserdatatagged(self.0, size_of::<T>(), tag)
-                .cast::<T>()
-                .write(value);
+            if lua_getfield(self.0, LUA_REGISTRYINDEX, key.as_ptr()) == LUA_TNIL {
+                lua_newuserdatatagged(self.0, size_of::<T>(), tag)
+                    .cast::<T>()
+                    .write(value);
+                lua_pushvalue(self.0, -1);
+                lua_setfield(self.0, LUA_REGISTRYINDEX, key.as_ptr());
+            }
         }
         Returned(1, PhantomData)
     }
@@ -357,10 +384,9 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// The tag must be the one of durations or of instants.
-    pub(crate) fn return_timespec(self, tag: c_int, value: Timespec) -> Returned<'call> {
+    pub(crate) fn return_timespec(self, kind: time::Kind, value: Timespec) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values.
-        unsafe { time::push(self.0, tag, value) };
+        unsafe { time::push(self.0, kind, value) };
         Returned(1, PhantomData)
     }
 
@@ -426,13 +452,6 @@ impl<'call> State<'call> {
     /// Raises a table with the code and the message, which shows as the message at the line of the
     /// call.
     pub(crate) fn raise_with_code(&self, code: &str, message: &str) -> ! {
-        /// The `__tostring` of the error. Its text is its first upvalue.
-        unsafe extern "C-unwind" fn show(l: *mut lua_State) -> c_int {
-            // SAFETY: the call is running, and has room for this one value.
-            unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
-            1
-        }
-
         let l = self.0;
         // SAFETY: the call is running, and has room for the few values pushed here. Each index is
         // of a table made here.
@@ -446,7 +465,7 @@ impl<'call> State<'call> {
             // Each error has its own metatable, so there is none that scripts could change for all.
             lua_createtable(l, 0, 1);
             push_with_place(l, message);
-            lua_pushcclosurek(l, Some(show), c"__tostring".as_ptr(), 1, None);
+            lua_pushcclosurek(l, Some(show_coded_error), c"__tostring".as_ptr(), 1, None);
             lua_setfield(l, -2, c"__tostring".as_ptr());
             lua_setmetatable(l, -2);
             lua_error(l)
@@ -460,12 +479,55 @@ impl<'call> State<'call> {
     }
 }
 
+/// The `__tostring` of an error from [`State::raise_with_code`]. Its text is its first upvalue. [`text_of_coded_error`] knows
+/// these errors by it, so nothing else may use it.
+unsafe extern "C-unwind" fn show_coded_error(l: *mut lua_State) -> c_int {
+    // SAFETY: the call is running, and has room for this one value.
+    unsafe { lua_pushvalue(l, FIRST_UPVALUE) };
+    1
+}
+
+/// How an error from [`State::raise_with_code`] shows itself. `None` for any other value.
+///
+/// # Safety
+/// `l` must be running a call with a value at this index, and with room for three more.
+pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
+    // SAFETY: as above. Nothing but `raise_with_code` uses that function, which gives it a text.
+    unsafe {
+        let top = lua_gettop(l);
+        let mut text = None;
+        if lua_getmetatable(l, index) != 0 {
+            lua_rawgetfield(l, -1, c"__tostring".as_ptr());
+            if lua_tocfunction(l, -1).is_some_and(|function| {
+                ptr::fn_addr_eq(function, show_coded_error as lua_CFunction)
+            }) {
+                lua_getupvalue(l, -1, 1);
+                text = Some(bytes_at(l, -1).to_vec());
+            }
+        }
+        lua_settop(l, top);
+        text
+    }
+}
+
 /// # Safety
 /// `l` must be running a call, with room for this one value.
 #[inline]
-unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
+pub(crate) unsafe fn push_text(l: *mut lua_State, text: &[u8]) {
     // SAFETY: as above. Luau copies the text.
     unsafe { lua_pushlstring(l, text.as_ptr().cast(), text.len()) };
+}
+
+/// Raises an error with just this text, such as one that has a line already.
+///
+/// # Safety
+/// `l` must be running a call, with room for one value.
+pub(crate) unsafe fn raise_text(l: *mut lua_State, text: &[u8]) -> ! {
+    // SAFETY: as above.
+    unsafe {
+        push_text(l, text);
+        lua_error(l)
+    }
 }
 
 /// Raises an error at the line of the script that made the running call.

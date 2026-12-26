@@ -89,6 +89,12 @@ pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     file.write_all(contents).map_err(Error::Writing)
 }
 
+/// Closes what the scripts of this thread have left open. For `neoc`, and hidden so that the bindgen does not offer it to scripts.
+#[doc(hidden)]
+pub fn close_all() {
+    handles::close_all();
+}
+
 /// Nothing can use the handle afterwards.
 pub fn close(handle: usize) -> Result<(), Error> {
     handles::remove(handle)

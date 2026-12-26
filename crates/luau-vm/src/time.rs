@@ -10,11 +10,12 @@ use luau_sys::*;
 
 use crate::{
     state::{NativeFunction, Returned, State, c_function},
-    tags::userdata::{DURATION, INSTANT},
+    tags,
     vm::Offer,
 };
 
 pub(crate) use timespec::Timespec;
+use timespec::to_int;
 
 mod timespec;
 
@@ -23,7 +24,31 @@ const SECONDS_PER_HOUR: f64 = 60.0 * SECONDS_PER_MINUTE;
 const SECONDS_PER_DAY: f64 = 24.0 * SECONDS_PER_HOUR;
 const SECONDS_PER_WEEK: f64 = 7.0 * SECONDS_PER_DAY;
 
+const NEGATIVE: &str = "duration cannot be negative";
 const TOO_LARGE: &str = "duration is too large";
+
+/// Both have the same in them.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Duration,
+    Instant,
+}
+
+impl Kind {
+    fn tag(self) -> c_int {
+        match self {
+            Self::Duration => tags::userdata::DURATION,
+            Self::Instant => tags::userdata::INSTANT,
+        }
+    }
+
+    fn name(self) -> &'static CStr {
+        match self {
+            Self::Duration => c"duration",
+            Self::Instant => c"instant",
+        }
+    }
+}
 
 /// The functions of Lute's `time`, with those of its `duration` next to them. For a [`Module`](crate::Module).
 ///
@@ -36,15 +61,15 @@ pub fn time_functions() -> Vec<Offer> {
     vec![
         offer(
             c"now",
-            c_function(|state| state.return_timespec(INSTANT, now())),
+            c_function(|state| state.return_timespec(Kind::Instant, now())),
         ),
         offer(c"since", c_function(seconds_since_first_argument)),
         offer(c"create", c_function(create)),
         offer(
             c"nanoseconds",
-            c_function(|state| {
-                let count = state.number(1).trunc();
-                return_count(state, count, |count| Timespec::new(0.0, count))
+            c_function(|state| match to_int(state.number(1)) {
+                Some(..0) => state.raise(NEGATIVE),
+                count => return_duration(state, count.map(|count| Timespec::new(0, count))),
             }),
         ),
         offer(
@@ -84,63 +109,53 @@ fn now() -> Timespec {
 
     let first_call = *FIRST_CALL;
     let time = first_call.elapsed();
-    Timespec::new(time.as_secs() as f64, time.subsec_nanos().into()).unwrap_or(Timespec::ZERO)
+    time.into()
 }
 
 fn create(state: State<'_>) -> Returned<'_> {
-    let (seconds, nanoseconds) = (state.number(1).trunc(), state.number(2).trunc());
-    if seconds < 0.0 || nanoseconds < 0.0 {
-        state.raise("duration components cannot be negative")
-    }
-    return_duration(state, Timespec::new(seconds, nanoseconds))
+    let (seconds, nanoseconds) = (to_int(state.number(1)), to_int(state.number(2)));
+    let duration = match (seconds, nanoseconds) {
+        (Some(..0), Some(_)) | (Some(_), Some(..0)) => {
+            state.raise("duration components cannot be negative")
+        }
+        (Some(seconds), Some(nanoseconds)) => Some(Timespec::new(seconds, nanoseconds)),
+        _ => None,
+    };
+    return_duration(state, duration)
 }
 
-fn return_first_count(state: State<'_>, from: fn(f64) -> Option<Timespec>) -> Returned<'_> {
+fn return_first_count(state: State<'_>, from: impl Fn(f64) -> Option<Timespec>) -> Returned<'_> {
     let count = state.number(1);
-    return_count(state, count, from)
-}
-
-fn return_units(state: State<'_>, seconds_per_unit: f64) -> Returned<'_> {
-    let count = state.number(1);
-    return_count(state, count, |count| {
-        Timespec::from_seconds(count * seconds_per_unit)
-    })
-}
-
-fn return_count(
-    state: State<'_>,
-    count: f64,
-    from: impl Fn(f64) -> Option<Timespec>,
-) -> Returned<'_> {
     if count < 0.0 {
-        state.raise("duration cannot be negative")
+        state.raise(NEGATIVE)
     }
     return_duration(state, from(count))
 }
 
+fn return_units(state: State<'_>, seconds_per_unit: f64) -> Returned<'_> {
+    return_first_count(state, |count| {
+        Timespec::from_seconds(count * seconds_per_unit)
+    })
+}
+
 fn return_duration(state: State<'_>, duration: Option<Timespec>) -> Returned<'_> {
     match duration {
-        Some(duration) => state.return_timespec(DURATION, duration),
+        Some(duration) => state.return_timespec(Kind::Duration, duration),
         None => state.raise(TOO_LARGE),
     }
 }
 
 fn duration(state: &State<'_>, argument: c_int) -> Timespec {
-    timespec(state, DURATION, argument)
+    timespec(state, Kind::Duration, argument)
 }
 
 fn instant(state: &State<'_>, argument: c_int) -> Timespec {
-    timespec(state, INSTANT, argument)
+    timespec(state, Kind::Instant, argument)
 }
 
 /// Raises an error if the argument is something else.
-fn timespec(state: &State<'_>, tag: c_int, argument: c_int) -> Timespec {
-    let expected = if tag == DURATION {
-        c"duration"
-    } else {
-        c"instant"
-    };
-    (state.timespec(tag, argument)).unwrap_or_else(|| state.refuse_type(argument, expected))
+fn timespec(state: &State<'_>, kind: Kind, argument: c_int) -> Timespec {
+    (state.timespec(kind, argument)).unwrap_or_else(|| state.refuse_type(argument, kind.name()))
 }
 
 fn seconds_since_first_argument(state: State<'_>) -> Returned<'_> {
@@ -151,16 +166,18 @@ fn seconds_since_first_argument(state: State<'_>) -> Returned<'_> {
 /// The name in the metatable, the one in errors, and the function.
 type Method = (&'static CStr, &'static CStr, NativeFunction);
 
-/// What a number says about a duration.
+/// What a number says about a duration, or nothing if Lute has no room for it.
 macro_rules! reading {
     ($name:literal, $full_name:literal, $read:expr) => {
         (
             $name,
             $full_name,
             c_function(|state| {
-                let read: fn(Timespec) -> f64 = $read;
-                let number = read(duration(&state, 1));
-                state.return_number(number)
+                let read: fn(Timespec) -> Option<f64> = $read;
+                match read(duration(&state, 1)) {
+                    Some(number) => state.return_number(number),
+                    None => state.raise(TOO_LARGE),
+                }
             }),
         )
     };
@@ -173,45 +190,51 @@ fn duration_methods() -> Vec<Method> {
             c"Duration__toNanoseconds",
             Timespec::as_nanoseconds
         ),
-        reading!(
-            c"toMicroseconds",
-            c"Duration__toMicroseconds",
-            Timespec::as_microseconds
-        ),
-        reading!(
-            c"toMilliseconds",
-            c"Duration__toMilliseconds",
-            Timespec::as_milliseconds
-        ),
-        reading!(c"toSeconds", c"Duration__toSeconds", Timespec::as_seconds),
+        reading!(c"toMicroseconds", c"Duration__toMicroseconds", |duration| {
+            Some(duration.as_microseconds())
+        }),
+        reading!(c"toMilliseconds", c"Duration__toMilliseconds", |duration| {
+            Some(duration.as_milliseconds())
+        }),
+        reading!(c"toSeconds", c"Duration__toSeconds", |duration| {
+            Some(duration.as_seconds())
+        }),
         reading!(c"toMinutes", c"Duration__toMinutes", |duration| {
-            duration.as_seconds() / SECONDS_PER_MINUTE
+            Some(duration.as_seconds() / SECONDS_PER_MINUTE)
         }),
         reading!(c"toHours", c"Duration__toHours", |duration| {
-            duration.as_seconds() / SECONDS_PER_HOUR
+            Some(duration.as_seconds() / SECONDS_PER_HOUR)
         }),
-        // Lute has only whole days and weeks.
         reading!(c"toDays", c"Duration__toDays", |duration| {
-            whole(duration.as_seconds() / SECONDS_PER_DAY)
+            duration.as_whole(SECONDS_PER_DAY).map(f64::from)
         }),
         reading!(c"toWeeks", c"Duration__toWeeks", |duration| {
-            whole(duration.as_seconds() / SECONDS_PER_WEEK)
+            duration.as_whole(SECONDS_PER_WEEK).map(f64::from)
         }),
         reading!(c"subsecnanos", c"Duration__subsecnanos", |duration| {
-            duration.subsec_nanoseconds().into()
+            Some(duration.subsec_nanoseconds().into())
         }),
         reading!(c"subsecmicros", c"Duration__subsecmicros", |duration| {
-            duration.subsec_microseconds().into()
+            Some(duration.subsec_microseconds().into())
         }),
         reading!(c"subsecmillis", c"Duration__subsecmillis", |duration| {
-            duration.subsec_milliseconds().into()
+            Some(duration.subsec_milliseconds().into())
         }),
     ]
 }
 
-/// Without its fraction, and never -0.
-fn whole(number: f64) -> f64 {
-    number.trunc() + 0.0
+/// Whether two values of a type are in this order.
+macro_rules! comparison {
+    ($name:literal, $full_name:literal, $read:ident, $operator:tt) => {
+        (
+            $name,
+            $full_name,
+            c_function(|state| {
+                let is_so = $read(&state, 1) $operator $read(&state, 2);
+                state.return_boolean(is_so)
+            }),
+        )
+    };
 }
 
 fn duration_metamethods() -> Vec<Method> {
@@ -257,30 +280,9 @@ fn duration_metamethods() -> Vec<Method> {
                 return_duration(state, part)
             }),
         ),
-        (
-            c"__eq",
-            c"Duration__eq",
-            c_function(|state| {
-                let is_equal = duration(&state, 1) == duration(&state, 2);
-                state.return_boolean(is_equal)
-            }),
-        ),
-        (
-            c"__lt",
-            c"Duration__lt",
-            c_function(|state| {
-                let is_less = duration(&state, 1) < duration(&state, 2);
-                state.return_boolean(is_less)
-            }),
-        ),
-        (
-            c"__le",
-            c"Duration__le",
-            c_function(|state| {
-                let is_no_more = duration(&state, 1) <= duration(&state, 2);
-                state.return_boolean(is_no_more)
-            }),
-        ),
+        comparison!(c"__eq", c"Duration__eq", duration, ==),
+        comparison!(c"__lt", c"Duration__lt", duration, <),
+        comparison!(c"__le", c"Duration__le", duration, <=),
     ]
 }
 
@@ -294,30 +296,9 @@ fn instant_metamethods() -> Vec<Method> {
                 return_duration(state, Timespec::from_seconds(seconds))
             }),
         ),
-        (
-            c"__eq",
-            c"Instant__eq",
-            c_function(|state| {
-                let is_equal = instant(&state, 1) == instant(&state, 2);
-                state.return_boolean(is_equal)
-            }),
-        ),
-        (
-            c"__lt",
-            c"Instant__lt",
-            c_function(|state| {
-                let is_less = instant(&state, 1) < instant(&state, 2);
-                state.return_boolean(is_less)
-            }),
-        ),
-        (
-            c"__le",
-            c"Instant__le",
-            c_function(|state| {
-                let is_no_more = instant(&state, 1) <= instant(&state, 2);
-                state.return_boolean(is_no_more)
-            }),
-        ),
+        comparison!(c"__eq", c"Instant__eq", instant, ==),
+        comparison!(c"__lt", c"Instant__lt", instant, <),
+        comparison!(c"__le", c"Instant__le", instant, <=),
     ]
 }
 
@@ -327,15 +308,15 @@ fn instant_metamethods() -> Vec<Method> {
 /// `l` must be running a call, and the index must be one that Luau allows.
 pub(crate) unsafe fn seconds_of_duration(l: *mut lua_State, index: c_int) -> Option<f64> {
     // SAFETY: as above.
-    unsafe { read(l, index, DURATION) }.map(Timespec::as_seconds)
+    unsafe { read(l, index, Kind::Duration) }.map(Timespec::as_seconds)
 }
 
 /// # Safety
-/// `l` must be running a call, and the index must be one that Luau allows. The tag must be one of the two.
-pub(crate) unsafe fn read(l: *mut lua_State, index: c_int, tag: c_int) -> Option<Timespec> {
+/// `l` must be running a call, and the index must be one that Luau allows.
+pub(crate) unsafe fn read(l: *mut lua_State, index: c_int, kind: Kind) -> Option<Timespec> {
     // SAFETY: as above. Only `push` makes userdata with these tags, so it points to what that has written, or is null.
     unsafe {
-        lua_touserdatatagged(l, index, tag)
+        lua_touserdatatagged(l, index, kind.tag())
             .cast::<Timespec>()
             .as_ref()
     }
@@ -343,38 +324,39 @@ pub(crate) unsafe fn read(l: *mut lua_State, index: c_int, tag: c_int) -> Option
 }
 
 /// # Safety
-/// `l` must be running a call, with room for a few values. The tag must be one of the two.
-pub(crate) unsafe fn push(l: *mut lua_State, tag: c_int, value: Timespec) {
+/// `l` must be running a call, with room for a few values.
+pub(crate) unsafe fn push(l: *mut lua_State, kind: Kind, value: Timespec) {
     // SAFETY: as above. The metatable is there before what needs it, and Luau aligns the memory for any type of C.
     unsafe {
-        lua_getuserdatametatable(l, tag);
+        lua_getuserdatametatable(l, kind.tag());
         let is_there = lua_type(l, -1) != LUA_TNIL;
         lua_settop(l, -2);
         if !is_there {
-            add_metatable(l, tag);
+            add_metatable(l, kind);
         }
-        lua_newuserdatataggedwithmetatable(l, size_of::<Timespec>(), tag)
+        lua_newuserdatataggedwithmetatable(l, size_of::<Timespec>(), kind.tag())
             .cast::<Timespec>()
             .write(value);
     }
 }
 
 /// # Safety
-/// As for [`push`], and the tag must have no metatable yet.
+/// As for [`push`], and the kind must have no metatable yet.
 #[cold]
-unsafe fn add_metatable(l: *mut lua_State, tag: c_int) {
-    let (name, metamethods, methods) = if tag == DURATION {
-        (c"duration", duration_metamethods(), duration_methods())
-    } else {
-        let elapsed = c_function(seconds_since_first_argument);
-        let methods = vec![(c"elapsed", c"Instant__elapsed", elapsed)];
-        (c"instant", instant_metamethods(), methods)
+unsafe fn add_metatable(l: *mut lua_State, kind: Kind) {
+    let (metamethods, methods) = match kind {
+        Kind::Duration => (duration_metamethods(), duration_methods()),
+        Kind::Instant => {
+            let elapsed = c_function(seconds_since_first_argument);
+            let methods = vec![(c"elapsed", c"Instant__elapsed", elapsed)];
+            (instant_metamethods(), methods)
+        }
     };
     // SAFETY: as above. Each index is of a table made here, and scripts can reach neither before it is read-only.
     unsafe {
         lua_createtable(l, 0, metamethods.len() as c_int + 3);
         add_methods(l, metamethods);
-        lua_pushstring(l, name.as_ptr());
+        lua_pushstring(l, kind.name().as_ptr());
         lua_setfield(l, -2, c"__type".as_ptr());
         lua_pushstring(l, c"The metatable is locked".as_ptr());
         lua_setfield(l, -2, c"__metatable".as_ptr());
@@ -383,7 +365,7 @@ unsafe fn add_metatable(l: *mut lua_State, tag: c_int) {
         lua_setreadonly(l, -1, 1);
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
-        lua_setuserdatametatable(l, tag);
+        lua_setuserdatametatable(l, kind.tag());
     }
 }
 

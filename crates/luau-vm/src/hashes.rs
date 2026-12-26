@@ -6,12 +6,18 @@ use std::ffi::CStr;
 
 use crate::{state::c_function, tags::userdata::HASH, vm::Offer};
 
-/// Those that Lute has. In the value for each is its place here.
-const NAMES: [&CStr; 5] = [c"md5", c"sha1", c"sha256", c"sha512", c"blake2b256"];
+/// The name of each that Lute has, and the key under which the VM keeps the value for it. In the value is its place here, a `usize`.
+const HASHES: [(&str, &CStr); 5] = [
+    ("md5", c"luau-vm.hash.md5"),
+    ("sha1", c"luau-vm.hash.sha1"),
+    ("sha256", c"luau-vm.hash.sha256"),
+    ("sha512", c"luau-vm.hash.sha512"),
+    ("blake2b256", c"luau-vm.hash.blake2b256"),
+];
 
 /// The values of Lute's `crypto.hash`. For a [`Module`](crate::Module).
 ///
-/// - `hash_of_name(name)` gives a new one for a hash function, and `name_of_hash(value)` its name. Both give `nil` for anything else.
+/// - `hash_of_name(name)` gives the one for a hash function, always the same, and `name_of_hash(value)` its name. Both give `nil` for anything else.
 pub fn hash_functions() -> Vec<Offer> {
     // SAFETY: `c_function` makes one that is sound to call from any script.
     let offer = |name, function| unsafe { Offer::without_integers(name, function) };
@@ -19,10 +25,12 @@ pub fn hash_functions() -> Vec<Offer> {
         offer(
             c"hash_of_name",
             c_function(|state| {
-                let name = state.text(1);
-                let is_known = |known: &&CStr| known.to_bytes() == name;
-                match NAMES.iter().position(is_known) {
-                    Some(place) => state.return_userdata(HASH, place),
+                let is_meant = |name: &str| state.is_text(1) && state.text(1) == name.as_bytes();
+                match (0_usize..)
+                    .zip(HASHES)
+                    .find(|(_, (name, _))| is_meant(name))
+                {
+                    Some((place, (_, key))) => state.return_kept_userdata(HASH, key, place),
                     None => state.return_nil(),
                 }
             }),
@@ -32,8 +40,8 @@ pub fn hash_functions() -> Vec<Offer> {
             c_function(|state| {
                 // SAFETY: `hash_of_name` puts a `usize` in them, and nothing else makes any.
                 let place = unsafe { state.userdata::<usize>(HASH, 1) };
-                match place.and_then(|place| NAMES.get(place)) {
-                    Some(name) => state.return_text(name.to_bytes()),
+                match place.and_then(|place| HASHES.get(place)) {
+                    Some((name, _)) => state.return_text(name.as_bytes()),
                     None => state.return_nil(),
                 }
             }),

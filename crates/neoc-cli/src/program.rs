@@ -1,7 +1,10 @@
 //! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
-use std::{ffi::CStr, io, process};
+use std::{
+    ffi::{CStr, c_int},
+    io::{self, Write},
+};
 
 use luau_vm::{Coded, Module, Offer, Refused, flush_output};
 
@@ -67,7 +70,7 @@ fn changes_in_sync() -> Vec<Module> {
     ]
 }
 
-const fn nothing_in(name: &'static CStr) -> Module {
+pub const fn nothing_in(name: &'static CStr) -> Module {
     Module {
         name,
         functions: Vec::new,
@@ -82,8 +85,16 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
 }
 
 fn exit(status: i32) {
+    unsafe extern "C" {
+        /// Of the C library on each system. Unlike `exit`, it does not first run what C++ has left for the end: that would take away what other
+        /// VMs still use on their threads.
+        safe fn _exit(status: c_int) -> !;
+    }
+
+    // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
-    process::exit(status)
+    let _ = io::stdout().flush();
+    _exit(status)
 }
 
 /// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
