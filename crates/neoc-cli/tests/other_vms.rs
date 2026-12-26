@@ -121,7 +121,7 @@ fn a_script_that_changes_its_directory_still_finds_its_modules() {
     assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
 }
 
-/// A file belongs to the VM that opened it. Its handle is a table with a number, which can be copied.
+/// A file belongs to the VM that opened it. Its handle is a table, and the copy of it is no handle. Lute 1.0.0 never ends here.
 #[test]
 fn a_file_handle_from_another_vm_is_no_other_file() {
     let dir = TempDir::new().unwrap();
@@ -135,7 +135,7 @@ fn a_file_handle_from_another_vm_is_no_other_file() {
     let (status, shown) = run(dir.path());
     assert_eq!(status, Some(0), "{shown}");
     assert!(
-        shown.starts_with("false\t") && shown.contains("closed"),
+        shown.starts_with("false\t") && shown.contains("Error: expected file handle"),
         "{shown}"
     );
     assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
