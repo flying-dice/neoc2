@@ -10,6 +10,10 @@ Feature: Run my Lute project
   of one is not built, that is `nil`, so a script can check for it there. A module of Lute's own `@std` cannot be loaded either if it
   loads one of `@lute` that is not built. Otherwise it has all its functions, and they raise an error when they need what is missing.
 
+  `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
+  none, because a number has no room in an integer, it is the error `duration is too large`. A test compares it with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0/time.txt), line by line.
+
   `system.cpus` of `@lute/system` only works on Linux so far. Elsewhere it is an error with the code `unsupported`.
 
   Scenario Outline: Lute's own tests pass
@@ -301,7 +305,7 @@ Feature: Run my Lute project
       0.000000000	0.000000000
       """
 
-  Scenario: A script cannot change a duration or an instant, or make one of its own
+  Scenario: A script can neither change a duration or an instant nor make one from other values
     Given a file `main.luau` containing:
       """
       local time = require("@lute/time")
@@ -311,6 +315,8 @@ Feature: Run my Lute project
       why(table.clone, now)
       why(function() second.seconds = 2 end)
       why(time.since, setmetatable({}, { __type = "instant" }))
+      why(time.since, newproxy())
+      print(require("@neoc/time").new_instant)
       """
     When I run `neoc main.luau`
     Then stdout is:
@@ -319,13 +325,29 @@ Feature: Run my Lute project
       invalid argument #1 to 'clone' (table expected, got instant)
       main.luau:6: attempt to index duration with 'seconds'
       invalid argument #1 to 'since' (instant expected, got table)
+      invalid argument #1 to 'since' (instant expected, got userdata)
+      nil
       """
 
-  Scenario: A script gets Lute's errors for wrong arguments of its durations and secrets
+  Scenario: A task takes a hash function for no time, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local md5 = require("@lute/crypto").hash.md5
+      print(task.wait(md5) < 10)
+      print(pcall(task.delay, md5, print))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      true
+      false	invalid type userdata passed into task.delay
+      """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its durations
     Given a file `main.luau` containing:
       """
       local time = require("@lute/time")
-      local crypto = require("@lute/crypto")
       local second, now = time.duration.seconds(1), time.now()
       local function why(...) print((select(2, pcall(...)))) end
       why(function() return now - second end)
@@ -334,12 +356,6 @@ Feature: Run my Lute project
       why(time.since, second)
       why(second.toSeconds, now)
       print(second == now)
-      why(crypto.digest, crypto.hash.md5, "pears", "plums")
-      why(crypto.digest, "md5", "pears")
-      why(crypto.secretbox.seal, "pears", nil)
-      why(crypto.secretbox.open, {})
-      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
-      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
       why(time.duration.seconds)
       why(time.duration.seconds, "soon")
       why(time.duration.create, 1, nil)
@@ -347,21 +363,38 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is:
       """
-      main.luau:5: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
-      main.luau:6: invalid argument #2 to 'Duration__add' (duration expected, got number)
-      main.luau:7: attempt to compare duration < instant
+      main.luau:4: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+      main.luau:5: invalid argument #2 to 'Duration__add' (duration expected, got number)
+      main.luau:6: attempt to compare duration < instant
       invalid argument #1 to 'since' (instant expected, got duration)
       invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
       false
+      missing argument #1 to 'seconds' (number expected)
+      invalid argument #1 to 'seconds' (number expected, got string)
+      invalid argument #2 to 'create' (number expected, got nil)
+      """
+
+  Scenario: A script gets Lute's errors for wrong arguments of its secrets
+    Given a file `main.luau` containing:
+      """
+      local crypto = require("@lute/crypto")
+      local function why(...) print((select(2, pcall(...)))) end
+      why(crypto.digest, crypto.hash.md5, "pears", "plums")
+      why(crypto.digest, "md5", "pears")
+      why(crypto.secretbox.seal, "pears", nil)
+      why(crypto.secretbox.open, {})
+      why(crypto.secretbox.open, { ciphertext = buffer.create(16), nonce = buffer.create(1) })
+      why(crypto.secretbox.open, setmetatable({}, { __index = function(_, part) return if part == "key" then error("no key", 0) else nil end }))
+      """
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
       digest: expected 2 arguments, but got 3
       invalid argument #1 to 'digest' (hash function expected, got string)
       invalid argument #2 to 'seal' (buffer expected, got nil)
       invalid argument #2 to 'open' (buffer expected, got nil)
       open: nonce buffer should be 24 bytes
       no key
-      missing argument #1 to 'seconds' (number expected)
-      invalid argument #1 to 'seconds' (number expected, got string)
-      invalid argument #2 to 'create' (number expected, got nil)
       """
 
   Scenario Outline: A script can hash a text or a buffer

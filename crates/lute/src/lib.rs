@@ -13,7 +13,6 @@ pub mod io;
 mod os_text;
 pub mod process;
 pub mod system;
-pub mod time;
 
 pub use error::Error;
 

@@ -18,8 +18,9 @@ use luau_sys::*;
 use crate::{
     limits::Limiter,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
-    spans::seconds_of_duration,
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
+    tags::userdata::HASH,
+    time::seconds_of_duration,
     vm::{Error, Offer, protect},
 };
 
@@ -115,7 +116,7 @@ pub struct KeptText<T: ?Sized>(NonNull<T>);
 
 impl<T: ?Sized> KeptText<T> {
     /// # Safety
-    /// The text must be an argument of the running call of Luau, or in one that nothing changes. What this returns must be gone when that call is, so it may only be in the
+    /// The text must be an argument of the running call of Luau, or in one of its own that no script can reach, such as the copy that `State::replace_table_by_copy` leaves. What this returns must be gone when that call is, so it may only be in the
     /// future of [`wait_for_call`].
     pub(crate) unsafe fn new(text: &T) -> Self {
         Self(text.into())
@@ -129,7 +130,7 @@ impl<T: ?Sized> KeptText<T> {
 
 /// The functions of Lute's `task`. For a [`Module`](crate::Module).
 ///
-/// A time is a number of seconds, or a duration of [`span_functions`](crate::span_functions).
+/// A time is a number of seconds, or a duration of [`time_functions`](crate::time_functions).
 ///
 /// - `spawn(f, ...)` runs a function or coroutine at once, until it waits. `resume` does so with a coroutine only.
 /// - `defer(f, ...)` runs it after everything whose turn it is already, and `delay(seconds, f, ...)` after a time. All of
@@ -793,7 +794,8 @@ unsafe fn set_waiting(coroutine: Coroutine, is_waiting: bool) {
     unsafe { lua_setthreaddata(coroutine, mark) };
 }
 
-/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error.
+/// Nothing if it is neither a number nor a duration. As in Lute, any other userdata is an error, except the hash functions of `crypto`,
+/// which are no userdata for Lute here.
 ///
 /// # Safety
 /// `l` must be running a call.
@@ -802,7 +804,7 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
     unsafe {
         match lua_type(l, 1) {
             LUA_TNUMBER => Some(luaL_checknumber(l, 1)),
-            LUA_TUSERDATA => Some(
+            LUA_TUSERDATA if lua_userdatatag(l, 1) != HASH => Some(
                 seconds_of_duration(l, 1)
                     .unwrap_or_else(|| luaL_typeerrorL(l, 1, c"duration".as_ptr())),
             ),

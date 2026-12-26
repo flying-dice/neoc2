@@ -65,8 +65,8 @@
 - function `signatures::chosen::optional`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
 - function `signatures::chosen::optional_number`: offered as `(Option<f64>) -> Option<f64>`
 - function `signatures::chosen::optional_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
-- function `signatures::chosen::optional_or_default`: not available: a script can pass nil, which does not say the type of the result
-- function `signatures::chosen::optional_or_default_with`: not available: a script can pass nil, which does not say the type of the result
+- function `signatures::chosen::optional_or_default`: not available: what a script can pass, such as nil, does not always say the type of the result
+- function `signatures::chosen::optional_or_default_with`: not available: what a script can pass, such as nil, does not always say the type of the result
 - function `signatures::chosen::text`: offered as `(&str) -> ()`
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`

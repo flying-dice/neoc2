@@ -19,6 +19,7 @@ use crate::{
     object::{self, Content, Stored},
     schedule::{Call, Finish},
     tasks::{finish_wait_for_call, wait_for_call},
+    time::{self, Timespec},
 };
 
 /// One call from a script to a Rust function.
@@ -212,12 +213,34 @@ impl<'call> State<'call> {
         Some(Integer::from_stored(kind, stored.addr() as u64))
     }
 
+    /// What Rust has put in a userdata with this tag. Nothing if it is something else.
+    ///
+    /// # Safety
+    /// Only [`return_userdata`](Self::return_userdata) with a `T` may make those with this tag.
+    pub(crate) unsafe fn userdata<T: Copy>(&self, tag: c_int, argument: c_int) -> Option<T> {
+        check_index(argument);
+        // SAFETY: as in `number`, and as above.
+        unsafe {
+            lua_touserdatatagged(self.0, argument, tag)
+                .cast::<T>()
+                .as_ref()
+        }
+        .copied()
+    }
+
     /// Nothing if it is something else, an object of another type too.
     #[inline]
     pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
         check_index(argument);
         // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
         unsafe { object::content(self.0, argument) }
+    }
+
+    /// Nothing if it is something else. The tag must be the one of durations or of instants.
+    pub(crate) fn timespec(&self, tag: c_int, argument: c_int) -> Option<Timespec> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        unsafe { time::read(self.0, argument, tag) }
     }
 
     /// Nothing if it is no object.
@@ -262,6 +285,17 @@ impl<'call> State<'call> {
         let stored = ptr::without_provenance_mut(integer.stored() as usize);
         // SAFETY: as in `return_number`. Luau never follows this pointer.
         unsafe { lua_pushlightuserdatatagged(self.0, stored, integer.kind() as c_int) };
+        Returned(1, PhantomData)
+    }
+
+    /// A new userdata with this tag and without a metatable, for [`userdata`](Self::userdata).
+    pub(crate) fn return_userdata<T: Copy>(self, tag: c_int, value: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. Luau aligns the memory for any type of C.
+        unsafe {
+            lua_newuserdatatagged(self.0, size_of::<T>(), tag)
+                .cast::<T>()
+                .write(value);
+        }
         Returned(1, PhantomData)
     }
 
@@ -320,6 +354,13 @@ impl<'call> State<'call> {
     pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
         unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
+    /// The tag must be the one of durations or of instants.
+    pub(crate) fn return_timespec(self, tag: c_int, value: Timespec) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values.
+        unsafe { time::push(self.0, tag, value) };
         Returned(1, PhantomData)
     }
 

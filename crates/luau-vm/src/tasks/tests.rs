@@ -11,10 +11,11 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm,
+    Coded, Error, Everything, Files, Module, Vm, hash_functions,
     limits::Limits,
-    span_functions, task_functions,
+    task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped},
+    time_functions,
 };
 
 thread_local! {
@@ -68,10 +69,15 @@ const TASK: Module = Module {
 };
 const TIME: Module = Module {
     name: c"@neoc/time",
-    functions: span_functions,
+    functions: time_functions,
     ..TASK
 };
-const MODULES: &[Module] = &[TASK, TIME];
+const CRYPTO: Module = Module {
+    name: c"@neoc/crypto",
+    functions: hash_functions,
+    ..TASK
+};
+const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
 
 /// Files that wait or yield, and what is in them. Some of them try to go on after that.
 const WAITING_FILES: [(&str, &str); 3] = [
@@ -530,28 +536,25 @@ fn odd_times_are_no_time_or_a_very_long_one() {
     assert_eq!(notes(source), "suspended");
 }
 
+/// In Lute too, a hash function is a light userdata, which is no time but no error for `wait` either.
 #[test]
-fn a_duration_is_a_time_and_nothing_else_is_one() {
+fn a_duration_is_a_time_and_other_userdata_is_not() {
     let source = "
-        local time = require('@neoc/time')
-        local kind = table.freeze({ __type = 'span', __index = function(_, name) return name end })
-        local duration, instant = time.new_duration(kind, 1, -970000000), time.new_instant(kind, 2 ^ 60, 0)
-        assert(typeof(duration) == 'span' and duration.pears == 'pears')
-        assert(task.wait(duration) >= 0.03)
-        assert(not pcall(task.wait, instant))
-        assert(select('#', time.parts_of_duration(duration)) == 2)
-        local seconds, nanoseconds = time.parts_of_duration(duration)
-        assert(seconds == 1 and nanoseconds == -970000000)
-        assert(time.parts_of_instant(instant) == 2 ^ 60 and time.parts_of_instant(duration) == nil)
-        for _, other in { instant, newproxy(true), kind, 1 } :: { any } do
-            assert(time.parts_of_duration(other) == nil)
-        end
-        assert(time.parts_of_duration() == nil)
-        for _, wrong in { { 1, 1, 1 }, { kind, 'soon', 1 }, { kind, 1 } } :: { any } do
-            assert(not pcall(time.new_duration, table.unpack(wrong)))
-        end
-        note('done')";
-    assert_eq!(notes(source), "done");
+        local time, crypto = require('@neoc/time'), require('@neoc/crypto')
+        assert(task.wait(time.milliseconds(30)) >= 0.03)
+        local md5 = crypto.hash_of_name('md5')
+        assert(task.wait(md5) < 10 and crypto.name_of_hash(md5) == 'md5')
+        assert(crypto.hash_of_name('md6') == nil and crypto.name_of_hash(newproxy()) == nil)
+        local function why(...) note((select(2, pcall(...)))) end
+        why(task.delay, md5, print)
+        why(task.wait, time.now())
+        why(task.delay, newproxy(true), print)";
+    let expected = [
+        "invalid type userdata passed into task.delay",
+        "invalid argument #1 to 'wait' (duration expected, got instant)",
+        "invalid argument #1 to 'delay' (duration expected, got userdata)",
+    ];
+    assert_eq!(notes(source), expected.join(" "));
 }
 
 #[test]

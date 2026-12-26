@@ -146,8 +146,9 @@ impl<'tcx> Calls<'tcx> {
         if found.is_empty() {
             return Err(reasons.best());
         }
-        if is_lost_in_nil(&found) {
-            let reason = "a script can pass nil, which does not say the type of the result";
+        if has_ambiguous_result(&found) {
+            let reason =
+                "what a script can pass, such as nil, does not always say the type of the result";
             return Err(reason.to_owned());
         }
         Ok(found)
@@ -322,9 +323,9 @@ fn without_references(of: Ty<'_>) -> Option<String> {
     }
 }
 
-/// Whether two of these can get the same arguments, because one that differs can be nil in both, but have results of different types.
-/// A script would get that of the first one, whatever its own types say.
-fn is_lost_in_nil(found: &[Alternatives]) -> bool {
+/// Whether two of these can get the same arguments, but have results of different types. That is mostly so because those that differ can be
+/// nil in both. A script would get the result of the first one, whatever its own types say.
+fn has_ambiguous_result(found: &[Alternatives]) -> bool {
     found.iter().enumerate().any(|(place, one)| {
         found[..place].iter().any(|other| {
             let (one, other) = (&one.best, &other.best);

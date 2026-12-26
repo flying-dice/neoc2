@@ -975,7 +975,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                     refused: || ::std::vec![
                         ::luau_vm::Refused { reason: "`str: Sized` does not hold", names: "cloned copied" },
-                        ::luau_vm::Refused { reason: "a script can pass nil, which does not say the type of the result", names: "and expect flatten or unwrap unwrap_or_default xor" },
                         ::luau_vm::Refused { reason: "it fails with `f64`, which is no `Error`", names: "ok_or" },
                         ::luau_vm::Refused { reason: "it gives `Option<(f64, f64)>`", names: "zip" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`option_get_or_try_insert_with`)", names: "get_or_try_insert_with" },
@@ -996,6 +995,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a f64)`, `for<'a> &str: FnOnce(&'a f64)`, `for<'a> f64: FnOnce(&'a &str)`, `for<'a> &str: FnOnce(&'a &str)`", names: "filter inspect" },
                         ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut _)`, `for<'a> &str: FnOnce(&'a mut _)`", names: "take_if" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "None" },
+                        ::luau_vm::Refused { reason: "what a script can pass, such as nil, does not always say the type of the result", names: "and expect flatten or unwrap unwrap_or_default xor" },
                     ],
                 },
             ],

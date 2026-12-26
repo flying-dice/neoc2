@@ -13,6 +13,7 @@ compile_error!(
 );
 
 mod coded;
+mod hashes;
 mod integer;
 mod item;
 mod limits;
@@ -22,25 +23,26 @@ mod permissions;
 mod place;
 mod require;
 mod schedule;
-mod spans;
 mod state;
 mod tags;
 mod tasks;
 #[cfg(test)]
 mod tests;
+mod time;
 mod typed;
 mod vm;
 mod watchdog;
 
 pub use coded::Coded;
+pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
-pub use spans::span_functions;
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
+pub use time::time_functions;
 pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};
