@@ -95,11 +95,11 @@ impl Data {
             }
             Self::Number(number) => (kind::F64, Payload { number: *number }),
             Self::Text(text) => return Some(text_as_data(text)),
-            Self::List(_) | Self::Map(_) if depth == DEEPEST_DATA => return None,
             Self::Bytes(bytes) => {
                 let text = List::new(bytes);
                 (kind::BYTES, Payload { text })
             }
+            Self::List(_) | Self::Map(_) if depth == DEEPEST_DATA => return None,
             Self::List(items) => {
                 let items = items.iter().map(|item| item.to_interface(kept, depth + 1));
                 let items = items.collect::<Option<_>>()?;

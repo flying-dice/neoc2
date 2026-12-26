@@ -118,6 +118,7 @@ impl Question<'_> {
         let text = self.text() + MARK;
         let lines = text.lines();
         let first = if self.origin.is_some() {
+            // The origin is in the second line of the text.
             1
         } else {
             lines.clone().count() - 1
@@ -130,6 +131,7 @@ impl Question<'_> {
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
         let mut text = format!("A script wants to load {}\n", visible(self.name));
+        // `rows_to_see` counts on it being the second line.
         if let Some(origin) = self.origin {
             text += &format!("  from {}\n", visible_end(origin));
         }

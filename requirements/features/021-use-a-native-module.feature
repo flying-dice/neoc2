@@ -12,7 +12,8 @@ Feature: Use a native module
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
   All versions of a package in one project have one permission together, but each version loads its own library.
-  Behind `--allow` and a space, a name such as `-pears` would be a flag. So it is `--allow=-pears`.
+  Behind `--allow` and a space, a name such as `-pears` would be a flag. So it is `--allow=-pears`. `--allow` takes names with English letters, digits,
+  `-`, `_` and `.`. A folder with any other name needs `-A`, and one that starts with `@` is refused even then, because those names are neoc's own.
 
   A call holds up the whole script until it returns, and nothing can stop it meanwhile: no limit, and no end of another VM.
 

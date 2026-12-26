@@ -9,7 +9,7 @@ use std::{
 };
 
 use luau_sys::*;
-use neoc_module::{forget, forgotten};
+use neoc_module::{forget_function, forgotten_function};
 
 use crate::{
     integer::{Integer, Kind},
@@ -552,7 +552,7 @@ where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
     // `call` finds it.
-    forget(function);
+    forget_function(function);
     NativeFunction {
         call: call::<F>,
         resume: None,
@@ -564,7 +564,7 @@ pub(crate) fn async_c_function<F>(function: F) -> NativeFunction
 where
     F: Fn(&State<'_>) -> Call + 'static,
 {
-    forget(function);
+    forget_function(function);
     NativeFunction {
         call: start::<F>,
         resume: Some(finish_wait_for_call),
@@ -637,13 +637,13 @@ unsafe fn set_function_with_upvalues(
 /// What Luau calls for a registered `F`.
 ///
 /// # Safety
-/// [`forget`] must have been called with an `F`.
+/// [`forget_function`] must have been called with an `F`.
 unsafe extern "C-unwind" fn call<F>(l: *mut lua_State) -> c_int
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
     // SAFETY: as above.
-    let function = unsafe { forgotten::<F>() };
+    let function = unsafe { forgotten_function::<F>() };
     abort_on_panic(|| function(State(l, PhantomData)).0)
 }
 
@@ -654,7 +654,7 @@ where
 unsafe extern "C-unwind" fn start<F: Fn(&State<'_>) -> Call + 'static>(l: *mut lua_State) -> c_int {
     // SAFETY: as above, and `l` is running this call.
     unsafe {
-        let call = abort_on_panic(|| forgotten::<F>()(&State(l, PhantomData)));
+        let call = abort_on_panic(|| forgotten_function::<F>()(&State(l, PhantomData)));
         wait_for_call(l, call)
     }
 }

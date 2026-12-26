@@ -40,7 +40,7 @@ pub trait Function<'call, Arguments, R>: Sized {
     /// What `neoc` calls: a [`Call`](crate::interface::Call).
     ///
     /// # Safety
-    /// As that says, and [`forget`] must have been called with the function.
+    /// As that says, and [`forget_function`] must have been called with the function.
     #[doc(hidden)]
     unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned);
 }
@@ -85,9 +85,9 @@ pub trait Outcome: Sealed {
     fn give(outcome: Self::During<'_>) -> Returned;
 }
 
-/// Keeps a function that captures nothing, so that [`forgotten`] finds it. For `neoc` too.
+/// Keeps a function that captures nothing, so that [`forgotten_function`] finds it. For `neoc` too.
 #[doc(hidden)]
-pub fn forget<F>(function: F) {
+pub fn forget_function<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,
@@ -102,10 +102,10 @@ pub fn forget<F>(function: F) {
 }
 
 /// # Safety
-/// [`forget`] must have been called with an `F`, so it has no size.
+/// [`forget_function`] must have been called with an `F`, so it has no size.
 #[doc(hidden)]
 #[inline]
-pub unsafe fn forgotten<F>() -> &'static F {
+pub unsafe fn forgotten_function<F>() -> &'static F {
     // SAFETY: a value without a size is at every aligned address.
     unsafe { NonNull::<F>::dangling().as_ref() }
 }
@@ -122,7 +122,7 @@ where
 
     unsafe extern "C" fn call(_: *const Payload, result: *mut Returned) {
         // SAFETY: as above. `neoc` has room for the result.
-        unsafe { result.write(catch_panic(|| R::give(forgotten::<F>()()))) };
+        unsafe { result.write(catch_panic(|| R::give(forgotten_function::<F>()()))) };
     }
 }
 
@@ -144,7 +144,7 @@ macro_rules! function {
                 // the result.
                 unsafe {
                     $(let $Argument = $Argument::read(&*arguments.add($index));)*
-                    result.write(catch_panic(|| R::give(forgotten::<F>()($($Argument),*))));
+                    result.write(catch_panic(|| R::give(forgotten_function::<F>()($($Argument),*))));
                 }
             }
         }

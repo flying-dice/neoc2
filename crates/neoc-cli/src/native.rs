@@ -31,8 +31,8 @@ struct Origin {
 /// Tells modules from each other. The paths are without links.
 #[derive(PartialEq)]
 enum Place {
-    /// As [`neoc_packages::path_without_version`] gives it, so all versions are one module. No folder has this path, and one that happens to
-    /// be there is another module.
+    /// As [`neoc_packages::path_without_version`] gives it, so all versions are one module. neoc never makes a folder with this path. One that
+    /// somebody else made there is a [`Self::Folder`], and no version of the package.
     Package(PathBuf),
     Folder(PathBuf),
 }

@@ -29,4 +29,4 @@ pub use data::{KeptData, too_deep};
 pub use module::Module;
 pub use typed::{Argument, ErrorCode, Function, Outcome, Value};
 #[doc(hidden)]
-pub use typed::{drop_panic, forget, forgotten, message_of_panic};
+pub use typed::{drop_panic, forget_function, forgotten_function, message_of_panic};

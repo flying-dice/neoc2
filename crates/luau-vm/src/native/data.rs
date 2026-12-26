@@ -133,6 +133,7 @@ pub unsafe fn add_fields(l: *mut lua_State, fields: &[NamedData]) {
 /// # Safety
 /// `l` must be running a call.
 unsafe fn reserve_stack(l: *mut lua_State) {
+    // One more for the table of an error, whose fields can each be as deep as other data.
     const TABLES: c_int = DEEPEST_DATA as c_int + 1;
     // SAFETY: as above.
     unsafe { luaL_checkstack(l, TABLES * STACK_FOR_TABLE, c"plain data".as_ptr()) }
@@ -143,7 +144,8 @@ struct Reader<'a> {
     kept: &'a mut KeptData,
     /// Up to now.
     totals: Totals,
-    /// How many tables were around the innermost one up to now, with itself.
+    /// How many tables were around the innermost one up to now, with itself. This starts again for each table, and then goes together with
+    /// what was before it.
     deepest: usize,
     /// Each table by its address, and `None` while it is being read. One that is there again is not read again: a large one without
     /// values would take long, and count for nothing.
@@ -229,7 +231,7 @@ impl Reader<'_> {
         }
         self.tables.insert(address, None);
         let before = self.totals;
-        let deepest = mem::replace(&mut self.deepest, depth);
+        let deepest_outside = mem::replace(&mut self.deepest, depth);
         // SAFETY: as above.
         let data = unsafe { self.read_table(table, depth) }?;
         let read = ReadTable {
@@ -240,7 +242,7 @@ impl Reader<'_> {
                 text_bytes: self.totals.text_bytes - before.text_bytes,
             },
         };
-        self.deepest = self.deepest.max(deepest);
+        self.deepest = self.deepest.max(deepest_outside);
         self.tables.insert(address, Some(read));
         Ok(data)
     }

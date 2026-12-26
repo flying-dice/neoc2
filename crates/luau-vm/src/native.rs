@@ -10,8 +10,8 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
-        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS, Module, NamedData, Payload,
-        Returned, Text, kind,
+        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES, Module,
+        NamedData, Payload, Returned, Text, kind,
     },
 };
 
@@ -143,9 +143,9 @@ unsafe fn check(module: &Module, depth: usize, count: &mut usize) -> Result<(), 
     unsafe {
         let (functions, modules) = (module.functions.items(), module.modules.items());
         *count += functions.len() + modules.len();
-        if *count > MOST_FUNCTIONS {
+        if *count > MOST_FUNCTIONS_AND_MODULES {
             return Err(format!(
-                "it has more than {MOST_FUNCTIONS} functions and modules"
+                "it has more than {MOST_FUNCTIONS_AND_MODULES} functions and modules"
             ));
         }
         for function in functions {
