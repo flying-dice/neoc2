@@ -78,7 +78,7 @@ impl Module {
     where
         F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
     {
-        typed::forget(function);
+        typed::forget_function(function);
         // The function takes any lifetime, so it cannot keep an argument that is only there for a call.
         self.functions.push(interface::Function {
             name: text(name),

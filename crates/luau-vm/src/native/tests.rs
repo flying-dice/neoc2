@@ -268,12 +268,23 @@ fn plain_data_gets_through() {
         neoc_module::Module::new()
             .function("same", |data: Data| data)
             .function("kind", |data: Data| {
-                let kind = format!("{data:?}");
-                kind.split('(').next().unwrap_or_default().to_owned()
+                let kind = match data {
+                    Data::Nothing => "Nothing",
+                    Data::Boolean(_) => "Boolean",
+                    Data::Number(_) => "Number",
+                    Data::Text(_) => "Text",
+                    Data::Bytes(_) => "Bytes",
+                    Data::List(_) => "List",
+                    Data::Map(_) => "Map",
+                };
+                kind.to_owned()
             })
             .function("positive", |number: f64| (number > 0.0).then_some(number))
             .function("holes", || {
                 Data::List(vec![1.0.into(), Data::Nothing, 3.0.into()])
+            })
+            .function("wide", |count: u32| {
+                Data::List(vec![Data::Boolean(true); count as usize])
             })
             .function("deep", |depth: u32| {
                 (0..depth).fold(Data::Nothing, |data, _| Data::List(vec![data]))
@@ -331,6 +342,10 @@ fn plain_data_gets_through() {
         assert(message(native.same, table.create(11, text)):find("bytes of text", 1, true))
         assert(message(native.deep, 101):find("the native module made more than 100 tables in each other", 1, true))
         assert(message(native.deep, 1000000):find("more than 100 tables in each other", 1, true))
+        -- The list counts too, in both directions.
+        assert(#native.same(native.wide(32767)) == 32767)
+        assert(message(native.wide, 32768):find("the native module made more than 32768 values", 1, true))
+        assert(message(native.same, table.create(32768, true)):find("without more than 32768 values", 1, true))
         local wide = {}
         for _ = 1, 99 do wide = { wide, wide } end
         local itself = {}
@@ -546,6 +561,23 @@ fn few_modules_cannot_stand_for_endlessly_many() {
     let error = run(keep(module), "").unwrap_err();
     assert!(
         error.contains("it has more than 65536 functions and modules"),
+        "{error}"
+    );
+}
+
+#[test]
+fn long_names_can_share_memory_but_not_without_end() {
+    let long = "x".repeat(1 << 16).leak().as_bytes();
+    let functions = (0..17).map(|shorter| Function {
+        name: List::new(&long[shorter..]),
+        parameters: List::new(&[]),
+        result: kind::NOTHING,
+        flags: 0,
+        call: no_call,
+    });
+    let error = run(module_of(keep_all(functions.collect())), "").unwrap_err();
+    assert!(
+        error.contains("its names have more than 1048576 bytes together"),
         "{error}"
     );
 }

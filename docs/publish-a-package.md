@@ -91,7 +91,8 @@ To try it, put the library next to that file as `native.so`, `native.dylib` or `
 `local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
 What a function prints without a line ending is lost unless it flushes it.
 
-To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
+To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. An `init.luau`
+next to it gives scripts its functions with `return require("@self/native")`, and one in `src` with `return require("./native")`. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.

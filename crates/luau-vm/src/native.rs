@@ -10,8 +10,8 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
-        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS, Module, NamedData, Payload,
-        Returned, Text, flag, kind,
+        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
+        MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
     },
 };
 
@@ -56,7 +56,7 @@ macro_rules! kinds {
                     let mut held = <$Type as Argument>::hold(state, argument);
                     $to_payload(<$Type as Argument>::lend(&mut held))
                 },)*
-                _ => unreachable!("`check` refuses what is not in the list"),
+                _ => unreachable!("`Check` refuses what is not in the list"),
             }
         }
 
@@ -76,7 +76,7 @@ macro_rules! kinds {
                     kind::LIST_OF_TEXT | kind::LIST_OF_BYTES => {
                         data::give_texts(state, payload.texts.items())
                     }
-                    _ => unreachable!("`check` refuses what is not in the list"),
+                    _ => unreachable!("`Check` refuses what is not in the list"),
                 }
             }
         }
@@ -106,7 +106,7 @@ const KNOWN_FLAGS: u32 = flag::ON_THREAD;
 pub struct NativeModule(&'static Module);
 
 impl NativeModule {
-    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, if there are too many of them, or if this
+    /// Returns an error if there is no module, if a name in it is not UTF-8 or has a zero byte, if a function takes too many arguments or is in too many modules, if there is too much in it, or if this
     /// program is too old for it.
     ///
     /// # Safety
@@ -116,7 +116,7 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or("it could not make its module")?;
-            check(module, 1, &mut 0)?;
+            Check::default().module(module, 1)?;
             Ok(Self(module))
         }
     }
@@ -131,61 +131,77 @@ impl NativeModule {
     }
 }
 
-/// `depth` counts this module and those around it, and `count` the functions and modules up to now. One that is there several times
-/// counts each time, because each gets a table of its own.
-///
-/// # Safety
-/// The module must be as [`NativeModule::new`] asks for it.
-unsafe fn check(module: &Module, depth: usize, count: &mut usize) -> Result<(), String> {
-    if depth > DEEPEST_MODULE {
-        return Err(format!(
-            "it has more than {DEEPEST_MODULE} modules in each other"
-        ));
-    }
-    // SAFETY: as above.
-    unsafe {
-        let (functions, modules) = (module.functions.items(), module.modules.items());
-        *count += functions.len() + modules.len();
-        if *count > MOST_FUNCTIONS {
+/// Finds out whether this program can offer a module. What is there several times counts each time, because each place gets a table and
+/// names of its own.
+#[derive(Default)]
+struct Check {
+    functions_and_modules: usize,
+    name_bytes: usize,
+}
+
+impl Check {
+    /// `depth` counts this module and those around it.
+    ///
+    /// # Safety
+    /// The module must be as [`NativeModule::new`] asks for it.
+    unsafe fn module(&mut self, module: &Module, depth: usize) -> Result<(), String> {
+        if depth > DEEPEST_MODULE {
             return Err(format!(
-                "it has more than {MOST_FUNCTIONS} functions and modules"
+                "it has more than {DEEPEST_MODULE} modules in each other"
             ));
         }
-        for function in functions {
-            let name = name_of(&function.name)?;
-            let parameters = function.parameters.items();
-            if parameters.len() > MAX_PARAMETERS {
+        // SAFETY: as above.
+        unsafe {
+            let (functions, modules) = (module.functions.items(), module.modules.items());
+            self.functions_and_modules += functions.len() + modules.len();
+            if self.functions_and_modules > MOST_FUNCTIONS_AND_MODULES {
                 return Err(format!(
-                    "'{name}' takes more than {MAX_PARAMETERS} arguments"
+                    "it has more than {MOST_FUNCTIONS_AND_MODULES} functions and modules"
                 ));
             }
-            let is_known = parameters.iter().all(|kind| is_argument(*kind))
-                && is_result(function.result)
-                && function.flags & !KNOWN_FLAGS == 0;
-            if !is_known {
-                return Err(format!("'{name}' needs a newer version of neoc"));
+            for function in functions {
+                let name = self.name(&function.name)?;
+                let parameters = function.parameters.items();
+                if parameters.len() > MAX_PARAMETERS {
+                    return Err(format!(
+                        "'{name}' takes more than {MAX_PARAMETERS} arguments"
+                    ));
+                }
+                let is_known = parameters.iter().all(|kind| is_argument(*kind))
+                    && is_result(function.result)
+                    && function.flags & !KNOWN_FLAGS == 0;
+                if !is_known {
+                    return Err(format!("'{name}' needs a newer version of neoc"));
+                }
+            }
+            for inner in modules {
+                self.name(&inner.name)?;
+                self.module(inner, depth + 1)?;
             }
         }
-        for inner in modules {
-            name_of(&inner.name)?;
-            check(inner, depth + 1, count)?;
+        Ok(())
+    }
+
+    /// # Safety
+    /// The text must be there for as long as the process runs.
+    unsafe fn name(&mut self, text: &Text) -> Result<&'static str, String> {
+        // SAFETY: as above.
+        let name = unsafe { text.items() };
+        self.name_bytes = self.name_bytes.saturating_add(name.len());
+        if self.name_bytes > MOST_NAME_BYTES {
+            return Err(format!(
+                "its names have more than {MOST_NAME_BYTES} bytes together"
+            ));
+        }
+        match str::from_utf8(name) {
+            Ok(name) if !name.contains('\0') => Ok(name),
+            _ => Err("a name in it is not UTF-8 or has a zero byte".into()),
         }
     }
-    Ok(())
 }
 
 /// # Safety
-/// The text must be there for as long as the process runs.
-unsafe fn name_of(text: &Text) -> Result<&'static str, String> {
-    // SAFETY: as above.
-    match str::from_utf8(unsafe { text.items() }) {
-        Ok(name) if !name.contains('\0') => Ok(name),
-        _ => Err("a name in it is not UTF-8 or has a zero byte".into()),
-    }
-}
-
-/// # Safety
-/// `l` must be running a protected call, and `module` must have passed [`check`].
+/// `l` must be running a protected call, and `module` must have passed [`Check`].
 unsafe fn push(l: *mut lua_State, module: &'static Module) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
@@ -216,7 +232,7 @@ unsafe fn push(l: *mut lua_State, module: &'static Module) {
 }
 
 /// # Safety
-/// The name must have passed [`check`].
+/// The name must have passed [`Check`].
 unsafe fn c_text(name: &Text) -> CString {
     // SAFETY: as above, so there is no zero in it.
     unsafe { CString::from_vec_unchecked(name.items().to_vec()) }
@@ -251,7 +267,7 @@ fn call_on_thread(state: &State<'_>) -> Call {
 }
 
 fn called_function(state: &State<'_>) -> &'static Function {
-    // SAFETY: `push` gave the function this data, which has passed `check` and is there forever.
+    // SAFETY: `push` gave the function this data, which has passed `Check` and is there forever.
     unsafe { &*state.data().cast() }
 }
 

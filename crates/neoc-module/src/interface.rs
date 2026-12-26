@@ -8,12 +8,14 @@
 //! before takes it for nothing.
 //!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
+//! - One argument or result with lists or maps has up to 4,194,304 values and 268,435,456 bytes of text. What is in several places counts for
+//!   each. `neoc` raises an error for more.
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.
 //! - `neoc` may call a function on any thread, and on several at once. A library is never unloaded.
 //! - The length of a text is all of it. No zero needs to follow, and one inside belongs to the text. Texts are UTF-8, unless their
-//!   kind says otherwise.
+//!   kind says otherwise. Only the name of a function or module cannot have a zero in it.
 
 use std::ffi::c_void;
 
@@ -30,7 +32,10 @@ pub const MAX_PARAMETERS: usize = 8;
 pub const DEEPEST_MODULE: usize = 100;
 
 /// `neoc` refuses a library with more functions and modules together. One that is in several modules counts for each.
-pub const MOST_FUNCTIONS: usize = 1 << 16;
+pub const MOST_FUNCTIONS_AND_MODULES: usize = 1 << 16;
+
+/// `neoc` refuses a library whose names have more bytes together, counted the same way.
+pub const MOST_NAME_BYTES: usize = 1 << 20;
 
 /// How many lists and maps can be in each other, with the outermost and the innermost one, in both directions. `neoc` raises an error for more.
 pub const DEEPEST_DATA: usize = 100;

@@ -12,7 +12,8 @@ Feature: Use a native module
 
   A name means one module for the whole run. A second one with the same name from somewhere else is an error, also if everything is allowed.
   All versions of a package in one project have one permission together, but each version loads its own library.
-  Behind `--allow` and a space, a name such as `-pears` would be a flag. So it is `--allow=-pears`.
+  Behind `--allow` and a space, a name such as `-pears` would be a flag. So it is `--allow=-pears`. `--allow` takes names with English letters, digits,
+  `-`, `_` and `.`. A folder with any other name needs `-A`, and one that starts with `@` is refused even then, because those names are neoc's own.
 
   A call holds up the whole script until it returns, unless the module says that it can take long. Nothing can stop the function meanwhile: no limit, and no end of another VM.
 
@@ -50,12 +51,15 @@ Feature: Use a native module
       | pears.first_word("green pears")   | green                |
       | pears.second_word("green pears")  | pears                |
       | pears.second_word("pears")        | nil                  |
+      | pears.second_word("pears  ")      | nil                  |
+      | pears.second_word("green  pears") | pears                |
       | pears.sell(1)                     | 2                    |
       | pears.numbers.largest()           | 18446744073709551615 |
       | pears.numbers.position(7)         | 7                    |
       | #pears.list()                     | 2                    |
       | pears.list({ smallest = 4 })[1].name | Williams          |
       | pears.size_of("Conference")       | 3                    |
+      | pears.size_of("Williams")         | 5                    |
       | pears.size_of("Beth")             | nil                  |
       | select(2, pcall(pears.sell, 4)).code | sold_out          |
 
@@ -295,6 +299,18 @@ Feature: Use a native module
       When I run `neoc --allow pears main.luau`
       Then it exits with status 1
       And stderr contains "there is another native module `pears` already"
+
+    Scenario: Another folder inside a package is not the package
+      Given the folder `neoc_packages/github.com/example/pears@v1.2.0/plums` has the native module
+      And the folder `neoc_packages/github.com/example/pears@v2.0.0/plums` has the native module
+      And a file `main.luau` containing:
+        """
+        require("./neoc_packages/github.com/example/pears@v1.2.0/plums/native")
+        require("./neoc_packages/github.com/example/pears@v2.0.0/plums/native")
+        """
+      When I run `neoc --allow plums main.luau`
+      Then it exits with status 1
+      And stderr contains "there is another native module `plums` already"
 
     Scenario: Each version of a package says where it is from
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module

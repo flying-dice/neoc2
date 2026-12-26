@@ -31,8 +31,8 @@ struct Origin {
 /// Tells modules from each other. The paths are without links.
 #[derive(PartialEq)]
 enum Place {
-    /// As [`neoc_packages::path_without_version`] gives it, so all versions are one module. No folder has this path, and one that happens to
-    /// be there is another module.
+    /// As [`neoc_packages::path_without_version`] gives it, so all versions are one module. neoc never makes a folder with this path. One that
+    /// somebody else made there is a [`Self::Folder`], and no version of the package.
     Package(PathBuf),
     Folder(PathBuf),
 }
@@ -110,10 +110,12 @@ pub fn find_next_to(
 }
 
 fn place_of(folder: &Path) -> Place {
-    // The files of a package are in a folder inside the one with its version.
+    // The files of a package are in a folder inside the one with its version, which has the name of the package too. Any other folder in there
+    // is not from `neoc install`.
     let package = folder
         .parent()
-        .and_then(neoc_packages::path_without_version);
+        .and_then(neoc_packages::path_without_version)
+        .filter(|package| package.file_name() == folder.file_name());
     package.map_or_else(|| Place::Folder(folder.to_owned()), Place::Package)
 }
 

@@ -22,7 +22,7 @@ pub const FROM_PACKAGE: &str = "../../../";
 /// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`write_record`].
 pub const RECORD: &str = ".installed";
 /// Which checks a package has passed. A new one gets the next number, so that packages from before are installed and checked again.
-/// Since 2, none has a native module among its files.
+/// Since 2, no library was among the files in its archive. Those that belong to the release are downloaded apart from it.
 const CHECKS: u32 = 2;
 
 /// The folder for a package, from the project. In it are the aliases of the package, in a `.luaurc`, and next to that the

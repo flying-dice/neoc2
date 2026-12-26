@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-use crate::error::Error;
+use crate::{error::Error, system_error};
 
 /// Opens a file that is there and gives its handle, for the functions below.
 pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
@@ -23,8 +23,8 @@ pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
 /// - `w` and `a` make the file if there is none.
 pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
     let options = write_options_for_mode(mode);
-    let options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
-    open(path, &options)
+    let mut options = options.ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
+    open(path, &mut options)
 }
 
 /// As [`open_to_write`], but to read the file too, and each mode has a `+` behind it. With the mode `r+`, the file must
@@ -49,13 +49,27 @@ fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
     Some(options)
 }
 
-fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
+fn open(path: &[u8], options: &mut OpenOptions) -> Result<usize, Error> {
     let path = path_of(path)?;
+    allow_folders(options);
     handles::open_and_keep(|| {
-        options
-            .open(path)
-            .map_err(failed("Error opening file", path))
+        let opened = options.open(path).map_err(system_error::when_opening);
+        opened.map_err(failed("Error opening file", path))
     })
+}
+
+/// Unix opens a folder like a file, and only refuses to read it.
+#[cfg(not(windows))]
+fn allow_folders(_: &mut OpenOptions) {}
+
+/// As libuv does it.
+#[cfg(windows)]
+fn allow_folders(options: &mut OpenOptions) {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
 }
 
 /// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
@@ -95,6 +109,11 @@ pub fn close_all() {
     handles::close_all();
 }
 
+/// Whether nobody has closed the file.
+pub fn is_open(handle: usize) -> bool {
+    handles::get(handle).is_ok()
+}
+
 /// Nothing can use the handle afterwards.
 pub fn close(handle: usize) -> Result<(), Error> {
     handles::remove(handle)
@@ -112,7 +131,7 @@ pub fn remove(path: &[u8]) -> Result<(), Error> {
 pub fn exists(path: &[u8]) -> Result<bool, Error> {
     let path = path_of(path)?;
     path.try_exists()
-        .map_err(failed("Error checking existence of", path))
+        .map_err(failed("exists: Error checking existence of", path))
 }
 
 /// `file`, `dir`, `fifo`, `socket`, `char`, `block` or `unknown`, for what a link leads to.
@@ -146,7 +165,15 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
             })
             .collect::<io::Result<Vec<_>>>()
     });
-    let mut entries = entries.map_err(failed("Error listing directory", path))?;
+    let mut entries = entries.map_err(|error| Error::Listing {
+        path: path.to_owned(),
+        // Windows only says that it finds nothing in it.
+        error: if cfg!(windows) && path.is_file() {
+            io::ErrorKind::NotADirectory.into()
+        } else {
+            error
+        },
+    })?;
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let mut names_and_types = Vec::with_capacity(2 * entries.len());
     for (name, kind) in entries {
@@ -159,13 +186,17 @@ pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
 /// Makes `link` a second name of the file `source`.
 pub fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
     let (source, link) = (path_of(source)?, path_of(link)?);
-    fs::hard_link(source, link).map_err(failed_between("Error creating link to", source, link))
+    fs::hard_link(source, link).map_err(failed_between("link: Error creating link", source, link))
 }
 
 /// Makes a symbolic link that leads to `target`, seen from the folder of `link`.
 pub fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
     let (target, link) = (path_of(target)?, path_of(link)?);
-    make_symlink(target, link).map_err(failed_between("Error creating symlink to", target, link))
+    make_symlink(target, link).map_err(failed_between(
+        "symlink: Error creating symlink",
+        target,
+        link,
+    ))
 }
 
 #[cfg(unix)]
