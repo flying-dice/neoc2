@@ -574,6 +574,21 @@ pub mod chosen {
         value.is_some()
     }
 
+    /// A script gets a `T` for `None` too, but nobody knows which.
+    pub fn optional_or_default<T: Default>(value: Option<T>) -> T {
+        value.unwrap_or_default()
+    }
+
+    /// The other argument is never nil.
+    pub fn optional_or<T>(value: Option<T>, default: T) -> T {
+        value.unwrap_or(default)
+    }
+
+    /// Only a number fits.
+    pub fn optional_number<T: Into<f64>>(value: Option<T>) -> Option<T> {
+        value
+    }
+
     /// `luau-vm` takes no list of numbers.
     pub fn list<T>(list: Vec<T>) -> usize {
         list.len()

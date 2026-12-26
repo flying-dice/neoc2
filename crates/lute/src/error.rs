@@ -108,7 +108,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::CannotOpenBox => f.write_str("failed to verify the message"),
+            Self::CannotOpenBox => f.write_str("open: failed to verify the message"),
             Self::CannotSealBox => f.write_str("the message is too long"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
@@ -176,7 +176,8 @@ impl fmt::Display for Error {
             Self::Waiting(error) => write!(f, "Failed to wait for the process: {error}"),
             Self::Writing(error) => write!(f, "Error writing file: {error}"),
             Self::WrongLength { what, expected } => {
-                write!(f, "{what} should be {expected} bytes")
+                // Also for a key of `seal`, as in Lute.
+                write!(f, "open: {what} buffer should be {expected} bytes")
             }
         }
     }

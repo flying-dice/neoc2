@@ -5,17 +5,25 @@ local crypto = require("@rust/lute").crypto
 export type Hash<T> = { read __hash: T }
 export type SecretBox = { read ciphertext: buffer, read nonce: buffer, read key: buffer }
 
+local NONCE_SIZE = 24
+
+local names_of_hashes: { [any]: string } = {}
+
+-- Only says which function is meant. As in Lute it is a `userdata`, and the type is all that knows of a field.
 local function hash_marker<T>(name: T): Hash<T>
-	return table.freeze({ __hash = name })
+	local marker: any = newproxy()
+	names_of_hashes[marker] = name :: any
+	return marker
 end
 
-local hashes = table.freeze({
+-- Not frozen, as in Lute.
+local hashes = {
 	md5 = hash_marker("md5" :: "md5"),
 	sha1 = hash_marker("sha1" :: "sha1"),
 	sha256 = hash_marker("sha256" :: "sha256"),
 	sha512 = hash_marker("sha512" :: "sha512"),
 	blake2b256 = hash_marker("blake2b256" :: "blake2b256"),
-})
+}
 
 -- These are for a function that a script calls: an error is at the line of the script, and says what Lute says.
 
@@ -31,8 +39,9 @@ local function refuse_type(value: unknown, place: number, caller: string, expect
 end
 
 local function name_of_hash(value: any, place: number, caller: string): string
-	local name = if type(value) == "table" then value.__hash else nil
-	if name == nil or (hashes :: any)[name] ~= value then
+	-- An index cannot be `nil`.
+	local name = if type(value) == "userdata" then names_of_hashes[value] else nil
+	if not name then
 		refuse_type(value, place, caller, "hash function")
 	end
 	return name
@@ -46,9 +55,13 @@ local function text_of_buffer(value: unknown, place: number, caller: string): st
 	return buffer.tostring(value :: buffer)
 end
 
--- Like Luau's own library, it takes a number for its text.
+-- Like Luau's own library, Lute takes a number for its text.
+local function is_text(value: unknown): boolean
+	return type(value) == "string" or type(value) == "number"
+end
+
 local function text_of(value: unknown, place: number, caller: string): string
-	if type(value) ~= "string" and type(value) ~= "number" then
+	if not is_text(value) then
 		refuse_type(value, place, caller, "string")
 	end
 	return tostring(value)
@@ -57,7 +70,7 @@ end
 local function text_of_message(value: unknown, place: number, caller: string): string
 	if type(value) == "buffer" then
 		return buffer.tostring(value)
-	elseif type(value) ~= "string" and type(value) ~= "number" then
+	elseif not is_text(value) then
 		refuse_type(value, place, caller, "string or buffer")
 	end
 	return tostring(value)
@@ -102,6 +115,10 @@ return table.freeze({
 			-- Lute has the parts behind the one argument when it checks them.
 			local ciphertext = text_of_buffer(box.ciphertext, 2, "open")
 			local nonce = text_of_buffer(box.nonce, 3, "open")
+			-- The crate says that too, but Lute does so before it looks at the key.
+			if #nonce ~= NONCE_SIZE then
+				error(`open: nonce buffer should be {NONCE_SIZE} bytes`, 2)
+			end
 			return buffer.fromstring(crypto.open(ciphertext, nonce, text_of_buffer(box.key, 4, "open")))
 		end :: (box: SecretBox) -> buffer,
 	}),

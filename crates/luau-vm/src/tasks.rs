@@ -805,7 +805,8 @@ unsafe fn seconds_in_first_argument(l: *mut lua_State) -> Option<f64> {
         if lua_type(l, 1) != LUA_TTABLE {
             return None;
         }
-        // `wait` can suspend its coroutine, and Luau would let what it calls itself do that too. It does not let this one.
+        // `wait` can suspend its coroutine, and Luau would let what it calls itself do that too. It must not here, because of what follows. So this
+        // function has no continuation, the `None`: Luau refuses to suspend a coroutine below such a one.
         lua_pushcclosurek(l, Some(call_seconds), c"__seconds".as_ptr(), 0, None);
         lua_pushvalue(l, 1);
         lua_call(l, 1, 1);

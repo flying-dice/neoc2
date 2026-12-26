@@ -74,17 +74,31 @@ fn a_hash_knows_its_password() {
     assert_eq!(hash.len(), 128);
     assert!(is_password(&hash, b"pears").unwrap());
     assert!(!is_password(&hash, b"plums").unwrap());
-    // The last ones ask for more than is allowed, but are no hashes at all.
-    let [costs, salt] = ["m=1048577,t=1,p=1", "cAStl2ExHaL92LUGnotERA"];
-    let end = format!("{costs}${salt}$CsiOZO7VchTHwEHsN+ee3g");
+}
+
+#[test]
+fn what_libsodium_does_not_write_is_no_hash() {
+    const SALT_AND_HASH: &str =
+        "$cAStl2ExHaL92LUGnotERA$CsiOZO7VchTHwEHsN+ee3quu7YJ49AUpGmQ2USqABgM";
+    // So much is refused with an error in a hash.
+    const COSTS: &str = "$m=1048577,t=1,p=1";
+
+    let in_a_hash = |costs| format!("$argon2id$v=19${costs}{SALT_AND_HASH}");
     for no_hash in [
-        "pears",
-        &format!("$argon2id$v=19${costs}"),
-        &format!("$argon2id$v=19${costs}${salt}"),
-        &format!("$argon2d$v=19${end}"),
-        &format!("$argon2id$v=16${end}"),
-        &format!("$argon2id${end}"),
-        &format!("$scrypt$v=19${end}"),
+        "pears".to_owned(),
+        format!("$argon2id$v=19{COSTS}"),
+        format!("$argon2id$v=19{COSTS}$cAStl2ExHaL92LUGnotERA"),
+        format!("$argon2d$v=19{COSTS}{SALT_AND_HASH}"),
+        format!("$argon2id$v=16{COSTS}{SALT_AND_HASH}"),
+        format!("$argon2id{COSTS}{SALT_AND_HASH}"),
+        format!("$scrypt$v=19{COSTS}{SALT_AND_HASH}"),
+        in_a_hash("m=1048577,t=1"),
+        in_a_hash("m=1048577,p=1"),
+        in_a_hash("t=1,p=1"),
+        // The right one for `pears`, but for the order, or for what is added.
+        in_a_hash("t=1,m=8,p=1"),
+        in_a_hash("m=8,m=8,t=1,p=1"),
+        in_a_hash("m=8,t=1,p=1,keyid=Zm9v"),
     ] {
         assert!(
             !is_password(no_hash.as_bytes(), b"pears").unwrap(),

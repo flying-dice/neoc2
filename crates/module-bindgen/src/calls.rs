@@ -144,10 +144,13 @@ impl<'tcx> Calls<'tcx> {
             }
         }
         if found.is_empty() {
-            Err(reasons.best())
-        } else {
-            Ok(found)
+            return Err(reasons.best());
         }
+        if is_lost_in_nil(&found) {
+            let reason = "a script can pass nil, which does not say the type of the result";
+            return Err(reason.to_owned());
+        }
+        Ok(found)
     }
 
     /// Why nobody can call it, whatever the types are. `luau-vm` limits the number of arguments, and so
@@ -325,6 +328,23 @@ struct Reasons {
     /// The bounds that do not hold, each for another choice.
     unfit: Vec<String>,
     furthest: Option<(Stage, String)>,
+}
+
+/// Whether two of these take the same arguments, because each one that differs can be nil, but have results of different types. A
+/// script would get that of the first one, whatever its own types say.
+fn is_lost_in_nil(found: &[Alternatives]) -> bool {
+    let can_be_same = |one: &Parameter, other: &Parameter| match (&one.of.luau, &other.of.luau) {
+        (LuauType::Optional(_), LuauType::Optional(_)) => true,
+        (one, other) => one == other,
+    };
+    found.iter().enumerate().any(|(place, one)| {
+        found[..place].iter().any(|other| {
+            let (one, other) = (&one.best, &other.best);
+            let mut parameters = one.parameters.iter().zip(&other.parameters);
+            one.result.luau != other.result.luau
+                && parameters.all(|(one, other)| can_be_same(one, other))
+        })
+    })
 }
 
 impl Reasons {
