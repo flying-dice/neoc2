@@ -511,18 +511,21 @@ fn a_coroutine_is_returned_as_it_was_given() {
     }
 }
 
-/// Lute crashes. Here it gets one value more than a script can give it.
+/// As in Lute, it gets one value more than a script can give it.
 #[test]
 fn a_coroutine_with_a_full_stack_can_wait() {
     let source = "
-        local function fill(waits)
-            while pcall(task.delay, 0.1, waits, table.unpack(table.create(100, 'filled'))) do end
-            while pcall(task.delay, 0.1, waits, 'filled') do end
-        end
-        fill(task.spawn(function() note(type(task.wait(0.02))) end))
-        fill(task.spawn(function() note(echo(40, 'called')) end))
-        task.delay(0.06, note, 'other')";
-    assert!(failure(source).0.starts_with("number called other"));
+        local waits = task.spawn(function()
+            note(tostring(select('#', task.wait(0.05))))
+            note(tostring(select('#', coroutine.yield())))
+        end)
+        while pcall(task.defer, waits, table.unpack(table.create(100, 1))) do end
+        while pcall(task.defer, waits, 1) do end
+        local calls = task.spawn(function() echo(10, 'x') note('called') end)
+        while pcall(task.delay, 0.02, calls, table.unpack(table.create(100, 1))) do end
+        task.delay(0.1, note, 'other')";
+    let notes = notes(source);
+    assert!(notes.ends_with("other"), "{notes}");
 }
 
 /// It was closed in the call, and runs another function now.

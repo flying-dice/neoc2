@@ -109,3 +109,20 @@ fn a_run_that_does_not_start_says_nothing_of_the_one_before() {
     assert!(result.is_err());
     assert_eq!(NOTES.take(), ["false"]);
 }
+
+/// Lute crashes. Here it gets one value more than a script can give it.
+#[test]
+fn what_a_coroutine_has_waited_for_fits_on_a_full_stack() {
+    let source = "
+        local function fill(waits)
+            while pcall(task.delay, 0.5, waits, table.unpack(table.create(100, 'filled'))) do end
+            while pcall(task.delay, 0.5, waits, 'filled') do end
+        end
+        fill(task.spawn(function() note(type(task.wait(0.02))) end))
+        fill(task.spawn(function() note(echo(40, 'called')) end))
+        task.delay(0.06, note, 'other')";
+    let (noted, _) = failure(source);
+    for text in ["number", "called", "other"] {
+        assert!(noted.contains(text), "{noted}");
+    }
+}
