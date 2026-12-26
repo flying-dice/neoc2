@@ -37,6 +37,7 @@ const MODULES: &[Module] = &[
 const SHOP: &str = "
 local task = require('@neoc/task')
 task.delay(3600, error)
+local missing = 0
 return {
     same = function(...) return ... end,
     change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
@@ -49,6 +50,8 @@ return {
     wait = function() task.wait(3600) end,
     has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
+    expect = function(value) if value ~= 5 then missing += 1 end end,
+    missing = function() return missing end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)
@@ -387,6 +390,22 @@ fn a_call_can_be_cancelled() {
         coroutine.close(call)
         task.wait(0.1)
         assert(shop.same(3) == 3)",
+    )
+    .unwrap();
+}
+
+/// The other VM can have taken the call already.
+#[test]
+fn a_closed_call_never_runs_without_its_arguments() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        for turn = 1, 3000 do
+            local call = task.spawn(shop.expect, 5)
+            for _ = 1, turn % 300 * 10 do end
+            coroutine.close(call)
+        end
+        assert(shop.missing() == 0, shop.missing())",
     )
     .unwrap();
 }

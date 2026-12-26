@@ -65,26 +65,31 @@ type Answer = Result<Values, Failure>;
 struct Request {
     /// Which of the functions that `child.luau` has found.
     function: usize,
-    arguments: Arguments,
+    arguments: SharedArguments,
     answer: oneshot::Sender<Answer>,
 }
 
-/// Both sides have them. The caller takes them away if it stops waiting, so that they do not pile up while the other VM is busy.
-type Arguments = Arc<Mutex<Option<Values>>>;
+/// The arguments of a call, for both sides. The caller takes them away if it stops waiting, so that they do not pile up while the other VM is busy.
+#[derive(Clone)]
+struct SharedArguments(Arc<Mutex<Option<Values>>>);
 
-fn take(arguments: &Mutex<Option<Values>>) -> Option<Values> {
-    arguments
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
+impl SharedArguments {
+    fn new(arguments: Values) -> Self {
+        Self(Arc::new(Mutex::new(Some(arguments))))
+    }
+
+    /// `None` if one side has taken them before.
+    fn take(&self) -> Option<Values> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
 }
 
 /// What the caller has of them while it waits.
-struct Withdraw(Arguments);
+struct Withdraw(SharedArguments);
 
 impl Drop for Withdraw {
     fn drop(&mut self) {
-        take(&self.0);
+        self.0.take();
     }
 }
 
@@ -318,7 +323,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
             make_room_to_raise(l);
             raise(l, CannotCopy::TEXT)
         });
-        let arguments = Arc::new(Mutex::new(Some(arguments)));
+        let arguments = SharedArguments::new(arguments);
         let withdraw = Withdraw(arguments.clone());
         let (answer, answered) = oneshot::channel();
         let request = Request {
@@ -445,7 +450,7 @@ unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
 
 /// A call, for `child.luau`. Luau drops it if nothing goes on with it, and then the caller gets an error.
 struct AcceptedCall {
-    arguments: Arguments,
+    arguments: SharedArguments,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
@@ -519,17 +524,18 @@ unsafe fn accepted_call<'a>(l: *mut lua_State) -> &'a AcceptedCall {
     }
 }
 
-/// `arguments_of(call)` returns them, once.
+/// `arguments_of(call)` returns them, once. It is an error if the caller has stopped waiting, so that its function does not run without them.
 unsafe extern "C-unwind" fn arguments_of(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
         let call = accepted_call(l);
         let own_stop = own_stop(l);
         let is_needed = || call.is_wanted() && goes_on(&own_stop);
-        take(&call.arguments).map_or(0, |arguments| {
-            let count = arguments.push(l, &is_needed);
-            count.unwrap_or_else(|_| raise_cannot_copy(l))
-        })
+        let Some(arguments) = call.arguments.take() else {
+            raise(l, "nobody waits for this call");
+        };
+        let count = arguments.push(l, &is_needed);
+        count.unwrap_or_else(|_| raise_cannot_copy(l))
     })
 }
 

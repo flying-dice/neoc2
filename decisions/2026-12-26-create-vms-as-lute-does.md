@@ -18,8 +18,9 @@ as much code, and its reviews found no end.
 
 - **`vm.create` does what it does in Lute**, with its words for errors. Where Lute's main branch has corrected version 1.0.0, we follow that: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too.
-- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop, and whoever lets go of it waits for its thread. So no thread is ever left behind,
+- **A VM ends as in Lute**: when nothing can call it any more, or the run of the script ends, it is told to stop. The end of the run waits for all threads, so none is ever left behind,
   and nothing has to be counted.
+- **Luau's collector does not wait for a VM**, unlike in Lute. The VM could be waiting for another that is collected next, such as for the end of a pipe, and then the collection would never end.
 - **A busy loop stops too.** Lute waits for it for ever. We use what already stops a script at its time limit.
 - **A script with limits cannot use it.** `create` is an error in a VM that has any, so that it is no way around them. `neoc` has none.
 - **The other VM has the permissions of the script**, and cannot ask for more. From the first `create` on, `neoc` asks no questions at all: another thread could print something over them.
@@ -36,6 +37,7 @@ as much code, and its reviews found no end.
 - As in Lute, a script can start as many VMs as there is memory for, `create` holds up all tasks until the module is loaded, and lines that two VMs print at the same time can mix.
 - A Rust function that takes long in another VM, or one of Luau's own, holds up the end of the script. `exit` does not wait for it.
 - As in Lute, a call whose coroutine in the other VM is closed gets no answer. Here it is an error for the caller once Luau has collected that coroutine.
+- A call whose caller is closed before the other VM has started it does not run. In Lute it does.
 - An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.

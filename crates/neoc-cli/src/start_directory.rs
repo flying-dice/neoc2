@@ -73,6 +73,11 @@ impl StartDirectory {
         Ok(rustix::fs::FileType::from_raw_mode(found.st_mode))
     }
 
+    #[cfg(not(unix))]
+    pub fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
+        one == other
+    }
+
     #[cfg(unix)]
     pub fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
         let identity = |folder| {

@@ -52,7 +52,10 @@ impl FilesAndLibrary {
             }
             let parent_by_name = result.parent().unwrap_or(&result);
             let parent_by_system = result.join(part);
-            result = if self.are_one_folder(parent_by_name, &parent_by_system) {
+            result = if self
+                .start_directory
+                .are_one_folder(parent_by_name, &parent_by_system)
+            {
                 parent_by_name.to_owned()
             } else {
                 self.keep_links(&result, &parent_by_system)?
@@ -69,16 +72,6 @@ impl FilesAndLibrary {
             let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
             Some(around.join(rest))
         })
-    }
-
-    #[cfg(unix)]
-    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
-        self.start_directory.are_one_folder(one, other)
-    }
-
-    #[cfg(not(unix))]
-    fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
-        one == other
     }
 }
 
