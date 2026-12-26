@@ -4,8 +4,8 @@ Date: 2026-12-25
 
 ## Status
 
-Accepted by a [panel of experts](../.debates/2026-12-25-what-a-script-may-reach.md), which the owner had asked to settle such designs. The
-owner has not looked at the outcome yet, but decided on the same day to leave out for now what keeps an answer for later runs.
+Accepted by the owner on 2026-12-26. A [panel of experts](../.debates/2026-12-25-what-a-script-may-reach.md), which the owner had asked to settle such
+designs, had decided it. The owner then left out for now what keeps an answer for later runs.
 
 ## Context
 
