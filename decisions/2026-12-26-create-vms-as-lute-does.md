@@ -41,5 +41,5 @@ as much code, and its reviews found no end.
 - An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.
-- Each VM takes about 1.3 ms to start.
+- Each VM takes about 1.3 ms to start. It has two threads: a small one waits until the other is gone with all of its thread locals, because those can wait for another VM too.
 - Threads of Rust's standard library are a decision of their own.

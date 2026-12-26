@@ -47,5 +47,7 @@ end
 -- Until the other VM lets go of this one, which stops the script here, also if it was refused and the module has left something running.
 while true do
 	local call, place = next_call()
-	spawn(run, call, functions[place])
+	if call then
+		spawn(run, call, functions[place])
+	end
 end

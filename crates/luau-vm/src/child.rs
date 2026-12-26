@@ -2,6 +2,28 @@
 //!
 //! The two VMs share no memory of Luau. A [`Request`] goes one way and its answer the other, with copies of the values. The other VM runs a script
 //! too, `child.luau`, which waits for requests as any script waits for something.
+//!
+//! A call goes through these states. "Stops" is when the coroutine of the caller is closed, or its script or VM ends. "Dies" is when the other VM ends, for
+//! any reason, also a panic: its [`Parent`] is dropped then, which closes the queue.
+//!
+//! | The call is | and belongs to | If the caller stops | If the other VM dies |
+//! |---|---|---|---|
+//! | being copied | the caller | the copy ends | it is not copied if that was before, and else dropped with the queue |
+//! | in the [`Queue`], however busy the other VM is | the queue, and the caller has a [`Withdrawal`] | it is taken out | the queue drops it, and so the caller gets an error |
+//! | starting: taken in the same turn in which its function starts | an [`AcceptedCall`] | the copy ends, and the function does not run | dropped with it, and so an error |
+//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | as above, also if only its coroutine is collected |
+//! | answered | the caller | dropped | nothing changes |
+//!
+//! And a VM through these:
+//!
+//! | The VM is | and belongs to | If the script that created it ends or is stopped | If it panics |
+//! |---|---|---|---|
+//! | starting, and `create` waits | its thread and [`Children`] | [`StopSwitch::while_held_up`] ends the wait | nobody can report any more, which ends the wait |
+//! | running | also the functions that call it | it is told to stop, with all that it has created, and then waited for | as if it had ended |
+//! | stopping, because nothing can call it or it was refused | only [`Children`] | waited for | as if it had ended |
+//! | gone, with its thread locals | [`Children`], until the next is created | nothing is left to wait for | |
+//!
+//! Only a function of Rust, or one of Luau's own that takes long, keeps a VM from stopping. Nothing waits for that but the end of the script.
 
 mod queue;
 
@@ -20,7 +42,7 @@ use std::{
 use luau_sys::*;
 use tokio::sync::oneshot;
 
-use self::queue::Queue;
+use self::queue::{Queue, Withdrawal};
 use crate::{
     limits::StopSwitch,
     schedule::Finish,
@@ -269,20 +291,8 @@ fn start(
             let _ = ready.send(Err(error.into()));
         }
     };
-    // Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. This one has none, and is only
-    // finished when all of the other is gone.
-    let see_to_the_end = move || {
-        let vm = thread::Builder::new().stack_size(Vm::STACK_SIZE);
-        match vm.spawn(run_vm) {
-            // Rust has shown the panic, if there was one.
-            Ok(thread) => drop(thread.join()),
-            Err(error) => drop(ready.send(Err(cannot_start(&error)))),
-        }
-    };
-    let thread = thread::Builder::new()
-        .stack_size(128 << 10)
-        .spawn(see_to_the_end)
-        .map_err(|error| cannot_start(&error))?;
+    let on_failure = move |error| drop(ready.send(Err(cannot_start(&error))));
+    let thread = spawn_until_gone(run_vm, on_failure).map_err(|error| cannot_start(&error))?;
     if let Some(own_stop) = own_stop {
         own_stop.add_child(&stop);
     }
@@ -306,6 +316,33 @@ fn start(
     own_stop.while_held_up(wake, wait)
 }
 
+/// Runs this on a thread with the stack that a VM needs. The result is the handle of another thread, which joins that one.
+///
+/// Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. The other thread has none, and is only
+/// finished when all of the first is gone. `on_failure` runs on it if the first cannot start.
+fn spawn_until_gone(
+    run_vm: impl FnOnce() + Send + 'static,
+    on_failure: impl FnOnce(io::Error) + Send + 'static,
+) -> io::Result<JoinHandle<()>> {
+    /// Enough to start a thread and wait for it.
+    const SMALL_STACK: usize = 128 << 10;
+
+    let see_to_the_end = move || {
+        let vm = thread::Builder::new().stack_size(Vm::STACK_SIZE);
+        match vm.spawn(run_vm) {
+            // Rust has shown the panic, if there was one.
+            Ok(thread) => {
+                // The caller of `create` waits until nobody can report anything any more.
+                drop(on_failure);
+                let _ = thread.join();
+            }
+            Err(error) => on_failure(error),
+        }
+    };
+    let small = thread::Builder::new().stack_size(SMALL_STACK);
+    small.spawn(see_to_the_end)
+}
+
 fn cannot_start(error: &io::Error) -> Failure {
     format!("cannot start a thread: {error}").into()
 }
@@ -317,28 +354,31 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
         // Before the other VM gets something to do.
         check_can_wait(l);
         let child = &*lua_touserdata(l, CHILD).cast::<Rc<Child>>();
-        let own_stop = own_stop(l);
-        let arguments = Values::read(l, 1, &|| goes_on(&own_stop)).unwrap_or_else(|_| {
-            make_room_to_raise(l);
-            raise(l, CannotCopy::TEXT)
-        });
         let (answer, answered) = oneshot::channel();
-        let request = Request {
-            function: luaL_checknumber(l, PLACE) as usize,
-            arguments,
-            answer,
-        };
-        // If the VM has ended, this drops the request, and so there is no answer.
-        let place = child
+        let requests = child
             .0
             .borrow()
             .as_ref()
-            .and_then(|running| running.requests.add(request));
+            .map(|running| running.requests.clone());
+        // If the VM has ended, this drops `answer`, and there is no need to copy anything.
+        let requests = requests.filter(|requests| !requests.is_closed());
+        let withdrawal: Option<Withdrawal<_>> = requests.and_then(|requests| {
+            let own_stop = own_stop(l);
+            let arguments = Values::read(l, 1, &|| goes_on(&own_stop)).unwrap_or_else(|_| {
+                make_room_to_raise(l);
+                raise(l, CannotCopy::TEXT)
+            });
+            requests.add(Request {
+                function: luaL_checknumber(l, PLACE) as usize,
+                arguments,
+                answer,
+            })
+        });
         wait_for_call(
             l,
             Box::pin(async move {
                 // Takes the request back if this is dropped, so that none pile up while the other VM is busy.
-                let _place = place;
+                let _withdrawal = withdrawal;
                 let result = answered.await.unwrap_or_else(|_| {
                     // It has ended, or Luau has collected the coroutine that had it.
                     Err("nothing in the other VM goes on with this call".into())
@@ -474,7 +514,7 @@ impl AcceptedCall {
     }
 }
 
-/// `next_call()` waits for the next call, and returns it and the place of its function. Returns nothing if there will be none.
+/// `next_call()` waits for the next call, and returns it and the place of its function. Returns nothing if its caller has taken it back meanwhile, or the VM has to end.
 unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
@@ -482,16 +522,20 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
         wait_for_call(
             l,
             Box::pin(async move {
-                let request = poll_fn(|context| {
-                    if parent.stop.poll_stop(context) {
-                        return Poll::Ready(None);
+                poll_fn(|context| {
+                    let has_to_end = parent.stop.poll_stop(context);
+                    if has_to_end || parent.requests.poll_waiting(context) {
+                        Poll::Ready(())
+                    } else {
+                        Poll::Pending
                     }
-                    let request = parent.requests.take(context);
-                    request.map_or(Poll::Pending, |request| Poll::Ready(Some(request)))
                 })
                 .await;
-                let finish: Finish =
-                    Box::new(move |state| state.return_pushed(|l| push_request(l, request)));
+                let finish: Finish = Box::new(move |state| {
+                    // Only now, because other tasks can have their turn between the two. Until then the caller can take it back.
+                    let request = parent.requests.take();
+                    state.return_pushed(|l| push_request(l, request))
+                });
                 finish
             }),
         )

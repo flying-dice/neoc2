@@ -131,7 +131,6 @@ impl StartDirectory {
 #[cfg(unix)]
 mod unix {
     use std::{
-        ffi::OsStr,
         fs::File,
         io::{self, Read},
         os::fd::OwnedFd,
@@ -149,22 +148,29 @@ mod unix {
     #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
     const ON_THE_WAY: OFlags = OFlags::DIRECTORY;
 
+    /// Somewhat less than what the system takes at once.
+    const LONGEST_PIECE: usize = if cfg!(target_os = "linux") {
+        4000
+    } else {
+        1000
+    };
+
     /// A directory that stays the same one, wherever the process is. The paths go from it, and can have any length.
     pub struct Opened(OwnedFd);
 
     impl Opened {
         pub fn current() -> io::Result<Self> {
-            open(CWD, OsStr::new("."), ON_THE_WAY).map(Self)
+            open(CWD, Path::new("."), ON_THE_WAY).map(Self)
         }
 
         pub fn look_up(&self, path: &Path) -> io::Result<Stat> {
-            self.at_end_of(path, |folder, name| {
-                Ok(statat(folder, name, AtFlags::empty())?)
+            self.at_end_of(path, |folder, path| {
+                Ok(statat(folder, path, AtFlags::empty())?)
             })
         }
 
         pub fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-            let file = self.at_end_of(path, |folder, name| open(folder, name, OFlags::RDONLY))?;
+            let file = self.at_end_of(path, |folder, path| open(folder, path, OFlags::RDONLY))?;
             let mut bytes = Vec::new();
             File::from(file).read_to_end(&mut bytes)?;
             Ok(bytes)
@@ -174,7 +180,7 @@ mod unix {
         pub fn real_path(&self, path: &Path) -> io::Result<PathBuf> {
             use std::{fs, os::fd::AsRawFd};
 
-            let file = self.at_end_of(path, |folder, name| open(folder, name, OFlags::PATH))?;
+            let file = self.at_end_of(path, |folder, path| open(folder, path, OFlags::PATH))?;
             fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
         }
 
@@ -184,7 +190,7 @@ mod unix {
 
             // It does not wait for the other end of a pipe.
             let flags = OFlags::RDONLY | OFlags::NONBLOCK;
-            let file = self.at_end_of(path, |folder, name| open(folder, name, flags))?;
+            let file = self.at_end_of(path, |folder, path| open(folder, path, flags))?;
             let path = rustix::fs::getpath(file)?;
             Ok(OsString::from_vec(path.into_bytes()).into())
         }
@@ -194,31 +200,38 @@ mod unix {
             Err(io::ErrorKind::Unsupported.into())
         }
 
-        /// If the path is too long for the system, opens each folder on the way from the one before.
+        /// If the path is too long for the system, opens a folder on the way after each piece that is not.
         fn at_end_of<T>(
             &self,
             path: &Path,
-            ask: impl Fn(&OwnedFd, &OsStr) -> io::Result<T>,
+            ask: impl Fn(&OwnedFd, &Path) -> io::Result<T>,
         ) -> io::Result<T> {
-            let found = ask(&self.0, path.as_os_str());
+            let found = ask(&self.0, path);
             let Err(io::ErrorKind::InvalidFilename) = found.as_ref().map_err(io::Error::kind)
             else {
                 return found;
             };
-            let mut parts = path.iter();
-            let last = parts.next_back().unwrap_or(OsStr::new("."));
             let mut folder = None;
-            for part in parts {
-                folder = Some(open(folder.as_ref().unwrap_or(&self.0), part, ON_THE_WAY)?);
+            let mut piece = PathBuf::new();
+            for part in path {
+                if piece.as_os_str().len() + part.len() > LONGEST_PIECE {
+                    folder = Some(open(
+                        folder.as_ref().unwrap_or(&self.0),
+                        &piece,
+                        ON_THE_WAY,
+                    )?);
+                    piece.clear();
+                }
+                piece.push(part);
             }
-            ask(folder.as_ref().unwrap_or(&self.0), last)
+            ask(folder.as_ref().unwrap_or(&self.0), &piece)
         }
     }
 
-    fn open(folder: impl std::os::fd::AsFd, name: &OsStr, flags: OFlags) -> io::Result<OwnedFd> {
+    fn open(folder: impl std::os::fd::AsFd, path: &Path, flags: OFlags) -> io::Result<OwnedFd> {
         Ok(openat(
             folder,
-            name,
+            path,
             flags | OFlags::CLOEXEC,
             Mode::empty(),
         )?)

@@ -53,9 +53,9 @@ enum Step {
 
 enum FoundTable {
     /// The value on top is in it.
-    Open,
-    /// It is at these places of the items.
-    Read(Range<usize>),
+    Visiting,
+    /// It is at these places of the items, from its [`Item::Table`] to its [`Item::EndOfTable`].
+    Serialized(Range<usize>),
 }
 
 struct Reader<'a> {
@@ -91,15 +91,15 @@ impl Reader<'_> {
                     Step::Read if lua_type(l, -1) == LUA_TTABLE => {
                         let address = lua_topointer(l, -1);
                         match self.tables.get(&address) {
-                            Some(FoundTable::Open) => return Err(CannotCopy),
-                            Some(FoundTable::Read(items)) => {
+                            Some(FoundTable::Visiting) => return Err(CannotCopy),
+                            Some(FoundTable::Serialized(items)) => {
                                 self.repeat(items.clone())?;
                                 lua_settop(l, -2);
                             }
                             None => {
                                 ensure_stack_space(l)?;
                                 self.charge_table()?;
-                                self.tables.insert(address, FoundTable::Open);
+                                self.tables.insert(address, FoundTable::Visiting);
                                 open_tables.push((address, self.items.len()));
                                 self.add(Item::Table)?;
                                 steps.push(Step::ReadFieldsFrom(0));
@@ -118,7 +118,7 @@ impl Reader<'_> {
                             self.add(Item::EndOfTable)?;
                             if let Some((address, start)) = open_tables.pop() {
                                 let items = start..self.items.len();
-                                self.tables.insert(address, FoundTable::Read(items));
+                                self.tables.insert(address, FoundTable::Serialized(items));
                             }
                             lua_settop(l, -2);
                         } else {

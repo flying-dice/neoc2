@@ -18,8 +18,8 @@ struct State<T> {
     waker: Option<Waker>,
 }
 
-/// One that the queue has, unless it was taken. Dropping this takes it out.
-pub(super) struct Place<T> {
+/// Takes a call out of the queue when this is dropped, if it is still there.
+pub(super) struct Withdrawal<T> {
     queue: Arc<Queue<T>>,
     number: u64,
 }
@@ -35,7 +35,7 @@ impl<T> Queue<T> {
     }
 
     /// Drops it if the queue is closed.
-    pub fn add(self: &Arc<Self>, item: T) -> Option<Place<T>> {
+    pub fn add(self: &Arc<Self>, item: T) -> Option<Withdrawal<T>> {
         let mut state = self.lock();
         if state.is_closed {
             return None;
@@ -48,17 +48,23 @@ impl<T> Queue<T> {
         }
         drop(state);
         let queue = self.clone();
-        Some(Place { queue, number })
+        Some(Withdrawal { queue, number })
     }
 
-    /// If there is none, the next one wakes the caller.
-    pub fn take(&self, context: &Context) -> Option<T> {
+    /// Whether one waits. If not, the next one wakes the caller.
+    pub fn poll_waiting(&self, context: &Context) -> bool {
         let mut state = self.lock();
-        let first = state.waiting.pop_first();
-        if first.is_none() {
-            state.waker = Some(context.waker().clone());
-        }
+        state.waker = Some(context.waker().clone());
+        !state.waiting.is_empty()
+    }
+
+    pub fn take(&self) -> Option<T> {
+        let first = self.lock().waiting.pop_first();
         first.map(|(_, item)| item)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.lock().is_closed
     }
 
     /// Drops all that wait, and all that come later.
@@ -76,7 +82,7 @@ impl<T> Queue<T> {
     }
 }
 
-impl<T> Drop for Place<T> {
+impl<T> Drop for Withdrawal<T> {
     fn drop(&mut self) {
         let item = self.queue.lock().waiting.remove(&self.number);
         // Without the lock, because it can be large.
@@ -92,15 +98,17 @@ mod tests {
     fn it_keeps_nothing_that_was_taken_back() {
         let queue = Arc::new(Queue::new());
         let context = Context::from_waker(Waker::noop());
+        assert!(!queue.poll_waiting(&context));
         let pears = queue.add("pears");
         let plums = queue.add("plums");
         let figs = queue.add("figs");
         drop(pears);
         assert_eq!(queue.lock().waiting.len(), 2);
-        assert_eq!(queue.take(&context), Some("plums"));
+        assert!(queue.poll_waiting(&context));
+        assert_eq!(queue.take(), Some("plums"));
         drop(plums);
-        assert_eq!(queue.take(&context), Some("figs"));
-        assert_eq!(queue.take(&context), None);
+        assert_eq!(queue.take(), Some("figs"));
+        assert_eq!(queue.take(), None);
         drop(figs);
 
         let _kept = queue.add("pears");

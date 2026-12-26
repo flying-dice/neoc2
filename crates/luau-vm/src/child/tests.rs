@@ -419,7 +419,7 @@ fn a_closed_call_runs_with_its_arguments_or_not_at_all() {
                 for _, call in calls do coroutine.close(call) end
             end
         end
-        -- It still answers, and all others are gone.
+        -- It still answers, and no function got other arguments.
         assert(shop.missing() == 0, shop.missing())",
     )
     .unwrap();
@@ -443,6 +443,36 @@ fn a_table_that_occurs_many_times_is_looked_through_once() {
     )
     .unwrap();
     assert!(began.elapsed() < Duration::from_secs(10));
+}
+
+/// Also if the thread is not gone yet.
+#[test]
+fn a_vm_that_panics_as_it_starts_is_an_error() {
+    static HAS_RETURNED: AtomicBool = AtomicBool::new(false);
+    struct Waits;
+    impl Drop for Waits {
+        fn drop(&mut self) {
+            while !HAS_RETURNED.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    thread_local!(static WAITS: Waits = const { Waits });
+
+    let mut vm = vm();
+    vm.offer(c"returned", || HAS_RETURNED.store(true, Ordering::Relaxed))
+        .unwrap();
+    vm.add_child_vms(|| {
+        WAITS.with(|_| ());
+        panic!("this test panics on purpose")
+    });
+    run(
+        &mut vm,
+        "local is_ok, problem = pcall(create, './shop')
+        returned()
+        assert(not is_ok and string.find(problem, 'the other VM has ended'), problem)",
+    )
+    .unwrap();
 }
 
 #[test]
