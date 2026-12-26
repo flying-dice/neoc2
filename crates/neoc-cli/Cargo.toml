@@ -9,8 +9,10 @@ name = "neoc"
 path = "src/main.rs"
 
 [dependencies]
+libloading = "0.9"
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
+neoc-module = { path = "../neoc-module" }
 neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
 

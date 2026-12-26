@@ -8,12 +8,13 @@
 use std::{
     any::Any,
     ffi::c_int,
-    fmt::Display,
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
     str,
 };
+
+use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 
 use crate::{
     integer::{Kind, whole},
@@ -21,14 +22,6 @@ use crate::{
     state::{Returned, State},
     tasks::KeptText,
 };
-
-/// An error with a code, so that scripts need not match its text to know what failed.
-///
-/// A script gets a table with `code` and `message`, and `tostring` puts the place in the script
-/// before the message. An error of another crate gets its code from a [`Coded`](crate::Coded).
-pub trait ErrorCode: Display {
-    fn code(&self) -> &str;
-}
 
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
@@ -362,7 +355,7 @@ where
         // The script may drop this without looking at it, so nothing in it may panic then.
         let result = catch_panic(async { R::into_result(call.await) })
             .await
-            .map_err(message_of);
+            .map_err(message_of_panic);
         let finish: Finish = Box::new(move |state| match result {
             Ok(result) => deliver::<R::Value>(result, state),
             Err(message) => raise_panic_message(&state, &message),
@@ -412,7 +405,7 @@ fn deliver<'call, V: Value>(
 
 #[cold]
 fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
-    raise_panic_message(state, &message_of(panic))
+    raise_panic_message(state, &message_of_panic(panic))
 }
 
 #[cold]
@@ -435,30 +428,10 @@ async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
     .await
 }
 
-/// What a function said when it panicked.
-#[cold]
-fn message_of(panic: Panic) -> String {
-    let said = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or(panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("panicked")
-        .to_owned();
-    drop_panic(panic);
-    said
-}
-
 /// What a panic of the value says is on stderr.
 pub(crate) fn drop_quietly<T>(value: T) {
     if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
         drop_panic(panic);
-    }
-}
-
-/// What a function panics with can panic again when dropped. Then that is not dropped.
-fn drop_panic(panic: Panic) {
-    if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(panic))) {
-        mem::forget(again);
     }
 }
 

@@ -104,7 +104,7 @@ impl Permissions for Host {
         self.allows.contains(&module)
     }
 
-    fn ask(&self, module: &str, place: &str) -> Result<(), String> {
+    fn ask(&self, module: &str, _: Option<&str>, place: &str) -> Result<(), String> {
         let question = format!("{module} at {place}");
         self.questions.borrow_mut().push(question);
         let would_allow = self.would_allow.contains(&module);
