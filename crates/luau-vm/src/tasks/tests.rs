@@ -572,6 +572,18 @@ fn a_script_without_memory_leaves_nothing_behind() {
     }
 }
 
+#[test]
+fn an_error_of_an_async_call_names_the_line_that_waits() {
+    let source = "note(tostring(select(2, pcall(function()
+            fail('rain')
+        end))))
+        fail('snow')";
+    assert_eq!(
+        failure(source),
+        ("main.luau:2: rain".into(), "main.luau:4: snow".into())
+    );
+}
+
 /// The error of its call is raised where it is, and not in the call that it was in.
 #[test]
 fn a_call_can_fail_after_something_else_has_resumed_its_coroutine() {
