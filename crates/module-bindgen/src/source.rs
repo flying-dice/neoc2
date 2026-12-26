@@ -128,7 +128,7 @@ impl Returns {
     fn converter(&self) -> String {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
-            Self::Text => "::std::borrow::ToOwned::to_owned".to_owned(),
+            Self::Text => "::luau_vm::copied".to_owned(),
             Self::Object => "::luau_vm::Object::new".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))

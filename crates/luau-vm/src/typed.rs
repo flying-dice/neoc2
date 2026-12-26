@@ -640,6 +640,25 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
+/// The bytes of a text, for a function that cannot give the text itself, such as a closure. If there is too little memory, this
+/// panics, so the script gets an error. `to_owned` would end the program.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"first_line", |text: &str| text.lines().next().map(luau_vm::copied))?;
+/// vm.run(c"=example", br#"assert(first_line("pears\nplums") == "pears")"#)?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Vec<u8> {
+    let text = text.as_ref();
+    let mut copy = Vec::new();
+    if copy.try_reserve_exact(text.len()).is_err() {
+        panic!("not enough memory");
+    }
+    copy.extend_from_slice(text);
+    copy
+}
+
 /// `nil` in place of `None`.
 impl<T: Value> Value for Option<T> {
     type During<'call> = Option<T::During<'call>>;

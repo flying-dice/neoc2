@@ -95,6 +95,7 @@ A line of the report says one of these:
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
   If the function gives an `Option`, a script gets what is inside or `nil`, and for a pair it gets two results. For an `Option` of a pair it gets
   two results or, for `None`, a single `nil`: with two variables for them, it finds `nil` in both, and the first one says whether there is any.
+  A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
