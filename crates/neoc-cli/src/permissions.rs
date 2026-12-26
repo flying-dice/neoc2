@@ -127,11 +127,15 @@ impl Grants {
     }
 }
 
+/// Whether `--allow` takes this name. That of a native module comes from its folder, so it can be anything.
+fn can_be_named(module: &str, origin: Option<&str>) -> bool {
+    origin.is_none() || check_native_name(module).is_ok()
+}
+
 /// `origin` is only known for a native module.
 fn refusal_for(module: &str, origin: Option<&str>) -> String {
     let from = origin.map_or_else(String::new, |origin| format!(" from {origin}"));
-    let how_to_allow = if origin.is_some() && check_native_name(module).is_err() {
-        // The name of a folder can be anything.
+    let how_to_allow = if !can_be_named(module, origin) {
         "--allow only takes names with English letters, digits, `-`, `_` and `.`, so rename its folder, or allow everything with -A"
             .to_owned()
     } else {
@@ -214,10 +218,8 @@ impl Permissions for Grants {
         if self.refused.borrow().contains(module) {
             return Err(refusal_for(module, origin));
         }
-        // An answer would allow what `--allow` cannot say.
-        let can_be_allowed = origin.is_none() || check_native_name(module).is_ok();
         if let Some(sources) = &self.sources_to_show
-            && can_be_allowed
+            && can_be_named(module, origin)
             // What another thread prints could change what a question seems to say.
             && !self.of_all_vms.0.has_created_vm.load(Ordering::Relaxed)
         {
