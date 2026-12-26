@@ -45,7 +45,7 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// texts, buffers, and tables of these.
 ///
 /// The other VM ends, with all that it still does, when nothing in this one can call it any more: once Luau has collected those
-/// functions, or this VM closes. That waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
+/// functions, or the run of the script that created it ends. That waits until its thread has ended. Only a Rust function, or one of Luau's own that takes long, can hold it up.
 pub fn vm_functions() -> Vec<Offer> {
     let create = NativeFunction {
         call: create,
@@ -281,7 +281,7 @@ fn start(
 
 /// Runs a function in the other VM.
 unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau, and `create` made the upvalues. The VM is there until the last function that has it is gone.
+    // SAFETY: called by Luau, and `create` made the upvalues. The upvalue keeps the `Rc<Child>` as long as the function is there, but the VM can have ended before.
     abort_on_panic(|| unsafe {
         // Before the other VM gets something to do.
         check_can_wait(l);

@@ -219,6 +219,8 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
+    /// From `stdout.cpp`: waits until no other thread is writing to C's `stdout`, and keeps it for this thread, which can still use it.
+    pub fn hold_stdout();
     /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
     ///
     /// # Safety

@@ -47,15 +47,16 @@ impl StartDirectory {
         }
     }
 
+    /// Through the open directory, which stays the same one after a change of the current directory. That keeps the path short enough for the system.
     #[cfg(target_os = "linux")]
-    fn join(&self, relative_path: &Path) -> Option<PathBuf> {
+    fn short_way_to(&self, relative_path: &Path) -> Option<PathBuf> {
         let number = self.opened.as_ref()?.as_raw_fd();
         Some(Path::new(&format!("/proc/self/fd/{number}")).join(relative_path))
     }
 
     /// `None` if a script has changed the current directory, because the path would lead to something else.
     #[cfg(not(target_os = "linux"))]
-    fn join(&self, relative_path: &Path) -> Option<PathBuf> {
+    fn short_way_to(&self, relative_path: &Path) -> Option<PathBuf> {
         let is_current = env::current_dir().ok()? == self.path;
         is_current.then(|| relative_path.to_owned())
     }
@@ -144,7 +145,7 @@ impl FilesAndLibrary {
             if error.kind() == io::ErrorKind::NotFound {
                 return Err(error);
             }
-            let way = self.start.join(&self.relative_path(path));
+            let way = self.start.short_way_to(&self.relative_path(path));
             way.map_or(Err(error), operation)
         })
     }

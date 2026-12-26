@@ -6,3 +6,12 @@ extern "C" void flush_stdout()
 {
     fflush(stdout);
 }
+
+extern "C" void hold_stdout()
+{
+#ifdef _WIN32
+    _lock_file(stdout);
+#else
+    flockfile(stdout);
+#endif
+}

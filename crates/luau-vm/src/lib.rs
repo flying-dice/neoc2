@@ -41,7 +41,7 @@ pub use memory::CountingAllocator;
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, Refused};
-pub use state::{Returned, State, flush_output};
+pub use state::{Returned, State, flush_output, hold_output};
 pub use tasks::task_functions;
 pub use typed::{Either, ErrorCode};
 pub use vm::{Error, Offer, Vm};

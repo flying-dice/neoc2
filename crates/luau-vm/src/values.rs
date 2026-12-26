@@ -18,7 +18,8 @@ pub(crate) struct Values {
 }
 
 /// How many bytes one copy may take. A few tables that are in each other many times could need more than there is, and Rust ends the process then.
-/// Luau's largest text and buffer have this size too. A test of what the program holds in all runs beside the tests of this.
+/// Luau's largest text and buffer have this size too. It is small in tests, because another test measures the memory of the whole
+/// process at the same time.
 const LARGEST_COPY: usize = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 
 enum Item {

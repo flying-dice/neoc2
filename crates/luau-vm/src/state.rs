@@ -599,6 +599,12 @@ pub fn flush_output() {
     unsafe { flush_stdout() };
 }
 
+/// Waits until no other thread is printing, and lets none print any more until the process ends. This thread can still call [`flush_output`].
+pub fn hold_output() {
+    // SAFETY: needs nothing.
+    unsafe { hold_stdout() };
+}
+
 /// Ends the process, and gives what scripts have printed 5 seconds to get out.
 #[cold]
 fn flush_and_abort() -> ! {

@@ -45,7 +45,7 @@ return {
     work = function() while true do pcall(error) end end,
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
     wait = function() task.wait(3600) end,
-    inner = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
+    has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
     forget = function()
         task.defer(coroutine.close, coroutine.running())
@@ -316,7 +316,11 @@ fn a_vm_ends_once_nothing_can_call_it() {
 
 #[test]
 fn a_module_does_not_reach_what_runs_it() {
-    run(&mut vm_with_children(), "assert(create('./shop').inner())").unwrap();
+    run(
+        &mut vm_with_children(),
+        "assert(create('./shop').has_clean_globals())",
+    )
+    .unwrap();
 }
 
 #[test]

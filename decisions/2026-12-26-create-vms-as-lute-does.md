@@ -24,7 +24,7 @@ as much code, and its reviews found no end.
 - **A script with limits cannot use it.** `create` is an error in a VM that has any, so that it is no way around them. `neoc` has none.
 - **The other VM has the permissions of the script**, and cannot ask for more. From the first `create` on, `neoc` asks no questions at all: another thread could print something over them.
 - **`exit` ends the process at once.** What C++ does at a usual end would take away what the other threads still use. If one of them is printing something that nobody reads,
-  `exit` gives up on the output after 5 seconds.
+  `exit` gives up on the output after 5 seconds. Otherwise it waits until everything is read, as without other VMs.
 - **One copy takes at most 1 GiB.** A few tables that are in each other many times would otherwise need more memory than there is, which ends the process.
 
 ## Consequences

@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output};
+use luau_vm::{Coded, Module, Offer, Refused, flush_output, hold_output};
 
 use crate::arguments::Arguments;
 
@@ -90,20 +90,30 @@ fn exit(status: i32) {
     }
 
     if has_created_vm() {
-        // Another thread can be in the middle of printing something that nobody reads, and this would wait for that.
-        let (sender, flushed) = mpsc::channel();
-        let _ = thread::Builder::new().spawn(move || {
-            flush();
-            sender.send(())
-        });
-        let _ = flushed.recv_timeout(LONGEST_FLUSH_WITH_OTHER_VMS);
+        flush_beside_other_vms();
     } else {
         flush();
     }
     _exit(status)
 }
 
-const LONGEST_FLUSH_WITH_OTHER_VMS: Duration = Duration::from_secs(5);
+/// Another thread can be in the middle of printing something that nobody reads, and holds the output until somebody does.
+const LONGEST_WAIT_FOR_OUTPUT: Duration = Duration::from_secs(5);
+
+/// Gives up if another thread does not let go of the output. After that it takes as long as whoever reads the output needs.
+fn flush_beside_other_vms() {
+    let (sender, steps) = mpsc::channel();
+    let _ = thread::Builder::new().spawn(move || {
+        hold_output();
+        let _held = io::stdout().lock();
+        let _ = sender.send(());
+        flush();
+        let _ = sender.send(());
+    });
+    if steps.recv_timeout(LONGEST_WAIT_FOR_OUTPUT).is_ok() {
+        let _ = steps.recv();
+    }
+}
 
 fn flush() {
     flush_output();

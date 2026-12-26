@@ -4,6 +4,8 @@ use std::{
     fs,
     path::Path,
     process::{Command, Stdio},
+    thread,
+    time::Duration,
 };
 
 use tempfile::TempDir;
@@ -74,6 +76,24 @@ fn a_script_can_exit_while_nobody_reads_what_another_vm_prints() {
     let unread = running.stdout.take();
     assert_eq!(running.wait().unwrap().code(), Some(3));
     drop(unread);
+}
+
+/// The other VM prints nothing, so `exit` waits for the reader, as without it.
+#[test]
+fn a_slow_reader_gets_all_output_of_a_script_that_exits() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("idle.luau"), "return { idle = print }").unwrap();
+    // More than a pipe on Linux holds, by less than C keeps back.
+    let main = "local idle = require('@lute/vm').create('./idle')
+        print(string.rep('x', 65536 + 1000))
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = neoc(dir.path());
+    let running = neoc.stdout(Stdio::piped()).spawn().unwrap();
+    thread::sleep(Duration::from_secs(6));
+    let output = running.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.stdout.trim_ascii_end().len(), 65536 + 1000);
 }
 
 /// `require` starts where the script has started, also in a VM that comes later.
