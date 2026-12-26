@@ -34,7 +34,8 @@ local pears = require("@pears")
 - [Publish a package](docs/publish-a-package.md) of your own.
 
 A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of the script, such as files, as in
-`neoc --allow @lute/fs main.luau`. At a terminal, neoc asks for it.
+`neoc --allow @lute/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository in
+lower case, whatever name your scripts use for it. At a terminal, neoc asks for it.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.
@@ -46,5 +47,6 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
 `crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
+`crates/neoc-module` makes a [native module](docs/publish-a-package.md#write-a-native-module) from Rust functions, for packages.
 `crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).

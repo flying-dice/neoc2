@@ -8,7 +8,7 @@ use std::{
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use crate::{Error, checksum, names};
+use crate::{Error, checksum, names, system};
 
 /// In bytes, for the whole archive once it is unpacked, also what is between the files. A larger one is refused, because its files are in
 /// memory.
@@ -51,6 +51,11 @@ impl Files {
             }
         }
         refuse_names_that_collide(files.keys())?;
+        if let Some(path) = files.keys().find(|path| system::is_library(path)) {
+            return Err(format!(
+                "it has a native module among its files, `{path}`. Its author must take it out of the repository, and attach it to the release as a file of its own, such as `native-x86_64-unknown-linux-gnu.so`"
+            ));
+        }
         Ok(Self(files))
     }
 

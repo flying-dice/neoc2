@@ -88,4 +88,5 @@ outcome yet.
 
 - Lute has renamed the manifest to `pkg.luau` after 1.0.0, [says a change there](https://github.com/luau-lang/lute/pull/1415). When neoc moves to a newer Lute, this needs a new look.
 - `neoc` and `neoc-install` must be shipped together.
-- Open: other hosts than GitHub, private repositories, and the interface between `neoc` and a native module, without which a script cannot load one yet.
+- Open: other hosts than GitHub, and private repositories. How a script calls a native module is
+  [a decision of its own](2026-12-25-let-native-modules-only-describe-themselves.md).
