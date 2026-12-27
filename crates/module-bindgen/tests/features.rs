@@ -451,8 +451,9 @@ fn run_in_the_package(world: &mut World, arguments: String) {
     }
     for (variable, _) in env::vars_os() {
         let name = variable.to_string_lossy();
-        // In its home, cargo has the crates that it has downloaded.
-        if name != "CARGO_HOME" && (name.starts_with("CARGO") || name.starts_with("RUST")) {
+        // In its home, cargo has the crates that it has downloaded. The number of jobs is a limit that CI sets.
+        let stays = matches!(&*name, "CARGO_HOME" | "CARGO_BUILD_JOBS");
+        if !stays && (name.starts_with("CARGO") || name.starts_with("RUST")) {
             program.env_remove(&variable);
         }
     }
@@ -591,7 +592,30 @@ fn it_fails_with(world: &mut World, error: String) {
     assert_eq!(world.output().stdout, b"", "a part of a report was printed");
 }
 
+/// Every scenario has its packages in a new folder, so cargo never uses again what it built for them. The other
+/// crates stay, since Luau takes minutes.
+fn remove_results_of_earlier_runs() {
+    let world = World::new();
+    let packages = ["uses", "shop", "loud"];
+    world.write(
+        "Cargo.toml",
+        &format!("[workspace]\nmembers = {packages:?}\n"),
+    );
+    for name in packages {
+        world.write_package(name, &manifest(name));
+    }
+    for system in [&[][..], &["--target", env!("SYSTEM")]] {
+        let mut cargo = Command::new(env::var_os("CARGO").unwrap());
+        cargo.args(["clean", "--quiet", "--offline", "--target-dir", TARGET]);
+        cargo.args(packages.map(|name| format!("--package={name}")));
+        cargo.args(system).env("CARGO_BUILD_BUILD_DIR", TARGET);
+        let status = cargo.current_dir(world.dir.path()).status().unwrap();
+        assert!(status.success(), "{cargo:?} failed");
+    }
+}
+
 fn main() {
+    remove_results_of_earlier_runs();
     let run = World::cucumber()
         .fail_on_skipped()
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
