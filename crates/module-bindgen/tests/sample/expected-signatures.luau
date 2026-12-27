@@ -41,6 +41,50 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type containers_BagFunctions = {
+    --- NaN is equal to itself here.
+    has: (self: containers_Bag, one: any) -> boolean,
+    hash: (self: containers_Bag, any) -> (),
+    --- The order is that of the `Option`.
+    is_before: (self: containers_Bag, one: any?, other: any?) -> boolean,
+    --- `PartialOrd` has a type on both sides.
+    is_below: (self: containers_Bag, one: any, all: containers_Bag) -> boolean,
+    --- The order is that of the references.
+    is_first: (self: containers_Bag, one: any) -> boolean,
+    --- The trait demands an order.
+    is_named: (self: containers_Bag, any) -> boolean,
+}
+export type containers_Bag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Bag", __index: containers_BagFunctions }))
+
+type containers_OnlyDefaultFunctions = {
+    new: () -> containers_OnlyDefault,
+}
+export type containers_OnlyDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::OnlyDefault", __index: containers_OnlyDefaultFunctions }))
+
+type containers_PairsFunctions = {
+    --- Its own `T` is no parameter of the type, so it is a number or a text.
+    ["and"]: ((self: containers_Pairs, other: number) -> number) & ((self: containers_Pairs, other: string) -> string),
+    first: (self: containers_Pairs) -> (any?, any?),
+    get: (self: containers_Pairs, key: any) -> any?,
+    --- A script passes the key itself, or `nil`.
+    get_or_first: (self: containers_Pairs, key: any?) -> any?,
+    --- It is not compared.
+    has_value: (self: containers_Pairs, value: any?) -> boolean,
+    --- Nothing says what is in it, so the binding has to.
+    new: () -> containers_Pairs,
+    put: (self: containers_Pairs, key: any, value: any) -> any?,
+    --- NaN is an error here too.
+    put_if_some: (self: containers_Pairs, key: any?, value: any) -> (),
+    turned: (self: containers_Pairs) -> containers_Pairs,
+}
+export type containers_Pairs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pairs", __index: containers_PairsFunctions }))
+
+type containers_WithDefaultFunctions = {
+    into_inner: (self: containers_WithDefault) -> any,
+    new: (value: any) -> containers_WithDefault,
+}
+export type containers_WithDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithDefault", __index: containers_WithDefaultFunctions }))
+
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
 }
@@ -126,7 +170,11 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
+export type std_collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: any }))
+
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
+
+export type std_vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: any }))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {
@@ -154,6 +202,21 @@ return (nil :: any) :: {
         twice: ((a: number, b: number) -> number) & ((a: string, b: string) -> string),
         --- If it fails, the `code` of the error is `http_parse_error`.
         two: ((number, number) -> number) & ((number, string) -> number) & ((string, number) -> string) & ((string, string) -> string),
+    },
+    --- Types with parameters, for which the script chooses.
+    containers: {
+        --- What compares or hashes takes no NaN, however the condition says it.
+        Bag: containers_BagFunctions,
+        --- No argument says what `S` is, so the binding has to name the type with its default.
+        OnlyDefault: containers_OnlyDefaultFunctions,
+        Pairs: containers_PairsFunctions,
+        --- The bindings have the default.
+        WithDefault: containers_WithDefaultFunctions,
+        change_list: (std_vec_Vec, std_collections_BTreeSet) -> (),
+        --- Scripts have no functions of it here, because this crate does not pass it on.
+        list: (first: any) -> std_vec_Vec,
+        --- What it gives is a `Vec` that the script holds, so it takes one too, and no table.
+        turned: (list: std_vec_Vec) -> std_vec_Vec,
     },
     --- What a script gets when a function fails.
     errors: {

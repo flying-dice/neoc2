@@ -50,7 +50,7 @@
 - type alias `hostile::aliases::SameClock`: a table
 - associated function `hostile::aliases::SameClock::now`: offered as `() -> u64`
 - type alias `hostile::aliases::Shape`: a table
-- variant `hostile::aliases::Shape::Circle`: not available: it gives `aliases::private::Shape<f64>`
+- variant `hostile::aliases::Shape::Circle`: not available: it gives `aliases::private::Shape<T>`
 - field `hostile::aliases::Shape::Circle::0`: not available: scripts only get functions
 - variant `hostile::aliases::Shape::Dot`: not available: scripts only get functions
 - variant `hostile::aliases::Shape::Square`: not available: scripts only get functions

@@ -9,10 +9,13 @@ use heck::ToSnakeCase;
 use rustc_attr_ir::lang_items::LangItem;
 use rustc_hir::{
     Mutability,
-    def::DefKind,
+    def::{DefKind, Res},
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
-use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
+use rustc_infer::{
+    infer::{BoundRegionConversionTime::FnCall, InferCtxt},
+    traits::util::elaborate,
+};
 use rustc_middle::ty::{
     self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, UintTy,
     fast_reject::{TreatParams, simplify_type},
@@ -31,14 +34,16 @@ use crate::{
     source::{Alternatives, Fitting, Passed, Returns},
 };
 
-/// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, the public paths of types, and the system
-/// that rustc works for.
+/// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, a type of `luau-vm`, the public paths of types,
+/// and the system that rustc works for.
 pub struct Calls<'tcx> {
     tcx: TyCtxt<'tcx>,
     argument: DefId,
     value: DefId,
     function: DefId,
     error: DefId,
+    /// `luau-vm`'s `Item`, which stands for a type that the script chooses.
+    item: Ty<'tcx>,
     /// The types that the crate has a public name for, also those of other crates.
     paths_of_types: HashMap<DefId, String>,
     system: System,
@@ -52,6 +57,17 @@ const ABORTING: &[(Symbol, &str)] = &[
     (sym::Vec, "::alloc::handle_alloc_error"),
     // `std`
     (sym::HashMap, "::process::abort"),
+];
+
+/// Names of functions that get memory for as many as a script says, and end the program without it. They only count for a type of
+/// Rust itself that also has a `try_reserve`.
+const RESERVING: [&str; 6] = [
+    "reserve",
+    "reserve_exact",
+    "resize",
+    "with_capacity",
+    "with_capacity_and_hasher",
+    "with_capacity_in",
 ];
 
 /// How far rustc and `luau-vm` agreed to a call before one of them refused it, in this order.
@@ -92,6 +108,12 @@ impl<'tcx> Calls<'tcx> {
             let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
             found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
         };
+        let mut children = tcx.module_children(luau_vm.as_def_id()).iter();
+        let item = children.find_map(|child| match child.res {
+            Res::Def(DefKind::Struct, id) if child.ident.as_str() == "Item" => Some(id),
+            _ => None,
+        });
+        let item = item.ok_or("the crate `luau_vm` has no struct `Item`")?;
         let error = tcx.get_diagnostic_item(Symbol::intern("Error"));
         Ok(Self {
             tcx,
@@ -99,6 +121,7 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
+            item: Ty::new_adt(tcx, tcx.adt_def(item), ty::List::empty()),
             paths_of_types,
             system,
         })
@@ -203,8 +226,7 @@ impl<'tcx> Calls<'tcx> {
     fn has_try_reserve_alternative(&self, id: DefId) -> bool {
         let tcx = self.tcx;
         let name = tcx.item_name(id);
-        let reserves_memory =
-            ["with_capacity", "reserve", "reserve_exact"].contains(&name.as_str());
+        let reserves_memory = RESERVING.contains(&name.as_str());
         let is_of_rust = [sym::Vec, sym::HashMap]
             .iter()
             .any(|of_crate| self.is_in_crate_with(*of_crate, id));
@@ -240,6 +262,18 @@ impl<'tcx> Calls<'tcx> {
     fn written(&self, id: DefId) -> FnSig<'tcx> {
         let signature = self.tcx.fn_sig(id).instantiate_identity();
         signature.skip_norm_wip().skip_binder()
+    }
+
+    /// What a function demands of its types, as the crate has it.
+    fn bounds(&self, id: DefId) -> Vec<ty::Clause<'tcx>> {
+        let bounds = self.tcx.clauses_of(id).instantiate_identity(self.tcx);
+        let bounds = bounds.into_iter();
+        bounds.map(|(clause, _)| clause.skip_norm_wip()).collect()
+    }
+
+    fn is_known_as(&self, id: DefId, names: &[&str]) -> bool {
+        let mut names = names.iter();
+        names.any(|name| self.tcx.is_diagnostic_item(Symbol::intern(name), id))
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
@@ -328,6 +362,13 @@ impl Reasons {
     }
 }
 
+/// Of a struct, enum or union.
+struct TypeParameter<'tcx> {
+    /// What it is here.
+    argument: Ty<'tcx>,
+    default: Option<Ty<'tcx>>,
+}
+
 /// One attempt to call a function, with types that are chosen for it.
 struct Call<'a, 'tcx> {
     calls: &'a Calls<'tcx>,
@@ -369,7 +410,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             self.take_types_of(alias, arguments);
         }
         let signature = self.signature(arguments, chosen)?;
-        let written = self.calls.written(self.id);
+        let written = self.written_with_choices(arguments);
         let (value, error) = self.calls.value_and_error(signature.output());
         let (written_value, written_error) = self.calls.value_and_error(written.output());
         let parameters = self.parameters(signature, written)?;
@@ -419,6 +460,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let signature =
             self.ocx
                 .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        self.choose_for_containers(signature);
         self.choose(signature, chosen)?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
     }
@@ -461,6 +504,89 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return Err(Stop::StillOpen);
         }
         Ok(())
+    }
+
+    /// A value that scripts hold can have been made for any type, and nobody knows it when the bindings are compiled. So one
+    /// type stands for all: `luau-vm`'s `Item`. A parameter with a default gets that, such as the hasher of a `HashMap`.
+    fn choose_for_containers(&self, signature: FnSig<'tcx>) {
+        let resolved = |of| self.infcx.deeply_resolve_ignoring_regions(of);
+        // For a `Vec<T>` that the function takes, a script passes a table, and `choose` says of what.
+        let is_table = |of| {
+            let of = resolved(of);
+            let of = self.inside_option(of).unwrap_or(of);
+            self.is_list(of).then_some(of)
+        };
+        let inputs = signature.inputs().iter().map(|&of| (of, is_table(of)));
+        let (value, _) = self.calls.value_and_error(signature.output());
+        for (of, table) in inputs.chain([(value, None)]) {
+            for part in resolved(of).walk().filter_map(GenericArg::as_type) {
+                for parameter in self.parameters_of(part).into_iter().flatten() {
+                    if parameter.default.is_none() && Some(part) == table {
+                        continue;
+                    }
+                    if self.infcx.shallow_resolve(parameter.argument).is_ty_var() {
+                        let choice = parameter.default.unwrap_or(self.calls.item);
+                        let _ = self
+                            .ocx
+                            .eq(&self.cause, self.env, parameter.argument, choice);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The type parameters of a type that scripts could hold: a struct, enum or union without lifetime or const parameters. Scripts have
+    /// something of their own for texts, `Option` and `Result`, and for what `luau-vm` both takes and gives, such as `Item`.
+    fn parameters_of(&self, of: Ty<'tcx>) -> Option<Vec<TypeParameter<'tcx>>> {
+        let ty::Adt(definition, arguments) = *of.kind() else {
+            return None;
+        };
+        let id = definition.did();
+        let is_of_luau_vm = || {
+            Some(id.krate) == self.calls.item.ty_adt_def().map(|item| item.did().krate)
+                && self.implements(self.calls.argument, of)
+                && self.implements(self.calls.value, of)
+        };
+        if self.is_owned_text(of)
+            || self.calls.is_known_as(id, &["Option", "Result"])
+            || is_of_luau_vm()
+        {
+            return None;
+        }
+        let parameters = self.tcx.generics_of(id).own_params.iter().zip(arguments);
+        let parameters = parameters.map(|(parameter, argument)| {
+            let default = parameter.default_value(self.tcx);
+            let default =
+                default.map(|default| default.instantiate(self.tcx, arguments).skip_norm_wip());
+            Some(TypeParameter {
+                argument: argument.as_type()?,
+                default: default.and_then(GenericArg::as_type),
+            })
+        });
+        parameters.collect()
+    }
+
+    /// Whether a part of the type stands for what a script chooses.
+    fn has_choice(&self, of: Ty<'tcx>) -> bool {
+        of.walk()
+            .any(|part| part.as_type() == Some(self.calls.item))
+    }
+
+    /// The signature with the names of the type parameters that rustc does not know, or that the script chooses, and what rustc
+    /// knows for the others.
+    fn written_with_choices(&self, arguments: GenericArgsRef<'tcx>) -> FnSig<'tcx> {
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let own = ty::GenericArgs::identity_for_item(self.tcx, self.id);
+        let arguments = own
+            .iter()
+            .zip(arguments)
+            .map(|(own, argument)| match argument.as_type() {
+                Some(of) if !of.has_non_region_infer() && !self.has_choice(of) => argument,
+                _ => own,
+            });
+        let signature = self.tcx.fn_sig(self.id);
+        let signature = signature.instantiate(self.tcx, self.tcx.mk_args_from_iter(arguments));
+        signature.skip_norm_wip().skip_binder()
     }
 
     /// The type of an argument that rustc does not know yet, and what a script has for it.
@@ -535,7 +661,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let during_call = ty::fold_regions(self.tcx, input, |_, _| self.during);
-                let passed = self.passed(input);
+                let passed = self.passed(input, written);
                 if let Some(passed) = passed
                     && let Some(luau) = self.luau_type(input)
                     && self
@@ -557,12 +683,26 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
     /// itself, rustc still finds it out from the function.
     fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
-        let path = self.calls.paths_of_types.get(&self.held_definition(held)?);
-        Some(path.map_or("_".to_owned(), |path| format!("::{path}")))
+        let of = self.held_type(held)?;
+        let has_parameters = held.walk().nth(1).is_some();
+        Some(if of.hidden_on.is_empty() || has_parameters {
+            of.in_source()
+        } else {
+            "_".to_owned()
+        })
     }
 
     /// `None` if `luau-vm` does not have this type for a function.
-    fn passed(&self, input: Ty<'tcx>) -> Option<Passed> {
+    fn passed(&self, input: Ty<'tcx>, written: Ty<'tcx>) -> Option<Passed> {
+        let optional = self.inside_option(input);
+        let choice = optional.unwrap_or(input);
+        if self.is_choice(choice) {
+            return Some(Passed::Chosen {
+                needs_key: self.orders_or_hashes(written),
+                is_borrowed: choice.is_ref(),
+                is_optional: optional.is_some(),
+            });
+        }
         if let Some(path) = self.held_in_source(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
             return Some(if is_copied {
@@ -582,19 +722,55 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }))
     }
 
-    /// Where a type is defined whose values scripts can hold: for now a struct, enum or union without type, const or lifetime
-    /// parameters. An owned text is none, since scripts get it as a string.
-    fn held_definition(&self, of: Ty<'tcx>) -> Option<DefId> {
-        let id = of.ty_adt_def()?.did();
-        let is_held = !self.is_owned_text(of) && self.tcx.generics_of(id).count() == 0;
-        is_held.then_some(id)
+    /// Whether the script chooses it: an `Item` or a `&Item`.
+    fn is_choice(&self, of: Ty<'tcx>) -> bool {
+        match *of.kind() {
+            ty::Ref(_, to, Mutability::Not) => to == self.calls.item,
+            _ => of == self.calls.item,
+        }
     }
 
+    /// Whether the function asks for an order or a hash of a type parameter that is in this type. If only for something else with
+    /// that parameter, as in `(K, u32): Ord`, that needs one of the parameter too.
+    fn orders_or_hashes(&self, written: Ty<'tcx>) -> bool {
+        let is_in = |part: GenericArg<'tcx>, all: &[GenericArg<'tcx>]| {
+            let is_parameter = matches!(part.as_type().map(Ty::kind), Some(ty::Param(_)));
+            let mut parts = all.iter().flat_map(|one| one.walk());
+            is_parameter && parts.any(|other| other == part)
+        };
+        // With those of its traits, such as `Ord` for a trait that demands it.
+        elaborate(self.tcx, self.calls.bounds(self.id)).any(|clause| {
+            let Some(bound) = clause.as_trait_clause() else {
+                return false;
+            };
+            // `PartialOrd` has a type on both sides.
+            let compared = bound.skip_binder().trait_ref.args;
+            self.calls
+                .is_known_as(bound.def_id(), &["Ord", "PartialOrd", "Hash"])
+                && written.walk().any(|part| is_in(part, compared))
+        })
+    }
+
+    /// `None` for a type whose values scripts cannot hold: a type parameter without a default can only be what the script
+    /// chooses. A type with parameters also needs a path, since rustc often cannot find out what they are. Rust's own ones have one
+    /// everywhere, whether this crate passes them on or not.
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
-        let id = self.held_definition(of)?;
+        let parameters = self.parameters_of(of)?;
+        let mut item_count = 0;
+        for parameter in &parameters {
+            if parameter.argument != parameter.default.unwrap_or(self.calls.item) {
+                return None;
+            }
+            item_count += usize::from(parameter.default.is_none());
+        }
+        let id = of.ty_adt_def()?.did();
         let path = self.calls.paths_of_types.get(&id).cloned();
+        if path.is_none() && !parameters.is_empty() && !self.comes_with_rustc(id.krate) {
+            return None;
+        }
         let on = Systems::from([self.calls.system.clone()]);
         Some(HeldType {
+            item_count,
             hidden_on: if path.is_none() {
                 on.clone()
             } else {
@@ -673,6 +849,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         false
     }
 
+    /// Whether it is a `Vec<T>`.
+    fn is_list(&self, of: Ty<'tcx>) -> bool {
+        let definition = of.ty_adt_def();
+        definition.is_some_and(|of| self.tcx.is_diagnostic_item(sym::Vec, of.did()))
+    }
+
     /// The `T` of an `Option<T>`.
     fn inside_option(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
         match *of.kind() {
@@ -686,7 +868,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// What a script gets for a value, and how. `None` if it cannot have it.
     fn given(&self, value: Ty<'tcx>) -> Option<(LuauType, Returns)> {
         if let Some(of) = self.held_type(value) {
-            return Some((LuauType::Held(of), Returns::Object));
+            let returns = Returns::Object(self.held_in_source(value)?);
+            return Some((LuauType::Held(of), returns));
+        }
+        if self.is_choice(value) {
+            let returns = if value.is_ref() {
+                Returns::BorrowedItem
+            } else {
+                Returns::AsItIs("::luau_vm::Item".to_owned())
+            };
+            return Some((LuauType::Any, returns));
         }
         Some(match *value.kind() {
             _ if let Some(inside) = self.inside_option(value) => {
@@ -783,6 +974,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// What a script has for a type, if bindings can have it. An `Option` here is one of a parameter: `given` takes those of results apart.
     fn luau_type(&self, of: Ty<'tcx>) -> Option<LuauType> {
         match *of.kind() {
+            _ if self.is_choice(of) => Some(LuauType::Any),
             ty::Int(IntTy::I64) => Some(LuauType::I64),
             ty::Uint(UintTy::U64) => Some(LuauType::U64),
             ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
@@ -791,9 +983,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 Some(LuauType::Text)
             }
             ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
-            ty::Adt(list, of) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
-                let is_text = matches!(self.luau_type(of.type_at(0)), Some(LuauType::Text));
-                is_text.then_some(LuauType::Texts)
+            ty::Adt(_, inside)
+                if self.is_list(of)
+                    && self.luau_type(inside.type_at(0)) == Some(LuauType::Text) =>
+            {
+                Some(LuauType::Texts)
             }
             _ if let Some(inside) = self.inside_option(of) => match self.luau_type(inside)? {
                 LuauType::Nothing | LuauType::Optional(_) | LuauType::Held(_) => None,
@@ -825,10 +1019,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         short(self.tcx, self.inferred_or_written(inferred, written))
     }
 
-    /// The type as the crate has it, where rustc cannot infer all of it.
+    /// The type as the crate has it, where rustc cannot infer all of it or the script chooses a part.
     fn inferred_or_written(&self, inferred: Ty<'tcx>, written: Ty<'tcx>) -> Ty<'tcx> {
-        let is_inferred = !inferred.has_non_region_infer();
-        let of = if is_inferred { inferred } else { written };
+        let shows_inferred = !inferred.has_non_region_infer() && !self.has_choice(inferred);
+        let of = if shows_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
     }
 }

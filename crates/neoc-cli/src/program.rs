@@ -24,6 +24,7 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
+const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
@@ -31,6 +32,14 @@ const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
+            Module {
+                modules: changes_in_boxed,
+                ..nothing_in(c"boxed")
+            },
+            Module {
+                modules: changes_in_mem,
+                ..nothing_in(c"mem")
+            },
             Module {
                 functions: || vec![Offer::new(c"exit", exit)],
                 refused: || refuse("abort", "it would lose what the script has printed"),
@@ -49,6 +58,26 @@ pub const CHANGES_IN_STD: Module = Module {
     ..nothing_in(c"@rust/std")
 };
 
+fn changes_in_boxed() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "into_non_null into_non_null_with_allocator",
+                NOTHING_FREES_IT,
+            )
+        },
+        ..nothing_in(c"Box")
+    }]
+}
+
+fn changes_in_mem() -> Vec<Module> {
+    let without_new = |name| Module {
+        refused: || refuse("new", NOTHING_FREES_IT),
+        ..nothing_in(name)
+    };
+    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
+}
+
 fn changes_in_sync() -> Vec<Module> {
     vec![
         Module {
@@ -59,7 +88,33 @@ fn changes_in_sync() -> Vec<Module> {
             refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
             ..nothing_in(c"Once")
         },
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"OnceLock")
+        },
+        Module {
+            modules: changes_in_mpsc,
+            refused: || {
+                refuse(
+                    "sync_channel",
+                    "it aborts the program if there is too little memory, use `channel`",
+                )
+            },
+            ..nothing_in(c"mpsc")
+        },
     ]
+}
+
+fn changes_in_mpsc() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "recv recv_timeout",
+                "nothing is sent while it waits, use `try_recv`",
+            )
+        },
+        ..nothing_in(c"Receiver")
+    }]
 }
 
 pub const fn nothing_in(name: &'static CStr) -> Module {

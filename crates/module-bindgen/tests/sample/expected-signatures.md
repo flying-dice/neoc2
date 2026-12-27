@@ -2,21 +2,21 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 157 | 118 |
+| all | 185 | 123 |
 | associated constant | 0 | 2 |
-| associated function | 9 | 7 |
+| associated function | 12 | 9 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 79 | 62 |
-| method | 12 | 8 |
-| module | 13 | 0 |
+| function | 82 | 63 |
+| method | 27 | 9 |
+| module | 14 | 0 |
 | static | 0 | 3 |
-| struct | 32 | 0 |
-| trait | 0 | 8 |
-| type alias | 1 | 3 |
+| struct | 37 | 0 |
+| trait | 0 | 9 |
+| type alias | 2 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
 
@@ -64,6 +64,39 @@
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- module `signatures::containers`: a table
+- struct `signatures::containers::Bag`: a table
+- method `signatures::containers::Bag::has`: offered as `(&Bag<T>, &T) -> bool`
+- method `signatures::containers::Bag::hash`: offered as `(&Bag<T>, T) -> ()`
+- method `signatures::containers::Bag::is_before`: offered as `(&Bag<T>, Option<T>, Option<T>) -> bool`
+- method `signatures::containers::Bag::is_below`: offered as `(&Bag<T>, T, &Bag<U>) -> bool`
+- method `signatures::containers::Bag::is_first`: offered as `(&Bag<T>, &T) -> bool`
+- method `signatures::containers::Bag::is_named`: offered as `(&Bag<T>, T) -> bool`
+- type alias `signatures::containers::Clock`: a table
+- associated function `signatures::containers::Clock::new`: not available: it gives `containers::hidden::Clock`
+- struct `signatures::containers::Copied`: a table
+- associated function `signatures::containers::Copied::new`: not available: `Item: Copy` does not hold
+- trait `signatures::containers::Name`: not available: scripts only get functions
+- struct `signatures::containers::OnlyDefault`: a table
+- associated function `signatures::containers::OnlyDefault::new`: offered as `() -> OnlyDefault`
+- struct `signatures::containers::Pairs`: a table
+- method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
+- method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
+- method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<K, V>, Option<&K>) -> Option<&V>`
+- method `signatures::containers::Pairs::has_value`: offered as `(&Pairs<K, V>, Option<&V>) -> bool`
+- associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
+- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<K, V>, K, V) -> Option<V>`
+- method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<K, V>, Option<K>, V) -> ()`
+- method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
+- method `signatures::containers::Pairs::turned`: offered as `(Pairs<K, V>) -> Pairs<V, K>`
+- struct `signatures::containers::WithDefault`: a table
+- method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
+- associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
+- function `signatures::containers::change_list`: offered as `(&mut Vec<T>, BTreeSet<T>) -> ()`
+- function `signatures::containers::list`: offered as `(T) -> Vec<T>`
+- function `signatures::containers::turned`: offered as `(Vec<T>) -> Vec<T>`
+- function `signatures::containers::wrap`: not available: it gives `containers::hidden::Wrapper<T>`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions
 - associated type `signatures::errors::Find::Error`: not available: scripts only get functions

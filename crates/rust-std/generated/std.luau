@@ -41,6 +41,8 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+export type alloc_Global = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::alloc::Global" }))
+
 type alloc_LayoutFunctions = {
     --- The minimum byte alignment for a memory block of this layout.
     ---
@@ -246,6 +248,400 @@ export type backtrace_Backtrace = typeof(setmetatable({} :: {}, {} :: { ["@type"
 
 export type backtrace_BacktraceStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::BacktraceStatus" }))
 
+type boxed_BoxFunctions = {
+    --- Consumes the `Box`, returning a wrapped `NonNull` pointer.
+    ---
+    --- The pointer will be properly aligned.
+    ---
+    --- After calling this function, the caller is responsible for the
+    --- memory previously managed by the `Box`. In particular, the
+    --- caller should properly destroy `T` and release the memory, taking
+    --- into account the [memory layout] used by `Box`. The easiest way to
+    --- do this is to convert the `NonNull` pointer back into a `Box` with the
+    --- [`Box::from_non_null`] function, allowing the `Box` destructor to
+    --- perform the cleanup.
+    ---
+    --- While manually deallocating the pointer through [`deallocate`]
+    --- is possible, you must only do this if the pointee's size, as reported by
+    --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+    --- otherwise). See the [memory layout] section for more details.
+    ---
+    --- Note: this is an associated function, which means that you have
+    --- to call it as `Box::into_non_null(b)` instead of `b.into_non_null()`.
+    --- This is so that there is no conflict with a method on the inner type.
+    ---
+    --- # Examples
+    --- Converting the `NonNull` pointer back into a `Box` with [`Box::from_non_null`]
+    --- for automatic cleanup:
+    --- ```
+    --- let x = Box::new(String::from("Hello"));
+    --- let non_null = Box::into_non_null(x);
+    --- let x = unsafe { Box::from_non_null(non_null) };
+    --- ```
+    --- Manual cleanup by explicitly running the destructor and deallocating
+    --- the memory:
+    --- ```
+    --- use std::alloc::{dealloc, Layout};
+    ---
+    --- let x = Box::new(String::from("Hello"));
+    --- let non_null = Box::into_non_null(x);
+    --- unsafe {
+    ---     non_null.drop_in_place();
+    ---     dealloc(non_null.as_ptr().cast::<u8>(), Layout::new::<String>());
+    --- }
+    --- ```
+    --- Note: This is equivalent to the following:
+    --- ```
+    --- let x = Box::new(String::from("Hello"));
+    --- let non_null = Box::into_non_null(x);
+    --- unsafe {
+    ---     drop(Box::from_non_null(non_null));
+    --- }
+    --- ```
+    ---
+    --- [memory layout]: self#memory-layout
+    --- [`deallocate`]: Allocator::deallocate
+    into_non_null: (b: boxed_Box) -> ptr_NonNull,
+    --- Consumes the `Box`, returning a wrapped `NonNull` pointer and the allocator.
+    ---
+    --- The pointer will be properly aligned.
+    ---
+    --- After calling this function, the caller is responsible for the
+    --- memory previously managed by the `Box`. In particular, the
+    --- caller should properly destroy `T` and release the memory, taking
+    --- into account the [memory layout] used by `Box`. The easiest way to
+    --- do this is to convert the `NonNull` pointer back into a `Box` with the
+    --- [`Box::from_non_null_in`] function, allowing the `Box` destructor to
+    --- perform the cleanup.
+    ---
+    --- While manually deallocating the pointer through [`deallocate`]
+    --- is possible, you must only do this if the pointee's size, as reported by
+    --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+    --- otherwise). See the [memory layout] section for more details.
+    ---
+    --- Note: this is an associated function, which means that you have
+    --- to call it as `Box::into_non_null_with_allocator(b)` instead of
+    --- `b.into_non_null_with_allocator()`. This is so that there is no
+    --- conflict with a method on the inner type.
+    ---
+    --- # Examples
+    --- Converting the `NonNull` pointer back into a `Box` with
+    --- [`Box::from_non_null_in`] for automatic cleanup:
+    --- ```
+    --- use std::alloc::System;
+    ---
+    --- let x = Box::new_in(String::from("Hello"), System);
+    --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+    --- let x = unsafe { Box::from_non_null_in(non_null, alloc) };
+    --- ```
+    --- Manual cleanup by explicitly running the destructor and deallocating
+    --- the memory:
+    --- ```
+    --- use std::alloc::{Allocator, Layout, System};
+    ---
+    --- let x = Box::new_in(String::from("Hello"), System);
+    --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+    --- unsafe {
+    ---     non_null.drop_in_place();
+    ---     alloc.deallocate(non_null.cast::<u8>(), Layout::new::<String>());
+    --- }
+    --- ```
+    ---
+    --- [memory layout]: self#memory-layout
+    --- [`deallocate`]: Allocator::deallocate
+    into_non_null_with_allocator: (b: boxed_Box) -> (ptr_NonNull, alloc_Global),
+    --- Allocates memory on the heap and then places `x` into it.
+    ---
+    --- This doesn't actually allocate if `T` is zero-sized.
+    --- See the [memory layout] section for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let five = Box::new(5);
+    --- ```
+    ---
+    --- [memory layout]: self#memory-layout
+    new: (x: any) -> boxed_Box,
+    --- Allocates memory in the given allocator then places `x` into it.
+    ---
+    --- This doesn't actually allocate if `T` is zero-sized.
+    --- See the [memory layout] section for more details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::alloc::System;
+    ---
+    --- let five = Box::new_in(5, System);
+    --- ```
+    ---
+    --- [memory layout]: self#memory-layout
+    new_in: (x: any, alloc: alloc_Global) -> boxed_Box,
+}
+export type boxed_Box = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::boxed::Box", __index: boxed_BoxFunctions }))
+
+type cell_CellFunctions = {
+    --- Unwraps the value, consuming the cell.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    ---
+    --- let c = Cell::new(5);
+    --- let five = c.into_inner();
+    ---
+    --- assert_eq!(five, 5);
+    --- ```
+    into_inner: (self: cell_Cell) -> any,
+    --- Creates a new `Cell` containing the given value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    ---
+    --- let c = Cell::new(5);
+    --- ```
+    new: (value: any) -> cell_Cell,
+    --- Replaces the contained value with `val`, and returns the old contained value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    ---
+    --- let cell = Cell::new(5);
+    --- assert_eq!(cell.get(), 5);
+    --- assert_eq!(cell.replace(10), 5);
+    --- assert_eq!(cell.get(), 10);
+    --- ```
+    replace: (self: cell_Cell, val: any) -> any,
+    --- Sets the contained value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    ---
+    --- let c = Cell::new(5);
+    ---
+    --- c.set(10);
+    --- ```
+    set: (self: cell_Cell, val: any) -> (),
+    --- Swaps the values of two `Cell`s.
+    ---
+    --- The difference with `std::mem::swap` is that this function doesn't
+    --- require a `&mut` reference.
+    ---
+    --- # Panics
+    ---
+    --- This function will panic if `self` and `other` are different `Cell`s that partially overlap.
+    --- (Using just standard library methods, it is impossible to create such partially overlapping `Cell`s.
+    --- However, unsafe code is allowed to e.g. create two `&Cell<[i32; 2]>` that partially overlap.)
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    ---
+    --- let c1 = Cell::new(5i32);
+    --- let c2 = Cell::new(10i32);
+    --- c1.swap(&c2);
+    --- assert_eq!(10, c1.get());
+    --- assert_eq!(5, c2.get());
+    --- ```
+    swap: (self: cell_Cell, other: cell_Cell) -> (),
+}
+export type cell_Cell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::Cell", __index: cell_CellFunctions }))
+
+type cell_LazyCellFunctions = {
+    --- Forces the evaluation of this lazy value and returns a reference to
+    --- the result.
+    ---
+    --- This is equivalent to the `Deref` impl, but is explicit.
+    ---
+    --- # Panics
+    ---
+    --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+    --- panic is propagated to the caller, and the cell becomes poisoned. This will cause all future
+    --- accesses of the cell (via [`force()`] or a dereference) to panic.
+    ---
+    --- [`new()`]: LazyCell::new
+    --- [`force()`]: LazyCell::force
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::LazyCell;
+    ---
+    --- let lazy = LazyCell::new(|| 92);
+    ---
+    --- assert_eq!(LazyCell::force(&lazy), &92);
+    --- assert_eq!(&*lazy, &92);
+    --- ```
+    force: (this: cell_LazyCell) -> any,
+    --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+    --- returns `None`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::LazyCell;
+    ---
+    --- let lazy = LazyCell::new(|| 92);
+    ---
+    --- assert_eq!(LazyCell::get(&lazy), None);
+    --- let _ = LazyCell::force(&lazy);
+    --- assert_eq!(LazyCell::get(&lazy), Some(&92));
+    --- ```
+    get: (this: cell_LazyCell) -> any?,
+}
+export type cell_LazyCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::lazy::LazyCell", __index: cell_LazyCellFunctions }))
+
+type cell_OnceCellFunctions = {
+    --- Gets the reference to the underlying value.
+    ---
+    --- Returns `None` if the cell is uninitialized.
+    get: (self: cell_OnceCell) -> any?,
+    --- Consumes the cell, returning the wrapped value.
+    ---
+    --- Returns `None` if the cell was uninitialized.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::OnceCell;
+    ---
+    --- let cell: OnceCell<String> = OnceCell::new();
+    --- assert_eq!(cell.into_inner(), None);
+    ---
+    --- let cell = OnceCell::new();
+    --- let _ = cell.set("hello".to_owned());
+    --- assert_eq!(cell.into_inner(), Some("hello".to_owned()));
+    --- ```
+    into_inner: (self: cell_OnceCell) -> any?,
+    --- Creates a new uninitialized cell.
+    new: () -> cell_OnceCell,
+    --- Takes the value out of this `OnceCell`, moving it back to an uninitialized state.
+    ---
+    --- Has no effect and returns `None` if the `OnceCell` is uninitialized.
+    ---
+    --- Safety is guaranteed by requiring a mutable reference.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::OnceCell;
+    ---
+    --- let mut cell: OnceCell<String> = OnceCell::new();
+    --- assert_eq!(cell.take(), None);
+    ---
+    --- let mut cell = OnceCell::new();
+    --- let _ = cell.set("hello".to_owned());
+    --- assert_eq!(cell.take(), Some("hello".to_owned()));
+    --- assert_eq!(cell.get(), None);
+    --- ```
+    take: (self: cell_OnceCell) -> any?,
+}
+export type cell_OnceCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::once::OnceCell", __index: cell_OnceCellFunctions }))
+
+type cell_RefCellFunctions = {
+    --- Consumes the `RefCell`, returning the wrapped value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::RefCell;
+    ---
+    --- let c = RefCell::new(5);
+    ---
+    --- let five = c.into_inner();
+    --- ```
+    into_inner: (self: cell_RefCell) -> any,
+    --- Creates a new `RefCell` containing `value`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::RefCell;
+    ---
+    --- let c = RefCell::new(5);
+    --- ```
+    new: (value: any) -> cell_RefCell,
+    --- Replaces the wrapped value with a new one, returning the old value,
+    --- without deinitializing either one.
+    ---
+    --- This function corresponds to [`std::mem::replace`](../mem/fn.replace.html).
+    ---
+    --- # Panics
+    ---
+    --- Panics if the value is currently borrowed.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::RefCell;
+    --- let cell = RefCell::new(5);
+    --- let old_value = cell.replace(6);
+    --- assert_eq!(old_value, 5);
+    --- assert_eq!(cell, RefCell::new(6));
+    --- ```
+    replace: (self: cell_RefCell, t: any) -> any,
+    --- Swaps the wrapped value of `self` with the wrapped value of `other`,
+    --- without deinitializing either one.
+    ---
+    --- This function corresponds to [`std::mem::swap`](../mem/fn.swap.html).
+    ---
+    --- # Panics
+    ---
+    --- Panics if the value in either `RefCell` is currently borrowed, or
+    --- if `self` and `other` point to the same `RefCell`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::RefCell;
+    --- let c = RefCell::new(5);
+    --- let d = RefCell::new(6);
+    --- c.swap(&d);
+    --- assert_eq!(c, RefCell::new(6));
+    --- assert_eq!(d, RefCell::new(5));
+    --- ```
+    swap: (self: cell_RefCell, other: cell_RefCell) -> (),
+}
+export type cell_RefCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::RefCell", __index: cell_RefCellFunctions }))
+
+type cell_UnsafeCellFunctions = {
+    --- Unwraps the value, consuming the cell.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::UnsafeCell;
+    ---
+    --- let uc = UnsafeCell::new(5);
+    ---
+    --- let five = uc.into_inner();
+    --- ```
+    into_inner: (self: cell_UnsafeCell) -> any,
+    --- Constructs a new instance of `UnsafeCell` which will wrap the specified
+    --- value.
+    ---
+    --- All access to the inner value through `&UnsafeCell<T>` requires `unsafe` code.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cell::UnsafeCell;
+    ---
+    --- let uc = UnsafeCell::new(5);
+    --- ```
+    new: (value: any) -> cell_UnsafeCell,
+}
+export type cell_UnsafeCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::UnsafeCell", __index: cell_UnsafeCellFunctions }))
+
 type char_DecodeUtf16ErrorFunctions = {
     --- Returns the unpaired surrogate which caused this error.
     unpaired_surrogate: (self: char_DecodeUtf16Error) -> number,
@@ -385,6 +781,2545 @@ type cmp_OrderingFunctions = {
     ["then"]: (self: cmp_Ordering, other: cmp_Ordering) -> cmp_Ordering,
 }
 export type cmp_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cmp::Ordering", __index: cmp_OrderingFunctions }))
+
+type collections_BTreeMapFunctions = {
+    --- Moves all elements from `other` into `self`, leaving `other` empty.
+    ---
+    --- If a key from `other` is already present in `self`, the respective
+    --- value from `self` will be overwritten with the respective value from `other`.
+    --- Similar to [`insert`], though, the key is not overwritten,
+    --- which matters for types that can be `==` without being identical.
+    ---
+    --- [`insert`]: BTreeMap::insert
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- a.insert(1, "a");
+    --- a.insert(2, "b");
+    --- a.insert(3, "c"); // Note: Key (3) also present in b.
+    ---
+    --- let mut b = BTreeMap::new();
+    --- b.insert(3, "d"); // Note: Key (3) also present in a.
+    --- b.insert(4, "e");
+    --- b.insert(5, "f");
+    ---
+    --- a.append(&mut b);
+    ---
+    --- assert_eq!(a.len(), 5);
+    --- assert_eq!(b.len(), 0);
+    ---
+    --- assert_eq!(a[&1], "a");
+    --- assert_eq!(a[&2], "b");
+    --- assert_eq!(a[&3], "d"); // Note: "c" has been overwritten.
+    --- assert_eq!(a[&4], "e");
+    --- assert_eq!(a[&5], "f");
+    --- ```
+    append: (self: collections_BTreeMap, other: collections_BTreeMap) -> (),
+    --- Clears the map, removing all elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- a.insert(1, "a");
+    --- a.clear();
+    --- assert!(a.is_empty());
+    --- ```
+    clear: (self: collections_BTreeMap) -> (),
+    --- Returns `true` if the map contains a value for the specified key.
+    ---
+    --- The key may be any borrowed form of the map's key type, but the ordering
+    --- on the borrowed form *must* match the ordering on the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.contains_key(&1), true);
+    --- assert_eq!(map.contains_key(&2), false);
+    --- ```
+    contains_key: (self: collections_BTreeMap, key: any) -> boolean,
+    --- Returns the first key-value pair in the map.
+    --- The key in this pair is the minimum key in the map.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- assert_eq!(map.first_key_value(), None);
+    --- map.insert(1, "b");
+    --- map.insert(2, "a");
+    --- assert_eq!(map.first_key_value(), Some((&1, &"b")));
+    --- ```
+    first_key_value: (self: collections_BTreeMap) -> (any?, any?),
+    --- Returns a reference to the value corresponding to the key.
+    ---
+    --- The key may be any borrowed form of the map's key type, but the ordering
+    --- on the borrowed form *must* match the ordering on the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.get(&1), Some(&"a"));
+    --- assert_eq!(map.get(&2), None);
+    --- ```
+    get: (self: collections_BTreeMap, key: any) -> any?,
+    --- Returns the key-value pair corresponding to the supplied key. This is
+    --- potentially useful:
+    --- - for key types where non-identical keys can be considered equal;
+    --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+    --- - for getting a reference to a key with the same lifetime as the collection.
+    ---
+    --- The supplied key may be any borrowed form of the map's key type, but the ordering
+    --- on the borrowed form *must* match the ordering on the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    --- use std::collections::BTreeMap;
+    ---
+    --- #[derive(Clone, Copy, Debug)]
+    --- struct S {
+    ---     id: u32,
+    --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+    ---     name: &'static str, // ignored by equality and ordering operations
+    --- }
+    ---
+    --- impl PartialEq for S {
+    ---     fn eq(&self, other: &S) -> bool {
+    ---         self.id == other.id
+    ---     }
+    --- }
+    ---
+    --- impl Eq for S {}
+    ---
+    --- impl PartialOrd for S {
+    ---     fn partial_cmp(&self, other: &S) -> Option<Ordering> {
+    ---         self.id.partial_cmp(&other.id)
+    ---     }
+    --- }
+    ---
+    --- impl Ord for S {
+    ---     fn cmp(&self, other: &S) -> Ordering {
+    ---         self.id.cmp(&other.id)
+    ---     }
+    --- }
+    ---
+    --- let j_a = S { id: 1, name: "Jessica" };
+    --- let j_b = S { id: 1, name: "Jess" };
+    --- let p = S { id: 2, name: "Paul" };
+    --- assert_eq!(j_a, j_b);
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(j_a, "Paris");
+    --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+    --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+    --- assert_eq!(map.get_key_value(&p), None);
+    --- ```
+    get_key_value: (self: collections_BTreeMap, k: any) -> (any?, any?),
+    --- Inserts a key-value pair into the map.
+    ---
+    --- If the map did not have this key present, `None` is returned.
+    ---
+    --- If the map did have this key present, the value is updated, and the old
+    --- value is returned. The key is not updated, though; this matters for
+    --- types that can be `==` without being identical. See the [module-level
+    --- documentation] for more.
+    ---
+    --- [module-level documentation]: index.html#insert-and-complex-keys
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- assert_eq!(map.insert(37, "a"), None);
+    --- assert_eq!(map.is_empty(), false);
+    ---
+    --- map.insert(37, "b");
+    --- assert_eq!(map.insert(37, "c"), Some("b"));
+    --- assert_eq!(map[&37], "c");
+    --- ```
+    insert: (self: collections_BTreeMap, key: any, value: any) -> any?,
+    --- Creates a consuming iterator visiting all the keys, in sorted order.
+    --- The map cannot be used after calling this.
+    --- The iterator element type is `K`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- a.insert(2, "b");
+    --- a.insert(1, "a");
+    ---
+    --- let keys: Vec<i32> = a.into_keys().collect();
+    --- assert_eq!(keys, [1, 2]);
+    --- ```
+    into_keys: (self: collections_BTreeMap) -> collections_btree_map_IntoKeys,
+    --- Creates a consuming iterator visiting all the values, in order by key.
+    --- The map cannot be used after calling this.
+    --- The iterator element type is `V`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- a.insert(1, "hello");
+    --- a.insert(2, "goodbye");
+    ---
+    --- let values: Vec<&str> = a.into_values().collect();
+    --- assert_eq!(values, ["hello", "goodbye"]);
+    --- ```
+    into_values: (self: collections_BTreeMap) -> collections_btree_map_IntoValues,
+    --- Returns `true` if the map contains no elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- assert!(a.is_empty());
+    --- a.insert(1, "a");
+    --- assert!(!a.is_empty());
+    --- ```
+    is_empty: (self: collections_BTreeMap) -> boolean,
+    --- Returns the last key-value pair in the map.
+    --- The key in this pair is the maximum key in the map.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "b");
+    --- map.insert(2, "a");
+    --- assert_eq!(map.last_key_value(), Some((&2, &"a")));
+    --- ```
+    last_key_value: (self: collections_BTreeMap) -> (any?, any?),
+    --- Returns the number of elements in the map.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- assert_eq!(a.len(), 0);
+    --- a.insert(1, "a");
+    --- assert_eq!(a.len(), 1);
+    --- ```
+    len: (self: collections_BTreeMap) -> number,
+    --- Makes a new, empty `BTreeMap`.
+    ---
+    --- Does not allocate anything on its own.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    ---
+    --- // entries can now be inserted into the empty map
+    --- map.insert(1, "a");
+    --- ```
+    new: () -> collections_BTreeMap,
+    --- Removes and returns the first element in the map.
+    --- The key of this element is the minimum key that was in the map.
+    ---
+    --- # Examples
+    ---
+    --- Draining elements in ascending order, while keeping a usable map each iteration.
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- map.insert(2, "b");
+    --- while let Some((key, _val)) = map.pop_first() {
+    ---     assert!(map.iter().all(|(k, _v)| *k > key));
+    --- }
+    --- assert!(map.is_empty());
+    --- ```
+    pop_first: (self: collections_BTreeMap) -> (any?, any?),
+    --- Removes and returns the last element in the map.
+    --- The key of this element is the maximum key that was in the map.
+    ---
+    --- # Examples
+    ---
+    --- Draining elements in descending order, while keeping a usable map each iteration.
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- map.insert(2, "b");
+    --- while let Some((key, _val)) = map.pop_last() {
+    ---     assert!(map.iter().all(|(k, _v)| *k < key));
+    --- }
+    --- assert!(map.is_empty());
+    --- ```
+    pop_last: (self: collections_BTreeMap) -> (any?, any?),
+    --- Removes a key from the map, returning the value at the key if the key
+    --- was previously in the map.
+    ---
+    --- The key may be any borrowed form of the map's key type, but the ordering
+    --- on the borrowed form *must* match the ordering on the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.remove(&1), Some("a"));
+    --- assert_eq!(map.remove(&1), None);
+    --- ```
+    remove: (self: collections_BTreeMap, key: any) -> any?,
+    --- Removes a key from the map, returning the stored key and value if the key
+    --- was previously in the map.
+    ---
+    --- The key may be any borrowed form of the map's key type, but the ordering
+    --- on the borrowed form *must* match the ordering on the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+    --- assert_eq!(map.remove_entry(&1), None);
+    --- ```
+    remove_entry: (self: collections_BTreeMap, key: any) -> (any?, any?),
+    --- Splits the collection into two at the given key. Returns everything after the given key,
+    --- including the key. If the key is not present, the split will occur at the nearest
+    --- greater key, or return an empty map if no such key exists.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeMap;
+    ---
+    --- let mut a = BTreeMap::new();
+    --- a.insert(1, "a");
+    --- a.insert(2, "b");
+    --- a.insert(3, "c");
+    --- a.insert(17, "d");
+    --- a.insert(41, "e");
+    ---
+    --- let b = a.split_off(&3);
+    ---
+    --- assert_eq!(a.len(), 2);
+    --- assert_eq!(b.len(), 3);
+    ---
+    --- assert_eq!(a[&1], "a");
+    --- assert_eq!(a[&2], "b");
+    ---
+    --- assert_eq!(b[&3], "c");
+    --- assert_eq!(b[&17], "d");
+    --- assert_eq!(b[&41], "e");
+    --- ```
+    split_off: (self: collections_BTreeMap, key: any) -> collections_BTreeMap,
+}
+export type collections_BTreeMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::BTreeMap", __index: collections_BTreeMapFunctions }))
+
+type collections_BTreeSetFunctions = {
+    --- Moves all elements from `other` into `self`, leaving `other` empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut a = BTreeSet::new();
+    --- a.insert(1);
+    --- a.insert(2);
+    --- a.insert(3);
+    ---
+    --- let mut b = BTreeSet::new();
+    --- b.insert(3);
+    --- b.insert(4);
+    --- b.insert(5);
+    ---
+    --- a.append(&mut b);
+    ---
+    --- assert_eq!(a.len(), 5);
+    --- assert_eq!(b.len(), 0);
+    ---
+    --- assert!(a.contains(&1));
+    --- assert!(a.contains(&2));
+    --- assert!(a.contains(&3));
+    --- assert!(a.contains(&4));
+    --- assert!(a.contains(&5));
+    --- ```
+    append: (self: collections_BTreeSet, other: collections_BTreeSet) -> (),
+    --- Clears the set, removing all elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut v = BTreeSet::new();
+    --- v.insert(1);
+    --- v.clear();
+    --- assert!(v.is_empty());
+    --- ```
+    clear: (self: collections_BTreeSet) -> (),
+    --- Returns `true` if the set contains an element equal to the value.
+    ---
+    --- The value may be any borrowed form of the set's element type,
+    --- but the ordering on the borrowed form *must* match the
+    --- ordering on the element type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let set = BTreeSet::from([1, 2, 3]);
+    --- assert_eq!(set.contains(&1), true);
+    --- assert_eq!(set.contains(&4), false);
+    --- ```
+    contains: (self: collections_BTreeSet, value: any) -> boolean,
+    --- Returns a reference to the first element in the set, if any.
+    --- This element is always the minimum of all elements in the set.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    --- assert_eq!(set.first(), None);
+    --- set.insert(1);
+    --- assert_eq!(set.first(), Some(&1));
+    --- set.insert(2);
+    --- assert_eq!(set.first(), Some(&1));
+    --- ```
+    first: (self: collections_BTreeSet) -> any?,
+    --- Returns a reference to the element in the set, if any, that is equal to
+    --- the value.
+    ---
+    --- The value may be any borrowed form of the set's element type,
+    --- but the ordering on the borrowed form *must* match the
+    --- ordering on the element type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let set = BTreeSet::from([1, 2, 3]);
+    --- assert_eq!(set.get(&2), Some(&2));
+    --- assert_eq!(set.get(&4), None);
+    --- ```
+    get: (self: collections_BTreeSet, value: any) -> any?,
+    --- Adds a value to the set.
+    ---
+    --- Returns whether the value was newly inserted. That is:
+    ---
+    --- - If the set did not previously contain an equal value, `true` is
+    ---   returned.
+    --- - If the set already contained an equal value, `false` is returned, and
+    ---   the entry is not updated.
+    ---
+    --- See the [module-level documentation] for more.
+    ---
+    --- [module-level documentation]: index.html#insert-and-complex-keys
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    ---
+    --- assert_eq!(set.insert(2), true);
+    --- assert_eq!(set.insert(2), false);
+    --- assert_eq!(set.len(), 1);
+    --- ```
+    insert: (self: collections_BTreeSet, value: any) -> boolean,
+    --- Returns `true` if `self` has no elements in common with `other`.
+    --- This is equivalent to checking for an empty intersection.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let a = BTreeSet::from([1, 2, 3]);
+    --- let mut b = BTreeSet::new();
+    ---
+    --- assert_eq!(a.is_disjoint(&b), true);
+    --- b.insert(4);
+    --- assert_eq!(a.is_disjoint(&b), true);
+    --- b.insert(1);
+    --- assert_eq!(a.is_disjoint(&b), false);
+    --- ```
+    is_disjoint: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
+    --- Returns `true` if the set contains no elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut v = BTreeSet::new();
+    --- assert!(v.is_empty());
+    --- v.insert(1);
+    --- assert!(!v.is_empty());
+    --- ```
+    is_empty: (self: collections_BTreeSet) -> boolean,
+    --- Returns `true` if the set is a subset of another,
+    --- i.e., `other` contains at least all the elements in `self`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let sup = BTreeSet::from([1, 2, 3]);
+    --- let mut set = BTreeSet::new();
+    ---
+    --- assert_eq!(set.is_subset(&sup), true);
+    --- set.insert(2);
+    --- assert_eq!(set.is_subset(&sup), true);
+    --- set.insert(4);
+    --- assert_eq!(set.is_subset(&sup), false);
+    --- ```
+    is_subset: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
+    --- Returns `true` if the set is a superset of another,
+    --- i.e., `self` contains at least all the elements in `other`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let sub = BTreeSet::from([1, 2]);
+    --- let mut set = BTreeSet::new();
+    ---
+    --- assert_eq!(set.is_superset(&sub), false);
+    ---
+    --- set.insert(0);
+    --- set.insert(1);
+    --- assert_eq!(set.is_superset(&sub), false);
+    ---
+    --- set.insert(2);
+    --- assert_eq!(set.is_superset(&sub), true);
+    --- ```
+    is_superset: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
+    --- Returns a reference to the last element in the set, if any.
+    --- This element is always the maximum of all elements in the set.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    --- assert_eq!(set.last(), None);
+    --- set.insert(1);
+    --- assert_eq!(set.last(), Some(&1));
+    --- set.insert(2);
+    --- assert_eq!(set.last(), Some(&2));
+    --- ```
+    last: (self: collections_BTreeSet) -> any?,
+    --- Returns the number of elements in the set.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut v = BTreeSet::new();
+    --- assert_eq!(v.len(), 0);
+    --- v.insert(1);
+    --- assert_eq!(v.len(), 1);
+    --- ```
+    len: (self: collections_BTreeSet) -> number,
+    --- Makes a new, empty `BTreeSet`.
+    ---
+    --- Does not allocate anything on its own.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # #![allow(unused_mut)]
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set: BTreeSet<i32> = BTreeSet::new();
+    --- ```
+    new: () -> collections_BTreeSet,
+    --- Removes the first element from the set and returns it, if any.
+    --- The first element is always the minimum element in the set.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    ---
+    --- set.insert(1);
+    --- while let Some(n) = set.pop_first() {
+    ---     assert_eq!(n, 1);
+    --- }
+    --- assert!(set.is_empty());
+    --- ```
+    pop_first: (self: collections_BTreeSet) -> any?,
+    --- Removes the last element from the set and returns it, if any.
+    --- The last element is always the maximum element in the set.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    ---
+    --- set.insert(1);
+    --- while let Some(n) = set.pop_last() {
+    ---     assert_eq!(n, 1);
+    --- }
+    --- assert!(set.is_empty());
+    --- ```
+    pop_last: (self: collections_BTreeSet) -> any?,
+    --- If the set contains an element equal to the value, removes it from the
+    --- set and drops it. Returns whether such an element was present.
+    ---
+    --- The value may be any borrowed form of the set's element type,
+    --- but the ordering on the borrowed form *must* match the
+    --- ordering on the element type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    ---
+    --- set.insert(2);
+    --- assert_eq!(set.remove(&2), true);
+    --- assert_eq!(set.remove(&2), false);
+    --- ```
+    remove: (self: collections_BTreeSet, value: any) -> boolean,
+    --- Adds a value to the set, replacing the existing element, if any, that is
+    --- equal to the value. Returns the replaced element.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::new();
+    --- set.insert(Vec::<i32>::new());
+    ---
+    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+    --- set.replace(Vec::with_capacity(10));
+    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+    --- ```
+    replace: (self: collections_BTreeSet, value: any) -> any?,
+    --- Splits the collection into two at the value. Returns a new collection
+    --- with all elements greater than or equal to the value.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut a = BTreeSet::new();
+    --- a.insert(1);
+    --- a.insert(2);
+    --- a.insert(3);
+    --- a.insert(17);
+    --- a.insert(41);
+    ---
+    --- let b = a.split_off(&3);
+    ---
+    --- assert_eq!(a.len(), 2);
+    --- assert_eq!(b.len(), 3);
+    ---
+    --- assert!(a.contains(&1));
+    --- assert!(a.contains(&2));
+    ---
+    --- assert!(b.contains(&3));
+    --- assert!(b.contains(&17));
+    --- assert!(b.contains(&41));
+    --- ```
+    split_off: (self: collections_BTreeSet, value: any) -> collections_BTreeSet,
+    --- Removes and returns the element in the set, if any, that is equal to
+    --- the value.
+    ---
+    --- The value may be any borrowed form of the set's element type,
+    --- but the ordering on the borrowed form *must* match the
+    --- ordering on the element type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BTreeSet;
+    ---
+    --- let mut set = BTreeSet::from([1, 2, 3]);
+    --- assert_eq!(set.take(&2), Some(2));
+    --- assert_eq!(set.take(&2), None);
+    --- ```
+    take: (self: collections_BTreeSet, value: any) -> any?,
+}
+export type collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: collections_BTreeSetFunctions }))
+
+type collections_BinaryHeapFunctions = {
+    --- Moves all the elements of `other` into `self`, leaving `other` empty.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    ---
+    --- let mut a = BinaryHeap::from([-10, 1, 2, 3, 3]);
+    --- let mut b = BinaryHeap::from([-20, 5, 43]);
+    ---
+    --- a.append(&mut b);
+    ---
+    --- assert_eq!(a.into_sorted_vec(), [-20, -10, 1, 2, 3, 3, 5, 43]);
+    --- assert!(b.is_empty());
+    --- ```
+    append: (self: collections_BinaryHeap, other: collections_BinaryHeap) -> (),
+    --- Returns the number of elements the binary heap can hold without reallocating.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::with_capacity(100);
+    --- assert!(heap.capacity() >= 100);
+    --- heap.push(4);
+    --- ```
+    capacity: (self: collections_BinaryHeap) -> number,
+    --- Drops all items from the binary heap.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::from([1, 3]);
+    ---
+    --- assert!(!heap.is_empty());
+    ---
+    --- heap.clear();
+    ---
+    --- assert!(heap.is_empty());
+    --- ```
+    clear: (self: collections_BinaryHeap) -> (),
+    --- Consumes the `BinaryHeap` and returns a vector in sorted
+    --- (ascending) order.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    ---
+    --- let mut heap = BinaryHeap::from([1, 2, 4, 5, 7]);
+    --- heap.push(6);
+    --- heap.push(3);
+    ---
+    --- let vec = heap.into_sorted_vec();
+    --- assert_eq!(vec, [1, 2, 3, 4, 5, 6, 7]);
+    --- ```
+    into_sorted_vec: (self: collections_BinaryHeap) -> vec_Vec,
+    --- Consumes the `BinaryHeap` and returns the underlying vector
+    --- in arbitrary order.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let heap = BinaryHeap::from([1, 2, 3, 4, 5, 6, 7]);
+    --- let vec = heap.into_vec();
+    ---
+    --- // Will print in some order
+    --- for x in vec {
+    ---     println!("{x}");
+    --- }
+    --- ```
+    into_vec: (self: collections_BinaryHeap) -> vec_Vec,
+    --- Checks if the binary heap is empty.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::new();
+    ---
+    --- assert!(heap.is_empty());
+    ---
+    --- heap.push(3);
+    --- heap.push(5);
+    --- heap.push(1);
+    ---
+    --- assert!(!heap.is_empty());
+    --- ```
+    is_empty: (self: collections_BinaryHeap) -> boolean,
+    --- Returns the length of the binary heap.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let heap = BinaryHeap::from([1, 3]);
+    ---
+    --- assert_eq!(heap.len(), 2);
+    --- ```
+    len: (self: collections_BinaryHeap) -> number,
+    --- Creates an empty `BinaryHeap` as a max-heap.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::new();
+    --- heap.push(4);
+    --- ```
+    new: () -> collections_BinaryHeap,
+    --- Returns the greatest item in the binary heap, or `None` if it is empty.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::new();
+    --- assert_eq!(heap.peek(), None);
+    ---
+    --- heap.push(1);
+    --- heap.push(5);
+    --- heap.push(2);
+    --- assert_eq!(heap.peek(), Some(&5));
+    ---
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- Cost is *O*(1) in the worst case.
+    peek: (self: collections_BinaryHeap) -> any?,
+    --- Removes the greatest item from the binary heap and returns it, or `None` if it
+    --- is empty.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::from([1, 3]);
+    ---
+    --- assert_eq!(heap.pop(), Some(3));
+    --- assert_eq!(heap.pop(), Some(1));
+    --- assert_eq!(heap.pop(), None);
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- The worst case cost of `pop` on a heap containing *n* elements is *O*(log(*n*)).
+    pop: (self: collections_BinaryHeap) -> any?,
+    --- Pushes an item onto the binary heap.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap = BinaryHeap::new();
+    --- heap.push(3);
+    --- heap.push(5);
+    --- heap.push(1);
+    ---
+    --- assert_eq!(heap.len(), 3);
+    --- assert_eq!(heap.peek(), Some(&5));
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- The expected cost of `push`, averaged over every possible ordering of
+    --- the elements being pushed, and over a sufficiently large number of
+    --- pushes, is *O*(1). This is the most meaningful cost metric when pushing
+    --- elements that are *not* already in any sorted pattern.
+    ---
+    --- The time complexity degrades if elements are pushed in predominantly
+    --- ascending order. In the worst case, elements are pushed in ascending
+    --- sorted order and the amortized cost per push is *O*(log(*n*)) against a heap
+    --- containing *n* elements.
+    ---
+    --- The worst case cost of a *single* call to `push` is *O*(*n*). The worst case
+    --- occurs when capacity is exhausted and needs a resize. The resize cost
+    --- has been amortized in the previous figures.
+    push: (self: collections_BinaryHeap, item: any) -> (),
+    --- Discards capacity with a lower bound.
+    ---
+    --- The capacity will remain at least as large as both the length
+    --- and the supplied value.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+    ---
+    --- assert!(heap.capacity() >= 100);
+    --- heap.shrink_to(10);
+    --- assert!(heap.capacity() >= 10);
+    --- ```
+    shrink_to: (self: collections_BinaryHeap, min_capacity: number) -> (),
+    --- Discards as much additional capacity as possible.
+    ---
+    --- # Examples
+    ---
+    --- Basic usage:
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+    ---
+    --- assert!(heap.capacity() >= 100);
+    --- heap.shrink_to_fit();
+    --- assert!(heap.capacity() == 0);
+    --- ```
+    shrink_to_fit: (self: collections_BinaryHeap) -> (),
+    --- Tries to reserve capacity for at least `additional` elements more than the
+    --- current length. The allocator may reserve more space to speculatively
+    --- avoid frequent allocations. After calling `try_reserve`, capacity will be
+    --- greater than or equal to `self.len() + additional` if it returns
+    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+    --- preserves the contents even if an error occurs.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+    ---     let mut heap = BinaryHeap::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     heap.try_reserve(data.len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     heap.extend(data.iter());
+    ---
+    ---     Ok(heap.pop())
+    --- }
+    --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: collections_BinaryHeap, additional: number) -> (),
+    --- Tries to reserve the minimum capacity for at least `additional` elements
+    --- more than the current length. Unlike [`try_reserve`], this will not
+    --- deliberately over-allocate to speculatively avoid frequent allocations.
+    --- After calling `try_reserve_exact`, capacity will be greater than or
+    --- equal to `self.len() + additional` if it returns `Ok(())`.
+    --- Does nothing if the capacity is already sufficient.
+    ---
+    --- Note that the allocator may give the collection more space than it
+    --- requests. Therefore, capacity can not be relied upon to be precisely
+    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+    ---
+    --- [`try_reserve`]: BinaryHeap::try_reserve
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::BinaryHeap;
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+    ---     let mut heap = BinaryHeap::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     heap.try_reserve_exact(data.len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     heap.extend(data.iter());
+    ---
+    ---     Ok(heap.pop())
+    --- }
+    --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve_exact: (self: collections_BinaryHeap, additional: number) -> (),
+}
+export type collections_BinaryHeap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::binary_heap::BinaryHeap", __index: collections_BinaryHeapFunctions }))
+
+type collections_HashMapFunctions = {
+    --- Returns the number of elements the map can hold without reallocating.
+    ---
+    --- This number is a lower bound; the `HashMap<K, V>` might be able to hold
+    --- more, but is guaranteed to be able to hold at least this many.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    --- let map: HashMap<i32, i32> = HashMap::with_capacity(100);
+    --- assert!(map.capacity() >= 100);
+    --- ```
+    capacity: (self: collections_HashMap) -> number,
+    --- Clears the map, removing all key-value pairs. Keeps the allocated memory
+    --- for reuse.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut a = HashMap::new();
+    --- a.insert(1, "a");
+    --- a.clear();
+    --- assert!(a.is_empty());
+    --- ```
+    clear: (self: collections_HashMap) -> (),
+    --- Returns `true` if the map contains a value for the specified key.
+    ---
+    --- The key may be any borrowed form of the map's key type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map = HashMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.contains_key(&1), true);
+    --- assert_eq!(map.contains_key(&2), false);
+    --- ```
+    contains_key: (self: collections_HashMap, k: any) -> boolean,
+    --- Returns a reference to the value corresponding to the key.
+    ---
+    --- The key may be any borrowed form of the map's key type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map = HashMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.get(&1), Some(&"a"));
+    --- assert_eq!(map.get(&2), None);
+    --- ```
+    get: (self: collections_HashMap, k: any) -> any?,
+    --- Returns the key-value pair corresponding to the supplied key. This is
+    --- potentially useful:
+    --- - for key types where non-identical keys can be considered equal;
+    --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+    --- - for getting a reference to a key with the same lifetime as the collection.
+    ---
+    --- The supplied key may be any borrowed form of the map's key type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    --- use std::hash::{Hash, Hasher};
+    ---
+    --- #[derive(Clone, Copy, Debug)]
+    --- struct S {
+    ---     id: u32,
+    --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+    ---     name: &'static str, // ignored by equality and hashing operations
+    --- }
+    ---
+    --- impl PartialEq for S {
+    ---     fn eq(&self, other: &S) -> bool {
+    ---         self.id == other.id
+    ---     }
+    --- }
+    ---
+    --- impl Eq for S {}
+    ---
+    --- impl Hash for S {
+    ---     fn hash<H: Hasher>(&self, state: &mut H) {
+    ---         self.id.hash(state);
+    ---     }
+    --- }
+    ---
+    --- let j_a = S { id: 1, name: "Jessica" };
+    --- let j_b = S { id: 1, name: "Jess" };
+    --- let p = S { id: 2, name: "Paul" };
+    --- assert_eq!(j_a, j_b);
+    ---
+    --- let mut map = HashMap::new();
+    --- map.insert(j_a, "Paris");
+    --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+    --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+    --- assert_eq!(map.get_key_value(&p), None);
+    --- ```
+    get_key_value: (self: collections_HashMap, k: any) -> (any?, any?),
+    --- Inserts a key-value pair into the map.
+    ---
+    --- If the map did not have this key present, [`None`] is returned.
+    ---
+    --- If the map did have this key present, the value is updated, and the old
+    --- value is returned. The key is not updated, though; this matters for
+    --- types that can be `==` without being identical. See the [module-level
+    --- documentation] for more.
+    ---
+    --- [module-level documentation]: crate::collections#insert-and-complex-keys
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map = HashMap::new();
+    --- assert_eq!(map.insert(37, "a"), None);
+    --- assert_eq!(map.is_empty(), false);
+    ---
+    --- map.insert(37, "b");
+    --- assert_eq!(map.insert(37, "c"), Some("b"));
+    --- assert_eq!(map[&37], "c");
+    --- ```
+    insert: (self: collections_HashMap, k: any, v: any) -> any?,
+    --- Creates a consuming iterator visiting all the keys in arbitrary order.
+    --- The map cannot be used after calling this.
+    --- The iterator element type is `K`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let map = HashMap::from([
+    ---     ("a", 1),
+    ---     ("b", 2),
+    ---     ("c", 3),
+    --- ]);
+    ---
+    --- let mut vec: Vec<&str> = map.into_keys().collect();
+    --- // The `IntoKeys` iterator produces keys in arbitrary order, so the
+    --- // keys must be sorted to test them against a sorted array.
+    --- vec.sort_unstable();
+    --- assert_eq!(vec, ["a", "b", "c"]);
+    --- ```
+    ---
+    --- # Performance
+    ---
+    --- In the current implementation, iterating over keys takes O(capacity) time
+    --- instead of O(len) because it internally visits empty buckets too.
+    into_keys: (self: collections_HashMap) -> collections_hash_map_IntoKeys,
+    --- Creates a consuming iterator visiting all the values in arbitrary order.
+    --- The map cannot be used after calling this.
+    --- The iterator element type is `V`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let map = HashMap::from([
+    ---     ("a", 1),
+    ---     ("b", 2),
+    ---     ("c", 3),
+    --- ]);
+    ---
+    --- let mut vec: Vec<i32> = map.into_values().collect();
+    --- // The `IntoValues` iterator produces values in arbitrary order, so
+    --- // the values must be sorted to test them against a sorted array.
+    --- vec.sort_unstable();
+    --- assert_eq!(vec, [1, 2, 3]);
+    --- ```
+    ---
+    --- # Performance
+    ---
+    --- In the current implementation, iterating over values takes O(capacity) time
+    --- instead of O(len) because it internally visits empty buckets too.
+    into_values: (self: collections_HashMap) -> collections_hash_map_IntoValues,
+    --- Returns `true` if the map contains no elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut a = HashMap::new();
+    --- assert!(a.is_empty());
+    --- a.insert(1, "a");
+    --- assert!(!a.is_empty());
+    --- ```
+    is_empty: (self: collections_HashMap) -> boolean,
+    --- Returns the number of elements in the map.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut a = HashMap::new();
+    --- assert_eq!(a.len(), 0);
+    --- a.insert(1, "a");
+    --- assert_eq!(a.len(), 1);
+    --- ```
+    len: (self: collections_HashMap) -> number,
+    --- Creates an empty `HashMap`.
+    ---
+    --- The hash map is initially created with a capacity of 0, so it will not allocate until it
+    --- is first inserted into.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    --- let mut map: HashMap<&str, i32> = HashMap::new();
+    --- ```
+    new: () -> collections_HashMap,
+    --- Removes a key from the map, returning the value at the key if the key
+    --- was previously in the map.
+    ---
+    --- The key may be any borrowed form of the map's key type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map = HashMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.remove(&1), Some("a"));
+    --- assert_eq!(map.remove(&1), None);
+    --- ```
+    remove: (self: collections_HashMap, k: any) -> any?,
+    --- Removes a key from the map, returning the stored key and value if the
+    --- key was previously in the map.
+    ---
+    --- The key may be any borrowed form of the map's key type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the key type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- # fn main() {
+    --- let mut map = HashMap::new();
+    --- map.insert(1, "a");
+    --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+    --- assert_eq!(map.remove(&1), None);
+    --- # }
+    --- ```
+    remove_entry: (self: collections_HashMap, k: any) -> (any?, any?),
+    --- Shrinks the capacity of the map with a lower limit. It will drop
+    --- down no lower than the supplied limit while maintaining the internal rules
+    --- and possibly leaving some space in accordance with the resize policy.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+    --- map.insert(1, 2);
+    --- map.insert(3, 4);
+    --- assert!(map.capacity() >= 100);
+    --- map.shrink_to(10);
+    --- assert!(map.capacity() >= 10);
+    --- map.shrink_to(0);
+    --- assert!(map.capacity() >= 2);
+    --- ```
+    shrink_to: (self: collections_HashMap, min_capacity: number) -> (),
+    --- Shrinks the capacity of the map as much as possible. It will drop
+    --- down as much as possible while maintaining the internal rules
+    --- and possibly leaving some space in accordance with the resize policy.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+    --- map.insert(1, 2);
+    --- map.insert(3, 4);
+    --- assert!(map.capacity() >= 100);
+    --- map.shrink_to_fit();
+    --- assert!(map.capacity() >= 2);
+    --- ```
+    shrink_to_fit: (self: collections_HashMap) -> (),
+    --- Tries to reserve capacity for at least `additional` more elements to be inserted
+    --- in the `HashMap`. The collection may reserve more space to speculatively
+    --- avoid frequent reallocations. After calling `try_reserve`,
+    --- capacity will be greater than or equal to `self.len() + additional` if
+    --- it returns `Ok(())`.
+    --- Does nothing if capacity is already sufficient.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    ---
+    --- let mut map: HashMap<&str, isize> = HashMap::new();
+    --- map.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: collections_HashMap, additional: number) -> (),
+    --- Creates an empty `HashMap` which will use the given hash builder to hash
+    --- keys.
+    ---
+    --- The created map has the default initial capacity.
+    ---
+    --- Warning: `hash_builder` is normally randomly generated, and
+    --- is designed to allow HashMaps to be resistant to attacks that
+    --- cause many collisions and very poor performance. Setting it
+    --- manually using this function can expose a DoS attack vector.
+    ---
+    --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
+    --- the `HashMap` to be useful, see its documentation for details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashMap;
+    --- use std::hash::RandomState;
+    ---
+    --- let s = RandomState::new();
+    --- let mut map = HashMap::with_hasher(s);
+    --- map.insert(1, 2);
+    --- ```
+    with_hasher: (hash_builder: hash_RandomState) -> collections_HashMap,
+}
+export type collections_HashMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::HashMap", __index: collections_HashMapFunctions }))
+
+type collections_HashSetFunctions = {
+    --- Returns the number of elements the set can hold without reallocating.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    --- let set: HashSet<i32> = HashSet::with_capacity(100);
+    --- assert!(set.capacity() >= 100);
+    --- ```
+    capacity: (self: collections_HashSet) -> number,
+    --- Clears the set, removing all values.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut v = HashSet::new();
+    --- v.insert(1);
+    --- v.clear();
+    --- assert!(v.is_empty());
+    --- ```
+    clear: (self: collections_HashSet) -> (),
+    --- Returns `true` if the set contains a value.
+    ---
+    --- The value may be any borrowed form of the set's value type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the value type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let set = HashSet::from([1, 2, 3]);
+    --- assert_eq!(set.contains(&1), true);
+    --- assert_eq!(set.contains(&4), false);
+    --- ```
+    contains: (self: collections_HashSet, value: any) -> boolean,
+    --- Returns a reference to the value in the set, if any, that is equal to the given value.
+    ---
+    --- The value may be any borrowed form of the set's value type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the value type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let set = HashSet::from([1, 2, 3]);
+    --- assert_eq!(set.get(&2), Some(&2));
+    --- assert_eq!(set.get(&4), None);
+    --- ```
+    get: (self: collections_HashSet, value: any) -> any?,
+    --- Adds a value to the set.
+    ---
+    --- Returns whether the value was newly inserted. That is:
+    ---
+    --- - If the set did not previously contain this value, `true` is returned.
+    --- - If the set already contained this value, `false` is returned,
+    ---   and the set is not modified: original value is not replaced,
+    ---   and the value passed as argument is dropped.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::new();
+    ---
+    --- assert_eq!(set.insert(2), true);
+    --- assert_eq!(set.insert(2), false);
+    --- assert_eq!(set.len(), 1);
+    --- ```
+    insert: (self: collections_HashSet, value: any) -> boolean,
+    --- Returns `true` if `self` has no elements in common with `other`.
+    --- This is equivalent to checking for an empty intersection.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let a = HashSet::from([1, 2, 3]);
+    --- let mut b = HashSet::new();
+    ---
+    --- assert_eq!(a.is_disjoint(&b), true);
+    --- b.insert(4);
+    --- assert_eq!(a.is_disjoint(&b), true);
+    --- b.insert(1);
+    --- assert_eq!(a.is_disjoint(&b), false);
+    --- ```
+    is_disjoint: (self: collections_HashSet, other: collections_HashSet) -> boolean,
+    --- Returns `true` if the set contains no elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut v = HashSet::new();
+    --- assert!(v.is_empty());
+    --- v.insert(1);
+    --- assert!(!v.is_empty());
+    --- ```
+    is_empty: (self: collections_HashSet) -> boolean,
+    --- Returns `true` if the set is a subset of another,
+    --- i.e., `other` contains at least all the values in `self`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let sup = HashSet::from([1, 2, 3]);
+    --- let mut set = HashSet::new();
+    ---
+    --- assert_eq!(set.is_subset(&sup), true);
+    --- set.insert(2);
+    --- assert_eq!(set.is_subset(&sup), true);
+    --- set.insert(4);
+    --- assert_eq!(set.is_subset(&sup), false);
+    --- ```
+    is_subset: (self: collections_HashSet, other: collections_HashSet) -> boolean,
+    --- Returns `true` if the set is a superset of another,
+    --- i.e., `self` contains at least all the values in `other`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let sub = HashSet::from([1, 2]);
+    --- let mut set = HashSet::new();
+    ---
+    --- assert_eq!(set.is_superset(&sub), false);
+    ---
+    --- set.insert(0);
+    --- set.insert(1);
+    --- assert_eq!(set.is_superset(&sub), false);
+    ---
+    --- set.insert(2);
+    --- assert_eq!(set.is_superset(&sub), true);
+    --- ```
+    is_superset: (self: collections_HashSet, other: collections_HashSet) -> boolean,
+    --- Returns the number of elements in the set.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut v = HashSet::new();
+    --- assert_eq!(v.len(), 0);
+    --- v.insert(1);
+    --- assert_eq!(v.len(), 1);
+    --- ```
+    len: (self: collections_HashSet) -> number,
+    --- Creates an empty `HashSet`.
+    ---
+    --- The hash set is initially created with a capacity of 0, so it will not allocate until it
+    --- is first inserted into.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    --- let set: HashSet<i32> = HashSet::new();
+    --- ```
+    new: () -> collections_HashSet,
+    --- Removes a value from the set. Returns whether the value was
+    --- present in the set.
+    ---
+    --- The value may be any borrowed form of the set's value type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the value type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::new();
+    ---
+    --- set.insert(2);
+    --- assert_eq!(set.remove(&2), true);
+    --- assert_eq!(set.remove(&2), false);
+    --- ```
+    remove: (self: collections_HashSet, value: any) -> boolean,
+    --- Adds a value to the set, replacing the existing value, if any, that is equal to the given
+    --- one. Returns the replaced value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::new();
+    --- set.insert(Vec::<i32>::new());
+    ---
+    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+    --- set.replace(Vec::with_capacity(10));
+    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+    --- ```
+    replace: (self: collections_HashSet, value: any) -> any?,
+    --- Shrinks the capacity of the set with a lower limit. It will drop
+    --- down no lower than the supplied limit while maintaining the internal rules
+    --- and possibly leaving some space in accordance with the resize policy.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::with_capacity(100);
+    --- set.insert(1);
+    --- set.insert(2);
+    --- assert!(set.capacity() >= 100);
+    --- set.shrink_to(10);
+    --- assert!(set.capacity() >= 10);
+    --- set.shrink_to(0);
+    --- assert!(set.capacity() >= 2);
+    --- ```
+    shrink_to: (self: collections_HashSet, min_capacity: number) -> (),
+    --- Shrinks the capacity of the set as much as possible. It will drop
+    --- down as much as possible while maintaining the internal rules
+    --- and possibly leaving some space in accordance with the resize policy.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::with_capacity(100);
+    --- set.insert(1);
+    --- set.insert(2);
+    --- assert!(set.capacity() >= 100);
+    --- set.shrink_to_fit();
+    --- assert!(set.capacity() >= 2);
+    --- ```
+    shrink_to_fit: (self: collections_HashSet) -> (),
+    --- Removes and returns the value in the set, if any, that is equal to the given one.
+    ---
+    --- The value may be any borrowed form of the set's value type, but
+    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+    --- the value type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    ---
+    --- let mut set = HashSet::from([1, 2, 3]);
+    --- assert_eq!(set.take(&2), Some(2));
+    --- assert_eq!(set.take(&2), None);
+    --- ```
+    take: (self: collections_HashSet, value: any) -> any?,
+    --- Tries to reserve capacity for at least `additional` more elements to be inserted
+    --- in the `HashSet`. The collection may reserve more space to speculatively
+    --- avoid frequent reallocations. After calling `try_reserve`,
+    --- capacity will be greater than or equal to `self.len() + additional` if
+    --- it returns `Ok(())`.
+    --- Does nothing if capacity is already sufficient.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    --- let mut set: HashSet<i32> = HashSet::new();
+    --- set.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: collections_HashSet, additional: number) -> (),
+    --- Creates a new empty hash set which will use the given hasher to hash
+    --- keys.
+    ---
+    --- The hash set is also created with the default initial capacity.
+    ---
+    --- Warning: `hasher` is normally randomly generated, and
+    --- is designed to allow `HashSet`s to be resistant to attacks that
+    --- cause many collisions and very poor performance. Setting it
+    --- manually using this function can expose a DoS attack vector.
+    ---
+    --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
+    --- the `HashSet` to be useful, see its documentation for details.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    --- use std::hash::RandomState;
+    ---
+    --- let s = RandomState::new();
+    --- let mut set = HashSet::with_hasher(s);
+    --- set.insert(2);
+    --- ```
+    with_hasher: (hasher: hash_RandomState) -> collections_HashSet,
+}
+export type collections_HashSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::set::HashSet", __index: collections_HashSetFunctions }))
+
+type collections_LinkedListFunctions = {
+    --- Moves all elements from `other` to the end of the list.
+    ---
+    --- This reuses all the nodes from `other` and moves them into `self`. After
+    --- this operation, `other` becomes empty.
+    ---
+    --- This operation should compute in *O*(1) time and *O*(1) memory.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut list1 = LinkedList::new();
+    --- list1.push_back('a');
+    ---
+    --- let mut list2 = LinkedList::new();
+    --- list2.push_back('b');
+    --- list2.push_back('c');
+    ---
+    --- list1.append(&mut list2);
+    ---
+    --- let mut iter = list1.iter();
+    --- assert_eq!(iter.next(), Some(&'a'));
+    --- assert_eq!(iter.next(), Some(&'b'));
+    --- assert_eq!(iter.next(), Some(&'c'));
+    --- assert!(iter.next().is_none());
+    ---
+    --- assert!(list2.is_empty());
+    --- ```
+    append: (self: collections_LinkedList, other: collections_LinkedList) -> (),
+    --- Provides a reference to the back element, or `None` if the list is
+    --- empty.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    --- assert_eq!(dl.back(), None);
+    ---
+    --- dl.push_back(1);
+    --- assert_eq!(dl.back(), Some(&1));
+    --- ```
+    back: (self: collections_LinkedList) -> any?,
+    --- Removes all elements from the `LinkedList`.
+    ---
+    --- This operation should compute in *O*(*n*) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    ---
+    --- dl.push_front(2);
+    --- dl.push_front(1);
+    --- assert_eq!(dl.len(), 2);
+    --- assert_eq!(dl.front(), Some(&1));
+    ---
+    --- dl.clear();
+    --- assert_eq!(dl.len(), 0);
+    --- assert_eq!(dl.front(), None);
+    --- ```
+    clear: (self: collections_LinkedList) -> (),
+    --- Returns `true` if the `LinkedList` contains an element equal to the
+    --- given value.
+    ---
+    --- This operation should compute linearly in *O*(*n*) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut list: LinkedList<u32> = LinkedList::new();
+    ---
+    --- list.push_back(0);
+    --- list.push_back(1);
+    --- list.push_back(2);
+    ---
+    --- assert_eq!(list.contains(&0), true);
+    --- assert_eq!(list.contains(&10), false);
+    --- ```
+    contains: (self: collections_LinkedList, x: any) -> boolean,
+    --- Provides a reference to the front element, or `None` if the list is
+    --- empty.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    --- assert_eq!(dl.front(), None);
+    ---
+    --- dl.push_front(1);
+    --- assert_eq!(dl.front(), Some(&1));
+    --- ```
+    front: (self: collections_LinkedList) -> any?,
+    --- Returns `true` if the `LinkedList` is empty.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    --- assert!(dl.is_empty());
+    ---
+    --- dl.push_front("foo");
+    --- assert!(!dl.is_empty());
+    --- ```
+    is_empty: (self: collections_LinkedList) -> boolean,
+    --- Returns the length of the `LinkedList`.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    ---
+    --- dl.push_front(2);
+    --- assert_eq!(dl.len(), 1);
+    ---
+    --- dl.push_front(1);
+    --- assert_eq!(dl.len(), 2);
+    ---
+    --- dl.push_back(3);
+    --- assert_eq!(dl.len(), 3);
+    --- ```
+    len: (self: collections_LinkedList) -> number,
+    --- Creates an empty `LinkedList`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let list: LinkedList<u32> = LinkedList::new();
+    --- ```
+    new: () -> collections_LinkedList,
+    --- Removes the last element from a list and returns it, or `None` if
+    --- it is empty.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut d = LinkedList::new();
+    --- assert_eq!(d.pop_back(), None);
+    --- d.push_back(1);
+    --- d.push_back(3);
+    --- assert_eq!(d.pop_back(), Some(3));
+    --- ```
+    pop_back: (self: collections_LinkedList) -> any?,
+    --- Removes the first element and returns it, or `None` if the list is
+    --- empty.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut d = LinkedList::new();
+    --- assert_eq!(d.pop_front(), None);
+    ---
+    --- d.push_front(1);
+    --- d.push_front(3);
+    --- assert_eq!(d.pop_front(), Some(3));
+    --- assert_eq!(d.pop_front(), Some(1));
+    --- assert_eq!(d.pop_front(), None);
+    --- ```
+    pop_front: (self: collections_LinkedList) -> any?,
+    --- Adds an element to the back of the list.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut d = LinkedList::new();
+    --- d.push_back(1);
+    --- d.push_back(3);
+    --- assert_eq!(3, *d.back().unwrap());
+    --- ```
+    push_back: (self: collections_LinkedList, elt: any) -> (),
+    --- Adds an element to the front of the list.
+    ---
+    --- This operation should compute in *O*(1) time.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut dl = LinkedList::new();
+    ---
+    --- dl.push_front(2);
+    --- assert_eq!(dl.front().unwrap(), &2);
+    ---
+    --- dl.push_front(1);
+    --- assert_eq!(dl.front().unwrap(), &1);
+    --- ```
+    push_front: (self: collections_LinkedList, elt: any) -> (),
+    --- Splits the list into two at the given index. Returns everything after the given index,
+    --- including the index.
+    ---
+    --- This operation should compute in *O*(*n*) time.
+    ---
+    --- # Panics
+    ---
+    --- Panics if `at > len`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::LinkedList;
+    ---
+    --- let mut d = LinkedList::new();
+    ---
+    --- d.push_front(1);
+    --- d.push_front(2);
+    --- d.push_front(3);
+    ---
+    --- let mut split = d.split_off(2);
+    ---
+    --- assert_eq!(split.pop_front(), Some(1));
+    --- assert_eq!(split.pop_front(), None);
+    --- ```
+    split_off: (self: collections_LinkedList, at: number) -> collections_LinkedList,
+}
+export type collections_LinkedList = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::linked_list::LinkedList", __index: collections_LinkedListFunctions }))
+
+type collections_VecDequeFunctions = {
+    --- Moves all the elements of `other` into `self`, leaving `other` empty.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the new number of elements in self overflows a `usize`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf: VecDeque<_> = [1, 2].into();
+    --- let mut buf2: VecDeque<_> = [3, 4].into();
+    --- buf.append(&mut buf2);
+    --- assert_eq!(buf, [1, 2, 3, 4]);
+    --- assert_eq!(buf2, []);
+    --- ```
+    append: (self: collections_VecDeque, other: collections_VecDeque) -> (),
+    --- Provides a reference to the back element, or `None` if the deque is
+    --- empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut d = VecDeque::new();
+    --- assert_eq!(d.back(), None);
+    ---
+    --- d.push_back(1);
+    --- d.push_back(2);
+    --- assert_eq!(d.back(), Some(&2));
+    --- ```
+    back: (self: collections_VecDeque) -> any?,
+    --- Returns the number of elements the deque can hold without
+    --- reallocating.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let buf: VecDeque<i32> = VecDeque::with_capacity(10);
+    --- assert!(buf.capacity() >= 10);
+    --- ```
+    capacity: (self: collections_VecDeque) -> number,
+    --- Clears the deque, removing all values.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut deque = VecDeque::new();
+    --- deque.push_back(1);
+    --- deque.clear();
+    --- assert!(deque.is_empty());
+    --- ```
+    clear: (self: collections_VecDeque) -> (),
+    --- Returns `true` if the deque contains an element equal to the
+    --- given value.
+    ---
+    --- This operation is *O*(*n*).
+    ---
+    --- Note that if you have a sorted `VecDeque`, [`binary_search`] may be faster.
+    ---
+    --- [`binary_search`]: VecDeque::binary_search
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut deque: VecDeque<u32> = VecDeque::new();
+    ---
+    --- deque.push_back(0);
+    --- deque.push_back(1);
+    ---
+    --- assert_eq!(deque.contains(&1), true);
+    --- assert_eq!(deque.contains(&10), false);
+    --- ```
+    contains: (self: collections_VecDeque, x: any) -> boolean,
+    --- Provides a reference to the front element, or `None` if the deque is
+    --- empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut d = VecDeque::new();
+    --- assert_eq!(d.front(), None);
+    ---
+    --- d.push_back(1);
+    --- d.push_back(2);
+    --- assert_eq!(d.front(), Some(&1));
+    --- ```
+    front: (self: collections_VecDeque) -> any?,
+    --- Provides a reference to the element at the given index.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_back(3);
+    --- buf.push_back(4);
+    --- buf.push_back(5);
+    --- buf.push_back(6);
+    --- assert_eq!(buf.get(1), Some(&4));
+    --- ```
+    get: (self: collections_VecDeque, index: number) -> any?,
+    --- Inserts an element at `index` within the deque, shifting all elements
+    --- with indices greater than or equal to `index` towards the back.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Panics
+    ---
+    --- Panics if `index` is strictly greater than the deque's length.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut vec_deque = VecDeque::new();
+    --- vec_deque.push_back('a');
+    --- vec_deque.push_back('b');
+    --- vec_deque.push_back('c');
+    --- assert_eq!(vec_deque, &['a', 'b', 'c']);
+    ---
+    --- vec_deque.insert(1, 'd');
+    --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c']);
+    ---
+    --- vec_deque.insert(4, 'e');
+    --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c', 'e']);
+    --- ```
+    insert: (self: collections_VecDeque, index: number, value: any) -> (),
+    --- Returns `true` if the deque is empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut deque = VecDeque::new();
+    --- assert!(deque.is_empty());
+    --- deque.push_front(1);
+    --- assert!(!deque.is_empty());
+    --- ```
+    is_empty: (self: collections_VecDeque) -> boolean,
+    --- Returns the number of elements in the deque.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut deque = VecDeque::new();
+    --- assert_eq!(deque.len(), 0);
+    --- deque.push_back(1);
+    --- assert_eq!(deque.len(), 1);
+    --- ```
+    len: (self: collections_VecDeque) -> number,
+    --- Creates an empty deque.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let deque: VecDeque<u32> = VecDeque::new();
+    --- ```
+    new: () -> collections_VecDeque,
+    --- Removes the last element from the deque and returns it, or `None` if
+    --- it is empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- assert_eq!(buf.pop_back(), None);
+    --- buf.push_back(1);
+    --- buf.push_back(3);
+    --- assert_eq!(buf.pop_back(), Some(3));
+    --- ```
+    pop_back: (self: collections_VecDeque) -> any?,
+    --- Removes the first element and returns it, or `None` if the deque is
+    --- empty.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut d = VecDeque::new();
+    --- d.push_back(1);
+    --- d.push_back(2);
+    ---
+    --- assert_eq!(d.pop_front(), Some(1));
+    --- assert_eq!(d.pop_front(), Some(2));
+    --- assert_eq!(d.pop_front(), None);
+    --- ```
+    pop_front: (self: collections_VecDeque) -> any?,
+    --- Appends an element to the back of the deque.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_back(1);
+    --- buf.push_back(3);
+    --- assert_eq!(3, *buf.back().unwrap());
+    --- ```
+    push_back: (self: collections_VecDeque, value: any) -> (),
+    --- Prepends an element to the deque.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut d = VecDeque::new();
+    --- d.push_front(1);
+    --- d.push_front(2);
+    --- assert_eq!(d.front(), Some(&2));
+    --- ```
+    push_front: (self: collections_VecDeque, value: any) -> (),
+    --- Removes and returns the element at `index` from the deque.
+    --- Whichever end is closer to the removal point will be moved to make
+    --- room, and all the affected elements will be moved to new positions.
+    --- Returns `None` if `index` is out of bounds.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_back('a');
+    --- buf.push_back('b');
+    --- buf.push_back('c');
+    --- assert_eq!(buf, ['a', 'b', 'c']);
+    ---
+    --- assert_eq!(buf.remove(1), Some('b'));
+    --- assert_eq!(buf, ['a', 'c']);
+    --- ```
+    remove: (self: collections_VecDeque, index: number) -> any?,
+    --- Shortens the deque, keeping the last `len` elements and dropping
+    --- the rest.
+    ---
+    --- If `len` is greater or equal to the deque's current length, this has
+    --- no effect.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_front(5);
+    --- buf.push_front(10);
+    --- buf.push_front(15);
+    --- assert_eq!(buf, [15, 10, 5]);
+    --- assert_eq!(buf.as_slices(), (&[15, 10, 5][..], &[][..]));
+    --- buf.retain_back(1);
+    --- assert_eq!(buf.as_slices(), (&[5][..], &[][..]));
+    --- ```
+    retain_back: (self: collections_VecDeque, len: number) -> (),
+    --- Rotates the double-ended queue `n` places to the left.
+    ---
+    --- Equivalently,
+    --- - Rotates item `n` into the first position.
+    --- - Pops the first `n` items and pushes them to the end.
+    --- - Rotates `len() - n` places to the right.
+    ---
+    --- # Panics
+    ---
+    --- If `n` is greater than `len()`. Note that `n == len()`
+    --- does _not_ panic and is a no-op rotation.
+    ---
+    --- # Complexity
+    ---
+    --- Takes `*O*(min(n, len() - n))` time and no extra space.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf: VecDeque<_> = (0..10).collect();
+    ---
+    --- buf.rotate_left(3);
+    --- assert_eq!(buf, [3, 4, 5, 6, 7, 8, 9, 0, 1, 2]);
+    ---
+    --- for i in 1..10 {
+    ---     assert_eq!(i * 3 % 10, buf[0]);
+    ---     buf.rotate_left(3);
+    --- }
+    --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    --- ```
+    rotate_left: (self: collections_VecDeque, n: number) -> (),
+    --- Rotates the double-ended queue `n` places to the right.
+    ---
+    --- Equivalently,
+    --- - Rotates the first item into position `n`.
+    --- - Pops the last `n` items and pushes them to the front.
+    --- - Rotates `len() - n` places to the left.
+    ---
+    --- # Panics
+    ---
+    --- If `n` is greater than `len()`. Note that `n == len()`
+    --- does _not_ panic and is a no-op rotation.
+    ---
+    --- # Complexity
+    ---
+    --- Takes `*O*(min(n, len() - n))` time and no extra space.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf: VecDeque<_> = (0..10).collect();
+    ---
+    --- buf.rotate_right(3);
+    --- assert_eq!(buf, [7, 8, 9, 0, 1, 2, 3, 4, 5, 6]);
+    ---
+    --- for i in 1..10 {
+    ---     assert_eq!(0, buf[i * 3 % 10]);
+    ---     buf.rotate_right(3);
+    --- }
+    --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    --- ```
+    rotate_right: (self: collections_VecDeque, n: number) -> (),
+    --- Shrinks the capacity of the deque with a lower bound.
+    ---
+    --- The capacity will remain at least as large as both the length
+    --- and the supplied value.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::with_capacity(15);
+    --- buf.extend(0..4);
+    --- assert_eq!(buf.capacity(), 15);
+    --- buf.shrink_to(6);
+    --- assert!(buf.capacity() >= 6);
+    --- buf.shrink_to(0);
+    --- assert!(buf.capacity() >= 4);
+    --- ```
+    shrink_to: (self: collections_VecDeque, min_capacity: number) -> (),
+    --- Shrinks the capacity of the deque as much as possible.
+    ---
+    --- It will drop down as close as possible to the length but the allocator may still inform the
+    --- deque that there is space for a few more elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::with_capacity(15);
+    --- buf.extend(0..4);
+    --- assert_eq!(buf.capacity(), 15);
+    --- buf.shrink_to_fit();
+    --- assert!(buf.capacity() >= 4);
+    --- ```
+    shrink_to_fit: (self: collections_VecDeque) -> (),
+    --- Splits the deque into two at the given index.
+    ---
+    --- Returns a newly allocated `VecDeque`. `self` contains elements `[0, at)`,
+    --- and the returned deque contains elements `[at, len)`.
+    ---
+    --- Note that the capacity of `self` does not change.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Panics
+    ---
+    --- Panics if `at > len`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf: VecDeque<_> = ['a', 'b', 'c'].into();
+    --- let buf2 = buf.split_off(1);
+    --- assert_eq!(buf, ['a']);
+    --- assert_eq!(buf2, ['b', 'c']);
+    --- ```
+    split_off: (self: collections_VecDeque, at: number) -> collections_VecDeque,
+    --- Swaps elements at indices `i` and `j`.
+    ---
+    --- `i` and `j` may be equal.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Panics
+    ---
+    --- Panics if either index is out of bounds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_back(3);
+    --- buf.push_back(4);
+    --- buf.push_back(5);
+    --- assert_eq!(buf, [3, 4, 5]);
+    --- buf.swap(0, 2);
+    --- assert_eq!(buf, [5, 4, 3]);
+    --- ```
+    swap: (self: collections_VecDeque, i: number, j: number) -> (),
+    --- Removes an element from anywhere in the deque and returns it,
+    --- replacing it with the last element.
+    ---
+    --- This does not preserve ordering, but is *O*(1).
+    ---
+    --- Returns `None` if `index` is out of bounds.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- assert_eq!(buf.swap_remove_back(0), None);
+    --- buf.push_back(1);
+    --- buf.push_back(2);
+    --- buf.push_back(3);
+    --- assert_eq!(buf, [1, 2, 3]);
+    ---
+    --- assert_eq!(buf.swap_remove_back(0), Some(1));
+    --- assert_eq!(buf, [3, 2]);
+    --- ```
+    swap_remove_back: (self: collections_VecDeque, index: number) -> any?,
+    --- Removes an element from anywhere in the deque and returns it,
+    --- replacing it with the first element.
+    ---
+    --- This does not preserve ordering, but is *O*(1).
+    ---
+    --- Returns `None` if `index` is out of bounds.
+    ---
+    --- Element at index 0 is the front of the queue.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- assert_eq!(buf.swap_remove_front(0), None);
+    --- buf.push_back(1);
+    --- buf.push_back(2);
+    --- buf.push_back(3);
+    --- assert_eq!(buf, [1, 2, 3]);
+    ---
+    --- assert_eq!(buf.swap_remove_front(2), Some(3));
+    --- assert_eq!(buf, [2, 1]);
+    --- ```
+    swap_remove_front: (self: collections_VecDeque, index: number) -> any?,
+    --- Shortens the deque, keeping the first `len` elements and dropping
+    --- the rest.
+    ---
+    --- If `len` is greater or equal to the deque's current length, this has
+    --- no effect.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let mut buf = VecDeque::new();
+    --- buf.push_back(5);
+    --- buf.push_back(10);
+    --- buf.push_back(15);
+    --- assert_eq!(buf, [5, 10, 15]);
+    --- buf.truncate(1);
+    --- assert_eq!(buf, [5]);
+    --- ```
+    truncate: (self: collections_VecDeque, len: number) -> (),
+    --- Tries to reserve capacity for at least `additional` more elements to be inserted
+    --- in the given deque. The collection may reserve more space to speculatively avoid
+    --- frequent reallocations. After calling `try_reserve`, capacity will be
+    --- greater than or equal to `self.len() + additional` if it returns
+    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+    --- preserves the contents even if an error occurs.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::TryReserveError;
+    --- use std::collections::VecDeque;
+    ---
+    --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+    ---     let mut output = VecDeque::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     output.try_reserve(data.len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     output.extend(data.iter().map(|&val| {
+    ---         val * 2 + 5 // very complicated
+    ---     }));
+    ---
+    ---     Ok(output)
+    --- }
+    --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: collections_VecDeque, additional: number) -> (),
+    --- Tries to reserve the minimum capacity for at least `additional` more elements to
+    --- be inserted in the given deque. After calling `try_reserve_exact`,
+    --- capacity will be greater than or equal to `self.len() + additional` if
+    --- it returns `Ok(())`. Does nothing if the capacity is already sufficient.
+    ---
+    --- Note that the allocator may give the collection more space than it
+    --- requests. Therefore, capacity can not be relied upon to be precisely
+    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+    ---
+    --- [`try_reserve`]: VecDeque::try_reserve
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::TryReserveError;
+    --- use std::collections::VecDeque;
+    ---
+    --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+    ---     let mut output = VecDeque::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     output.try_reserve_exact(data.len())?;
+    ---
+    ---     // Now we know this can't OOM(Out-Of-Memory) in the middle of our complex work
+    ---     output.extend(data.iter().map(|&val| {
+    ---         val * 2 + 5 // very complicated
+    ---     }));
+    ---
+    ---     Ok(output)
+    --- }
+    --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve_exact: (self: collections_VecDeque, additional: number) -> (),
+}
+export type collections_VecDeque = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::vec_deque::VecDeque", __index: collections_VecDequeFunctions }))
+
+export type collections_btree_map_IntoKeys = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::IntoKeys" }))
+
+export type collections_btree_map_IntoValues = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::IntoValues" }))
+
+export type collections_hash_map_IntoKeys = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::IntoKeys" }))
+
+export type collections_hash_map_IntoValues = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::IntoValues" }))
 
 export type env_Args = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::Args" }))
 
@@ -2055,6 +4990,33 @@ type fs_TryLockErrorFunctions = {
 }
 export type fs_TryLockError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::TryLockError", __index: fs_TryLockErrorFunctions }))
 
+export type future_Pending = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::future::pending::Pending" }))
+
+type future_ReadyFunctions = {
+    --- Consumes the `Ready`, returning the wrapped value.
+    ---
+    --- # Panics
+    ---
+    --- Will panic if this [`Ready`] was already polled to completion.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::future;
+    ---
+    --- let a = future::ready(1);
+    --- assert_eq!(a.into_inner(), 1);
+    --- ```
+    into_inner: (self: future_Ready) -> any,
+}
+export type future_Ready = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::future::ready::Ready", __index: future_ReadyFunctions }))
+
+type hash_BuildHasherDefaultFunctions = {
+    --- Creates a new BuildHasherDefault for Hasher `H`.
+    new: () -> hash_BuildHasherDefault,
+}
+export type hash_BuildHasherDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::hash::BuildHasherDefault", __index: hash_BuildHasherDefaultFunctions }))
+
 type hash_DefaultHasherFunctions = {
     --- Creates a new `DefaultHasher`.
     ---
@@ -2086,6 +5048,226 @@ type hash_SipHasherFunctions = {
     new_with_keys: (key0: number | u64, key1: number | u64) -> hash_SipHasher,
 }
 export type hash_SipHasher = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::hash::sip::SipHasher", __index: hash_SipHasherFunctions }))
+
+type io_BufReaderFunctions = {
+    --- Returns a reference to the internally buffered data.
+    ---
+    --- Unlike [`fill_buf`], this will not attempt to fill the buffer if it is empty.
+    ---
+    --- [`fill_buf`]: BufRead::fill_buf
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io::{BufReader, BufRead};
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::open("log.txt")?;
+    ---     let mut reader = BufReader::new(f);
+    ---     assert!(reader.buffer().is_empty());
+    ---
+    ---     if reader.fill_buf()?.len() > 0 {
+    ---         assert!(!reader.buffer().is_empty());
+    ---     }
+    ---     Ok(())
+    --- }
+    --- ```
+    buffer: (self: io_BufReader) -> string,
+    --- Returns the number of bytes the internal buffer can hold at once.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io::{BufReader, BufRead};
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f = File::open("log.txt")?;
+    ---     let mut reader = BufReader::new(f);
+    ---
+    ---     let capacity = reader.capacity();
+    ---     let buffer = reader.fill_buf()?;
+    ---     assert!(buffer.len() <= capacity);
+    ---     Ok(())
+    --- }
+    --- ```
+    capacity: (self: io_BufReader) -> number,
+    --- Gets a reference to the underlying reader.
+    ---
+    --- It is inadvisable to directly read from the underlying reader.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io::BufReader;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f1 = File::open("log.txt")?;
+    ---     let reader = BufReader::new(f1);
+    ---
+    ---     let f2 = reader.get_ref();
+    ---     Ok(())
+    --- }
+    --- ```
+    get_ref: (self: io_BufReader) -> any,
+    --- Unwraps this `BufReader<R>`, returning the underlying reader.
+    ---
+    --- Note that any leftover data in the internal buffer is lost. Therefore,
+    --- a following read from the underlying reader may lead to data loss.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io::BufReader;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> std::io::Result<()> {
+    ---     let f1 = File::open("log.txt")?;
+    ---     let reader = BufReader::new(f1);
+    ---
+    ---     let f2 = reader.into_inner();
+    ---     Ok(())
+    --- }
+    --- ```
+    into_inner: (self: io_BufReader) -> any,
+}
+export type io_BufReader = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::bufreader::BufReader", __index: io_BufReaderFunctions }))
+
+type io_ChainFunctions = {
+    --- Gets references to the underlying readers in this `Chain`.
+    ---
+    --- Care should be taken to avoid modifying the internal I/O state of the
+    --- underlying readers as doing so may corrupt the internal state of this
+    --- `Chain`.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut foo_file = File::open("foo.txt")?;
+    ---     let mut bar_file = File::open("bar.txt")?;
+    ---
+    ---     let chain = foo_file.chain(bar_file);
+    ---     let (foo_file, bar_file) = chain.get_ref();
+    ---     Ok(())
+    --- }
+    --- ```
+    get_ref: (self: io_Chain) -> (any, any),
+    --- Consumes the `Chain`, returning the wrapped readers.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut foo_file = File::open("foo.txt")?;
+    ---     let mut bar_file = File::open("bar.txt")?;
+    ---
+    ---     let chain = foo_file.chain(bar_file);
+    ---     let (foo_file, bar_file) = chain.into_inner();
+    ---     Ok(())
+    --- }
+    --- ```
+    into_inner: (self: io_Chain) -> (any, any),
+}
+export type io_Chain = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Chain", __index: io_ChainFunctions }))
+
+type io_CursorFunctions = {
+    --- Gets a reference to the underlying value in this cursor.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Cursor;
+    ---
+    --- let buff = Cursor::new(Vec::new());
+    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+    --- # force_inference(&buff);
+    ---
+    --- let reference = buff.get_ref();
+    --- ```
+    get_ref: (self: io_Cursor) -> any,
+    --- Consumes this cursor, returning the underlying value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Cursor;
+    ---
+    --- let buff = Cursor::new(Vec::new());
+    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+    --- # force_inference(&buff);
+    ---
+    --- let vec = buff.into_inner();
+    --- ```
+    into_inner: (self: io_Cursor) -> any,
+    --- Creates a new cursor wrapping the provided underlying in-memory buffer.
+    ---
+    --- Cursor initial position is `0` even if underlying buffer (e.g., [`Vec`])
+    --- is not empty. So writing to cursor starts with overwriting [`Vec`]
+    --- content, not with appending to it.
+    ---
+    --- [`Vec`]: ../../alloc/vec/struct.Vec.html
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Cursor;
+    ---
+    --- let buff = Cursor::new(Vec::new());
+    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+    --- # force_inference(&buff);
+    --- ```
+    new: (inner: any) -> io_Cursor,
+    --- Returns the current position of this cursor.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Cursor;
+    --- use std::io::prelude::*;
+    --- use std::io::SeekFrom;
+    ---
+    --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+    ---
+    --- assert_eq!(buff.position(), 0);
+    ---
+    --- buff.seek(SeekFrom::Current(2)).unwrap();
+    --- assert_eq!(buff.position(), 2);
+    ---
+    --- buff.seek(SeekFrom::Current(-1)).unwrap();
+    --- assert_eq!(buff.position(), 1);
+    --- ```
+    position: (self: io_Cursor) -> u64,
+    --- Sets the position of this cursor.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::io::Cursor;
+    ---
+    --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+    ---
+    --- assert_eq!(buff.position(), 0);
+    ---
+    --- buff.set_position(2);
+    --- assert_eq!(buff.position(), 2);
+    ---
+    --- buff.set_position(4);
+    --- assert_eq!(buff.position(), 4);
+    --- ```
+    set_position: (self: io_Cursor, pos: number | u64) -> (),
+}
+export type io_Cursor = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::cursor::Cursor", __index: io_CursorFunctions }))
 
 export type io_Empty = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Empty" }))
 
@@ -2244,6 +5426,79 @@ export type io_Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::i
 
 export type io_ErrorKind = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::error::ErrorKind" }))
 
+type io_IntoInnerErrorFunctions = {
+    --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+    --- [`BufWriter::into_inner()`] to fail.  Unlike `error`, this can be used to
+    --- obtain ownership of the underlying error.
+    ---
+    --- # Example
+    ---
+    --- ```
+    --- use std::io::{BufWriter, ErrorKind, Write};
+    ---
+    --- let mut not_enough_space = [0u8; 10];
+    --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+    --- write!(stream, "this cannot be actually written").unwrap();
+    --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+    --- let err = into_inner_err.into_error();
+    --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+    --- ```
+    into_error: (self: io_IntoInnerError) -> io_Error,
+    --- Returns the buffered writer instance which generated the error.
+    ---
+    --- The returned object can be used for error recovery, such as
+    --- re-inspecting the buffer.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io::BufWriter;
+    --- use std::net::TcpStream;
+    ---
+    --- # #[expect(unused_mut)]
+    --- let mut stream = BufWriter::new(TcpStream::connect("127.0.0.1:34254").unwrap());
+    ---
+    --- // do stuff with the stream
+    ---
+    --- // we want to get our `TcpStream` back, so let's try:
+    ---
+    --- let stream = match stream.into_inner() {
+    ---     Ok(s) => s,
+    ---     Err(e) => {
+    ---         // Here, e is an IntoInnerError, let's re-examine the buffer:
+    ---         let buffer = e.into_inner();
+    ---
+    ---         // do stuff to try to recover
+    ---
+    ---         // afterwards, let's just return the stream
+    ---         buffer.into_inner().unwrap()
+    ---     }
+    --- };
+    --- ```
+    into_inner: (self: io_IntoInnerError) -> any,
+    --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+    --- [`BufWriter::into_inner()`] to fail, and the underlying writer.
+    ---
+    --- This can be used to simply obtain ownership of the underlying error; it can also be used for
+    --- advanced error recovery.
+    ---
+    --- # Example
+    ---
+    --- ```
+    --- use std::io::{BufWriter, ErrorKind, Write};
+    ---
+    --- let mut not_enough_space = [0u8; 10];
+    --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+    --- write!(stream, "this cannot be actually written").unwrap();
+    --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+    --- let (err, recovered_writer) = into_inner_err.into_parts();
+    --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+    --- assert_eq!(recovered_writer.buffer(), b"t be actually written");
+    --- ```
+    into_parts: (self: io_IntoInnerError) -> (io_Error, any),
+}
+export type io_IntoInnerError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::IntoInnerError", __index: io_IntoInnerErrorFunctions }))
+
 type io_PipeReaderFunctions = {
     --- Creates a new [`PipeReader`] instance that shares the same underlying file description.
     ---
@@ -2366,12 +5621,233 @@ export type io_Stdin = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io
 
 export type io_Stdout = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::stdio::Stdout" }))
 
+type io_TakeFunctions = {
+    --- Gets a reference to the underlying reader.
+    ---
+    --- Care should be taken to avoid modifying the internal I/O state of the
+    --- underlying reader as doing so may corrupt the internal limit of this
+    --- `Take`.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut file = File::open("foo.txt")?;
+    ---
+    ---     let mut buffer = [0; 5];
+    ---     let mut handle = file.take(5);
+    ---     handle.read(&mut buffer)?;
+    ---
+    ---     let file = handle.get_ref();
+    ---     Ok(())
+    --- }
+    --- ```
+    get_ref: (self: io_Take) -> any,
+    --- Consumes the `Take`, returning the wrapped reader.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let mut file = File::open("foo.txt")?;
+    ---
+    ---     let mut buffer = [0; 5];
+    ---     let mut handle = file.take(5);
+    ---     handle.read(&mut buffer)?;
+    ---
+    ---     let file = handle.into_inner();
+    ---     Ok(())
+    --- }
+    --- ```
+    into_inner: (self: io_Take) -> any,
+    --- Returns the number of bytes that can be read before this instance will
+    --- return EOF.
+    ---
+    --- # Note
+    ---
+    --- This instance may reach `EOF` after reading fewer bytes than indicated by
+    --- this method if the underlying [`Read`] instance reaches EOF.
+    ---
+    --- [`Read`]: ../../std/io/trait.Read.html
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---
+    ---     // read at most five bytes
+    ---     let handle = f.take(5);
+    ---
+    ---     println!("limit: {}", handle.limit());
+    ---     Ok(())
+    --- }
+    --- ```
+    limit: (self: io_Take) -> u64,
+    --- Sets the number of bytes that can be read before this instance will
+    --- return EOF. This is the same as constructing a new `Take` instance, so
+    --- the amount of bytes read and the previous limit value don't matter when
+    --- calling this method.
+    ---
+    --- # Examples
+    ---
+    --- ```no_run
+    --- use std::io;
+    --- use std::io::prelude::*;
+    --- use std::fs::File;
+    ---
+    --- fn main() -> io::Result<()> {
+    ---     let f = File::open("foo.txt")?;
+    ---
+    ---     // read at most five bytes
+    ---     let mut handle = f.take(5);
+    ---     handle.set_limit(10);
+    ---
+    ---     assert_eq!(handle.limit(), 10);
+    ---     Ok(())
+    --- }
+    --- ```
+    set_limit: (self: io_Take, limit: number | u64) -> (),
+}
+export type io_Take = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Take", __index: io_TakeFunctions }))
+
 type io_WriterPanickedFunctions = {
     --- Returns the perhaps-unwritten data.  Some of this data may have been written by the
     --- panicking call(s) to the underlying writer, so simply writing it again is not a good idea.
     into_inner: (self: io_WriterPanicked) -> string,
 }
 export type io_WriterPanicked = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::bufwriter::WriterPanicked", __index: io_WriterPanickedFunctions }))
+
+export type iter_Empty = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::empty::Empty" }))
+
+export type iter_Once = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::once::Once" }))
+
+export type iter_Repeat = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::repeat::Repeat" }))
+
+export type iter_RepeatN = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::repeat_n::RepeatN" }))
+
+type mem_ManuallyDropFunctions = {
+    --- Extracts the value from the `ManuallyDrop` container.
+    ---
+    --- This allows the value to be dropped again.
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::mem::ManuallyDrop;
+    --- let x = ManuallyDrop::new(Box::new(()));
+    --- let _: Box<()> = ManuallyDrop::into_inner(x); // This drops the `Box`.
+    --- ```
+    into_inner: (slot: mem_ManuallyDrop) -> any,
+    --- Wrap a value to be manually dropped.
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::mem::ManuallyDrop;
+    --- let mut x = ManuallyDrop::new(String::from("Hello World!"));
+    --- x.truncate(5); // You can still safely operate on the value
+    --- assert_eq!(*x, "Hello");
+    --- // But `Drop` will not be run here
+    --- # // FIXME(https://github.com/rust-lang/miri/issues/3670):
+    --- # // use -Zmiri-disable-leak-check instead of unleaking in tests meant to leak.
+    --- # let _ = ManuallyDrop::into_inner(x);
+    --- ```
+    new: (value: any) -> mem_ManuallyDrop,
+}
+export type mem_ManuallyDrop = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::mem::manually_drop::ManuallyDrop", __index: mem_ManuallyDropFunctions }))
+
+type mem_MaybeUninitFunctions = {
+    --- Creates a new `MaybeUninit<T>` initialized with the given value.
+    --- It is safe to call [`assume_init`] on the return value of this function.
+    ---
+    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+    ---
+    --- # Example
+    ---
+    --- ```
+    --- use std::mem::MaybeUninit;
+    ---
+    --- let v: MaybeUninit<Vec<u8>> = MaybeUninit::new(vec![42]);
+    --- # // Prevent leaks for Miri
+    --- # unsafe { let _ = MaybeUninit::assume_init(v); }
+    --- ```
+    ---
+    --- [`assume_init`]: MaybeUninit::assume_init
+    new: (val: any) -> mem_MaybeUninit,
+    --- Creates a new `MaybeUninit<T>` in an uninitialized state.
+    ---
+    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+    ---
+    --- See the [type-level documentation][MaybeUninit] for some examples.
+    ---
+    --- # Example
+    ---
+    --- ```
+    --- use std::mem::MaybeUninit;
+    ---
+    --- let v: MaybeUninit<String> = MaybeUninit::uninit();
+    --- ```
+    uninit: () -> mem_MaybeUninit,
+    --- Creates a new `MaybeUninit<T>` in an uninitialized state, with the memory being
+    --- filled with `0` bytes. It depends on `T` whether that already makes for
+    --- proper initialization. For example, `MaybeUninit<usize>::zeroed()` is initialized,
+    --- but `MaybeUninit<&'static i32>::zeroed()` is not because references must not
+    --- be null.
+    ---
+    --- Note that if `T` has padding bytes, those bytes are *not* preserved when the
+    --- `MaybeUninit<T>` value is returned from this function, so those bytes are not
+    --- guaranteed to be zeroed.
+    ---
+    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+    ---
+    --- # Example
+    ---
+    --- Correct usage of this function: initializing a struct with zero, where all
+    --- fields of the struct can hold the bit-pattern 0 as a valid value.
+    ---
+    --- ```rust
+    --- use std::mem::MaybeUninit;
+    ---
+    --- let x = MaybeUninit::<(u8, bool)>::zeroed();
+    --- let x = unsafe { x.assume_init() };
+    --- assert_eq!(x, (0, false));
+    --- ```
+    ---
+    --- This can be used in const contexts, such as to indicate the end of static arrays for
+    --- plugin registration.
+    ---
+    --- *Incorrect* usage of this function: calling `x.zeroed().assume_init()`
+    --- when `0` is not a valid bit-pattern for the type:
+    ---
+    --- ```rust,no_run
+    --- use std::mem::MaybeUninit;
+    ---
+    --- enum NotZero { One = 1, Two = 2 }
+    ---
+    --- let x = MaybeUninit::<(u8, NotZero)>::zeroed();
+    --- let x = unsafe { x.assume_init() };
+    --- // Inside a pair, we create a `NotZero` that does not have a valid discriminant.
+    --- // This is undefined behavior. ⚠️
+    --- ```
+    zeroed: () -> mem_MaybeUninit,
+}
+export type mem_MaybeUninit = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::mem::maybe_uninit::MaybeUninit", __index: mem_MaybeUninitFunctions }))
 
 type net_IpAddrFunctions = {
     --- An IPv4 address.
@@ -4180,6 +7656,269 @@ export type net_UdpSocket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "st
 
 export type num_FpCategory = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::FpCategory" }))
 
+type ops_BoundFunctions = {
+    --- An exclusive bound.
+    Excluded: (any) -> ops_Bound,
+    --- An inclusive bound.
+    Included: (any) -> ops_Bound,
+}
+export type ops_Bound = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::Bound", __index: ops_BoundFunctions }))
+
+type ops_ControlFlowFunctions = {
+    --- Exit the operation without running subsequent phases.
+    Break: (any) -> ops_ControlFlow,
+    --- Converts the `ControlFlow` into an `Option` which is `Some` if the
+    --- `ControlFlow` was `Break` and `None` otherwise.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ops::ControlFlow;
+    ---
+    --- assert_eq!(ControlFlow::<&str, i32>::Break("Stop right there!").break_value(), Some("Stop right there!"));
+    --- assert_eq!(ControlFlow::<&str, i32>::Continue(3).break_value(), None);
+    --- ```
+    break_value: (self: ops_ControlFlow) -> any?,
+    --- Returns `true` if this is a `Break` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ops::ControlFlow;
+    ---
+    --- assert!(ControlFlow::<&str, i32>::Break("Stop right there!").is_break());
+    --- assert!(!ControlFlow::<&str, i32>::Continue(3).is_break());
+    --- ```
+    is_break: (self: ops_ControlFlow) -> boolean,
+    --- Returns `true` if this is a `Continue` variant.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ops::ControlFlow;
+    ---
+    --- assert!(!ControlFlow::<&str, i32>::Break("Stop right there!").is_continue());
+    --- assert!(ControlFlow::<&str, i32>::Continue(3).is_continue());
+    --- ```
+    is_continue: (self: ops_ControlFlow) -> boolean,
+}
+export type ops_ControlFlow = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::control_flow::ControlFlow", __index: ops_ControlFlowFunctions }))
+
+type ops_RangeFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!(!(3..5).contains(&2));
+    --- assert!( (3..5).contains(&3));
+    --- assert!( (3..5).contains(&4));
+    --- assert!(!(3..5).contains(&5));
+    ---
+    --- assert!(!(3..3).contains(&3));
+    --- assert!(!(3..2).contains(&3));
+    ---
+    --- assert!( (0.0..1.0).contains(&0.5));
+    --- assert!(!(0.0..1.0).contains(&f32::NAN));
+    --- assert!(!(0.0..f32::NAN).contains(&0.5));
+    --- assert!(!(f32::NAN..1.0).contains(&0.5));
+    --- ```
+    contains: (self: ops_Range, item: any) -> boolean,
+    --- Returns `true` if the range contains no items.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!(!(3..5).is_empty());
+    --- assert!( (3..3).is_empty());
+    --- assert!( (3..2).is_empty());
+    --- ```
+    ---
+    --- The range is empty if either side is incomparable:
+    ---
+    --- ```
+    --- assert!(!(3.0..5.0).is_empty());
+    --- assert!( (3.0..f32::NAN).is_empty());
+    --- assert!( (f32::NAN..5.0).is_empty());
+    --- ```
+    is_empty: (self: ops_Range) -> boolean,
+}
+export type ops_Range = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::Range", __index: ops_RangeFunctions }))
+
+type ops_RangeFromFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!(!(3..).contains(&2));
+    --- assert!( (3..).contains(&3));
+    --- assert!( (3..).contains(&1_000_000_000));
+    ---
+    --- assert!( (0.0..).contains(&0.5));
+    --- assert!(!(0.0..).contains(&f32::NAN));
+    --- assert!(!(f32::NAN..).contains(&0.5));
+    --- ```
+    contains: (self: ops_RangeFrom, item: any) -> boolean,
+}
+export type ops_RangeFrom = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeFrom", __index: ops_RangeFromFunctions }))
+
+type ops_RangeInclusiveFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!(!(3..=5).contains(&2));
+    --- assert!( (3..=5).contains(&3));
+    --- assert!( (3..=5).contains(&4));
+    --- assert!( (3..=5).contains(&5));
+    --- assert!(!(3..=5).contains(&6));
+    ---
+    --- assert!( (3..=3).contains(&3));
+    --- assert!(!(3..=2).contains(&3));
+    ---
+    --- assert!( (0.0..=1.0).contains(&1.0));
+    --- assert!(!(0.0..=1.0).contains(&f32::NAN));
+    --- assert!(!(0.0..=f32::NAN).contains(&0.0));
+    --- assert!(!(f32::NAN..=1.0).contains(&1.0));
+    --- ```
+    ---
+    --- This method always returns `false` after iteration has finished:
+    ---
+    --- ```
+    --- let mut r = 3..=5;
+    --- assert!(r.contains(&3) && r.contains(&5));
+    --- for _ in r.by_ref() {}
+    --- // Precise field values are unspecified here
+    --- assert!(!r.contains(&3) && !r.contains(&5));
+    --- ```
+    contains: (self: ops_RangeInclusive, item: any) -> boolean,
+    --- Returns the upper bound of the range (inclusive).
+    ---
+    --- When using an inclusive range for iteration, the values of [`start()`]
+    --- and `end()` are unspecified after the iteration ended. To determine
+    --- whether the inclusive range is empty, use the [`is_empty()`] method
+    --- instead of comparing `start() > end()`.
+    ---
+    --- Note: the value returned by this method is unspecified after the range
+    --- has been iterated to exhaustion.
+    ---
+    --- [`start()`]: RangeInclusive::start
+    --- [`is_empty()`]: RangeInclusive::is_empty
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert_eq!((3..=5).end(), &5);
+    --- ```
+    ["end"]: (self: ops_RangeInclusive) -> any,
+    --- Destructures the `RangeInclusive` into (lower bound, upper (inclusive) bound).
+    ---
+    --- Note: the value returned by this method is unspecified after the range
+    --- has been iterated to exhaustion.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert_eq!((3..=5).into_inner(), (3, 5));
+    --- ```
+    into_inner: (self: ops_RangeInclusive) -> (any, any),
+    --- Returns `true` if the range contains no items.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!(!(3..=5).is_empty());
+    --- assert!(!(3..=3).is_empty());
+    --- assert!( (3..=2).is_empty());
+    --- ```
+    ---
+    --- The range is empty if either side is incomparable:
+    ---
+    --- ```
+    --- assert!(!(3.0..=5.0).is_empty());
+    --- assert!( (3.0..=f32::NAN).is_empty());
+    --- assert!( (f32::NAN..=5.0).is_empty());
+    --- ```
+    ---
+    --- This method returns `true` after iteration has finished:
+    ---
+    --- ```
+    --- let mut r = 3..=5;
+    --- for _ in r.by_ref() {}
+    --- // Precise field values are unspecified here
+    --- assert!(r.is_empty());
+    --- ```
+    is_empty: (self: ops_RangeInclusive) -> boolean,
+    --- Creates a new inclusive range. Equivalent to writing `start..=end`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ops::RangeInclusive;
+    ---
+    --- assert_eq!(3..=5, RangeInclusive::new(3, 5));
+    --- ```
+    new: (start: any, any) -> ops_RangeInclusive,
+    --- Returns the lower bound of the range (inclusive).
+    ---
+    --- When using an inclusive range for iteration, the values of `start()` and
+    --- [`end()`] are unspecified after the iteration ended. To determine
+    --- whether the inclusive range is empty, use the [`is_empty()`] method
+    --- instead of comparing `start() > end()`.
+    ---
+    --- Note: the value returned by this method is unspecified after the range
+    --- has been iterated to exhaustion.
+    ---
+    --- [`end()`]: RangeInclusive::end
+    --- [`is_empty()`]: RangeInclusive::is_empty
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert_eq!((3..=5).start(), &3);
+    --- ```
+    start: (self: ops_RangeInclusive) -> any,
+}
+export type ops_RangeInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeInclusive", __index: ops_RangeInclusiveFunctions }))
+
+type ops_RangeToFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!( (..5).contains(&-1_000_000_000));
+    --- assert!( (..5).contains(&4));
+    --- assert!(!(..5).contains(&5));
+    ---
+    --- assert!( (..1.0).contains(&0.5));
+    --- assert!(!(..1.0).contains(&f32::NAN));
+    --- assert!(!(..f32::NAN).contains(&0.5));
+    --- ```
+    contains: (self: ops_RangeTo, item: any) -> boolean,
+}
+export type ops_RangeTo = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeTo", __index: ops_RangeToFunctions }))
+
+type ops_RangeToInclusiveFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!( (..=5).contains(&-1_000_000_000));
+    --- assert!( (..=5).contains(&5));
+    --- assert!(!(..=5).contains(&6));
+    ---
+    --- assert!( (..=1.0).contains(&1.0));
+    --- assert!(!(..=1.0).contains(&f32::NAN));
+    --- assert!(!(..=f32::NAN).contains(&0.5));
+    --- ```
+    contains: (self: ops_RangeToInclusive, item: any) -> boolean,
+}
+export type ops_RangeToInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeToInclusive", __index: ops_RangeToInclusiveFunctions }))
+
 type os_fd_OwnedFdFunctions = {
     --- Creates a new `OwnedFd` instance that shares the same underlying file
     --- description as the existing `OwnedFd` instance.
@@ -5760,6 +9499,468 @@ type process_StdioFunctions = {
 }
 export type process_Stdio = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Stdio", __index: process_StdioFunctions }))
 
+type ptr_NonNullFunctions = {
+    --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
+    --- `align`.
+    ---
+    --- If it is not possible to align the pointer, the implementation returns
+    --- `usize::MAX`.
+    ---
+    --- The offset is expressed in number of `T` elements, and not bytes.
+    ---
+    --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
+    --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
+    --- the returned offset is correct in all terms other than alignment.
+    ---
+    --- When this is called during compile-time evaluation (which is unstable), the implementation
+    --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
+    --- actual alignment of pointers is not known yet during compile-time, so an offset with
+    --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
+    --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
+    --- known, so the execution has to be correct for either choice. It is therefore impossible to
+    --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
+    --- for unstable APIs.)
+    ---
+    --- # Panics
+    ---
+    --- The function panics if `align` is not a power-of-two.
+    ---
+    --- # Examples
+    ---
+    --- Accessing adjacent `u8` as `u16`
+    ---
+    --- ```
+    --- use std::ptr::NonNull;
+    ---
+    --- # unsafe {
+    --- let x = [5_u8, 6, 7, 8, 9];
+    --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
+    --- let offset = ptr.align_offset(align_of::<u16>());
+    ---
+    --- if offset < x.len() - 1 {
+    ---     let u16_ptr = ptr.add(offset).cast::<u16>();
+    ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
+    --- } else {
+    ---     // while the pointer can be aligned via `offset`, it would point
+    ---     // outside the allocation
+    --- }
+    --- # }
+    --- ```
+    align_offset: (self: ptr_NonNull, align: number) -> number,
+    --- Casts to a pointer of another type.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ptr::NonNull;
+    ---
+    --- let mut x = 0u32;
+    --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
+    ---
+    --- let casted_ptr = ptr.cast::<i8>();
+    --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
+    --- ```
+    cast: (self: ptr_NonNull) -> ptr_NonNull,
+    --- Creates a new `NonNull` that is dangling, but well-aligned.
+    ---
+    --- This is useful for initializing types which lazily allocate, like
+    --- `Vec::new` does.
+    ---
+    --- Note that the address of the returned pointer may potentially
+    --- be that of a valid pointer, which means this must not be used
+    --- as a "not yet initialized" sentinel value.
+    --- Types that lazily allocate must track initialization by some other means.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ptr::NonNull;
+    ---
+    --- let ptr = NonNull::<u32>::dangling();
+    --- // Important: don't try to access the value of `ptr` without
+    --- // initializing it first! The pointer is not null but isn't valid either!
+    --- ```
+    dangling: () -> ptr_NonNull,
+    --- Converts a reference to a `NonNull` pointer.
+    from_ref: (r: any) -> ptr_NonNull,
+    --- Returns whether the pointer is properly aligned for `T`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::ptr::NonNull;
+    ---
+    --- // On some platforms, the alignment of i32 is less than 4.
+    --- #[repr(align(4))]
+    --- struct AlignedI32(i32);
+    ---
+    --- let data = AlignedI32(42);
+    --- let ptr = NonNull::<AlignedI32>::from(&data);
+    ---
+    --- assert!(ptr.is_aligned());
+    --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
+    --- ```
+    is_aligned: (self: ptr_NonNull) -> boolean,
+}
+export type ptr_NonNull = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ptr::non_null::NonNull", __index: ptr_NonNullFunctions }))
+
+type range_RangeFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use core::range::Range;
+    ---
+    --- assert!(!Range::from(3..5).contains(&2));
+    --- assert!( Range::from(3..5).contains(&3));
+    --- assert!( Range::from(3..5).contains(&4));
+    --- assert!(!Range::from(3..5).contains(&5));
+    ---
+    --- assert!(!Range::from(3..3).contains(&3));
+    --- assert!(!Range::from(3..2).contains(&3));
+    ---
+    --- assert!( Range::from(0.0..1.0).contains(&0.5));
+    --- assert!(!Range::from(0.0..1.0).contains(&f32::NAN));
+    --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
+    --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
+    --- ```
+    contains: (self: range_Range, item: any) -> boolean,
+    --- Returns `true` if the range contains no items.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use core::range::Range;
+    ---
+    --- assert!(!Range::from(3..5).is_empty());
+    --- assert!( Range::from(3..3).is_empty());
+    --- assert!( Range::from(3..2).is_empty());
+    --- ```
+    ---
+    --- The range is empty if either side is incomparable:
+    ---
+    --- ```
+    --- use core::range::Range;
+    ---
+    --- assert!(!Range::from(3.0..5.0).is_empty());
+    --- assert!( Range::from(3.0..f32::NAN).is_empty());
+    --- assert!( Range::from(f32::NAN..5.0).is_empty());
+    --- ```
+    is_empty: (self: range_Range) -> boolean,
+}
+export type range_Range = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::Range", __index: range_RangeFunctions }))
+
+type range_RangeFromFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use core::range::RangeFrom;
+    ---
+    --- assert!(!RangeFrom::from(3..).contains(&2));
+    --- assert!( RangeFrom::from(3..).contains(&3));
+    --- assert!( RangeFrom::from(3..).contains(&1_000_000_000));
+    ---
+    --- assert!( RangeFrom::from(0.0..).contains(&0.5));
+    --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
+    --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
+    --- ```
+    contains: (self: range_RangeFrom, item: any) -> boolean,
+}
+export type range_RangeFrom = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeFrom", __index: range_RangeFromFunctions }))
+
+type range_RangeInclusiveFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use core::range::RangeInclusive;
+    ---
+    --- assert!(!RangeInclusive::from(3..=5).contains(&2));
+    --- assert!( RangeInclusive::from(3..=5).contains(&3));
+    --- assert!( RangeInclusive::from(3..=5).contains(&4));
+    --- assert!( RangeInclusive::from(3..=5).contains(&5));
+    --- assert!(!RangeInclusive::from(3..=5).contains(&6));
+    ---
+    --- assert!( RangeInclusive::from(3..=3).contains(&3));
+    --- assert!(!RangeInclusive::from(3..=2).contains(&3));
+    ---
+    --- assert!( RangeInclusive::from(0.0..=1.0).contains(&1.0));
+    --- assert!(!RangeInclusive::from(0.0..=1.0).contains(&f32::NAN));
+    --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
+    --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
+    --- ```
+    contains: (self: range_RangeInclusive, item: any) -> boolean,
+    --- Returns `true` if the range contains no items.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use core::range::RangeInclusive;
+    ---
+    --- assert!(!RangeInclusive::from(3..=5).is_empty());
+    --- assert!(!RangeInclusive::from(3..=3).is_empty());
+    --- assert!( RangeInclusive::from(3..=2).is_empty());
+    --- ```
+    ---
+    --- The range is empty if either side is incomparable:
+    ---
+    --- ```
+    --- use core::range::RangeInclusive;
+    ---
+    --- assert!(!RangeInclusive::from(3.0..=5.0).is_empty());
+    --- assert!( RangeInclusive::from(3.0..=f32::NAN).is_empty());
+    --- assert!( RangeInclusive::from(f32::NAN..=5.0).is_empty());
+    --- ```
+    is_empty: (self: range_RangeInclusive) -> boolean,
+}
+export type range_RangeInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeInclusive", __index: range_RangeInclusiveFunctions }))
+
+type range_RangeToInclusiveFunctions = {
+    --- Returns `true` if `item` is contained in the range.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- assert!( (..=5).contains(&-1_000_000_000));
+    --- assert!( (..=5).contains(&5));
+    --- assert!(!(..=5).contains(&6));
+    ---
+    --- assert!( (..=1.0).contains(&1.0));
+    --- assert!(!(..=1.0).contains(&f32::NAN));
+    --- assert!(!(..=f32::NAN).contains(&0.5));
+    --- ```
+    contains: (self: range_RangeToInclusive, item: any) -> boolean,
+}
+export type range_RangeToInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeToInclusive", __index: range_RangeToInclusiveFunctions }))
+
+type rc_RcFunctions = {
+    --- Creates a new [`Weak`] pointer to this allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    ---
+    --- let weak_five = Rc::downgrade(&five);
+    --- ```
+    downgrade: (this: rc_Rc) -> rc_Weak,
+    --- Returns the inner value, if the `Rc` has exactly one strong reference.
+    ---
+    --- Otherwise, [`None`] is returned and the `Rc` is dropped.
+    ---
+    --- This will succeed even if there are outstanding weak references.
+    ---
+    --- If `Rc::into_inner` is called on every clone of this `Rc`,
+    --- it is guaranteed that exactly one of the calls returns the inner value.
+    --- This means in particular that the inner value is not dropped.
+    ---
+    --- [`Rc::try_unwrap`] is conceptually similar to `Rc::into_inner`.
+    --- And while they are meant for different use-cases, `Rc::into_inner(this)`
+    --- is in fact equivalent to <code>[Rc::try_unwrap]\(this).[ok][Result::ok]()</code>.
+    --- (Note that the same kind of equivalence does **not** hold true for
+    --- [`Arc`](crate::sync::Arc), due to race conditions that do not apply to `Rc`!)
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let x = Rc::new(3);
+    --- assert_eq!(Rc::into_inner(x), Some(3));
+    ---
+    --- let x = Rc::new(4);
+    --- let y = Rc::clone(&x);
+    ---
+    --- assert_eq!(Rc::into_inner(y), None);
+    --- assert_eq!(Rc::into_inner(x), Some(4));
+    --- ```
+    into_inner: (this: rc_Rc) -> any?,
+    --- Constructs a new `Rc<T>`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    --- ```
+    new: (value: any) -> rc_Rc,
+    --- Returns `true` if the two `Rc`s point to the same allocation in a vein similar to
+    --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    --- let same_five = Rc::clone(&five);
+    --- let other_five = Rc::new(5);
+    ---
+    --- assert!(Rc::ptr_eq(&five, &same_five));
+    --- assert!(!Rc::ptr_eq(&five, &other_five));
+    --- ```
+    ptr_eq: (this: rc_Rc, other: rc_Rc) -> boolean,
+    --- Gets the number of strong (`Rc`) pointers to this allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    --- let _also_five = Rc::clone(&five);
+    ---
+    --- assert_eq!(2, Rc::strong_count(&five));
+    --- ```
+    strong_count: (this: rc_Rc) -> number,
+    --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+    --- clone.
+    ---
+    --- Assuming `rc_t` is of type `Rc<T>`, this function is functionally equivalent to
+    --- `(*rc_t).clone()`, but will avoid cloning the inner value where possible.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # use std::{ptr, rc::Rc};
+    --- let inner = String::from("test");
+    --- let ptr = inner.as_ptr();
+    ---
+    --- let rc = Rc::new(inner);
+    --- let inner = Rc::unwrap_or_clone(rc);
+    --- // The inner value was not cloned
+    --- assert!(ptr::eq(ptr, inner.as_ptr()));
+    ---
+    --- let rc = Rc::new(inner);
+    --- let rc2 = rc.clone();
+    --- let inner = Rc::unwrap_or_clone(rc);
+    --- // Because there were 2 references, we had to clone the inner value.
+    --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+    --- // `rc2` is the last reference, so when we unwrap it we get back
+    --- // the original `String`.
+    --- let inner = Rc::unwrap_or_clone(rc2);
+    --- assert!(ptr::eq(ptr, inner.as_ptr()));
+    --- ```
+    unwrap_or_clone: (this: rc_Rc) -> any,
+    --- Gets the number of [`Weak`] pointers to this allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    --- let _weak_five = Rc::downgrade(&five);
+    ---
+    --- assert_eq!(1, Rc::weak_count(&five));
+    --- ```
+    weak_count: (this: rc_Rc) -> number,
+}
+export type rc_Rc = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::rc::Rc", __index: rc_RcFunctions }))
+
+type rc_WeakFunctions = {
+    --- Constructs a new `Weak<T>`, without allocating any memory.
+    --- Calling [`upgrade`] on the return value always gives [`None`].
+    ---
+    --- [`upgrade`]: Weak::upgrade
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Weak;
+    ---
+    --- let empty: Weak<i64> = Weak::new();
+    --- assert!(empty.upgrade().is_none());
+    --- ```
+    new: () -> rc_Weak,
+    --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+    --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+    --- this function ignores the metadata of  `dyn Trait` pointers.
+    ---
+    --- # Notes
+    ---
+    --- Since this compares pointers it means that `Weak::new()` will equal each
+    --- other, even though they don't point to any allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let first_rc = Rc::new(5);
+    --- let first = Rc::downgrade(&first_rc);
+    --- let second = Rc::downgrade(&first_rc);
+    ---
+    --- assert!(first.ptr_eq(&second));
+    ---
+    --- let third_rc = Rc::new(5);
+    --- let third = Rc::downgrade(&third_rc);
+    ---
+    --- assert!(!first.ptr_eq(&third));
+    --- ```
+    ---
+    --- Comparing `Weak::new`.
+    ---
+    --- ```
+    --- use std::rc::{Rc, Weak};
+    ---
+    --- let first = Weak::new();
+    --- let second = Weak::new();
+    --- assert!(first.ptr_eq(&second));
+    ---
+    --- let third_rc = Rc::new(());
+    --- let third = Rc::downgrade(&third_rc);
+    --- assert!(!first.ptr_eq(&third));
+    --- ```
+    ptr_eq: (self: rc_Weak, other: rc_Weak) -> boolean,
+    --- Gets the number of strong (`Rc`) pointers pointing to this allocation.
+    ---
+    --- If `self` was created using [`Weak::new`], this will return 0.
+    strong_count: (self: rc_Weak) -> number,
+    --- Attempts to upgrade the `Weak` pointer to an [`Rc`], delaying
+    --- dropping of the inner value if successful.
+    ---
+    --- Returns [`None`] in the following cases:
+    ---
+    --- 1. The inner value has since been dropped or moved out.
+    ---
+    --- 2. This `Weak` does not point to an allocation.
+    ---
+    --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let five = Rc::new(5);
+    ---
+    --- let weak_five = Rc::downgrade(&five);
+    ---
+    --- let strong_five: Option<Rc<_>> = weak_five.upgrade();
+    --- assert!(strong_five.is_some());
+    ---
+    --- // Destroy all strong pointers.
+    --- drop(strong_five);
+    --- drop(five);
+    ---
+    --- assert!(weak_five.upgrade().is_none());
+    --- ```
+    upgrade: (self: rc_Weak) -> rc_Rc?,
+    --- Gets the number of `Weak` pointers pointing to this allocation.
+    ---
+    --- If no strong pointers remain, this will return zero.
+    weak_count: (self: rc_Weak) -> number,
+}
+export type rc_Weak = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::rc::Weak", __index: rc_WeakFunctions }))
+
 type str_Utf8ErrorFunctions = {
     --- Provides more information about the failure:
     ---
@@ -5893,6 +10094,218 @@ type string_FromUtf8ErrorFunctions = {
     utf8_error: (self: string_FromUtf8Error) -> str_Utf8Error,
 }
 export type string_FromUtf8Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::string::FromUtf8Error", __index: string_FromUtf8ErrorFunctions }))
+
+type sync_ArcFunctions = {
+    --- Creates a new [`Weak`] pointer to this allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    ---
+    --- let weak_five = Arc::downgrade(&five);
+    --- ```
+    downgrade: (this: sync_Arc) -> sync_Weak,
+    --- Returns the inner value, if the `Arc` has exactly one strong reference.
+    ---
+    --- Otherwise, [`None`] is returned and the `Arc` is dropped.
+    ---
+    --- This will succeed even if there are outstanding weak references.
+    ---
+    --- If `Arc::into_inner` is called on every clone of this `Arc`,
+    --- it is guaranteed that exactly one of the calls returns the inner value.
+    --- This means in particular that the inner value is not dropped.
+    ---
+    --- [`Arc::try_unwrap`] is conceptually similar to `Arc::into_inner`, but it
+    --- is meant for different use-cases. If used as a direct replacement
+    --- for `Arc::into_inner` anyway, such as with the expression
+    --- <code>[Arc::try_unwrap]\(this).[ok][Result::ok]()</code>, then it does
+    --- **not** give the same guarantee as described in the previous paragraph.
+    --- For more information, see the examples below and read the documentation
+    --- of [`Arc::try_unwrap`].
+    ---
+    --- # Examples
+    ---
+    --- Minimal example demonstrating the guarantee that `Arc::into_inner` gives.
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let x = Arc::new(3);
+    --- let y = Arc::clone(&x);
+    ---
+    --- // Two threads calling `Arc::into_inner` on both clones of an `Arc`:
+    --- let x_thread = std::thread::spawn(|| Arc::into_inner(x));
+    --- let y_thread = std::thread::spawn(|| Arc::into_inner(y));
+    ---
+    --- let x_inner_value = x_thread.join().unwrap();
+    --- let y_inner_value = y_thread.join().unwrap();
+    ---
+    --- // One of the threads is guaranteed to receive the inner value:
+    --- assert!(matches!(
+    ---     (x_inner_value, y_inner_value),
+    ---     (None, Some(3)) | (Some(3), None)
+    --- ));
+    --- // The result could also be `(None, None)` if the threads called
+    --- // `Arc::try_unwrap(x).ok()` and `Arc::try_unwrap(y).ok()` instead.
+    --- ```
+    ---
+    --- A more practical example demonstrating the need for `Arc::into_inner`:
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- // Definition of a simple singly linked list using `Arc`:
+    --- #[derive(Clone)]
+    --- struct LinkedList<T>(Option<Arc<Node<T>>>);
+    --- struct Node<T>(T, Option<Arc<Node<T>>>);
+    ---
+    --- // Dropping a long `LinkedList<T>` relying on the destructor of `Arc`
+    --- // can cause a stack overflow. To prevent this, we can provide a
+    --- // manual `Drop` implementation that does the destruction in a loop:
+    --- impl<T> Drop for LinkedList<T> {
+    ---     fn drop(&mut self) {
+    ---         let mut link = self.0.take();
+    ---         while let Some(arc_node) = link.take() {
+    ---             if let Some(Node(_value, next)) = Arc::into_inner(arc_node) {
+    ---                 link = next;
+    ---             }
+    ---         }
+    ---     }
+    --- }
+    ---
+    --- // Implementation of `new` and `push` omitted
+    --- impl<T> LinkedList<T> {
+    ---     /* ... */
+    --- #   fn new() -> Self {
+    --- #       LinkedList(None)
+    --- #   }
+    --- #   fn push(&mut self, x: T) {
+    --- #       self.0 = Some(Arc::new(Node(x, self.0.take())));
+    --- #   }
+    --- }
+    ---
+    --- // The following code could have still caused a stack overflow
+    --- // despite the manual `Drop` impl if that `Drop` impl had used
+    --- // `Arc::try_unwrap(arc).ok()` instead of `Arc::into_inner(arc)`.
+    ---
+    --- // Create a long list and clone it
+    --- let mut x = LinkedList::new();
+    --- let size = 100000;
+    --- # let size = if cfg!(miri) { 100 } else { size };
+    --- for i in 0..size {
+    ---     x.push(i); // Adds i to the front of x
+    --- }
+    --- let y = x.clone();
+    ---
+    --- // Drop the clones in parallel
+    --- let x_thread = std::thread::spawn(|| drop(x));
+    --- let y_thread = std::thread::spawn(|| drop(y));
+    --- x_thread.join().unwrap();
+    --- y_thread.join().unwrap();
+    --- ```
+    into_inner: (this: sync_Arc) -> any?,
+    --- Constructs a new `Arc<T>`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    --- ```
+    new: (data: any) -> sync_Arc,
+    --- Returns `true` if the two `Arc`s point to the same allocation in a vein similar to
+    --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    --- let same_five = Arc::clone(&five);
+    --- let other_five = Arc::new(5);
+    ---
+    --- assert!(Arc::ptr_eq(&five, &same_five));
+    --- assert!(!Arc::ptr_eq(&five, &other_five));
+    --- ```
+    ---
+    --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+    ptr_eq: (this: sync_Arc, other: sync_Arc) -> boolean,
+    --- Gets the number of strong (`Arc`) pointers to this allocation.
+    ---
+    --- # Safety
+    ---
+    --- This method by itself is safe, but using it correctly requires extra care.
+    --- Another thread can change the strong count at any time,
+    --- including potentially between calling this method and acting on the result.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    --- let _also_five = Arc::clone(&five);
+    ---
+    --- // This assertion is deterministic because we haven't shared
+    --- // the `Arc` between threads.
+    --- assert_eq!(2, Arc::strong_count(&five));
+    --- ```
+    strong_count: (this: sync_Arc) -> number,
+    --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+    --- clone.
+    ---
+    --- Assuming `arc_t` is of type `Arc<T>`, this function is functionally equivalent to
+    --- `(*arc_t).clone()`, but will avoid cloning the inner value where possible.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # use std::{ptr, sync::Arc};
+    --- let inner = String::from("test");
+    --- let ptr = inner.as_ptr();
+    ---
+    --- let arc = Arc::new(inner);
+    --- let inner = Arc::unwrap_or_clone(arc);
+    --- // The inner value was not cloned
+    --- assert!(ptr::eq(ptr, inner.as_ptr()));
+    ---
+    --- let arc = Arc::new(inner);
+    --- let arc2 = arc.clone();
+    --- let inner = Arc::unwrap_or_clone(arc);
+    --- // Because there were 2 references, we had to clone the inner value.
+    --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+    --- // `arc2` is the last reference, so when we unwrap it we get back
+    --- // the original `String`.
+    --- let inner = Arc::unwrap_or_clone(arc2);
+    --- assert!(ptr::eq(ptr, inner.as_ptr()));
+    --- ```
+    unwrap_or_clone: (this: sync_Arc) -> any,
+    --- Gets the number of [`Weak`] pointers to this allocation.
+    ---
+    --- # Safety
+    ---
+    --- This method by itself is safe, but using it correctly requires extra care.
+    --- Another thread can change the weak count at any time,
+    --- including potentially between calling this method and acting on the result.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    --- let _weak_five = Arc::downgrade(&five);
+    ---
+    --- // This assertion is deterministic because we haven't shared
+    --- // the `Arc` or `Weak` between threads.
+    --- assert_eq!(1, Arc::weak_count(&five));
+    --- ```
+    weak_count: (this: sync_Arc) -> number,
+}
+export type sync_Arc = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::sync::Arc", __index: sync_ArcFunctions }))
 
 type sync_BarrierFunctions = {
     --- Creates a new barrier that can block a given number of threads.
@@ -6053,6 +10466,138 @@ type sync_CondvarFunctions = {
 }
 export type sync_Condvar = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::condvar::Condvar", __index: sync_CondvarFunctions }))
 
+type sync_LazyLockFunctions = {
+    --- Forces the evaluation of this lazy value and returns a reference to
+    --- result. This is equivalent to the `Deref` impl, but is explicit.
+    ---
+    --- This method will block the calling thread if another initialization
+    --- routine is currently running.
+    ---
+    --- # Panics
+    ---
+    --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+    --- panic is propagated to the caller, and the lock becomes poisoned. This will cause all future
+    --- accesses of the lock (via [`force()`] or a dereference) to panic.
+    ---
+    --- [`new()`]: LazyLock::new
+    --- [`force()`]: LazyLock::force
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::LazyLock;
+    ---
+    --- let lazy = LazyLock::new(|| 92);
+    ---
+    --- assert_eq!(LazyLock::force(&lazy), &92);
+    --- assert_eq!(&*lazy, &92);
+    --- ```
+    force: (this: sync_LazyLock) -> any,
+    --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+    --- returns `None`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::LazyLock;
+    ---
+    --- let lazy = LazyLock::new(|| 92);
+    ---
+    --- assert_eq!(LazyLock::get(&lazy), None);
+    --- let _ = LazyLock::force(&lazy);
+    --- assert_eq!(LazyLock::get(&lazy), Some(&92));
+    --- ```
+    get: (this: sync_LazyLock) -> any?,
+}
+export type sync_LazyLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::lazy_lock::LazyLock", __index: sync_LazyLockFunctions }))
+
+type sync_MutexFunctions = {
+    --- Clear the poisoned state from a mutex.
+    ---
+    --- If the mutex is poisoned, it will remain poisoned until this function is called. This
+    --- allows recovering from a poisoned state and marking that it has recovered. For example, if
+    --- the value is overwritten by a known-good value, then the mutex can be marked as
+    --- un-poisoned. Or possibly, the value could be inspected to determine if it is in a
+    --- consistent state, and if so the poison is removed.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, Mutex};
+    --- use std::thread;
+    ---
+    --- let mutex = Arc::new(Mutex::new(0));
+    --- let c_mutex = Arc::clone(&mutex);
+    ---
+    --- let _ = thread::spawn(move || {
+    ---     let _lock = c_mutex.lock().unwrap();
+    ---     panic!(); // the mutex gets poisoned
+    --- }).join();
+    ---
+    --- assert_eq!(mutex.is_poisoned(), true);
+    --- let x = mutex.lock().unwrap_or_else(|mut e| {
+    ---     **e.get_mut() = 1;
+    ---     mutex.clear_poison();
+    ---     e.into_inner()
+    --- });
+    --- assert_eq!(mutex.is_poisoned(), false);
+    --- assert_eq!(*x, 1);
+    --- ```
+    clear_poison: (self: sync_Mutex) -> (),
+    --- Consumes this mutex, returning the underlying data.
+    ---
+    --- # Errors
+    ---
+    --- If another user of this mutex panicked while holding the mutex, then
+    --- this call will return an error containing the underlying data
+    --- instead.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Mutex;
+    ---
+    --- let mutex = Mutex::new(0);
+    --- assert_eq!(mutex.into_inner().unwrap(), 0);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `poison_error`.
+    into_inner: (self: sync_Mutex) -> any,
+    --- Determines whether the mutex is poisoned.
+    ---
+    --- If another thread is active, the mutex can still become poisoned at any
+    --- time. You should not trust a `false` value for program correctness
+    --- without additional synchronization.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, Mutex};
+    --- use std::thread;
+    ---
+    --- let mutex = Arc::new(Mutex::new(0));
+    --- let c_mutex = Arc::clone(&mutex);
+    ---
+    --- let _ = thread::spawn(move || {
+    ---     let _lock = c_mutex.lock().unwrap();
+    ---     panic!(); // the mutex gets poisoned
+    --- }).join();
+    --- assert_eq!(mutex.is_poisoned(), true);
+    --- ```
+    is_poisoned: (self: sync_Mutex) -> boolean,
+    --- Creates a new mutex in an unlocked state ready for use.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Mutex;
+    ---
+    --- let mutex = Mutex::new(0);
+    --- ```
+    new: (t: any) -> sync_Mutex,
+}
+export type sync_Mutex = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::mutex::Mutex", __index: sync_MutexFunctions }))
+
 type sync_OnceFunctions = {
     --- Returns `true` if some [`call_once()`] call has completed
     --- successfully. Specifically, `is_completed` will return false in
@@ -6131,6 +10676,73 @@ type sync_OnceFunctions = {
 }
 export type sync_Once = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::Once", __index: sync_OnceFunctions }))
 
+type sync_OnceLockFunctions = {
+    --- Gets the reference to the underlying value.
+    ---
+    --- Returns `None` if the cell is uninitialized, or being initialized.
+    --- This method never blocks.
+    get: (self: sync_OnceLock) -> any?,
+    --- Consumes the `OnceLock`, returning the wrapped value. Returns
+    --- `None` if the cell was uninitialized.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::OnceLock;
+    ---
+    --- let cell: OnceLock<String> = OnceLock::new();
+    --- assert_eq!(cell.into_inner(), None);
+    ---
+    --- let cell = OnceLock::new();
+    --- cell.set("hello".to_string()).unwrap();
+    --- assert_eq!(cell.into_inner(), Some("hello".to_string()));
+    --- ```
+    into_inner: (self: sync_OnceLock) -> any?,
+    --- Creates a new uninitialized cell.
+    new: () -> sync_OnceLock,
+    --- Takes the value out of this `OnceLock`, moving it back to an uninitialized state.
+    ---
+    --- Has no effect and returns `None` if the `OnceLock` was uninitialized.
+    ---
+    --- Since this method borrows the `OnceLock` mutably, it is statically guaranteed that
+    --- no active borrows to the `OnceLock` exist, including from other threads.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::OnceLock;
+    ---
+    --- let mut cell: OnceLock<String> = OnceLock::new();
+    --- assert_eq!(cell.take(), None);
+    ---
+    --- let mut cell = OnceLock::new();
+    --- cell.set("hello".to_string()).unwrap();
+    --- assert_eq!(cell.take(), Some("hello".to_string()));
+    --- assert_eq!(cell.get(), None);
+    --- ```
+    take: (self: sync_OnceLock) -> any?,
+    --- Blocks the current thread until the cell is initialized.
+    ---
+    --- # Example
+    ---
+    --- Waiting for a computation on another thread to finish:
+    --- ```rust
+    --- use std::thread;
+    --- use std::sync::OnceLock;
+    ---
+    --- let value = OnceLock::new();
+    ---
+    --- thread::scope(|s| {
+    ---     s.spawn(|| value.set(1 + 1));
+    ---
+    ---     let result = value.wait();
+    ---     assert_eq!(result, &2);
+    --- })
+    --- ```
+    wait: (self: sync_OnceLock) -> any,
+}
+export type sync_OnceLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once_lock::OnceLock", __index: sync_OnceLockFunctions }))
+
 type sync_OnceStateFunctions = {
     --- Returns `true` if the associated [`Once`] was poisoned prior to the
     --- invocation of the closure passed to [`Once::call_once_force()`].
@@ -6169,6 +10781,144 @@ type sync_OnceStateFunctions = {
     is_poisoned: (self: sync_OnceState) -> boolean,
 }
 export type sync_OnceState = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::OnceState", __index: sync_OnceStateFunctions }))
+
+type sync_PoisonErrorFunctions = {
+    --- Reaches into this error indicating that a lock is poisoned, returning a
+    --- reference to the associated data.
+    get_ref: (self: sync_PoisonError) -> any,
+    --- Consumes this error indicating that a lock is poisoned, returning the
+    --- associated data.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::HashSet;
+    --- use std::sync::{Arc, Mutex};
+    --- use std::thread;
+    ---
+    --- let mutex = Arc::new(Mutex::new(HashSet::new()));
+    ---
+    --- // poison the mutex
+    --- let c_mutex = Arc::clone(&mutex);
+    --- let _ = thread::spawn(move || {
+    ---     let mut data = c_mutex.lock().unwrap();
+    ---     data.insert(10);
+    ---     panic!();
+    --- }).join();
+    ---
+    --- let p_err = mutex.lock().unwrap_err();
+    --- let data = p_err.into_inner();
+    --- println!("recovered {} items", data.len());
+    --- ```
+    into_inner: (self: sync_PoisonError) -> any,
+    --- Creates a `PoisonError`.
+    ---
+    --- This is generally created by methods like [`Mutex::lock`](crate::sync::Mutex::lock)
+    --- or [`RwLock::read`](crate::sync::RwLock::read).
+    ---
+    --- This method may panic if std was built with `panic="abort"`.
+    new: (data: any) -> sync_PoisonError,
+}
+export type sync_PoisonError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::PoisonError", __index: sync_PoisonErrorFunctions }))
+
+type sync_RwLockFunctions = {
+    --- Clear the poisoned state from a lock.
+    ---
+    --- If the lock is poisoned, it will remain poisoned until this function is called. This allows
+    --- recovering from a poisoned state and marking that it has recovered. For example, if the
+    --- value is overwritten by a known-good value, then the lock can be marked as un-poisoned. Or
+    --- possibly, the value could be inspected to determine if it is in a consistent state, and if
+    --- so the poison is removed.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, RwLock};
+    --- use std::thread;
+    ---
+    --- let lock = Arc::new(RwLock::new(0));
+    --- let c_lock = Arc::clone(&lock);
+    ---
+    --- let _ = thread::spawn(move || {
+    ---     let _lock = c_lock.write().unwrap();
+    ---     panic!(); // the lock gets poisoned
+    --- }).join();
+    ---
+    --- assert_eq!(lock.is_poisoned(), true);
+    --- let guard = lock.write().unwrap_or_else(|mut e| {
+    ---     **e.get_mut() = 1;
+    ---     lock.clear_poison();
+    ---     e.into_inner()
+    --- });
+    --- assert_eq!(lock.is_poisoned(), false);
+    --- assert_eq!(*guard, 1);
+    --- ```
+    clear_poison: (self: sync_RwLock) -> (),
+    --- Consumes this `RwLock`, returning the underlying data.
+    ---
+    --- # Errors
+    ---
+    --- This function will return an error containing the underlying data if
+    --- the `RwLock` is poisoned. An `RwLock` is poisoned whenever a writer
+    --- panics while holding an exclusive lock. An error will only be returned
+    --- if the lock would have otherwise been acquired.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::RwLock;
+    ---
+    --- let lock = RwLock::new(String::new());
+    --- {
+    ---     let mut s = lock.write().unwrap();
+    ---     *s = "modified".to_owned();
+    --- }
+    --- assert_eq!(lock.into_inner().unwrap(), "modified");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `poison_error`.
+    into_inner: (self: sync_RwLock) -> any,
+    --- Determines whether the lock is poisoned.
+    ---
+    --- If another thread is active, the lock can still become poisoned at any
+    --- time. You should not trust a `false` value for program correctness
+    --- without additional synchronization.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::{Arc, RwLock};
+    --- use std::thread;
+    ---
+    --- let lock = Arc::new(RwLock::new(0));
+    --- let c_lock = Arc::clone(&lock);
+    ---
+    --- let _ = thread::spawn(move || {
+    ---     let _lock = c_lock.write().unwrap();
+    ---     panic!(); // the lock gets poisoned
+    --- }).join();
+    --- assert_eq!(lock.is_poisoned(), true);
+    --- ```
+    is_poisoned: (self: sync_RwLock) -> boolean,
+    --- Creates a new instance of an `RwLock<T>` which is unlocked.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::RwLock;
+    ---
+    --- let lock = RwLock::new(5);
+    --- ```
+    new: (t: any) -> sync_RwLock,
+}
+export type sync_RwLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::rwlock::RwLock", __index: sync_RwLockFunctions }))
+
+type sync_TryLockErrorFunctions = {
+    --- The lock could not be acquired because another thread failed while holding
+    --- the lock.
+    Poisoned: (sync_PoisonError) -> sync_TryLockError,
+}
+export type sync_TryLockError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::TryLockError", __index: sync_TryLockErrorFunctions }))
 
 type sync_WaitTimeoutResultFunctions = {
     --- Returns `true` if the wait was known to have timed out.
@@ -6220,7 +10970,444 @@ type sync_WaitTimeoutResultFunctions = {
 }
 export type sync_WaitTimeoutResult = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::WaitTimeoutResult", __index: sync_WaitTimeoutResultFunctions }))
 
+type sync_WeakFunctions = {
+    --- Constructs a new `Weak<T>`, without allocating any memory.
+    --- Calling [`upgrade`] on the return value always gives [`None`].
+    ---
+    --- [`upgrade`]: Weak::upgrade
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Weak;
+    ---
+    --- let empty: Weak<i64> = Weak::new();
+    --- assert!(empty.upgrade().is_none());
+    --- ```
+    new: () -> sync_Weak,
+    --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+    --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+    --- this function ignores the metadata of  `dyn Trait` pointers.
+    ---
+    --- # Notes
+    ---
+    --- Since this compares pointers it means that `Weak::new()` will equal each
+    --- other, even though they don't point to any allocation.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let first_rc = Arc::new(5);
+    --- let first = Arc::downgrade(&first_rc);
+    --- let second = Arc::downgrade(&first_rc);
+    ---
+    --- assert!(first.ptr_eq(&second));
+    ---
+    --- let third_rc = Arc::new(5);
+    --- let third = Arc::downgrade(&third_rc);
+    ---
+    --- assert!(!first.ptr_eq(&third));
+    --- ```
+    ---
+    --- Comparing `Weak::new`.
+    ---
+    --- ```
+    --- use std::sync::{Arc, Weak};
+    ---
+    --- let first = Weak::new();
+    --- let second = Weak::new();
+    --- assert!(first.ptr_eq(&second));
+    ---
+    --- let third_rc = Arc::new(());
+    --- let third = Arc::downgrade(&third_rc);
+    --- assert!(!first.ptr_eq(&third));
+    --- ```
+    ---
+    --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+    ptr_eq: (self: sync_Weak, other: sync_Weak) -> boolean,
+    --- Gets the number of strong (`Arc`) pointers pointing to this allocation.
+    ---
+    --- If `self` was created using [`Weak::new`], this will return 0.
+    strong_count: (self: sync_Weak) -> number,
+    --- Attempts to upgrade the `Weak` pointer to an [`Arc`], delaying
+    --- dropping of the inner value if successful.
+    ---
+    --- Returns [`None`] in the following cases:
+    ---
+    --- 1. The inner value has since been dropped or moved out.
+    ---
+    --- 2. This `Weak` does not point to an allocation.
+    ---
+    --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::Arc;
+    ---
+    --- let five = Arc::new(5);
+    ---
+    --- let weak_five = Arc::downgrade(&five);
+    ---
+    --- let strong_five: Option<Arc<_>> = weak_five.upgrade();
+    --- assert!(strong_five.is_some());
+    ---
+    --- // Destroy all strong pointers.
+    --- drop(strong_five);
+    --- drop(five);
+    ---
+    --- assert!(weak_five.upgrade().is_none());
+    --- ```
+    upgrade: (self: sync_Weak) -> sync_Arc?,
+    --- Gets an approximation of the number of `Weak` pointers pointing to this
+    --- allocation.
+    ---
+    --- If `self` was created using [`Weak::new`], or if there are no remaining
+    --- strong pointers, this will return 0.
+    ---
+    --- # Accuracy
+    ---
+    --- Due to implementation details, the returned value can be off by 1 in
+    --- either direction when other threads are manipulating any `Arc`s or
+    --- `Weak`s pointing to the same allocation.
+    weak_count: (self: sync_Weak) -> number,
+}
+export type sync_Weak = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::sync::Weak", __index: sync_WeakFunctions }))
+
 export type sync_atomic_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::sync::atomic::Ordering" }))
+
+type sync_mpsc_ReceiverFunctions = {
+    --- Attempts to wait for a value on this receiver, returning an error if the
+    --- corresponding channel has hung up.
+    ---
+    --- This function will always block the current thread if there is no data
+    --- available and it's possible for more data to be sent (at least one sender
+    --- still exists). Once a message is sent to the corresponding [`Sender`]
+    --- (or [`SyncSender`]), this receiver will wake up and return that
+    --- message.
+    ---
+    --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+    --- this call is blocking, this call will wake up and return [`Err`] to
+    --- indicate that no more messages can ever be received on this channel.
+    --- However, since channels are buffered, messages sent before the disconnect
+    --- will still be properly received.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::mpsc;
+    --- use std::thread;
+    ---
+    --- let (send, recv) = mpsc::channel();
+    --- let handle = thread::spawn(move || {
+    ---     send.send(1u8).unwrap();
+    --- });
+    ---
+    --- handle.join().unwrap();
+    ---
+    --- assert_eq!(Ok(1), recv.recv());
+    --- ```
+    ---
+    --- Buffering behavior:
+    ---
+    --- ```
+    --- use std::sync::mpsc;
+    --- use std::thread;
+    --- use std::sync::mpsc::RecvError;
+    ---
+    --- let (send, recv) = mpsc::channel();
+    --- let handle = thread::spawn(move || {
+    ---     send.send(1u8).unwrap();
+    ---     send.send(2).unwrap();
+    ---     send.send(3).unwrap();
+    ---     drop(send);
+    --- });
+    ---
+    --- // wait for the thread to join so we ensure the sender is dropped
+    --- handle.join().unwrap();
+    ---
+    --- assert_eq!(Ok(1), recv.recv());
+    --- assert_eq!(Ok(2), recv.recv());
+    --- assert_eq!(Ok(3), recv.recv());
+    --- assert_eq!(Err(RecvError), recv.recv());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `recv_error`.
+    recv: (self: sync_mpsc_Receiver) -> any,
+    --- Attempts to wait for a value on this receiver, returning an error if the
+    --- corresponding channel has hung up, or if it waits more than `timeout`.
+    ---
+    --- This function will always block the current thread if there is no data
+    --- available and it's possible for more data to be sent (at least one sender
+    --- still exists). Once a message is sent to the corresponding [`Sender`]
+    --- (or [`SyncSender`]), this receiver will wake up and return that
+    --- message.
+    ---
+    --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+    --- this call is blocking, this call will wake up and return [`Err`] to
+    --- indicate that no more messages can ever be received on this channel.
+    --- However, since channels are buffered, messages sent before the disconnect
+    --- will still be properly received.
+    ---
+    --- # Examples
+    ---
+    --- Successfully receiving value before encountering timeout:
+    ---
+    --- ```no_run
+    --- use std::thread;
+    --- use std::time::Duration;
+    --- use std::sync::mpsc;
+    ---
+    --- let (send, recv) = mpsc::channel();
+    ---
+    --- thread::spawn(move || {
+    ---     send.send('a').unwrap();
+    --- });
+    ---
+    --- assert_eq!(
+    ---     recv.recv_timeout(Duration::from_millis(400)),
+    ---     Ok('a')
+    --- );
+    --- ```
+    ---
+    --- Receiving an error upon reaching timeout:
+    ---
+    --- ```no_run
+    --- use std::thread;
+    --- use std::time::Duration;
+    --- use std::sync::mpsc;
+    ---
+    --- let (send, recv) = mpsc::channel();
+    ---
+    --- thread::spawn(move || {
+    ---     thread::sleep(Duration::from_millis(800));
+    ---     send.send('a').unwrap();
+    --- });
+    ---
+    --- assert_eq!(
+    ---     recv.recv_timeout(Duration::from_millis(400)),
+    ---     Err(mpsc::RecvTimeoutError::Timeout)
+    --- );
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `recv_timeout_error`.
+    recv_timeout: (self: sync_mpsc_Receiver, timeout: time_Duration) -> any,
+    --- Attempts to return a pending value on this receiver without blocking.
+    ---
+    --- This method will never block the caller in order to wait for data to
+    --- become available. Instead, this will always return immediately with a
+    --- possible option of pending data on the channel. (See [`std::sync`] for
+    --- precise guarantees on blocking.)
+    ---
+    --- This is useful for a flavor of "optimistic check" before deciding to
+    --- block on a receiver.
+    ---
+    --- Compared with [`recv`], this function has two failure cases instead of one
+    --- (one for disconnection, one for an empty buffer).
+    ---
+    --- [`recv`]: Self::recv
+    --- [`std::sync`]: ../index.html#blocking-guarantees
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::sync::mpsc::{Receiver, channel};
+    ---
+    --- let (_, receiver): (_, Receiver<i32>) = channel();
+    ---
+    --- assert!(receiver.try_recv().is_err());
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_recv_error`.
+    try_recv: (self: sync_mpsc_Receiver) -> any,
+}
+export type sync_mpsc_Receiver = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Receiver", __index: sync_mpsc_ReceiverFunctions }))
+
+type sync_mpsc_SenderFunctions = {
+    --- Attempts to send a value on this channel, returning it back if it could
+    --- not be sent.
+    ---
+    --- A successful send occurs when it is determined that the other end of
+    --- the channel has not hung up already. An unsuccessful send would be one
+    --- where the corresponding receiver has already been deallocated. Note
+    --- that a return value of [`Err`] means that the data will never be
+    --- received, but a return value of [`Ok`] does *not* mean that the data
+    --- will be received. It is possible for the corresponding receiver to
+    --- hang up immediately after this function returns [`Ok`].
+    ---
+    --- This method will never block the caller in order to wait for space to
+    --- become available. (See [`std::sync`] for precise guarantees on blocking.)
+    ---
+    --- [`std::sync`]: ../index.html#blocking-guarantees
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::sync::mpsc::channel;
+    ---
+    --- let (tx, rx) = channel();
+    ---
+    --- // This send is always successful
+    --- tx.send(1).unwrap();
+    ---
+    --- // This send will fail because the receiver is gone
+    --- drop(rx);
+    --- assert_eq!(tx.send(1).unwrap_err().0, 1);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `send_error`.
+    send: (self: sync_mpsc_Sender, t: any) -> (),
+}
+export type sync_mpsc_Sender = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Sender", __index: sync_mpsc_SenderFunctions }))
+
+type sync_mpsc_SyncSenderFunctions = {
+    --- Sends a value on this synchronous channel.
+    ---
+    --- This function will *block* until space in the internal buffer becomes
+    --- available or a receiver is available to hand off the message to.
+    ---
+    --- Note that a successful send does *not* guarantee that the receiver will
+    --- ever see the data if there is a buffer on this channel. Items may be
+    --- enqueued in the internal buffer for the receiver to receive at a later
+    --- time. If the buffer size is 0, however, the channel becomes a rendezvous
+    --- channel and it guarantees that the receiver has indeed received
+    --- the data if this function returns success.
+    ---
+    --- This function will never panic, but it may return [`Err`] if the
+    --- [`Receiver`] has disconnected and is no longer able to receive
+    --- information.
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::sync::mpsc::sync_channel;
+    --- use std::thread;
+    ---
+    --- // Create a rendezvous sync_channel with buffer size 0
+    --- let (sync_sender, receiver) = sync_channel(0);
+    ---
+    --- thread::spawn(move || {
+    ---    println!("sending message...");
+    ---    sync_sender.send(1).unwrap();
+    ---    // Thread is now blocked until the message is received
+    ---
+    ---    println!("...message received!");
+    --- });
+    ---
+    --- let msg = receiver.recv().unwrap();
+    --- assert_eq!(1, msg);
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `send_error`.
+    send: (self: sync_mpsc_SyncSender, t: any) -> (),
+    --- Attempts to send a value on this channel without blocking.
+    ---
+    --- This method differs from [`send`] by returning immediately if the
+    --- channel's buffer is full or no receiver is waiting to acquire some
+    --- data. Compared with [`send`], this function has two failure cases
+    --- instead of one (one for disconnection, one for a full buffer).
+    ---
+    --- See [`send`] for notes about guarantees of whether the
+    --- receiver has received the data or not if this function is successful.
+    ---
+    --- [`send`]: Self::send
+    ---
+    --- # Examples
+    ---
+    --- ```rust
+    --- use std::sync::mpsc::sync_channel;
+    --- use std::thread;
+    ---
+    --- // Create a sync_channel with buffer size 1
+    --- let (sync_sender, receiver) = sync_channel(1);
+    --- let sync_sender2 = sync_sender.clone();
+    ---
+    --- // First thread owns sync_sender
+    --- let handle1 = thread::spawn(move || {
+    ---     sync_sender.send(1).unwrap();
+    ---     sync_sender.send(2).unwrap();
+    ---     // Thread blocked
+    --- });
+    ---
+    --- // Second thread owns sync_sender2
+    --- let handle2 = thread::spawn(move || {
+    ---     // This will return an error and send
+    ---     // no message if the buffer is full
+    ---     let _ = sync_sender2.try_send(3);
+    --- });
+    ---
+    --- let mut msg;
+    --- msg = receiver.recv().unwrap();
+    --- println!("message {msg} received");
+    ---
+    --- msg = receiver.recv().unwrap();
+    --- println!("message {msg} received");
+    ---
+    --- // Third message may have never been sent
+    --- match receiver.try_recv() {
+    ---     Ok(msg) => println!("message {msg} received"),
+    ---     Err(_) => println!("the third message was never sent"),
+    --- }
+    ---
+    --- // Wait for threads to complete
+    --- handle1.join().unwrap();
+    --- handle2.join().unwrap();
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_send_error`.
+    try_send: (self: sync_mpsc_SyncSender, t: any) -> (),
+}
+export type sync_mpsc_SyncSender = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::SyncSender", __index: sync_mpsc_SyncSenderFunctions }))
+
+type sync_mpsc_TrySendErrorFunctions = {
+    --- This [`sync_channel`]'s receiving half has disconnected, so the data could not be
+    --- sent. The data is returned back to the callee in this case.
+    Disconnected: (any) -> sync_mpsc_TrySendError,
+    --- The data could not be sent on the [`sync_channel`] because it would require that
+    --- the callee block to send the data.
+    ---
+    --- If this is a buffered channel, then the buffer is full at this time. If
+    --- this is not a buffered channel, then there is no [`Receiver`] available to
+    --- acquire the data.
+    Full: (any) -> sync_mpsc_TrySendError,
+}
+export type sync_mpsc_TrySendError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::TrySendError", __index: sync_mpsc_TrySendErrorFunctions }))
+
+type task_PollFunctions = {
+    --- Represents that a value is immediately ready.
+    Ready: (any) -> task_Poll,
+    --- Returns `true` if the poll is a [`Pending`] value.
+    ---
+    --- [`Pending`]: Poll::Pending
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # use core::task::Poll;
+    --- let x: Poll<u32> = Poll::Ready(2);
+    --- assert_eq!(x.is_pending(), false);
+    ---
+    --- let x: Poll<u32> = Poll::Pending;
+    --- assert_eq!(x.is_pending(), true);
+    --- ```
+    is_pending: (self: task_Poll) -> boolean,
+    --- Returns `true` if the poll is a [`Poll::Ready`] value.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # use core::task::Poll;
+    --- let x: Poll<u32> = Poll::Ready(2);
+    --- assert_eq!(x.is_ready(), true);
+    ---
+    --- let x: Poll<u32> = Poll::Pending;
+    --- assert_eq!(x.is_ready(), false);
+    --- ```
+    is_ready: (self: task_Poll) -> boolean,
+}
+export type task_Poll = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::poll::Poll", __index: task_PollFunctions }))
 
 type task_WakerFunctions = {
     --- Wakes up the task associated with this `Waker`.
@@ -6301,6 +11488,21 @@ type thread_BuilderFunctions = {
     stack_size: (self: thread_Builder, size: number) -> thread_Builder,
 }
 export type thread_Builder = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::builder::Builder", __index: thread_BuilderFunctions }))
+
+type thread_JoinHandleFunctions = {
+    --- Checks if the associated thread has finished running its main function.
+    ---
+    --- `is_finished` supports implementing a non-blocking join operation, by checking
+    --- `is_finished`, and calling `join` if it returns `true`. This function does not block. To
+    --- block while waiting on the thread to finish, use [`join`][Self::join].
+    ---
+    --- This might return `true` for a brief moment after the thread's main
+    --- function has returned, but before the thread itself has stopped running.
+    --- However, once this returns `true`, [`join`][Self::join] can be expected
+    --- to return quickly, without blocking for any significant amount of time.
+    is_finished: (self: thread_JoinHandle) -> boolean,
+}
+export type thread_JoinHandle = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::join_handle::JoinHandle", __index: thread_JoinHandleFunctions }))
 
 type thread_ThreadFunctions = {
     --- Gets the thread's unique identifier.
@@ -7130,6 +12332,419 @@ type time_SystemTimeErrorFunctions = {
     duration: (self: time_SystemTimeError) -> time_Duration,
 }
 export type time_SystemTimeError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTimeError", __index: time_SystemTimeErrorFunctions }))
+
+type vec_VecFunctions = {
+    --- Moves all the elements of `other` into `self`, leaving `other` empty.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3];
+    --- let mut vec2 = vec![4, 5, 6];
+    --- vec.append(&mut vec2);
+    --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
+    --- assert_eq!(vec2, []);
+    --- ```
+    append: (self: vec_Vec, other: vec_Vec) -> (),
+    --- Returns the total number of elements the vector can hold without
+    --- reallocating.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec: Vec<i32> = Vec::with_capacity(10);
+    --- vec.push(42);
+    --- assert!(vec.capacity() >= 10);
+    --- ```
+    ---
+    --- A vector with zero-sized elements will always have a capacity of usize::MAX:
+    ---
+    --- ```
+    --- #[derive(Clone)]
+    --- struct ZeroSized;
+    ---
+    --- fn main() {
+    ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
+    ---     let v = vec![ZeroSized; 0];
+    ---     assert_eq!(v.capacity(), usize::MAX);
+    --- }
+    --- ```
+    capacity: (self: vec_Vec) -> number,
+    --- Clears the vector, removing all values.
+    ---
+    --- Note that this method has no effect on the allocated capacity
+    --- of the vector.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut v = vec![1, 2, 3];
+    ---
+    --- v.clear();
+    ---
+    --- assert!(v.is_empty());
+    --- ```
+    clear: (self: vec_Vec) -> (),
+    --- Removes consecutive repeated elements in the vector according to the
+    --- [`PartialEq`] trait implementation.
+    ---
+    --- If the vector is sorted, this removes all duplicates.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 2, 3, 2];
+    ---
+    --- vec.dedup();
+    ---
+    --- assert_eq!(vec, [1, 2, 3, 2]);
+    --- ```
+    dedup: (self: vec_Vec) -> (),
+    --- Inserts an element at position `index` within the vector, shifting all
+    --- elements after it to the right.
+    ---
+    --- # Panics
+    ---
+    --- Panics if `index > len`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec!['a', 'b', 'c'];
+    --- vec.insert(1, 'd');
+    --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
+    --- vec.insert(4, 'e');
+    --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
+    --- shifted to the right. In the worst case, all elements are shifted when
+    --- the insertion index is 0.
+    insert: (self: vec_Vec, index: number, element: any) -> (),
+    --- Returns `true` if the vector contains no elements.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut v = Vec::new();
+    --- assert!(v.is_empty());
+    ---
+    --- v.push(1);
+    --- assert!(!v.is_empty());
+    --- ```
+    is_empty: (self: vec_Vec) -> boolean,
+    --- Returns the number of elements in the vector, also referred to
+    --- as its 'length'.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let a = vec![1, 2, 3];
+    --- assert_eq!(a.len(), 3);
+    --- ```
+    len: (self: vec_Vec) -> number,
+    --- Constructs a new, empty `Vec<T>`.
+    ---
+    --- The vector will not allocate until elements are pushed onto it.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- # #![allow(unused_mut)]
+    --- let mut vec: Vec<i32> = Vec::new();
+    --- ```
+    new: () -> vec_Vec,
+    --- Constructs a new, empty `Vec<T, A>`.
+    ---
+    --- The vector will not allocate until elements are pushed onto it.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::alloc::System;
+    ---
+    --- let vec: Vec<i32, System> = Vec::new_in(System);
+    --- ```
+    new_in: (alloc: alloc_Global) -> vec_Vec,
+    --- Removes the last element from a vector and returns it, or [`None`] if it
+    --- is empty.
+    ---
+    --- If you'd like to pop the first element, consider using
+    --- [`VecDeque::pop_front`] instead.
+    ---
+    --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3];
+    --- assert_eq!(vec.pop(), Some(3));
+    --- assert_eq!(vec, [1, 2]);
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- Takes *O*(1) time.
+    pop: (self: vec_Vec) -> any?,
+    --- Appends an element to the back of a collection.
+    ---
+    --- # Panics
+    ---
+    --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2];
+    --- vec.push(3);
+    --- assert_eq!(vec, [1, 2, 3]);
+    --- ```
+    ---
+    --- # Time complexity
+    ---
+    --- Takes amortized *O*(1) time. If the vector's length would exceed its
+    --- capacity after the push, *O*(*capacity*) time is taken to copy the
+    --- vector's elements to a larger allocation. This expensive operation is
+    --- offset by the *capacity* *O*(1) insertions it allows.
+    push: (self: vec_Vec, value: any) -> (),
+    --- Removes and returns the element at position `index` within the vector,
+    --- shifting all elements after it to the left.
+    ---
+    --- Note: Because this shifts over the remaining elements, it has a
+    --- worst-case performance of *O*(*n*). If you don't need the order of elements
+    --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
+    --- elements from the beginning of the `Vec`, consider using
+    --- [`VecDeque::pop_front`] instead.
+    ---
+    --- [`swap_remove`]: Vec::swap_remove
+    --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+    ---
+    --- # Panics
+    ---
+    --- Panics if `index` is out of bounds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut v = vec!['a', 'b', 'c'];
+    --- assert_eq!(v.remove(1), 'b');
+    --- assert_eq!(v, ['a', 'c']);
+    --- ```
+    remove: (self: vec_Vec, index: number) -> any,
+    --- Shrinks the capacity of the vector with a lower bound.
+    ---
+    --- The capacity will remain at least as large as both the length
+    --- and the supplied value.
+    ---
+    --- If the current capacity is less than the lower limit, this is a no-op.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = Vec::with_capacity(10);
+    --- vec.extend([1, 2, 3]);
+    --- assert!(vec.capacity() >= 10);
+    --- vec.shrink_to(4);
+    --- assert!(vec.capacity() >= 4);
+    --- vec.shrink_to(0);
+    --- assert!(vec.capacity() >= 3);
+    --- ```
+    shrink_to: (self: vec_Vec, min_capacity: number) -> (),
+    --- Shrinks the capacity of the vector as much as possible.
+    ---
+    --- The behavior of this method depends on the allocator, which may either shrink the vector
+    --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
+    --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
+    ---
+    --- [`with_capacity`]: Vec::with_capacity
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = Vec::with_capacity(10);
+    --- vec.extend([1, 2, 3]);
+    --- assert!(vec.capacity() >= 10);
+    --- vec.shrink_to_fit();
+    --- assert!(vec.capacity() >= 3);
+    --- ```
+    shrink_to_fit: (self: vec_Vec) -> (),
+    --- Splits the collection into two at the given index.
+    ---
+    --- Returns a newly allocated vector containing the elements in the range
+    --- `[at, len)`. After the call, the original vector will be left containing
+    --- the elements `[0, at)` with its previous capacity unchanged.
+    ---
+    --- - If you want to take ownership of the entire contents and capacity of
+    ---   the vector, see [`mem::take`] or [`mem::replace`].
+    --- - If you don't need the returned vector at all, see [`Vec::truncate`].
+    --- - If you want to take ownership of an arbitrary subslice, or you don't
+    ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
+    ---
+    --- # Panics
+    ---
+    --- Panics if `at > len`.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut vec = vec!['a', 'b', 'c'];
+    --- let vec2 = vec.split_off(1);
+    --- assert_eq!(vec, ['a']);
+    --- assert_eq!(vec2, ['b', 'c']);
+    --- ```
+    split_off: (self: vec_Vec, at: number) -> vec_Vec,
+    --- Removes an element from the vector and returns it.
+    ---
+    --- The removed element is replaced by the last element of the vector.
+    ---
+    --- This does not preserve ordering of the remaining elements, but is *O*(1).
+    --- If you need to preserve the element order, use [`remove`] instead.
+    ---
+    --- [`remove`]: Vec::remove
+    ---
+    --- # Panics
+    ---
+    --- Panics if `index` is out of bounds.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- let mut v = vec!["foo", "bar", "baz", "qux"];
+    ---
+    --- assert_eq!(v.swap_remove(1), "bar");
+    --- assert_eq!(v, ["foo", "qux", "baz"]);
+    ---
+    --- assert_eq!(v.swap_remove(0), "foo");
+    --- assert_eq!(v, ["baz", "qux"]);
+    --- ```
+    swap_remove: (self: vec_Vec, index: number) -> any,
+    --- Shortens the vector, keeping the first `len` elements and dropping
+    --- the rest.
+    ---
+    --- If `len` is greater or equal to the vector's current length, this has
+    --- no effect.
+    ---
+    --- The [`drain`] method can emulate `truncate`, but causes the excess
+    --- elements to be returned instead of dropped.
+    ---
+    --- Note that this method has no effect on the allocated capacity
+    --- of the vector.
+    ---
+    --- # Examples
+    ---
+    --- Truncating a five element vector to two elements:
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3, 4, 5];
+    --- vec.truncate(2);
+    --- assert_eq!(vec, [1, 2]);
+    --- ```
+    ---
+    --- No truncation occurs when `len` is greater than the vector's current
+    --- length:
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3];
+    --- vec.truncate(8);
+    --- assert_eq!(vec, [1, 2, 3]);
+    --- ```
+    ---
+    --- Truncating when `len == 0` is equivalent to calling the [`clear`]
+    --- method.
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3];
+    --- vec.truncate(0);
+    --- assert_eq!(vec, []);
+    --- ```
+    ---
+    --- [`clear`]: Vec::clear
+    --- [`drain`]: Vec::drain
+    truncate: (self: vec_Vec, len: number) -> (),
+    --- Tries to reserve capacity for at least `additional` more elements to be inserted
+    --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
+    --- frequent reallocations. After calling `try_reserve`, capacity will be
+    --- greater than or equal to `self.len() + additional` if it returns
+    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+    --- preserves the contents even if an error occurs.
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+    ---     let mut output = Vec::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     output.try_reserve(data.len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     output.extend(data.iter().map(|&val| {
+    ---         val * 2 + 5 // very complicated
+    ---     }));
+    ---
+    ---     Ok(output)
+    --- }
+    --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve: (self: vec_Vec, additional: number) -> (),
+    --- Tries to reserve the minimum capacity for at least `additional`
+    --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
+    --- this will not deliberately over-allocate to speculatively avoid frequent
+    --- allocations. After calling `try_reserve_exact`, capacity will be greater
+    --- than or equal to `self.len() + additional` if it returns `Ok(())`.
+    --- Does nothing if the capacity is already sufficient.
+    ---
+    --- Note that the allocator may give the collection more space than it
+    --- requests. Therefore, capacity can not be relied upon to be precisely
+    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+    ---
+    --- [`try_reserve`]: Vec::try_reserve
+    ---
+    --- # Errors
+    ---
+    --- If the capacity overflows, or the allocator reports a failure, then an error
+    --- is returned.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::collections::TryReserveError;
+    ---
+    --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+    ---     let mut output = Vec::new();
+    ---
+    ---     // Pre-reserve the memory, exiting if we can't
+    ---     output.try_reserve_exact(data.len())?;
+    ---
+    ---     // Now we know this can't OOM in the middle of our complex work
+    ---     output.extend(data.iter().map(|&val| {
+    ---         val * 2 + 5 // very complicated
+    ---     }));
+    ---
+    ---     Ok(output)
+    --- }
+    --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+    --- ```
+    ---
+    --- If it fails, the `code` of the error is `try_reserve_error`.
+    try_reserve_exact: (self: vec_Vec, additional: number) -> (),
+}
+export type vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: vec_VecFunctions }))
 
 --- # The Rust Standard Library
 ---
@@ -8137,6 +13752,731 @@ return (nil :: any) :: {
         --- `Backtrace::capture`.
         Backtrace: backtrace_BacktraceFunctions,
     },
+    --- The `Box<T>` type for heap allocation.
+    ---
+    --- [`Box<T>`], casually referred to as a 'box', provides the simplest form of
+    --- heap allocation in Rust. Boxes provide ownership for this allocation, and
+    --- drop their contents when they go out of scope. Boxes also ensure that they
+    --- never allocate more than `isize::MAX` bytes.
+    ---
+    --- # Examples
+    ---
+    --- Move a value from the stack to the heap by creating a [`Box`]:
+    ---
+    --- ```
+    --- let val: u8 = 5;
+    --- let boxed: Box<u8> = Box::new(val);
+    --- ```
+    ---
+    --- Move a value from a [`Box`] back to the stack by [dereferencing]:
+    ---
+    --- ```
+    --- let boxed: Box<u8> = Box::new(5);
+    --- let val: u8 = *boxed;
+    --- ```
+    ---
+    --- Creating a recursive data structure:
+    ---
+    --- ```
+    --- # #[allow(dead_code)]
+    --- #[derive(Debug)]
+    --- enum List<T> {
+    ---     Cons(T, Box<List<T>>),
+    ---     Nil,
+    --- }
+    ---
+    --- let list: List<i32> = List::Cons(1, Box::new(List::Cons(2, Box::new(List::Nil))));
+    --- println!("{list:?}");
+    --- ```
+    ---
+    --- This will print `Cons(1, Cons(2, Nil))`.
+    ---
+    --- Recursive structures must be boxed, because if the definition of `Cons`
+    --- looked like this:
+    ---
+    --- ```compile_fail,E0072
+    --- # enum List<T> {
+    --- Cons(T, List<T>),
+    --- # }
+    --- ```
+    ---
+    --- It wouldn't work. This is because the size of a `List` depends on how many
+    --- elements are in the list, and so we don't know how much memory to allocate
+    --- for a `Cons`. By introducing a [`Box<T>`], which has a defined size, we know how
+    --- big `Cons` needs to be.
+    ---
+    --- # Memory layout
+    ---
+    --- For non-zero-sized values, a [`Box<T, A>`] will use its allocator of type `A` for its allocation.
+    --- It is valid to convert both ways between a `Box` and a raw pointer allocated with `A`, so long as:
+    --- - the size of the pointee, as reported by [`size_of_val`], is non-zero,
+    --- - the [`Layout::for_value`] of the pointee [*fits*](Allocator#memory-fitting) the memory block, and
+    --- - the pointee is a valid instance of `T` (for the given metadata of the pointer).
+    ---
+    --- For zero-sized values, a [`Box<T, A>`] may use any sufficiently aligned non-null pointer.
+    --- While it is sound to convert a zero-sized allocation from `A` into a `Box`, as
+    --- long as it is backed by a valid value of `T`, doing so may lead to memory leaks, as
+    --- the destructor of [`Box`] will not call [`deallocate`](Allocator::deallocate)
+    --- on zero-sized values. It is recommended to use [`ptr::dangling`] instead.
+    ---
+    --- Likewise, manually deallocating the raw pointer acquired from a `Box` is only sound
+    --- if the size of the pointee is non-zero, as zero-sized values may be represented by
+    --- a pointer that is not [*currently allocated*] by that allocator. It is recommended to
+    --- pair [`Box::into_raw_with_allocator`] with [`Box::from_raw_in`], rather than
+    --- doing this.
+    ---
+    --- Note that even the [`Global`] allocator might not use dangling pointers for
+    --- zero-sized allocations, even though *most* implementations do this.
+    ---
+    --- So long as `T: Sized`, a `Box<T>` is guaranteed to be represented
+    --- as a single pointer and is also ABI-compatible with C pointers
+    --- (i.e. the C type `T*`). This means that if you have extern "C"
+    --- Rust functions that will be called from C, you can define those
+    --- Rust functions using `Box<T>` types, and use `T*` as corresponding
+    --- type on the C side. As an example, consider this C header which
+    --- declares functions that create and destroy some kind of `Foo`
+    --- value:
+    ---
+    --- ```c
+    --- /* C header */
+    ---
+    --- /* Returns ownership to the caller */
+    --- struct Foo* foo_new(void);
+    ---
+    --- /* Takes ownership from the caller; no-op when invoked with null */
+    --- void foo_delete(struct Foo*);
+    --- ```
+    ---
+    --- These two functions might be implemented in Rust as follows. Here, the
+    --- `struct Foo*` type from C is translated to `Box<Foo>`, which captures
+    --- the ownership constraints. Note also that the nullable argument to
+    --- `foo_delete` is represented in Rust as `Option<Box<Foo>>`, since `Box<Foo>`
+    --- cannot be null.
+    ---
+    --- ```
+    --- #[repr(C)]
+    --- pub struct Foo;
+    ---
+    --- #[unsafe(no_mangle)]
+    --- pub extern "C" fn foo_new() -> Box<Foo> {
+    ---     Box::new(Foo)
+    --- }
+    ---
+    --- #[unsafe(no_mangle)]
+    --- pub extern "C" fn foo_delete(_: Option<Box<Foo>>) {}
+    --- ```
+    ---
+    --- Even though `Box<T>` has the same representation and C ABI as a C pointer,
+    --- this does not mean that you can convert an arbitrary `T*` into a `Box<T>`
+    --- and expect things to work. `Box<T>` values will always be fully aligned,
+    --- non-null pointers. Moreover, the destructor for `Box<T>` will attempt to
+    --- free the value with the global allocator. In general, the best practice
+    --- is to only use `Box<T>` for pointers that originated from the global
+    --- allocator.
+    ---
+    --- **Important.** At least at present, you should avoid using
+    --- `Box<T>` types for functions that are defined in C but invoked
+    --- from Rust. In those cases, you should directly mirror the C types
+    --- as closely as possible. Using types like `Box<T>` where the C
+    --- definition is just using `T*` can lead to undefined behavior, as
+    --- described in [rust-lang/unsafe-code-guidelines#198][ucg#198].
+    ---
+    --- # Considerations for unsafe code
+    ---
+    --- **Warning: This section is not normative and is subject to change, possibly
+    --- being relaxed in the future! It is a simplified summary of the rules
+    --- currently implemented in the compiler.**
+    ---
+    --- The aliasing rules for `Box<T>` are the same as for `&mut T`. `Box<T>`
+    --- asserts uniqueness over its content. Using raw pointers derived from a box
+    --- after that box has been mutated through, moved or borrowed as `&mut T`
+    --- is not allowed. For more guidance on working with box from unsafe code, see
+    --- [rust-lang/unsafe-code-guidelines#326][ucg#326].
+    ---
+    --- # Editions
+    ---
+    --- A special case exists for the implementation of `IntoIterator` for arrays on the Rust 2021
+    --- edition, as documented [here][array]. Unfortunately, it was later found that a similar
+    --- workaround should be added for boxed slices, and this was applied in the 2024 edition.
+    ---
+    --- Specifically, `IntoIterator` is implemented for `Box<[T]>` on all editions, but specific calls
+    --- to `into_iter()` for boxed slices will defer to the slice implementation on editions before
+    --- 2024:
+    ---
+    --- ```rust,edition2021
+    --- // Rust 2015, 2018, and 2021:
+    ---
+    --- # #![allow(boxed_slice_into_iter)] // override our `deny(warnings)`
+    --- let boxed_slice: Box<[i32]> = vec![0; 3].into_boxed_slice();
+    ---
+    --- // This creates a slice iterator, producing references to each value.
+    --- for item in boxed_slice.into_iter().enumerate() {
+    ---     let (i, x): (usize, &i32) = item;
+    ---     println!("boxed_slice[{i}] = {x}");
+    --- }
+    ---
+    --- // The `boxed_slice_into_iter` lint suggests this change for future compatibility:
+    --- for item in boxed_slice.iter().enumerate() {
+    ---     let (i, x): (usize, &i32) = item;
+    ---     println!("boxed_slice[{i}] = {x}");
+    --- }
+    ---
+    --- // You can explicitly iterate a boxed slice by value using `IntoIterator::into_iter`
+    --- for item in IntoIterator::into_iter(boxed_slice).enumerate() {
+    ---     let (i, x): (usize, i32) = item;
+    ---     println!("boxed_slice[{i}] = {x}");
+    --- }
+    --- ```
+    ---
+    --- Similar to the array implementation, this may be modified in the future to remove this override,
+    --- and it's best to avoid relying on this edition-dependent behavior if you wish to preserve
+    --- compatibility with future versions of the compiler.
+    ---
+    --- [*currently allocated*]: Allocator#currently-allocated-memory
+    --- [ucg#198]: https://github.com/rust-lang/unsafe-code-guidelines/issues/198
+    --- [ucg#326]: https://github.com/rust-lang/unsafe-code-guidelines/issues/326
+    --- [dereferencing]: core::ops::Deref
+    --- [`Box::<T>::from_raw(value)`]: Box::from_raw
+    --- [`Global`]: crate::alloc::Global
+    --- [`Layout`]: crate::alloc::Layout
+    --- [`Layout::for_value(&*value)`]: crate::alloc::Layout::for_value
+    --- [valid]: ptr#safety
+    boxed: {
+        --- A pointer type that uniquely owns a heap allocation of type `T`.
+        ---
+        --- See the [module-level documentation](../../std/boxed/index.html) for more.
+        Box: boxed_BoxFunctions,
+    },
+    --- Shareable mutable containers.
+    ---
+    --- Rust memory safety is based on this rule: Given an object `T`, it is only possible to
+    --- have one of the following:
+    ---
+    --- - Several immutable references (`&T`) to the object (also known as **aliasing**).
+    --- - One mutable reference (`&mut T`) to the object (also known as **mutability**).
+    ---
+    --- This is enforced by the Rust compiler. However, there are situations where this rule is not
+    --- flexible enough. Sometimes it is required to have multiple references to an object and yet
+    --- mutate it.
+    ---
+    --- Shareable mutable containers exist to permit mutability in a controlled manner, even in the
+    --- presence of aliasing. [`Cell<T>`], [`RefCell<T>`], and [`OnceCell<T>`] allow doing this in
+    --- a single-threaded way—they do not implement [`Sync`]. (If you need to do aliasing and
+    --- mutation among multiple threads, [`Mutex<T>`], [`RwLock<T>`], [`OnceLock<T>`] or [`atomic`]
+    --- types are the correct data structures to do so).
+    ---
+    --- Values of the `Cell<T>`, `RefCell<T>`, and `OnceCell<T>` types may be mutated through shared
+    --- references (i.e. the common `&T` type), whereas most Rust types can only be mutated through
+    --- unique (`&mut T`) references. We say these cell types provide 'interior mutability'
+    --- (mutable via `&T`), in contrast with typical Rust types that exhibit 'inherited mutability'
+    --- (mutable only via `&mut T`).
+    ---
+    --- Cell types come in four flavors: `Cell<T>`, `RefCell<T>`, `OnceCell<T>`, and `LazyCell<T>`.
+    --- Each provides a different way of providing safe interior mutability.
+    ---
+    --- ## `Cell<T>`
+    ---
+    --- [`Cell<T>`] implements interior mutability by moving values in and out of the cell. That is, a
+    --- `&T` to the inner value can never be obtained, and the value itself cannot be directly
+    --- obtained without replacing it with something else. This type provides the following
+    --- methods:
+    ---
+    ---  - For types that implement [`Copy`], the [`get`](Cell::get) method retrieves the current
+    ---    interior value by duplicating it.
+    ---  - For types that implement [`Default`], the [`take`](Cell::take) method replaces the current
+    ---    interior value with [`Default::default()`] and returns the replaced value.
+    ---  - All types have:
+    ---    - [`replace`](Cell::replace): replaces the current interior value and returns the replaced
+    ---      value.
+    ---    - [`into_inner`](Cell::into_inner): this method consumes the `Cell<T>` and returns the
+    ---      interior value.
+    ---    - [`set`](Cell::set): this method replaces the interior value, dropping the replaced value.
+    ---
+    --- `Cell<T>` is typically used for more simple types where copying or moving values isn't too
+    --- resource intensive (e.g. numbers), and should usually be preferred over other cell types when
+    --- possible. For larger and non-copy types, `RefCell` provides some advantages.
+    ---
+    --- ## `RefCell<T>`
+    ---
+    --- [`RefCell<T>`] uses Rust's lifetimes to implement "dynamic borrowing", a process whereby one can
+    --- claim temporary, exclusive, mutable access to the inner value. Borrows for `RefCell<T>`s are
+    --- tracked at _runtime_, unlike Rust's native reference types which are entirely tracked
+    --- statically, at compile time.
+    ---
+    --- An immutable reference to a `RefCell`'s inner value (`&T`) can be obtained with
+    --- [`borrow`](`RefCell::borrow`), and a mutable borrow (`&mut T`) can be obtained with
+    --- [`borrow_mut`](`RefCell::borrow_mut`). When these functions are called, they first verify that
+    --- Rust's borrow rules will be satisfied: any number of immutable borrows are allowed or a
+    --- single mutable borrow is allowed, but never both. If a borrow is attempted that would violate
+    --- these rules, the thread will panic.
+    ---
+    --- The corresponding [`Sync`] version of `RefCell<T>` is [`RwLock<T>`].
+    ---
+    --- ## `OnceCell<T>`
+    ---
+    --- [`OnceCell<T>`] is somewhat of a hybrid of `Cell` and `RefCell` that works for values that
+    --- typically only need to be set once. This means that a reference `&T` can be obtained without
+    --- moving or copying the inner value (unlike `Cell`) but also without runtime checks (unlike
+    --- `RefCell`). However, once set, its value cannot be updated unless you have a mutable
+    --- reference to the `OnceCell`.
+    ---
+    --- `OnceCell` provides the following methods:
+    ---
+    --- - [`get`](OnceCell::get): obtain a reference to the inner value
+    --- - [`set`](OnceCell::set): set the inner value if it is unset (returns a `Result`)
+    --- - [`get_or_init`](OnceCell::get_or_init): return the inner value, initializing it if needed
+    --- - [`get_mut`](OnceCell::get_mut): provide a mutable reference to the inner value, only available
+    ---   if you have a mutable reference to the cell itself.
+    ---
+    --- The corresponding [`Sync`] version of `OnceCell<T>` is [`OnceLock<T>`].
+    ---
+    --- ## `LazyCell<T, F>`
+    ---
+    --- A common pattern with OnceCell is, for a given OnceCell, to use the same function on every
+    --- call to [`OnceCell::get_or_init`] with that cell. This is what is offered by [`LazyCell`],
+    --- which pairs cells of `T` with functions of `F`, and always calls `F` before it yields `&T`.
+    --- This happens implicitly by simply attempting to dereference the LazyCell to get its contents,
+    --- so its use is much more transparent with a place which has been initialized by a constant.
+    ---
+    --- More complicated patterns that don't fit this description can be built on `OnceCell<T>` instead.
+    ---
+    --- `LazyCell` works by providing an implementation of `impl Deref` that calls the function,
+    --- so you can just use it by dereference (e.g. `*lazy_cell` or `lazy_cell.deref()`).
+    ---
+    --- The corresponding [`Sync`] version of `LazyCell<T, F>` is [`LazyLock<T, F>`].
+    ---
+    --- # When to choose interior mutability
+    ---
+    --- The more common inherited mutability, where one must have unique access to mutate a value, is
+    --- one of the key language elements that enables Rust to reason strongly about pointer aliasing,
+    --- statically preventing crash bugs. Because of that, inherited mutability is preferred, and
+    --- interior mutability is something of a last resort. Since cell types enable mutation where it
+    --- would otherwise be disallowed though, there are occasions when interior mutability might be
+    --- appropriate, or even *must* be used, e.g.
+    ---
+    --- * Introducing mutability 'inside' of something immutable
+    --- * Implementation details of logically-immutable methods.
+    --- * Mutating implementations of [`Clone`].
+    ---
+    --- ## Introducing mutability 'inside' of something immutable
+    ---
+    --- Many shared smart pointer types, including [`Rc<T>`] and [`Arc<T>`], provide containers that can
+    --- be cloned and shared between multiple parties. Because the contained values may be
+    --- multiply-aliased, they can only be borrowed with `&`, not `&mut`. Without cells it would be
+    --- impossible to mutate data inside of these smart pointers at all.
+    ---
+    --- It's very common then to put a `RefCell<T>` inside shared pointer types to reintroduce
+    --- mutability:
+    ---
+    --- ```
+    --- use std::cell::{RefCell, RefMut};
+    --- use std::collections::HashMap;
+    --- use std::rc::Rc;
+    ---
+    --- fn main() {
+    ---     let shared_map: Rc<RefCell<_>> = Rc::new(RefCell::new(HashMap::new()));
+    ---     // Create a new block to limit the scope of the dynamic borrow
+    ---     {
+    ---         let mut map: RefMut<'_, _> = shared_map.borrow_mut();
+    ---         map.insert("africa", 92388);
+    ---         map.insert("kyoto", 11837);
+    ---         map.insert("piccadilly", 11826);
+    ---         map.insert("marbles", 38);
+    ---     }
+    ---
+    ---     // Note that if we had not let the previous borrow of the cache fall out
+    ---     // of scope then the subsequent borrow would cause a dynamic thread panic.
+    ---     // This is the major hazard of using `RefCell`.
+    ---     let total: i32 = shared_map.borrow().values().sum();
+    ---     println!("{total}");
+    --- }
+    --- ```
+    ---
+    --- Note that this example uses `Rc<T>` and not `Arc<T>`. `RefCell<T>`s are for single-threaded
+    --- scenarios. Consider using [`RwLock<T>`] or [`Mutex<T>`] if you need shared mutability in a
+    --- multi-threaded situation.
+    ---
+    --- ## Implementation details of logically-immutable methods
+    ---
+    --- Occasionally it may be desirable not to expose in an API that there is mutation happening
+    --- "under the hood". This may be because logically the operation is immutable, but e.g., caching
+    --- forces the implementation to perform mutation; or because you must employ mutation to implement
+    --- a trait method that was originally defined to take `&self`.
+    ---
+    --- ```
+    --- # #![allow(dead_code)]
+    --- use std::cell::OnceCell;
+    ---
+    --- struct Graph {
+    ---     edges: Vec<(i32, i32)>,
+    ---     span_tree_cache: OnceCell<Vec<(i32, i32)>>
+    --- }
+    ---
+    --- impl Graph {
+    ---     fn minimum_spanning_tree(&self) -> Vec<(i32, i32)> {
+    ---         self.span_tree_cache
+    ---             .get_or_init(|| self.calc_span_tree())
+    ---             .clone()
+    ---     }
+    ---
+    ---     fn calc_span_tree(&self) -> Vec<(i32, i32)> {
+    ---         // Expensive computation goes here
+    ---         vec![]
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- ## Mutating implementations of `Clone`
+    ---
+    --- This is simply a special - but common - case of the previous: hiding mutability for operations
+    --- that appear to be immutable. The [`clone`](Clone::clone) method is expected to not change the
+    --- source value, and is declared to take `&self`, not `&mut self`. Therefore, any mutation that
+    --- happens in the `clone` method must use cell types. For example, [`Rc<T>`] maintains its
+    --- reference counts within a `Cell<T>`.
+    ---
+    --- ```
+    --- use std::cell::Cell;
+    --- use std::ptr::NonNull;
+    --- use std::process::abort;
+    --- use std::marker::PhantomData;
+    ---
+    --- struct Rc<T: ?Sized> {
+    ---     ptr: NonNull<RcInner<T>>,
+    ---     phantom: PhantomData<RcInner<T>>,
+    --- }
+    ---
+    --- struct RcInner<T: ?Sized> {
+    ---     strong: Cell<usize>,
+    ---     refcount: Cell<usize>,
+    ---     value: T,
+    --- }
+    ---
+    --- impl<T: ?Sized> Clone for Rc<T> {
+    ---     fn clone(&self) -> Rc<T> {
+    ---         self.inc_strong();
+    ---         Rc {
+    ---             ptr: self.ptr,
+    ---             phantom: PhantomData,
+    ---         }
+    ---     }
+    --- }
+    ---
+    --- trait RcInnerPtr<T: ?Sized> {
+    ---
+    ---     fn inner(&self) -> &RcInner<T>;
+    ---
+    ---     fn strong(&self) -> usize {
+    ---         self.inner().strong.get()
+    ---     }
+    ---
+    ---     fn inc_strong(&self) {
+    ---         self.inner()
+    ---             .strong
+    ---             .set(self.strong()
+    ---                      .checked_add(1)
+    ---                      .unwrap_or_else(|| abort() ));
+    ---     }
+    --- }
+    ---
+    --- impl<T: ?Sized> RcInnerPtr<T> for Rc<T> {
+    ---    fn inner(&self) -> &RcInner<T> {
+    ---        unsafe {
+    ---            self.ptr.as_ref()
+    ---        }
+    ---    }
+    --- }
+    --- ```
+    ---
+    --- [`Arc<T>`]: ../../std/sync/struct.Arc.html
+    --- [`Rc<T>`]: ../../std/rc/struct.Rc.html
+    --- [`RwLock<T>`]: ../../std/sync/struct.RwLock.html
+    --- [`Mutex<T>`]: ../../std/sync/struct.Mutex.html
+    --- [`OnceLock<T>`]: ../../std/sync/struct.OnceLock.html
+    --- [`LazyLock<T, F>`]: ../../std/sync/struct.LazyLock.html
+    --- [`Sync`]: ../../std/marker/trait.Sync.html
+    --- [`atomic`]: crate::sync::atomic
+    cell: {
+        --- A mutable memory location.
+        ---
+        --- # Memory layout
+        ---
+        --- `Cell<T>` has the same [memory layout and caveats as
+        --- `UnsafeCell<T>`](UnsafeCell#memory-layout). In particular, this means that
+        --- `Cell<T>` has the same in-memory representation as its inner type `T`.
+        ---
+        --- # Examples
+        ---
+        --- In this example, you can see that `Cell<T>` enables mutation inside an
+        --- immutable struct. In other words, it enables "interior mutability".
+        ---
+        --- ```
+        --- use std::cell::Cell;
+        ---
+        --- struct SomeStruct {
+        ---     regular_field: u8,
+        ---     special_field: Cell<u8>,
+        --- }
+        ---
+        --- let my_struct = SomeStruct {
+        ---     regular_field: 0,
+        ---     special_field: Cell::new(1),
+        --- };
+        ---
+        --- let new_value = 100;
+        ---
+        --- // ERROR: `my_struct` is immutable
+        --- // my_struct.regular_field = new_value;
+        ---
+        --- // WORKS: although `my_struct` is immutable, `special_field` is a `Cell`,
+        --- // which can always be mutated
+        --- my_struct.special_field.set(new_value);
+        --- assert_eq!(my_struct.special_field.get(), new_value);
+        --- ```
+        ---
+        --- See the [module-level documentation](self) for more.
+        Cell: cell_CellFunctions,
+        --- A value which is initialized on the first access.
+        ---
+        --- For a thread-safe version of this struct, see [`std::sync::LazyLock`].
+        ---
+        --- [`std::sync::LazyLock`]: ../../std/sync/struct.LazyLock.html
+        ---
+        --- # Poisoning
+        ---
+        --- If the initialization closure passed to [`LazyCell::new`] panics, the cell will be poisoned.
+        --- Once the cell is poisoned, any threads that attempt to access this cell (via a dereference
+        --- or via an explicit call to [`force()`]) will panic.
+        ---
+        --- This concept is similar to that of poisoning in the [`std::sync::poison`] module. A key
+        --- difference, however, is that poisoning in `LazyCell` is _unrecoverable_. All future accesses of
+        --- the cell from other threads will panic, whereas a type in [`std::sync::poison`] like
+        --- [`std::sync::poison::Mutex`] allows recovery via [`PoisonError::into_inner()`].
+        ---
+        --- [`force()`]: LazyCell::force
+        --- [`std::sync::poison`]: ../../std/sync/poison/index.html
+        --- [`std::sync::poison::Mutex`]: ../../std/sync/poison/struct.Mutex.html
+        --- [`PoisonError::into_inner()`]: ../../std/sync/poison/struct.PoisonError.html#method.into_inner
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::LazyCell;
+        ---
+        --- let lazy: LazyCell<i32> = LazyCell::new(|| {
+        ---     println!("initializing");
+        ---     92
+        --- });
+        --- println!("ready");
+        --- println!("{}", *lazy);
+        --- println!("{}", *lazy);
+        ---
+        --- // Prints:
+        --- //   ready
+        --- //   initializing
+        --- //   92
+        --- //   92
+        --- ```
+        LazyCell: cell_LazyCellFunctions,
+        --- A cell which can nominally be written to only once.
+        ---
+        --- This allows obtaining a shared `&T` reference to its inner value without copying or replacing
+        --- it (unlike [`Cell`]), and without runtime borrow checks (unlike [`RefCell`]). However,
+        --- only immutable references can be obtained unless one has a mutable reference to the cell
+        --- itself. In the same vein, the cell can only be re-initialized with such a mutable reference.
+        ---
+        --- A `OnceCell` can be thought of as a safe abstraction over uninitialized data that becomes
+        --- initialized once written.
+        ---
+        --- For a thread-safe version of this struct, see [`std::sync::OnceLock`].
+        ---
+        --- [`RefCell`]: crate::cell::RefCell
+        --- [`Cell`]: crate::cell::Cell
+        --- [`std::sync::OnceLock`]: ../../std/sync/struct.OnceLock.html
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::OnceCell;
+        ---
+        --- let cell = OnceCell::new();
+        --- assert!(cell.get().is_none());
+        ---
+        --- let value: &String = cell.get_or_init(|| {
+        ---     "Hello, World!".to_string()
+        --- });
+        --- assert_eq!(value, "Hello, World!");
+        --- assert!(cell.get().is_some());
+        --- ```
+        OnceCell: cell_OnceCellFunctions,
+        --- A mutable memory location with dynamically checked borrow rules
+        ---
+        --- See the [module-level documentation](self) for more.
+        RefCell: cell_RefCellFunctions,
+        --- The core primitive for interior mutability in Rust.
+        ---
+        --- If you have a reference `&T`, then normally in Rust the compiler performs optimizations based on
+        --- the knowledge that `&T` points to immutable data. Mutating that data, for example through an
+        --- alias or by transmuting a `&T` into a `&mut T`, is considered undefined behavior.
+        --- `UnsafeCell<T>` opts-out of the immutability guarantee for `&T`: a shared reference
+        --- `&UnsafeCell<T>` may point to data that is being mutated. This is called "interior mutability".
+        ---
+        --- All other types that allow internal mutability, such as [`Cell<T>`] and [`RefCell<T>`], internally
+        --- use `UnsafeCell` to wrap their data.
+        ---
+        --- Note that only the immutability guarantee for shared references is affected by `UnsafeCell`. The
+        --- uniqueness guarantee for mutable references is unaffected. As explained below, for the duration
+        --- of the lifetime of an `&mut`, no other reference may exist and no pointer may be used to access
+        --- that memory; this applies even with `UnsafeCell<T>`.
+        ---
+        --- `UnsafeCell` does nothing to avoid data races; they are still undefined behavior. If multiple
+        --- threads have access to the same `UnsafeCell`, they must follow the usual rules of the
+        --- [concurrent memory model]: conflicting non-synchronized accesses must be done via the APIs in
+        --- [`core::sync::atomic`].
+        ---
+        --- The `UnsafeCell` API itself is technically very simple: [`.get()`] gives you a raw pointer
+        --- `*mut T` to its contents. It is up to _you_ as the abstraction designer to use that raw pointer
+        --- correctly.
+        ---
+        --- [`.get()`]: `UnsafeCell::get`
+        --- [concurrent memory model]: ../sync/atomic/index.html#memory-model-for-atomic-accesses
+        ---
+        --- # Aliasing rules
+        ---
+        --- The precise Rust aliasing rules are somewhat in flux, but the main points are not contentious:
+        ---
+        --- - If you create a safe reference with lifetime `'a` (either a `&T` or `&mut T` reference), then
+        ---   you must not access the data in any way that contradicts that reference for the remainder of
+        ---   `'a`, and you must not create any contradicting references. For example, this means that if
+        ---   you take the `*mut T` from an `UnsafeCell<T>` and cast it to a `&T`, then the data in `T` must
+        ---   remain immutable (modulo any `UnsafeCell` data found within `T`, of course) until that
+        ---   reference's lifetime expires, and no `&mut` reference to this data may be created. Similarly,
+        ---   if you create a `&mut T` reference, then you must not access the data within the `UnsafeCell`
+        ---   with any other pointer/reference until that reference expires, and no reference of any kind
+        ---   may be created.
+        ---
+        --- - For both `&T` without `UnsafeCell<_>` and `&mut T`, you must also not deallocate the data
+        ---   until the reference expires. As a special exception, given a `&T`, any part of it that is
+        ---   inside an `UnsafeCell<_>` may be deallocated during the lifetime of the reference, after the
+        ---   last time the reference is used (dereferenced or reborrowed). Since you cannot deallocate a part
+        ---   of what a reference points to, this means the memory a `&T` points to can be deallocated only if
+        ---   *every part of it* (including padding) is inside an `UnsafeCell`.
+        ---
+        --- However, whenever a `&UnsafeCell<T>` is constructed or dereferenced, it must still point to
+        --- live memory and the compiler is allowed to insert spurious reads if it can prove that this
+        --- memory has not yet been deallocated.
+        ---
+        --- To assist with proper design, the following scenarios are explicitly declared legal
+        --- for single-threaded code:
+        ---
+        --- 1. A `&T` reference can be released to safe code and there it can co-exist with other `&T`
+        ---    references, but not with a `&mut T`
+        ---
+        --- 2. A `&mut T` reference may be released to safe code provided neither other `&mut T` nor `&T`
+        ---    co-exist with it. A `&mut T` must always be unique.
+        ---
+        --- Note that whilst mutating the contents of a `&UnsafeCell<T>` (even while other
+        --- `&UnsafeCell<T>` references alias the cell) is
+        --- ok (provided you enforce the above invariants some other way), it is still undefined behavior
+        --- to have aliasing `&mut UnsafeCell<T>` (or aliasing `&mut` of *any* type). That is, `UnsafeCell` is a wrapper
+        --- designed to have a special interaction with _shared_ accesses (_i.e._, through an
+        --- `&UnsafeCell<_>` reference); there is no magic whatsoever when dealing with _exclusive_
+        --- accesses (_e.g._, through a `&mut UnsafeCell<_>`): neither the cell nor the wrapped value
+        --- may be aliased for the duration of that `&mut` borrow.
+        --- This is showcased by the [`.get_mut()`] accessor, which is a _safe_ getter that yields
+        --- a `&mut T`.
+        ---
+        --- [`.get_mut()`]: `UnsafeCell::get_mut`
+        ---
+        --- # Memory layout
+        ---
+        --- `UnsafeCell<T>` has the same in-memory representation as its inner type `T`. A consequence
+        --- of this guarantee is that it is possible to convert between `T` and `UnsafeCell<T>`.
+        --- Special care has to be taken when converting a nested `T` inside of an `Outer<T>` type
+        --- to an `Outer<UnsafeCell<T>>` type: this is not sound when the `Outer<T>` type enables [niche]
+        --- optimizations. For example, the type `Option<NonNull<u8>>` is typically 8 bytes large on
+        --- 64-bit platforms, but the type `Option<UnsafeCell<NonNull<u8>>>` takes up 16 bytes of space.
+        --- Therefore this is not a valid conversion, despite `NonNull<u8>` and `UnsafeCell<NonNull<u8>>>`
+        --- having the same memory layout. This is because `UnsafeCell` disables niche optimizations in
+        --- order to avoid its interior mutability property from spreading from `T` into the `Outer` type,
+        --- thus this can cause distortions in the type size in these cases.
+        ---
+        --- The following examples make use of this guarantee:
+        ---
+        --- ```rust
+        --- # use std::cell::UnsafeCell;
+        --- /// # Safety
+        --- /// The caller must not call `get_mut_unchecked` again (on any alias of `ptr`) for the duration
+        --- /// of the lifetime of the returned reference.
+        --- unsafe fn get_mut_unchecked<T>(ptr: &UnsafeCell<T>) -> &mut T {
+        ---   let t = ptr as *const UnsafeCell<T> as *mut T;
+        ---   unsafe { &mut *t }
+        --- }
+        --- ```
+        ---
+        --- ```rust
+        --- # use std::cell::UnsafeCell;
+        --- fn get_shared<T>(ptr: &mut T) -> &UnsafeCell<T> {
+        ---   let t = ptr as *mut T as *const UnsafeCell<T>;
+        ---   // SAFETY: `T` and `UnsafeCell<T>` have the same memory layout
+        ---   unsafe { &*t }
+        --- }
+        --- ```
+        ---
+        --- [niche]: https://rust-lang.github.io/unsafe-code-guidelines/glossary.html#niche
+        ---
+        --- # Examples
+        ---
+        --- Here is an example showcasing how to soundly mutate the contents of an `UnsafeCell<_>` despite
+        --- there being multiple references aliasing the cell:
+        ---
+        --- ```
+        --- use std::cell::UnsafeCell;
+        ---
+        --- let x: UnsafeCell<i32> = 42.into();
+        --- // Get multiple / concurrent / shared references to the same `x`.
+        --- let (p1, p2): (&UnsafeCell<i32>, &UnsafeCell<i32>) = (&x, &x);
+        ---
+        --- unsafe {
+        ---     // SAFETY: within this scope there are no other references to `x`'s contents,
+        ---     // so ours is effectively unique.
+        ---     let p1_exclusive: &mut i32 = &mut *p1.get(); // -- borrow --+
+        ---     *p1_exclusive += 27; //                                     |
+        --- } // <---------- cannot go beyond this point -------------------+
+        ---
+        --- unsafe {
+        ---     // SAFETY: within this scope nobody expects to have exclusive access to `x`'s contents,
+        ---     // so we can have multiple shared accesses concurrently.
+        ---     let p2_shared: &i32 = &*p2.get();
+        ---     assert_eq!(*p2_shared, 42 + 27);
+        ---     let p1_shared: &i32 = &*p1.get();
+        ---     assert_eq!(*p1_shared, *p2_shared);
+        --- }
+        --- ```
+        ---
+        --- The following example showcases the fact that exclusive access to an `UnsafeCell<T>`
+        --- implies exclusive access to its `T`:
+        ---
+        --- ```rust
+        --- #![forbid(unsafe_code)]
+        --- // with exclusive accesses, `UnsafeCell` is a transparent no-op wrapper, so no need for
+        --- // `unsafe` here.
+        --- use std::cell::UnsafeCell;
+        ---
+        --- let mut x: UnsafeCell<i32> = 42.into();
+        ---
+        --- // Get a compile-time-checked unique reference to `x`.
+        --- let p_unique: &mut UnsafeCell<i32> = &mut x;
+        --- // With an exclusive reference, we can mutate the contents for free.
+        --- *p_unique.get_mut() = 0;
+        --- // Or, equivalently:
+        --- x = UnsafeCell::new(0);
+        ---
+        --- // When we own the value, we can extract the contents for free.
+        --- let contents: i32 = x.into_inner();
+        --- assert_eq!(contents, 0);
+        --- ```
+        UnsafeCell: cell_UnsafeCellFunctions,
+    },
     --- Utilities for the `char` primitive type.
     ---
     --- *[See also the `char` primitive type](primitive@char).*
@@ -8266,6 +14606,1115 @@ return (nil :: any) :: {
         --- assert_eq!(cmp::min(Equal("v1"), Equal("v2")).0, "v1");
         --- ```
         min: (v1: string, v2: string) -> string,
+    },
+    --- Collection types.
+    ---
+    --- Rust's standard collection library provides efficient implementations of the
+    --- most common general purpose programming data structures. By using the
+    --- standard implementations, it should be possible for two libraries to
+    --- communicate without significant data conversion.
+    ---
+    --- To get this out of the way: you should probably just use [`Vec`] or [`HashMap`].
+    --- These two collections cover most use cases for generic data storage and
+    --- processing. They are exceptionally good at doing what they do. All the other
+    --- collections in the standard library have specific use cases where they are
+    --- the optimal choice, but these cases are borderline *niche* in comparison.
+    --- Even when `Vec` and `HashMap` are technically suboptimal, they're probably a
+    --- good enough choice to get started.
+    ---
+    --- Rust's collections can be grouped into four major categories:
+    ---
+    --- * Sequences: [`Vec`], [`VecDeque`], [`LinkedList`]
+    --- * Maps: [`HashMap`], [`BTreeMap`]
+    --- * Sets: [`HashSet`], [`BTreeSet`]
+    --- * Misc: [`BinaryHeap`]
+    ---
+    --- # When Should You Use Which Collection?
+    ---
+    --- These are fairly high-level and quick break-downs of when each collection
+    --- should be considered. Detailed discussions of strengths and weaknesses of
+    --- individual collections can be found on their own documentation pages.
+    ---
+    --- ### Use a [`Vec`] when:
+    --- * You want to collect items up to be processed or sent elsewhere later, and
+    ---   don't care about any properties of the actual values being stored.
+    --- * You want a sequence of elements in a particular order, and will only be
+    ---   appending to (or near) the end.
+    --- * You want a stack.
+    --- * You want a resizable array.
+    --- * You want a heap-allocated array.
+    ---
+    --- ### Use a [`VecDeque`] when:
+    --- * You want a [`Vec`] that supports efficient insertion at both ends of the
+    ---   sequence.
+    --- * You want a queue.
+    --- * You want a double-ended queue (deque).
+    ---
+    --- ### Use a [`LinkedList`] when:
+    --- * You want a [`Vec`] or [`VecDeque`] of unknown size, and can't tolerate
+    ---   amortization.
+    --- * You want to efficiently split and append lists.
+    --- * You are *absolutely* certain you *really*, *truly*, want a doubly linked
+    ---   list.
+    ---
+    --- ### Use a [`HashMap`] when:
+    --- * You want to associate arbitrary keys with an arbitrary value.
+    --- * You want a cache.
+    --- * You want a map, with no extra functionality.
+    ---
+    --- ### Use a [`BTreeMap`] when:
+    --- * You want a map sorted by its keys.
+    --- * You want to be able to get a range of entries on-demand.
+    --- * You're interested in what the smallest or largest key-value pair is.
+    --- * You want to find the largest or smallest key that is smaller or larger
+    ---   than something.
+    ---
+    --- ### Use the `Set` variant of any of these `Map`s when:
+    --- * You just want to remember which keys you've seen.
+    --- * There is no meaningful value to associate with your keys.
+    --- * You just want a set.
+    ---
+    --- ### Use a [`BinaryHeap`] when:
+    ---
+    --- * You want to store a bunch of elements, but only ever want to process the
+    ---   "biggest" or "most important" one at any given time.
+    --- * You want a priority queue.
+    ---
+    --- # Performance
+    ---
+    --- Choosing the right collection for the job requires an understanding of what
+    --- each collection is good at. Here we briefly summarize the performance of
+    --- different collections for certain important operations. For further details,
+    --- see each type's documentation, and note that the names of actual methods may
+    --- differ from the tables below on certain collections.
+    ---
+    --- Throughout the documentation, we will adhere to the following conventions
+    --- for operation notation:
+    ---
+    --- * The collection's size is denoted by `n`.
+    --- * If a second collection is involved, its size is denoted by `m`.
+    --- * Item indices are denoted by `i`.
+    --- * Operations which have an *amortized* cost are suffixed with a `*`.
+    --- * Operations with an *expected* cost are suffixed with a `~`.
+    ---
+    --- Calling operations that add to a collection will occasionally require a
+    --- collection to be resized - an extra operation that takes *O*(*n*) time.
+    ---
+    --- *Amortized* costs are calculated to account for the time cost of such resize
+    --- operations *over a sufficiently large series of operations*. An individual
+    --- operation may be slower or faster due to the sporadic nature of collection
+    --- resizing, however the average cost per operation will approach the amortized
+    --- cost.
+    ---
+    --- Rust's collections never automatically shrink, so removal operations aren't
+    --- amortized.
+    ---
+    --- [`HashMap`] uses *expected* costs. It is theoretically possible, though very
+    --- unlikely, for [`HashMap`] to experience significantly worse performance than
+    --- the expected cost. This is due to the probabilistic nature of hashing - i.e.
+    --- it is possible to generate a duplicate hash given some input key that will
+    --- require extra computation to correct.
+    ---
+    --- ## Cost of Collection Operations
+    ---
+    ---
+    --- |                | get(i)                 | insert(i)               | remove(i)              | append(Vec(m))    | split_off(i)           | range           | append       |
+    --- |----------------|------------------------|-------------------------|------------------------|-------------------|------------------------|-----------------|--------------|
+    --- | [`Vec`]        | *O*(1)                 | *O*(*n*-*i*)*           | *O*(*n*-*i*)           | *O*(*m*)*         | *O*(*n*-*i*)           | N/A             | N/A          |
+    --- | [`VecDeque`]   | *O*(1)                 | *O*(min(*i*, *n*-*i*))* | *O*(min(*i*, *n*-*i*)) | *O*(*m*)*         | *O*(min(*i*, *n*-*i*)) | N/A             | N/A          |
+    --- | [`LinkedList`] | *O*(min(*i*, *n*-*i*)) | *O*(min(*i*, *n*-*i*))  | *O*(min(*i*, *n*-*i*)) | *O*(1)            | *O*(min(*i*, *n*-*i*)) | N/A             | N/A          |
+    --- | [`HashMap`]    | *O*(1)~                | *O*(1)~*                | *O*(1)~                | N/A               | N/A                    | N/A             | N/A          |
+    --- | [`BTreeMap`]   | *O*(log(*n*))          | *O*(log(*n*))           | *O*(log(*n*))          | N/A               | N/A                    | *O*(log(*n*))   | *O*(*n*+*m*) |
+    ---
+    --- Note that where ties occur, [`Vec`] is generally going to be faster than
+    --- [`VecDeque`], and [`VecDeque`] is generally going to be faster than
+    --- [`LinkedList`].
+    ---
+    --- For Sets, all operations have the cost of the equivalent Map operation.
+    ---
+    --- # Correct and Efficient Usage of Collections
+    ---
+    --- Of course, knowing which collection is the right one for the job doesn't
+    --- instantly permit you to use it correctly. Here are some quick tips for
+    --- efficient and correct usage of the standard collections in general. If
+    --- you're interested in how to use a specific collection in particular, consult
+    --- its documentation for detailed discussion and code examples.
+    ---
+    --- ## Capacity Management
+    ---
+    --- Many collections provide several constructors and methods that refer to
+    --- "capacity". These collections are generally built on top of an array.
+    --- Optimally, this array would be exactly the right size to fit only the
+    --- elements stored in the collection, but for the collection to do this would
+    --- be very inefficient. If the backing array was exactly the right size at all
+    --- times, then every time an element is inserted, the collection would have to
+    --- grow the array to fit it. Due to the way memory is allocated and managed on
+    --- most computers, this would almost surely require allocating an entirely new
+    --- array and copying every single element from the old one into the new one.
+    --- Hopefully you can see that this wouldn't be very efficient to do on every
+    --- operation.
+    ---
+    --- Most collections therefore use an *amortized* allocation strategy. They
+    --- generally let themselves have a fair amount of unoccupied space so that they
+    --- only have to grow on occasion. When they do grow, they allocate a
+    --- substantially larger array to move the elements into so that it will take a
+    --- while for another grow to be required. While this strategy is great in
+    --- general, it would be even better if the collection *never* had to resize its
+    --- backing array. Unfortunately, the collection itself doesn't have enough
+    --- information to do this itself. Therefore, it is up to us programmers to give
+    --- it hints.
+    ---
+    --- Any `with_capacity` constructor will instruct the collection to allocate
+    --- enough space for the specified number of elements. Ideally this will be for
+    --- exactly that many elements, but some implementation details may prevent
+    --- this. See collection-specific documentation for details. In general, use
+    --- `with_capacity` when you know exactly how many elements will be inserted, or
+    --- at least have a reasonable upper-bound on that number.
+    ---
+    --- When anticipating a large influx of elements, the `reserve` family of
+    --- methods can be used to hint to the collection how much room it should make
+    --- for the coming items. As with `with_capacity`, the precise behavior of
+    --- these methods will be specific to the collection of interest.
+    ---
+    --- For optimal performance, collections will generally avoid shrinking
+    --- themselves. If you believe that a collection will not soon contain any more
+    --- elements, or just really need the memory, the `shrink_to_fit` method prompts
+    --- the collection to shrink the backing array to the minimum size capable of
+    --- holding its elements.
+    ---
+    --- Finally, if ever you're interested in what the actual capacity of the
+    --- collection is, most collections provide a `capacity` method to query this
+    --- information on demand. This can be useful for debugging purposes, or for
+    --- use with the `reserve` methods.
+    ---
+    --- ## Iterators
+    ---
+    --- [Iterators][crate::iter]
+    --- are a powerful and robust mechanism used throughout Rust's
+    --- standard libraries. Iterators provide a sequence of values in a generic,
+    --- safe, efficient and convenient way. The contents of an iterator are usually
+    --- *lazily* evaluated, so that only the values that are actually needed are
+    --- ever actually produced, and no allocation need be done to temporarily store
+    --- them. Iterators are primarily consumed using a `for` loop, although many
+    --- functions also take iterators where a collection or sequence of values is
+    --- desired.
+    ---
+    --- All of the standard collections provide several iterators for performing
+    --- bulk manipulation of their contents. The three primary iterators almost
+    --- every collection should provide are `iter`, `iter_mut`, and `into_iter`.
+    --- Some of these are not provided on collections where it would be unsound or
+    --- unreasonable to provide them.
+    ---
+    --- `iter` provides an iterator of immutable references to all the contents of a
+    --- collection in the most "natural" order. For sequence collections like [`Vec`],
+    --- this means the items will be yielded in increasing order of index starting
+    --- at 0. For ordered collections like [`BTreeMap`], this means that the items
+    --- will be yielded in sorted order. For unordered collections like [`HashMap`],
+    --- the items will be yielded in whatever order the internal representation made
+    --- most convenient. This is great for reading through all the contents of the
+    --- collection.
+    ---
+    --- ```
+    --- let vec = vec![1, 2, 3, 4];
+    --- for x in vec.iter() {
+    ---    println!("vec contained {x:?}");
+    --- }
+    --- ```
+    ---
+    --- `iter_mut` provides an iterator of *mutable* references in the same order as
+    --- `iter`. This is great for mutating all the contents of the collection.
+    ---
+    --- ```
+    --- let mut vec = vec![1, 2, 3, 4];
+    --- for x in vec.iter_mut() {
+    ---    *x += 1;
+    --- }
+    --- ```
+    ---
+    --- `into_iter` transforms the actual collection into an iterator over its
+    --- contents by-value. This is great when the collection itself is no longer
+    --- needed, and the values are needed elsewhere. Using `extend` with `into_iter`
+    --- is the main way that contents of one collection are moved into another.
+    --- `extend` automatically calls `into_iter`, and takes any <code>T: [IntoIterator]</code>.
+    --- Calling `collect` on an iterator itself is also a great way to convert one
+    --- collection into another. Both of these methods should internally use the
+    --- capacity management tools discussed in the previous section to do this as
+    --- efficiently as possible.
+    ---
+    --- ```
+    --- let mut vec1 = vec![1, 2, 3, 4];
+    --- let vec2 = vec![10, 20, 30, 40];
+    --- vec1.extend(vec2);
+    --- ```
+    ---
+    --- ```
+    --- use std::collections::VecDeque;
+    ---
+    --- let vec = [1, 2, 3, 4];
+    --- let buf: VecDeque<_> = vec.into_iter().collect();
+    --- ```
+    ---
+    --- Iterators also provide a series of *adapter* methods for performing common
+    --- threads to sequences. Among the adapters are functional favorites like `map`,
+    --- `fold`, `skip` and `take`. Of particular interest to collections is the
+    --- `rev` adapter, which reverses any iterator that supports this operation. Most
+    --- collections provide reversible iterators as the way to iterate over them in
+    --- reverse order.
+    ---
+    --- ```
+    --- let vec = vec![1, 2, 3, 4];
+    --- for x in vec.iter().rev() {
+    ---    println!("vec contained {x:?}");
+    --- }
+    --- ```
+    ---
+    --- Several other collection methods also return iterators to yield a sequence
+    --- of results but avoid allocating an entire collection to store the result in.
+    --- This provides maximum flexibility as
+    --- [`collect`][crate::iter::Iterator::collect] or
+    --- [`extend`][crate::iter::Extend::extend] can be called to
+    --- "pipe" the sequence into any collection if desired. Otherwise, the sequence
+    --- can be looped over with a `for` loop. The iterator can also be discarded
+    --- after partial use, preventing the computation of the unused items.
+    ---
+    --- ## Entries
+    ---
+    --- The `entry` API is intended to provide an efficient mechanism for
+    --- manipulating the contents of a map conditionally on the presence of a key or
+    --- not. The primary motivating use case for this is to provide efficient
+    --- accumulator maps. For instance, if one wishes to maintain a count of the
+    --- number of times each key has been seen, they will have to perform some
+    --- conditional logic on whether this is the first time the key has been seen or
+    --- not. Normally, this would require a `find` followed by an `insert`,
+    --- effectively duplicating the search effort on each insertion.
+    ---
+    --- When a user calls `map.entry(key)`, the map will search for the key and
+    --- then yield a variant of the `Entry` enum.
+    ---
+    --- If a `Vacant(entry)` is yielded, then the key *was not* found. In this case
+    --- the only valid operation is to `insert` a value into the entry. When this is
+    --- done, the vacant entry is consumed and converted into a mutable reference to
+    --- the value that was inserted. This allows for further manipulation of the
+    --- value beyond the lifetime of the search itself. This is useful if complex
+    --- logic needs to be performed on the value regardless of whether the value was
+    --- just inserted.
+    ---
+    --- If an `Occupied(entry)` is yielded, then the key *was* found. In this case,
+    --- the user has several options: they can `get`, `insert` or `remove` the
+    --- value of the occupied entry. Additionally, they can convert the occupied
+    --- entry into a mutable reference to its value, providing symmetry to the
+    --- vacant `insert` case.
+    ---
+    --- ### Examples
+    ---
+    --- Here are the two primary ways in which `entry` is used. First, a simple
+    --- example where the logic performed on the values is trivial.
+    ---
+    --- #### Counting the number of times each character in a string occurs
+    ---
+    --- ```
+    --- use std::collections::btree_map::BTreeMap;
+    ---
+    --- let mut count = BTreeMap::new();
+    --- let message = "she sells sea shells by the sea shore";
+    ---
+    --- for c in message.chars() {
+    ---     *count.entry(c).or_insert(0) += 1;
+    --- }
+    ---
+    --- assert_eq!(count.get(&'s'), Some(&8));
+    ---
+    --- println!("Number of occurrences of each character");
+    --- for (char, count) in &count {
+    ---     println!("{char}: {count}");
+    --- }
+    --- ```
+    ---
+    --- When the logic to be performed on the value is more complex, we may simply
+    --- use the `entry` API to ensure that the value is initialized and perform the
+    --- logic afterwards.
+    ---
+    --- #### Tracking the inebriation of customers at a bar
+    ---
+    --- ```
+    --- use std::collections::btree_map::BTreeMap;
+    ---
+    --- // A client of the bar. They have a blood alcohol level.
+    --- struct Person { blood_alcohol: f32 }
+    ---
+    --- // All the orders made to the bar, by client ID.
+    --- let orders = vec![1, 2, 1, 2, 3, 4, 1, 2, 2, 3, 4, 1, 1, 1];
+    ---
+    --- // Our clients.
+    --- let mut blood_alcohol = BTreeMap::new();
+    ---
+    --- for id in orders {
+    ---     // If this is the first time we've seen this customer, initialize them
+    ---     // with no blood alcohol. Otherwise, just retrieve them.
+    ---     let person = blood_alcohol.entry(id).or_insert(Person { blood_alcohol: 0.0 });
+    ---
+    ---     // Reduce their blood alcohol level. It takes time to order and drink a beer!
+    ---     person.blood_alcohol *= 0.9;
+    ---
+    ---     // Check if they're sober enough to have another beer.
+    ---     if person.blood_alcohol > 0.3 {
+    ---         // Too drunk... for now.
+    ---         println!("Sorry {id}, I have to cut you off");
+    ---     } else {
+    ---         // Have another!
+    ---         person.blood_alcohol += 0.1;
+    ---     }
+    --- }
+    --- ```
+    ---
+    --- # Insert and complex keys
+    ---
+    --- If we have a more complex key, calls to `insert` will
+    --- not update the value of the key. For example:
+    ---
+    --- ```
+    --- use std::cmp::Ordering;
+    --- use std::collections::BTreeMap;
+    --- use std::hash::{Hash, Hasher};
+    ---
+    --- #[derive(Debug)]
+    --- struct Foo {
+    ---     a: u32,
+    ---     b: &'static str,
+    --- }
+    ---
+    --- // we will compare `Foo`s by their `a` value only.
+    --- impl PartialEq for Foo {
+    ---     fn eq(&self, other: &Self) -> bool { self.a == other.a }
+    --- }
+    ---
+    --- impl Eq for Foo {}
+    ---
+    --- // we will hash `Foo`s by their `a` value only.
+    --- impl Hash for Foo {
+    ---     fn hash<H: Hasher>(&self, h: &mut H) { self.a.hash(h); }
+    --- }
+    ---
+    --- impl PartialOrd for Foo {
+    ---     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { self.a.partial_cmp(&other.a) }
+    --- }
+    ---
+    --- impl Ord for Foo {
+    ---     fn cmp(&self, other: &Self) -> Ordering { self.a.cmp(&other.a) }
+    --- }
+    ---
+    --- let mut map = BTreeMap::new();
+    --- map.insert(Foo { a: 1, b: "baz" }, 99);
+    ---
+    --- // We already have a Foo with an a of 1, so this will be updating the value.
+    --- map.insert(Foo { a: 1, b: "xyz" }, 100);
+    ---
+    --- // The value has been updated...
+    --- assert_eq!(map.values().next().unwrap(), &100);
+    ---
+    --- // ...but the key hasn't changed. b is still "baz", not "xyz".
+    --- assert_eq!(map.keys().next().unwrap().b, "baz");
+    --- ```
+    collections: {
+        --- An ordered map based on a [B-Tree].
+        ---
+        --- Given a key type with a [total order], an ordered map stores its entries in key order.
+        --- That means that keys must be of a type that implements the [`Ord`] trait,
+        --- such that two keys can always be compared to determine their [`Ordering`].
+        --- Examples of keys with a total order are strings with lexicographical order,
+        --- and numbers with their natural order.
+        ---
+        --- Iterators obtained from functions such as [`BTreeMap::iter`], [`BTreeMap::into_iter`], [`BTreeMap::values`], or
+        --- [`BTreeMap::keys`] produce their items in key order, and take worst-case logarithmic and
+        --- amortized constant time per item returned.
+        ---
+        --- It is a logic error for a key to be modified in such a way that the key's ordering relative to
+        --- any other key, as determined by the [`Ord`] trait, changes while it is in the map. This is
+        --- normally only possible through [`Cell`], [`RefCell`], global state, I/O, or unsafe code.
+        --- The behavior resulting from such a logic error is not specified, but will be encapsulated to the
+        --- `BTreeMap` that observed the logic error and not result in undefined behavior. This could
+        --- include panics, incorrect results, aborts, memory leaks, and non-termination.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- // type inference lets us omit an explicit type signature (which
+        --- // would be `BTreeMap<&str, &str>` in this example).
+        --- let mut movie_reviews = BTreeMap::new();
+        ---
+        --- // review some movies.
+        --- movie_reviews.insert("Office Space",       "Deals with real issues in the workplace.");
+        --- movie_reviews.insert("Pulp Fiction",       "Masterpiece.");
+        --- movie_reviews.insert("The Godfather",      "Very enjoyable.");
+        --- movie_reviews.insert("The Blues Brothers", "Eye lyked it a lot.");
+        ---
+        --- // check for a specific one.
+        --- if !movie_reviews.contains_key("Les Misérables") {
+        ---     println!("We've got {} reviews, but Les Misérables ain't one.",
+        ---              movie_reviews.len());
+        --- }
+        ---
+        --- // oops, this review has a lot of spelling mistakes, let's delete it.
+        --- movie_reviews.remove("The Blues Brothers");
+        ---
+        --- // look up the values associated with some keys.
+        --- let to_find = ["Up!", "Office Space"];
+        --- for movie in &to_find {
+        ---     match movie_reviews.get(movie) {
+        ---        Some(review) => println!("{movie}: {review}"),
+        ---        None => println!("{movie} is unreviewed.")
+        ---     }
+        --- }
+        ---
+        --- // Look up the value for a key (will panic if the key is not found).
+        --- println!("Movie review: {}", movie_reviews["Office Space"]);
+        ---
+        --- // iterate over everything.
+        --- for (movie, review) in &movie_reviews {
+        ---     println!("{movie}: \"{review}\"");
+        --- }
+        --- ```
+        ---
+        --- A `BTreeMap` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let solar_distance = BTreeMap::from([
+        ---     ("Mercury", 0.4),
+        ---     ("Venus", 0.7),
+        ---     ("Earth", 1.0),
+        ---     ("Mars", 1.5),
+        --- ]);
+        --- ```
+        ---
+        --- ## `Entry` API
+        ---
+        --- `BTreeMap` implements an [`Entry API`], which allows for complex
+        --- methods of getting, setting, updating and removing keys and their values:
+        ---
+        --- [`Entry API`]: BTreeMap::entry
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- // type inference lets us omit an explicit type signature (which
+        --- // would be `BTreeMap<&str, u8>` in this example).
+        --- let mut player_stats = BTreeMap::new();
+        ---
+        --- fn random_stat_buff() -> u8 {
+        ---     // could actually return some random value here - let's just return
+        ---     // some fixed value for now
+        ---     42
+        --- }
+        ---
+        --- // insert a key only if it doesn't already exist
+        --- player_stats.entry("health").or_insert(100);
+        ---
+        --- // insert a key using a function that provides a new value only if it
+        --- // doesn't already exist
+        --- player_stats.entry("defence").or_insert_with(random_stat_buff);
+        ---
+        --- // update a key, guarding against the key possibly not being set
+        --- let stat = player_stats.entry("attack").or_insert(100);
+        --- *stat += random_stat_buff();
+        ---
+        --- // modify an entry before an insert with in-place mutation
+        --- player_stats.entry("mana").and_modify(|mana| *mana += 200).or_insert(100);
+        --- ```
+        ---
+        --- # Background
+        ---
+        --- A B-tree is (like) a [binary search tree], but adapted to the natural granularity that modern
+        --- machines like to consume data at. This means that each node contains an entire array of elements,
+        --- instead of just a single element.
+        ---
+        --- B-Trees represent a fundamental compromise between cache-efficiency and actually minimizing
+        --- the amount of work performed in a search. In theory, a binary search tree (BST) is the optimal
+        --- choice for a sorted map, as a perfectly balanced BST performs the theoretical minimum number of
+        --- comparisons necessary to find an element (log<sub>2</sub>n). However, in practice the way this
+        --- is done is *very* inefficient for modern computer architectures. In particular, every element
+        --- is stored in its own individually heap-allocated node. This means that every single insertion
+        --- triggers a heap-allocation, and every comparison is a potential cache-miss due to the indirection.
+        --- Since both heap-allocations and cache-misses are notably expensive in practice, we are forced to,
+        --- at the very least, reconsider the BST strategy.
+        ---
+        --- A B-Tree instead makes each node contain B-1 to 2B-1 elements in a contiguous array. By doing
+        --- this, we reduce the number of allocations by a factor of B, and improve cache efficiency in
+        --- searches. However, this does mean that searches will have to do *more* comparisons on average.
+        --- The precise number of comparisons depends on the node search strategy used. For optimal cache
+        --- efficiency, one could search the nodes linearly. For optimal comparisons, one could search
+        --- the node using binary search. As a compromise, one could also perform a linear search
+        --- that initially only checks every i<sup>th</sup> element for some choice of i.
+        ---
+        --- Currently, our implementation simply performs naive linear search. This provides excellent
+        --- performance on *small* nodes of elements which are cheap to compare. However in the future we
+        --- would like to further explore choosing the optimal search strategy based on the choice of B,
+        --- and possibly other factors. Using linear search, searching for a random element is expected
+        --- to take B * log(n) comparisons, which is generally worse than a BST. In practice,
+        --- however, performance is excellent.
+        ---
+        --- [B-Tree]: https://en.wikipedia.org/wiki/B-tree
+        --- [binary search tree]: https://en.wikipedia.org/wiki/Binary_search_tree
+        --- [total order]: https://en.wikipedia.org/wiki/Total_order
+        --- [`Cell`]: core::cell::Cell
+        --- [`RefCell`]: core::cell::RefCell
+        BTreeMap: collections_BTreeMapFunctions,
+        --- An ordered set based on a B-Tree.
+        ---
+        --- See [`BTreeMap`]'s documentation for a detailed discussion of this collection's performance
+        --- benefits and drawbacks.
+        ---
+        --- It is a logic error for an item to be modified in such a way that the item's ordering relative
+        --- to any other item, as determined by the [`Ord`] trait, changes while it is in the set. This is
+        --- normally only possible through [`Cell`], [`RefCell`], global state, I/O, or unsafe code.
+        --- The behavior resulting from such a logic error is not specified, but will be encapsulated to the
+        --- `BTreeSet` that observed the logic error and not result in undefined behavior. This could
+        --- include panics, incorrect results, aborts, memory leaks, and non-termination.
+        ---
+        --- Iterators returned by [`BTreeSet::iter`] and [`BTreeSet::into_iter`] produce their items in order, and take worst-case
+        --- logarithmic and amortized constant time per item returned.
+        ---
+        --- [`Cell`]: core::cell::Cell
+        --- [`RefCell`]: core::cell::RefCell
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- // Type inference lets us omit an explicit type signature (which
+        --- // would be `BTreeSet<&str>` in this example).
+        --- let mut books = BTreeSet::new();
+        ---
+        --- // Add some books.
+        --- books.insert("A Dance With Dragons");
+        --- books.insert("To Kill a Mockingbird");
+        --- books.insert("The Odyssey");
+        --- books.insert("The Great Gatsby");
+        ---
+        --- // Check for a specific one.
+        --- if !books.contains("The Winds of Winter") {
+        ---     println!("We have {} books, but The Winds of Winter ain't one.",
+        ---              books.len());
+        --- }
+        ---
+        --- // Remove a book.
+        --- books.remove("The Odyssey");
+        ---
+        --- // Iterate over everything.
+        --- for book in &books {
+        ---     println!("{book}");
+        --- }
+        --- ```
+        ---
+        --- A `BTreeSet` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let set = BTreeSet::from([1, 2, 3]);
+        --- ```
+        BTreeSet: collections_BTreeSetFunctions,
+        --- A priority queue implemented with a binary heap.
+        ---
+        --- This will be a max-heap.
+        ---
+        --- It is a logic error for an item to be modified in such a way that the
+        --- item's ordering relative to any other item, as determined by the [`Ord`]
+        --- trait, changes while it is in the heap. This is normally only possible
+        --- through interior mutability, global state, I/O, or unsafe code. The
+        --- behavior resulting from such a logic error is not specified, but will
+        --- be encapsulated to the `BinaryHeap` that observed the logic error and not
+        --- result in undefined behavior. This could include panics, incorrect results,
+        --- aborts, memory leaks, and non-termination.
+        ---
+        --- As long as no elements change their relative order while being in the heap
+        --- as described above, the API of `BinaryHeap` guarantees that the heap
+        --- invariant remains intact i.e. its methods all behave as documented. For
+        --- example if a method is documented as iterating in sorted order, that's
+        --- guaranteed to work as long as elements in the heap have not changed order,
+        --- even in the presence of closures getting unwinded out of, iterators getting
+        --- leaked, and similar foolishness.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        ---
+        --- // Type inference lets us omit an explicit type signature (which
+        --- // would be `BinaryHeap<i32>` in this example).
+        --- let mut heap = BinaryHeap::new();
+        ---
+        --- // We can use peek to look at the next item in the heap. In this case,
+        --- // there's no items in there yet so we get None.
+        --- assert_eq!(heap.peek(), None);
+        ---
+        --- // Let's add some scores...
+        --- heap.push(1);
+        --- heap.push(5);
+        --- heap.push(2);
+        ---
+        --- // Now peek shows the most important item in the heap.
+        --- assert_eq!(heap.peek(), Some(&5));
+        ---
+        --- // We can check the length of a heap.
+        --- assert_eq!(heap.len(), 3);
+        ---
+        --- // We can iterate over the items in the heap, although they are returned in
+        --- // a random order.
+        --- for x in &heap {
+        ---     println!("{x}");
+        --- }
+        ---
+        --- // If we instead pop these scores, they should come back in order.
+        --- assert_eq!(heap.pop(), Some(5));
+        --- assert_eq!(heap.pop(), Some(2));
+        --- assert_eq!(heap.pop(), Some(1));
+        --- assert_eq!(heap.pop(), None);
+        ---
+        --- // We can clear the heap of any remaining items.
+        --- heap.clear();
+        ---
+        --- // The heap should now be empty.
+        --- assert!(heap.is_empty())
+        --- ```
+        ---
+        --- A `BinaryHeap` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        ---
+        --- let heap = BinaryHeap::from([1, 5, 2]);
+        --- ```
+        ---
+        --- ## Min-heap
+        ---
+        --- Either [`core::cmp::Reverse`] or a custom [`Ord`] implementation can be used to
+        --- make `BinaryHeap` a min-heap. This makes `heap.pop()` return the smallest
+        --- value instead of the greatest one.
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- use std::cmp::Reverse;
+        ---
+        --- let mut heap = BinaryHeap::new();
+        ---
+        --- // Wrap values in `Reverse`
+        --- heap.push(Reverse(1));
+        --- heap.push(Reverse(5));
+        --- heap.push(Reverse(2));
+        ---
+        --- // If we pop these scores now, they should come back in the reverse order.
+        --- assert_eq!(heap.pop(), Some(Reverse(1)));
+        --- assert_eq!(heap.pop(), Some(Reverse(2)));
+        --- assert_eq!(heap.pop(), Some(Reverse(5)));
+        --- assert_eq!(heap.pop(), None);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- | [push]  | [pop]         | [peek]/[peek\_mut] |
+        --- |---------|---------------|--------------------|
+        --- | *O*(1)~ | *O*(log(*n*)) | *O*(1)             |
+        ---
+        --- The value for `push` is an expected cost; the method documentation gives a
+        --- more detailed analysis.
+        ---
+        --- [`core::cmp::Reverse`]: core::cmp::Reverse
+        --- [`Cell`]: core::cell::Cell
+        --- [`RefCell`]: core::cell::RefCell
+        --- [push]: BinaryHeap::push
+        --- [pop]: BinaryHeap::pop
+        --- [peek]: BinaryHeap::peek
+        --- [peek\_mut]: BinaryHeap::peek_mut
+        BinaryHeap: collections_BinaryHeapFunctions,
+        --- A [hash map] implemented with quadratic probing and SIMD lookup.
+        ---
+        --- By default, `HashMap` uses a hashing algorithm selected to provide
+        --- resistance against HashDoS attacks. The algorithm is randomly seeded, and a
+        --- reasonable best-effort is made to generate this seed from a high quality,
+        --- secure source of randomness provided by the host without blocking the
+        --- program. Because of this, the randomness of the seed depends on the output
+        --- quality of the system's random number generator when the seed is created.
+        --- In particular, seeds generated when the system's entropy pool is abnormally
+        --- low such as during system boot may be of a lower quality.
+        ---
+        --- The default hashing algorithm is currently SipHash 1-3, though this is
+        --- subject to change at any point in the future. While its performance is very
+        --- competitive for medium sized keys, other hashing algorithms will outperform
+        --- it for small keys such as integers as well as large keys such as long
+        --- strings, though those algorithms will typically *not* protect against
+        --- attacks such as HashDoS.
+        ---
+        --- The hashing algorithm can be replaced on a per-`HashMap` basis using the
+        --- [`default`], [`with_hasher`], and [`with_capacity_and_hasher`] methods.
+        --- There are many alternative [hashing algorithms available on crates.io].
+        ---
+        --- It is required that the keys implement the [`Eq`] and [`Hash`] traits, although
+        --- this can frequently be achieved by using `#[derive(PartialEq, Eq, Hash)]`.
+        --- If you implement these yourself, it is important that the following
+        --- property holds:
+        ---
+        --- ```text
+        --- k1 == k2 -> hash(k1) == hash(k2)
+        --- ```
+        ---
+        --- In other words, if two keys are equal, their hashes must be equal.
+        --- Violating this property is a logic error.
+        ---
+        --- It is also a logic error for a key to be modified in such a way that the key's
+        --- hash, as determined by the [`Hash`] trait, or its equality, as determined by
+        --- the [`Eq`] trait, changes while it is in the map. This is normally only
+        --- possible through [`Cell`], [`RefCell`], global state, I/O, or unsafe code.
+        ---
+        --- The behavior resulting from either logic error is not specified, but will
+        --- be encapsulated to the `HashMap` that observed the logic error and not
+        --- result in undefined behavior. This could include panics, incorrect results,
+        --- aborts, memory leaks, and non-termination.
+        ---
+        --- The hash table implementation is a Rust port of Google's [SwissTable].
+        --- The original C++ version of SwissTable can be found [here], and this
+        --- [CppCon talk] gives an overview of how the algorithm works.
+        ---
+        --- [hash map]: crate::collections#use-a-hashmap-when
+        --- [hashing algorithms available on crates.io]: https://crates.io/keywords/hasher
+        --- [SwissTable]: https://abseil.io/blog/20180927-swisstables
+        --- [here]: https://github.com/abseil/abseil-cpp/blob/master/absl/container/internal/raw_hash_set.h
+        --- [CppCon talk]: https://www.youtube.com/watch?v=ncHmEUmJZf4
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- // Type inference lets us omit an explicit type signature (which
+        --- // would be `HashMap<String, String>` in this example).
+        --- let mut book_reviews = HashMap::new();
+        ---
+        --- // Review some books.
+        --- book_reviews.insert(
+        ---     "Adventures of Huckleberry Finn".to_string(),
+        ---     "My favorite book.".to_string(),
+        --- );
+        --- book_reviews.insert(
+        ---     "Grimms' Fairy Tales".to_string(),
+        ---     "Masterpiece.".to_string(),
+        --- );
+        --- book_reviews.insert(
+        ---     "Pride and Prejudice".to_string(),
+        ---     "Very enjoyable.".to_string(),
+        --- );
+        --- book_reviews.insert(
+        ---     "The Adventures of Sherlock Holmes".to_string(),
+        ---     "Eye lyked it alot.".to_string(),
+        --- );
+        ---
+        --- // Check for a specific one.
+        --- // When collections store owned values (String), they can still be
+        --- // queried using references (&str).
+        --- if !book_reviews.contains_key("Les Misérables") {
+        ---     println!("We've got {} reviews, but Les Misérables ain't one.",
+        ---              book_reviews.len());
+        --- }
+        ---
+        --- // oops, this review has a lot of spelling mistakes, let's delete it.
+        --- book_reviews.remove("The Adventures of Sherlock Holmes");
+        ---
+        --- // Look up the values associated with some keys.
+        --- let to_find = ["Pride and Prejudice", "Alice's Adventure in Wonderland"];
+        --- for &book in &to_find {
+        ---     match book_reviews.get(book) {
+        ---         Some(review) => println!("{book}: {review}"),
+        ---         None => println!("{book} is unreviewed.")
+        ---     }
+        --- }
+        ---
+        --- // Look up the value for a key (will panic if the key is not found).
+        --- println!("Review for Jane: {}", book_reviews["Pride and Prejudice"]);
+        ---
+        --- // Iterate over everything.
+        --- for (book, review) in &book_reviews {
+        ---     println!("{book}: \"{review}\"");
+        --- }
+        --- ```
+        ---
+        --- A `HashMap` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let solar_distance = HashMap::from([
+        ---     ("Mercury", 0.4),
+        ---     ("Venus", 0.7),
+        ---     ("Earth", 1.0),
+        ---     ("Mars", 1.5),
+        --- ]);
+        --- ```
+        ---
+        --- ## `Entry` API
+        ---
+        --- `HashMap` implements an [`Entry` API](#method.entry), which allows
+        --- for complex methods of getting, setting, updating and removing keys and
+        --- their values:
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- // type inference lets us omit an explicit type signature (which
+        --- // would be `HashMap<&str, u8>` in this example).
+        --- let mut player_stats = HashMap::new();
+        ---
+        --- fn random_stat_buff() -> u8 {
+        ---     // could actually return some random value here - let's just return
+        ---     // some fixed value for now
+        ---     42
+        --- }
+        ---
+        --- // insert a key only if it doesn't already exist
+        --- player_stats.entry("health").or_insert(100);
+        ---
+        --- // insert a key using a function that provides a new value only if it
+        --- // doesn't already exist
+        --- player_stats.entry("defence").or_insert_with(random_stat_buff);
+        ---
+        --- // update a key, guarding against the key possibly not being set
+        --- let stat = player_stats.entry("attack").or_insert(100);
+        --- *stat += random_stat_buff();
+        ---
+        --- // modify an entry before an insert with in-place mutation
+        --- player_stats.entry("mana").and_modify(|mana| *mana += 200).or_insert(100);
+        --- ```
+        ---
+        --- ## Usage with custom key types
+        ---
+        --- The easiest way to use `HashMap` with a custom key type is to derive [`Eq`] and [`Hash`].
+        --- We must also derive [`PartialEq`].
+        ---
+        --- [`RefCell`]: crate::cell::RefCell
+        --- [`Cell`]: crate::cell::Cell
+        --- [`default`]: Default::default
+        --- [`with_hasher`]: Self::with_hasher
+        --- [`with_capacity_and_hasher`]: Self::with_capacity_and_hasher
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- #[derive(Hash, Eq, PartialEq, Debug)]
+        --- struct Viking {
+        ---     name: String,
+        ---     country: String,
+        --- }
+        ---
+        --- impl Viking {
+        ---     /// Creates a new Viking.
+        ---     fn new(name: &str, country: &str) -> Viking {
+        ---         Viking { name: name.to_string(), country: country.to_string() }
+        ---     }
+        --- }
+        ---
+        --- // Use a HashMap to store the vikings' health points.
+        --- let vikings = HashMap::from([
+        ---     (Viking::new("Einar", "Norway"), 25),
+        ---     (Viking::new("Olaf", "Denmark"), 24),
+        ---     (Viking::new("Harald", "Iceland"), 12),
+        --- ]);
+        ---
+        --- // Use derived implementation to print the status of the vikings.
+        --- for (viking, health) in &vikings {
+        ---     println!("{viking:?} has {health} hp");
+        --- }
+        --- ```
+        ---
+        --- # Usage in `const` and `static`
+        ---
+        --- As explained above, `HashMap` is randomly seeded: each `HashMap` instance uses a different seed,
+        --- which means that `HashMap::new` normally cannot be used in a `const` or `static` initializer.
+        ---
+        --- However, if you need to use a `HashMap` in a `const` or `static` initializer while retaining
+        --- random seed generation, you can wrap the `HashMap` in [`LazyLock`].
+        ---
+        --- Alternatively, you can construct a `HashMap` in a `const` or `static` initializer using a different
+        --- hasher that does not rely on a random seed. **Be aware that a `HashMap` created this way is not
+        --- resistant to HashDoS attacks!**
+        ---
+        --- [`LazyLock`]: crate::sync::LazyLock
+        --- ```rust
+        --- use std::collections::HashMap;
+        --- use std::hash::{BuildHasherDefault, DefaultHasher};
+        --- use std::sync::{LazyLock, Mutex};
+        ---
+        --- // HashMaps with a fixed, non-random hasher
+        --- const NONRANDOM_EMPTY_MAP: HashMap<String, Vec<i32>, BuildHasherDefault<DefaultHasher>> =
+        ---     HashMap::with_hasher(BuildHasherDefault::new());
+        --- static NONRANDOM_MAP: Mutex<HashMap<String, Vec<i32>, BuildHasherDefault<DefaultHasher>>> =
+        ---     Mutex::new(HashMap::with_hasher(BuildHasherDefault::new()));
+        ---
+        --- // HashMaps using LazyLock to retain random seeding
+        --- const RANDOM_EMPTY_MAP: LazyLock<HashMap<String, Vec<i32>>> =
+        ---     LazyLock::new(HashMap::new);
+        --- static RANDOM_MAP: LazyLock<Mutex<HashMap<String, Vec<i32>>>> =
+        ---     LazyLock::new(|| Mutex::new(HashMap::new()));
+        --- ```
+        HashMap: collections_HashMapFunctions,
+        --- A [hash set] implemented as a `HashMap` where the value is `()`.
+        ---
+        --- As with the [`HashMap`] type, a `HashSet` requires that the elements
+        --- implement the [`Eq`] and [`Hash`] traits. This can frequently be achieved by
+        --- using `#[derive(PartialEq, Eq, Hash)]`. If you implement these yourself,
+        --- it is important that the following property holds:
+        ---
+        --- ```text
+        --- k1 == k2 -> hash(k1) == hash(k2)
+        --- ```
+        ---
+        --- In other words, if two keys are equal, their hashes must be equal.
+        --- Violating this property is a logic error.
+        ---
+        --- It is also a logic error for a key to be modified in such a way that the key's
+        --- hash, as determined by the [`Hash`] trait, or its equality, as determined by
+        --- the [`Eq`] trait, changes while it is in the map. This is normally only
+        --- possible through [`Cell`], [`RefCell`], global state, I/O, or unsafe code.
+        ---
+        --- The behavior resulting from either logic error is not specified, but will
+        --- be encapsulated to the `HashSet` that observed the logic error and not
+        --- result in undefined behavior. This could include panics, incorrect results,
+        --- aborts, memory leaks, and non-termination.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        --- // Type inference lets us omit an explicit type signature (which
+        --- // would be `HashSet<String>` in this example).
+        --- let mut books = HashSet::new();
+        ---
+        --- // Add some books.
+        --- books.insert("A Dance With Dragons".to_string());
+        --- books.insert("To Kill a Mockingbird".to_string());
+        --- books.insert("The Odyssey".to_string());
+        --- books.insert("The Great Gatsby".to_string());
+        ---
+        --- // Check for a specific one.
+        --- if !books.contains("The Winds of Winter") {
+        ---     println!("We have {} books, but The Winds of Winter ain't one.",
+        ---              books.len());
+        --- }
+        ---
+        --- // Remove a book.
+        --- books.remove("The Odyssey");
+        ---
+        --- // Iterate over everything.
+        --- for book in &books {
+        ---     println!("{book}");
+        --- }
+        --- ```
+        ---
+        --- The easiest way to use `HashSet` with a custom type is to derive
+        --- [`Eq`] and [`Hash`]. We must also derive [`PartialEq`],
+        --- which is required if [`Eq`] is derived.
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        --- #[derive(Hash, Eq, PartialEq, Debug)]
+        --- struct Viking {
+        ---     name: String,
+        ---     power: usize,
+        --- }
+        ---
+        --- let mut vikings = HashSet::new();
+        ---
+        --- vikings.insert(Viking { name: "Einar".to_string(), power: 9 });
+        --- vikings.insert(Viking { name: "Einar".to_string(), power: 9 });
+        --- vikings.insert(Viking { name: "Olaf".to_string(), power: 4 });
+        --- vikings.insert(Viking { name: "Harald".to_string(), power: 8 });
+        ---
+        --- // Use derived implementation to print the vikings.
+        --- for x in &vikings {
+        ---     println!("{x:?}");
+        --- }
+        --- ```
+        ---
+        --- A `HashSet` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let viking_names = HashSet::from(["Einar", "Olaf", "Harald"]);
+        --- ```
+        ---
+        --- [hash set]: crate::collections#use-the-set-variant-of-any-of-these-maps-when
+        --- [`HashMap`]: crate::collections::HashMap
+        --- [`RefCell`]: crate::cell::RefCell
+        --- [`Cell`]: crate::cell::Cell
+        ---
+        --- # Usage in `const` and `static`
+        ---
+        --- Like `HashMap`, `HashSet` is randomly seeded: each `HashSet` instance uses a different seed,
+        --- which means that `HashSet::new` cannot be used in const context. To construct a `HashSet` in the
+        --- initializer of a `const` or `static` item, you will have to use a different hasher that does not
+        --- involve a random seed, as demonstrated in the following example. **A `HashSet` constructed this
+        --- way is not resistant against HashDoS!**
+        ---
+        --- ```rust
+        --- use std::collections::HashSet;
+        --- use std::hash::{BuildHasherDefault, DefaultHasher};
+        --- use std::sync::Mutex;
+        ---
+        --- const EMPTY_SET: HashSet<String, BuildHasherDefault<DefaultHasher>> =
+        ---     HashSet::with_hasher(BuildHasherDefault::new());
+        --- static SET: Mutex<HashSet<String, BuildHasherDefault<DefaultHasher>>> =
+        ---     Mutex::new(HashSet::with_hasher(BuildHasherDefault::new()));
+        --- ```
+        HashSet: collections_HashSetFunctions,
+        --- A doubly-linked list with owned nodes.
+        ---
+        --- The `LinkedList` allows pushing and popping elements at either end
+        --- in constant time.
+        ---
+        --- A `LinkedList` with a known list of items can be initialized from an array:
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let list = LinkedList::from([1, 2, 3]);
+        --- ```
+        ---
+        --- NOTE: It is almost always better to use [`Vec`] or [`VecDeque`] because
+        --- array-based containers are generally faster,
+        --- more memory efficient, and make better use of CPU cache.
+        ---
+        --- [`Vec`]: crate::vec::Vec
+        --- [`VecDeque`]: super::vec_deque::VecDeque
+        LinkedList: collections_LinkedListFunctions,
+        --- A double-ended queue implemented with a growable ring buffer.
+        ---
+        --- The "default" usage of this type as a queue is to use [`push_back`] to add to
+        --- the queue, and [`pop_front`] to remove from the queue. [`extend`] and [`append`]
+        --- push onto the back in this manner, and iterating over `VecDeque` goes front
+        --- to back.
+        ---
+        --- A `VecDeque` with a known list of items can be initialized from an array:
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let deq = VecDeque::from([-1, 0, 1]);
+        --- ```
+        ---
+        --- Since `VecDeque` is a ring buffer, its elements are not necessarily contiguous
+        --- in memory. If you want to access the elements as a single slice, such as for
+        --- efficient sorting, you can use [`make_contiguous`]. It rotates the `VecDeque`
+        --- so that its elements do not wrap, and returns a mutable slice to the
+        --- now-contiguous element sequence.
+        ---
+        --- [`push_back`]: VecDeque::push_back
+        --- [`pop_front`]: VecDeque::pop_front
+        --- [`extend`]: VecDeque::extend
+        --- [`append`]: VecDeque::append
+        --- [`make_contiguous`]: VecDeque::make_contiguous
+        VecDeque: collections_VecDequeFunctions,
     },
     --- Traits for conversions between types.
     ---
@@ -10144,6 +17593,53 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is the name of its kind, or else `error`.
         write: (path: string, contents: string) -> (),
     },
+    --- Asynchronous basic functionality.
+    ---
+    --- Please see the fundamental [`async`] and [`await`] keywords and the [async book]
+    --- for more information on asynchronous programming in Rust.
+    ---
+    --- [`async`]: ../../std/keyword.async.html
+    --- [`await`]: ../../std/keyword.await.html
+    --- [async book]: https://rust-lang.github.io/async-book/
+    future: {
+        --- A future that is immediately ready with a value.
+        ---
+        --- This `struct` is created by [`ready()`]. See its
+        --- documentation for more.
+        Ready: future_ReadyFunctions,
+        --- Creates a future which never resolves, representing a computation that never
+        --- finishes.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::future;
+        ---
+        --- # async fn run() {
+        --- let future = future::pending();
+        --- let () = future.await;
+        --- unreachable!();
+        --- # }
+        --- ```
+        pending: () -> future_Pending,
+        --- Creates a future that is immediately ready with a value.
+        ---
+        --- Futures created through this function are functionally similar to those
+        --- created through `async {}`. The main difference is that futures created
+        --- through this function are named and implement `Unpin`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::future;
+        ---
+        --- # async fn run() {
+        --- let a = future::ready(1);
+        --- assert_eq!(a.await, 1);
+        --- # }
+        --- ```
+        ready: (t: any) -> future_Ready,
+    },
     --- Generic hashing support.
     ---
     --- This module provides a generic way to compute the [hash] of a value.
@@ -10227,6 +17723,52 @@ return (nil :: any) :: {
     --- }
     --- ```
     hash: {
+        --- Used to create a default [`BuildHasher`] instance for types that implement
+        --- [`Hasher`] and [`Default`].
+        ---
+        --- `BuildHasherDefault<H>` can be used when a type `H` implements [`Hasher`] and
+        --- [`Default`], and you need a corresponding [`BuildHasher`] instance, but none is
+        --- defined.
+        ---
+        --- Any `BuildHasherDefault` is [zero-sized]. It can be created with
+        --- [`default`][method.default]. When using `BuildHasherDefault` with [`HashMap`] or
+        --- [`HashSet`], this doesn't need to be done, since they implement appropriate
+        --- [`Default`] instances themselves.
+        ---
+        --- # Examples
+        ---
+        --- Using `BuildHasherDefault` to specify a custom [`BuildHasher`] for
+        --- [`HashMap`]:
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        --- use std::hash::{BuildHasherDefault, Hasher};
+        ---
+        --- #[derive(Default)]
+        --- struct MyHasher;
+        ---
+        --- impl Hasher for MyHasher {
+        ---     fn write(&mut self, bytes: &[u8]) {
+        ---         // Your hashing algorithm goes here!
+        ---        unimplemented!()
+        ---     }
+        ---
+        ---     fn finish(&self) -> u64 {
+        ---         // Your hashing algorithm goes here!
+        ---         unimplemented!()
+        ---     }
+        --- }
+        ---
+        --- type MyBuildHasher = BuildHasherDefault<MyHasher>;
+        ---
+        --- let hash_map = HashMap::<u32, u32, MyBuildHasher>::default();
+        --- ```
+        ---
+        --- [method.default]: BuildHasherDefault::default
+        --- [`HashMap`]: ../../std/collections/struct.HashMap.html
+        --- [`HashSet`]: ../../std/collections/struct.HashSet.html
+        --- [zero-sized]: https://doc.rust-lang.org/nomicon/exotic-sizes.html#zero-sized-types-zsts
+        BuildHasherDefault: hash_BuildHasherDefaultFunctions,
         --- The default [`Hasher`] used by [`RandomState`].
         ---
         --- The internal algorithm is not specified, and so it and its hashes should
@@ -10896,6 +18438,122 @@ return (nil :: any) :: {
     --- [`BorrowedFd<'a>`]: ../os/fd/struct.BorrowedFd.html
     --- [`Arc`]: crate::sync::Arc
     io: {
+        --- The `BufReader<R>` struct adds buffering to any reader.
+        ---
+        --- It can be excessively inefficient to work directly with a [`Read`] instance.
+        --- For example, every call to [`read`][`TcpStream::read`] on [`TcpStream`]
+        --- results in a system call. A `BufReader<R>` performs large, infrequent reads on
+        --- the underlying [`Read`] and maintains an in-memory buffer of the results.
+        ---
+        --- `BufReader<R>` can improve the speed of programs that make *small* and
+        --- *repeated* read calls to the same file or network socket. It does not
+        --- help when reading very large amounts at once, or reading just one or a few
+        --- times. It also provides no advantage when reading from a source that is
+        --- already in memory, like a <code>[Vec]\<u8></code>.
+        ---
+        --- When the `BufReader<R>` is dropped, the contents of its buffer will be
+        --- discarded. Creating multiple instances of a `BufReader<R>` on the same
+        --- stream can cause data loss. Reading from the underlying reader after
+        --- unwrapping the `BufReader<R>` with [`BufReader::into_inner`] can also cause
+        --- data loss.
+        ---
+        --- [`TcpStream::read`]: ../../std/net/struct.TcpStream.html#method.read
+        --- [`TcpStream`]: ../../std/net/struct.TcpStream.html
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::prelude::*;
+        --- use std::io::BufReader;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let f = File::open("log.txt")?;
+        ---     let mut reader = BufReader::new(f);
+        ---
+        ---     let mut line = String::new();
+        ---     let len = reader.read_line(&mut line)?;
+        ---     println!("First line is {len} bytes long");
+        ---     Ok(())
+        --- }
+        --- ```
+        BufReader: io_BufReaderFunctions,
+        --- Adapter to chain together two readers.
+        ---
+        --- This struct is generally created by calling [`chain`] on a reader.
+        --- Please see the documentation of [`chain`] for more details.
+        ---
+        --- [`chain`]: ../../std/io/trait.Read.html#method.chain
+        Chain: io_ChainFunctions,
+        --- A `Cursor` wraps an in-memory buffer and provides it with a
+        --- [`Seek`] implementation.
+        ---
+        --- `Cursor`s are used with in-memory buffers, anything implementing
+        --- <code>[AsRef]<\[u8]></code>, to allow them to implement [`Read`] and/or [`Write`],
+        --- allowing these buffers to be used anywhere you might use a reader or writer
+        --- that does actual I/O.
+        ---
+        --- The standard library implements some I/O traits on various types which
+        --- are commonly used as a buffer, like <code>Cursor<[Vec]\<u8>></code> and
+        --- <code>Cursor<[&\[u8\]][bytes]></code>.
+        ---
+        --- # Examples
+        ---
+        --- We may want to write bytes to a [`File`] in our production
+        --- code, but use an in-memory buffer in our tests. We can do this with
+        --- `Cursor`:
+        ---
+        --- [bytes]: crate::slice "slice"
+        --- [`File`]: ../../std/fs/struct.File.html
+        --- [`Read`]: ../../std/io/trait.Read.html
+        --- [`Write`]: crate::io::Write
+        --- [`Seek`]: crate::io::Seek
+        --- [Vec]: ../../alloc/vec/struct.Vec.html
+        ---
+        --- ```no_run
+        --- use std::io::prelude::*;
+        --- use std::io::{self, SeekFrom};
+        --- use std::fs::File;
+        ---
+        --- // a library function we've written
+        --- fn write_ten_bytes_at_end<W: Write + Seek>(mut writer: W) -> io::Result<()> {
+        ---     writer.seek(SeekFrom::End(-10))?;
+        ---
+        ---     for i in 0..10 {
+        ---         writer.write(&[i])?;
+        ---     }
+        ---
+        ---     // all went well
+        ---     Ok(())
+        --- }
+        ---
+        --- # fn foo() -> io::Result<()> {
+        --- // Here's some code that uses this library function.
+        --- //
+        --- // We might want to use a BufReader here for efficiency, but let's
+        --- // keep this example focused.
+        --- let mut file = File::create("foo.txt")?;
+        --- // First, we need to allocate 10 bytes to be able to write into.
+        --- file.set_len(10)?;
+        ---
+        --- write_ten_bytes_at_end(&mut file)?;
+        --- # Ok(())
+        --- # }
+        ---
+        --- // now let's write a test
+        --- #[test]
+        --- fn test_writes_bytes() {
+        ---     // setting up a real File is much slower than an in-memory buffer,
+        ---     // let's use a cursor instead
+        ---     use std::io::Cursor;
+        ---     let mut buff = Cursor::new(vec![0; 15]);
+        ---
+        ---     write_ten_bytes_at_end(&mut buff).unwrap();
+        ---
+        ---     assert_eq!(&buff.get_ref()[5..15], &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        --- }
+        --- ```
+        Cursor: io_CursorFunctions,
         --- The error type for I/O operations of the [`Read`][Read], [`Write`][Write], [`Seek`][Seek], and
         --- associated traits.
         ---
@@ -10907,6 +18565,32 @@ return (nil :: any) :: {
         --- [Write]: crate::io::Write
         --- [Seek]: crate::io::Seek
         Error: io_ErrorFunctions,
+        --- An error returned by [`BufWriter::into_inner`] which combines an error that
+        --- happened while writing out the buffer, and the buffered writer object
+        --- which may be used to recover from the condition.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::BufWriter;
+        --- use std::net::TcpStream;
+        ---
+        --- # #[expect(unused_mut)]
+        --- let mut stream = BufWriter::new(TcpStream::connect("127.0.0.1:34254").unwrap());
+        ---
+        --- // do stuff with the stream
+        ---
+        --- // we want to get our `TcpStream` back, so let's try:
+        ---
+        --- let stream = match stream.into_inner() {
+        ---     Ok(s) => s,
+        ---     Err(e) => {
+        ---         // Here, e is an IntoInnerError
+        ---         panic!("An error occurred");
+        ---     }
+        --- };
+        --- ```
+        IntoInnerError: io_IntoInnerErrorFunctions,
         --- Read end of an anonymous pipe.
         PipeReader: io_PipeReaderFunctions,
         --- Write end of an anonymous pipe.
@@ -10915,6 +18599,13 @@ return (nil :: any) :: {
         ---
         --- It is used by the [`Seek`] trait.
         SeekFrom: io_SeekFromFunctions,
+        --- Reader adapter which limits the bytes read from an underlying reader.
+        ---
+        --- This struct is generally created by calling [`take`] on a reader.
+        --- Please see the documentation of [`take`] for more details.
+        ---
+        --- [`take`]: ../../std/io/trait.Read.html#method.take
+        Take: io_TakeFunctions,
         --- Error returned for the buffered data from `BufWriter::into_parts`, when the underlying
         --- writer has previously panicked.  Contains the (possibly partly written) buffered data.
         ---
@@ -11254,6 +18945,540 @@ return (nil :: any) :: {
         --- [`flush`]: Write::flush
         stdout: () -> io_Stdout,
     },
+    --- Composable external iteration.
+    ---
+    --- If you've found yourself with a collection of some kind, and needed to
+    --- perform an operation on the elements of said collection, you'll quickly run
+    --- into 'iterators'. Iterators are heavily used in idiomatic Rust code, so
+    --- it's worth becoming familiar with them.
+    ---
+    --- Before explaining more, let's talk about how this module is structured:
+    ---
+    --- # Organization
+    ---
+    --- This module is largely organized by type:
+    ---
+    --- * [Traits] are the core portion: these traits define what kind of iterators
+    ---   exist and what you can do with them. The methods of these traits are worth
+    ---   putting some extra study time into.
+    --- * [Functions] provide some helpful ways to create some basic iterators.
+    --- * [Structs] are often the return types of the various methods on this
+    ---   module's traits. You'll usually want to look at the method that creates
+    ---   the `struct`, rather than the `struct` itself. For more detail about why,
+    ---   see '[Implementing Iterator](#implementing-iterator)'.
+    ---
+    --- [Traits]: #traits
+    --- [Functions]: #functions
+    --- [Structs]: #structs
+    ---
+    --- That's it! Let's dig into iterators.
+    ---
+    --- # Iterator
+    ---
+    --- The heart and soul of this module is the [`Iterator`] trait. The core of
+    --- [`Iterator`] looks like this:
+    ---
+    --- ```
+    --- trait Iterator {
+    ---     type Item;
+    ---     fn next(&mut self) -> Option<Self::Item>;
+    --- }
+    --- ```
+    ---
+    --- An iterator has a method, [`next`], which when called, returns an
+    --- <code>[Option]\<Item></code>. Calling [`next`] will return [`Some(Item)`] as long as there
+    --- are elements, and once they've all been exhausted, will return `None` to
+    --- indicate that iteration is finished. Individual iterators may choose to
+    --- resume iteration, and so calling [`next`] again may or may not eventually
+    --- start returning [`Some(Item)`] again at some point (for example, see [`TryIter`]).
+    ---
+    --- [`Iterator`]'s full definition includes a number of other methods as well,
+    --- but they are default methods, built on top of [`next`], and so you get
+    --- them for free.
+    ---
+    --- Iterators are also composable, and it's common to chain them together to do
+    --- more complex forms of processing. See the [Adapters](#adapters) section
+    --- below for more details.
+    ---
+    --- [`Some(Item)`]: Some
+    --- [`next`]: Iterator::next
+    --- [`TryIter`]: ../../std/sync/mpsc/struct.TryIter.html
+    ---
+    --- # The three forms of iteration
+    ---
+    --- There are three common methods which can create iterators from a collection:
+    ---
+    --- * `iter()`, which iterates over `&T`.
+    --- * `iter_mut()`, which iterates over `&mut T`.
+    --- * `into_iter()`, which iterates over `T`.
+    ---
+    --- Various things in the standard library may implement one or more of the
+    --- three, where appropriate.
+    ---
+    --- # Implementing Iterator
+    ---
+    --- Creating an iterator of your own involves two steps: creating a `struct` to
+    --- hold the iterator's state, and then implementing [`Iterator`] for that `struct`.
+    --- This is why there are so many `struct`s in this module: there is one for
+    --- each iterator and iterator adapter.
+    ---
+    --- Let's make an iterator named `Counter` which counts from `1` to `5`:
+    ---
+    --- ```
+    --- // First, the struct:
+    ---
+    --- /// An iterator which counts from one to five
+    --- struct Counter {
+    ---     count: usize,
+    --- }
+    ---
+    --- // we want our count to start at one, so let's add a new() method to help.
+    --- // This isn't strictly necessary, but is convenient. Note that we start
+    --- // `count` at zero, we'll see why in `next()`'s implementation below.
+    --- impl Counter {
+    ---     fn new() -> Counter {
+    ---         Counter { count: 0 }
+    ---     }
+    --- }
+    ---
+    --- // Then, we implement `Iterator` for our `Counter`:
+    ---
+    --- impl Iterator for Counter {
+    ---     // we will be counting with usize
+    ---     type Item = usize;
+    ---
+    ---     // next() is the only required method
+    ---     fn next(&mut self) -> Option<Self::Item> {
+    ---         // Increment our count. This is why we started at zero.
+    ---         self.count += 1;
+    ---
+    ---         // Check to see if we've finished counting or not.
+    ---         if self.count < 6 {
+    ---             Some(self.count)
+    ---         } else {
+    ---             None
+    ---         }
+    ---     }
+    --- }
+    ---
+    --- // And now we can use it!
+    ---
+    --- let mut counter = Counter::new();
+    ---
+    --- assert_eq!(counter.next(), Some(1));
+    --- assert_eq!(counter.next(), Some(2));
+    --- assert_eq!(counter.next(), Some(3));
+    --- assert_eq!(counter.next(), Some(4));
+    --- assert_eq!(counter.next(), Some(5));
+    --- assert_eq!(counter.next(), None);
+    --- ```
+    ---
+    --- Calling [`next`] this way gets repetitive. Rust has a construct which can
+    --- call [`next`] on your iterator, until it reaches `None`. Let's go over that
+    --- next.
+    ---
+    --- Also note that `Iterator` provides a default implementation of methods such as `nth` and `fold`
+    --- which call `next` internally. However, it is also possible to write a custom implementation of
+    --- methods like `nth` and `fold` if an iterator can compute them more efficiently without calling
+    --- `next`.
+    ---
+    --- # `for` loops and `IntoIterator`
+    ---
+    --- Rust's `for` loop syntax is actually sugar for iterators. Here's a basic
+    --- example of `for`:
+    ---
+    --- ```
+    --- let values = vec![1, 2, 3, 4, 5];
+    ---
+    --- for x in values {
+    ---     println!("{x}");
+    --- }
+    --- ```
+    ---
+    --- This will print the numbers one through five, each on their own line. But
+    --- you'll notice something here: we never called anything on our vector to
+    --- produce an iterator. What gives?
+    ---
+    --- There's a trait in the standard library for converting something into an
+    --- iterator: [`IntoIterator`]. This trait has one method, [`into_iter`],
+    --- which converts the thing implementing [`IntoIterator`] into an iterator.
+    --- Let's take a look at that `for` loop again, and what the compiler converts
+    --- it into:
+    ---
+    --- [`into_iter`]: IntoIterator::into_iter
+    ---
+    --- ```
+    --- let values = vec![1, 2, 3, 4, 5];
+    ---
+    --- for x in values {
+    ---     println!("{x}");
+    --- }
+    --- ```
+    ---
+    --- Rust de-sugars this into:
+    ---
+    --- ```
+    --- let values = vec![1, 2, 3, 4, 5];
+    --- {
+    ---     let result = match IntoIterator::into_iter(values) {
+    ---         mut iter => loop {
+    ---             let next;
+    ---             match iter.next() {
+    ---                 Some(val) => next = val,
+    ---                 None => break,
+    ---             };
+    ---             let x = next;
+    ---             let () = { println!("{x}"); };
+    ---         },
+    ---     };
+    ---     result
+    --- }
+    --- ```
+    ---
+    --- First, we call `into_iter()` on the value. Then, we match on the iterator
+    --- that returns, calling [`next`] over and over until we see a `None`. At
+    --- that point, we `break` out of the loop, and we're done iterating.
+    ---
+    --- There's one more subtle bit here: the standard library contains an
+    --- interesting implementation of [`IntoIterator`]:
+    ---
+    --- ```ignore (only-for-syntax-highlight)
+    --- impl<I: Iterator> IntoIterator for I
+    --- ```
+    ---
+    --- In other words, all [`Iterator`]s implement [`IntoIterator`], by just
+    --- returning themselves. This means two things:
+    ---
+    --- 1. If you're writing an [`Iterator`], you can use it with a `for` loop.
+    --- 2. If you're creating a collection, implementing [`IntoIterator`] for it
+    ---    will allow your collection to be used with the `for` loop.
+    ---
+    --- # Iterating by reference
+    ---
+    --- Since [`into_iter()`] takes `self` by value, using a `for` loop to iterate
+    --- over a collection consumes that collection. Often, you may want to iterate
+    --- over a collection without consuming it. Many collections offer methods that
+    --- provide iterators over references, conventionally called `iter()` and
+    --- `iter_mut()` respectively:
+    ---
+    --- ```
+    --- let mut values = vec![41];
+    --- for x in values.iter_mut() {
+    ---     *x += 1;
+    --- }
+    --- for x in values.iter() {
+    ---     assert_eq!(*x, 42);
+    --- }
+    --- assert_eq!(values.len(), 1); // `values` is still owned by this function.
+    --- ```
+    ---
+    --- If a collection type `C` provides `iter()`, it usually also implements
+    --- `IntoIterator` for `&C`, with an implementation that just calls `iter()`.
+    --- Likewise, a collection `C` that provides `iter_mut()` generally implements
+    --- `IntoIterator` for `&mut C` by delegating to `iter_mut()`. This enables a
+    --- convenient shorthand:
+    ---
+    --- ```
+    --- let mut values = vec![41];
+    --- for x in &mut values {
+    ---     //   ^ same as `values.iter_mut()`
+    ---     *x += 1;
+    --- }
+    --- for x in &values {
+    ---     //   ^ same as `values.iter()`
+    ---     assert_eq!(*x, 42);
+    --- }
+    --- assert_eq!(values.len(), 1);
+    --- ```
+    ---
+    --- While many collections offer `iter()`, not all offer `iter_mut()`. For
+    --- example, mutating the keys of a [`HashSet<T>`] could put the collection
+    --- into an inconsistent state if the key hashes change, so this collection
+    --- only offers `iter()`.
+    ---
+    --- [`into_iter()`]: IntoIterator::into_iter
+    --- [`HashSet<T>`]: ../../std/collections/struct.HashSet.html
+    ---
+    --- # Adapters
+    ---
+    --- Functions which take an [`Iterator`] and return another [`Iterator`] are
+    --- often called 'iterator adapters', as they're a form of the 'adapter
+    --- pattern'.
+    ---
+    --- Common iterator adapters include [`map`], [`take`], and [`filter`].
+    --- For more, see their documentation.
+    ---
+    --- If an iterator adapter panics, the iterator will be in an unspecified (but
+    --- memory safe) state.  This state is also not guaranteed to stay the same
+    --- across versions of Rust, so you should avoid relying on the exact values
+    --- returned by an iterator which panicked.
+    ---
+    --- [`map`]: Iterator::map
+    --- [`take`]: Iterator::take
+    --- [`filter`]: Iterator::filter
+    ---
+    --- # Laziness
+    ---
+    --- Iterators (and iterator [adapters](#adapters)) are *lazy*. This means that
+    --- just creating an iterator doesn't _do_ a whole lot. Nothing really happens
+    --- until you call [`next`]. This is sometimes a source of confusion when
+    --- creating an iterator solely for its side effects. For example, the [`map`]
+    --- method calls a closure on each element it iterates over:
+    ---
+    --- ```
+    --- # #![allow(unused_must_use)]
+    --- # #![allow(map_unit_fn)]
+    --- let v = vec![1, 2, 3, 4, 5];
+    --- v.iter().map(|x| println!("{x}"));
+    --- ```
+    ---
+    --- This will not print any values, as we only created an iterator, rather than
+    --- using it. The compiler will warn us about this kind of behavior:
+    ---
+    --- ```text
+    --- warning: unused result that must be used: iterators are lazy and
+    --- do nothing unless consumed
+    --- ```
+    ---
+    --- The idiomatic way to write a [`map`] for its side effects is to use a
+    --- `for` loop or call the [`for_each`] method:
+    ---
+    --- ```
+    --- let v = vec![1, 2, 3, 4, 5];
+    ---
+    --- v.iter().for_each(|x| println!("{x}"));
+    --- // or
+    --- for x in &v {
+    ---     println!("{x}");
+    --- }
+    --- ```
+    ---
+    --- [`map`]: Iterator::map
+    --- [`for_each`]: Iterator::for_each
+    ---
+    --- Another common way to evaluate an iterator is to use the [`collect`]
+    --- method to produce a new collection.
+    ---
+    --- [`collect`]: Iterator::collect
+    ---
+    --- # Infinity
+    ---
+    --- Iterators do not have to be finite. As an example, an open-ended range is
+    --- an infinite iterator:
+    ---
+    --- ```
+    --- let numbers = 0..;
+    --- ```
+    ---
+    --- It is common to use the [`take`] iterator adapter to turn an infinite
+    --- iterator into a finite one:
+    ---
+    --- ```
+    --- let numbers = 0..;
+    --- let five_numbers = numbers.take(5);
+    ---
+    --- for number in five_numbers {
+    ---     println!("{number}");
+    --- }
+    --- ```
+    ---
+    --- This will print the numbers `0` through `4`, each on their own line.
+    ---
+    --- Bear in mind that methods on infinite iterators, even those for which a
+    --- result can be determined mathematically in finite time, might not terminate.
+    --- Specifically, methods such as [`min`], which in the general case require
+    --- traversing every element in the iterator, are likely not to return
+    --- successfully for any infinite iterators.
+    ---
+    --- ```no_run
+    --- let ones = std::iter::repeat(1);
+    --- let least = ones.min().unwrap(); // Oh no! An infinite loop!
+    --- // `ones.min()` causes an infinite loop, so we won't reach this point!
+    --- println!("The smallest number one is {least}.");
+    --- ```
+    ---
+    --- [`take`]: Iterator::take
+    --- [`min`]: Iterator::min
+    iter: {
+        --- Creates an iterator that yields nothing.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- // this could have been an iterator over i32, but alas, it's just not.
+        --- let mut nope = iter::empty::<i32>();
+        ---
+        --- assert_eq!(None, nope.next());
+        --- ```
+        empty: () -> iter_Empty,
+        --- Creates an iterator that yields an element exactly once.
+        ---
+        --- This is commonly used to adapt a single value into a [`chain()`] of other
+        --- kinds of iteration. Maybe you have an iterator that covers almost
+        --- everything, but you need an extra special case. Maybe you have a function
+        --- which works on iterators, but you only need to process one value.
+        ---
+        --- [`chain()`]: Iterator::chain
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- // one is the loneliest number
+        --- let mut one = iter::once(1);
+        ---
+        --- assert_eq!(Some(1), one.next());
+        ---
+        --- // just one, that's all we get
+        --- assert_eq!(None, one.next());
+        --- ```
+        ---
+        --- Chaining together with another iterator. Let's say that we want to iterate
+        --- over each file of the `.foo` directory, but also a configuration file,
+        --- `.foorc`:
+        ---
+        --- ```no_run
+        --- use std::iter;
+        --- use std::fs;
+        --- use std::path::PathBuf;
+        ---
+        --- let dirs = fs::read_dir(".foo")?;
+        ---
+        --- // we need to convert from an iterator of DirEntry-s to an iterator of
+        --- // PathBufs, so we use map
+        --- let dirs = dirs.map(|file| file.unwrap().path());
+        ---
+        --- // now, our iterator just for our config file
+        --- let config = iter::once(PathBuf::from(".foorc"));
+        ---
+        --- // chain the two iterators together into one big iterator
+        --- let files = dirs.chain(config);
+        ---
+        --- // this will give us all of the files in .foo as well as .foorc
+        --- for f in files {
+        ---     println!("{f:?}");
+        --- }
+        --- # std::io::Result::Ok(())
+        --- ```
+        once: (value: any) -> iter_Once,
+        --- Creates a new iterator that endlessly repeats a single element.
+        ---
+        --- The `repeat()` function repeats a single value over and over again.
+        ---
+        --- Infinite iterators like `repeat()` are often used with adapters like
+        --- [`Iterator::take()`], in order to make them finite.
+        ---
+        --- If you know the number of repetitions in advance, consider using [`repeat_n()`]
+        --- instead, as it is more efficient and conveys the intent more clearly.
+        ---
+        --- Use [`str::repeat()`] instead of this function if you just want to repeat
+        --- a char/string `n` times.
+        ---
+        --- If the element type of the iterator you need does not implement `Clone`,
+        --- or if you do not want to keep the repeated element in memory, you can
+        --- instead use the [`repeat_with()`] function.
+        ---
+        --- [`repeat_n()`]: crate::iter::repeat_n
+        --- [`repeat_with()`]: crate::iter::repeat_with
+        --- [`str::repeat()`]: ../../std/primitive.str.html#method.repeat
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- // the number four 4ever:
+        --- let mut fours = iter::repeat(4);
+        ---
+        --- assert_eq!(Some(4), fours.next());
+        --- assert_eq!(Some(4), fours.next());
+        --- assert_eq!(Some(4), fours.next());
+        --- assert_eq!(Some(4), fours.next());
+        --- assert_eq!(Some(4), fours.next());
+        ---
+        --- // yup, still four
+        --- assert_eq!(Some(4), fours.next());
+        --- ```
+        ---
+        --- Going finite with [`Iterator::take()`]:
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- // that last example was too many fours. Let's only have four fours.
+        --- let mut four_fours = iter::repeat(4).take(4);
+        ---
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        ---
+        --- // ... and now we're done
+        --- assert_eq!(None, four_fours.next());
+        --- ```
+        ["repeat"]: (elt: any) -> iter_Repeat,
+        --- Creates a new iterator that repeats a single element a given number of times.
+        ---
+        --- The `repeat_n()` function repeats a single value exactly `n` times.
+        ---
+        --- This is very similar to using [`repeat()`] with [`Iterator::take()`],
+        --- but `repeat_n()` can return the original value, rather than always cloning.
+        ---
+        --- [`repeat()`]: crate::iter::repeat
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- // four of the number four:
+        --- let mut four_fours = iter::repeat_n(4, 4);
+        ---
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        --- assert_eq!(Some(4), four_fours.next());
+        ---
+        --- // no more fours
+        --- assert_eq!(None, four_fours.next());
+        --- ```
+        ---
+        --- For non-`Copy` types,
+        ---
+        --- ```
+        --- use std::iter;
+        ---
+        --- let v: Vec<i32> = Vec::with_capacity(123);
+        --- let mut it = iter::repeat_n(v, 5);
+        ---
+        --- for i in 0..4 {
+        ---     // It starts by cloning things
+        ---     let cloned = it.next().unwrap();
+        ---     assert_eq!(cloned.len(), 0);
+        ---     assert_eq!(cloned.capacity(), 0);
+        --- }
+        ---
+        --- // ... but the last item is the original one
+        --- let last = it.next().unwrap();
+        --- assert_eq!(last.len(), 0);
+        --- assert_eq!(last.capacity(), 123);
+        ---
+        --- // ... and now we're done
+        --- assert_eq!(None, it.next());
+        --- ```
+        repeat_n: (element: any, count: number) -> iter_RepeatN,
+    },
     --- Basic functions for dealing with memory, values, and types.
     ---
     --- The contents of this module can be seen as belonging to a few families:
@@ -11283,6 +19508,495 @@ return (nil :: any) :: {
     --- [`ptr`]: crate::ptr
     --- [`unsafe`]: ../../std/keyword.unsafe.html
     mem: {
+        --- A wrapper to inhibit the compiler from automatically calling `T`’s
+        --- destructor. This wrapper is 0-cost.
+        ---
+        --- `ManuallyDrop<T>` is guaranteed to have the same layout and bit validity as
+        --- `T`, and is subject to the same layout optimizations as `T`. As a
+        --- consequence, it has *no effect* on the assumptions that the compiler makes
+        --- about its contents. For example, initializing a `ManuallyDrop<&mut T>` with
+        --- [`mem::zeroed`] is undefined behavior. If you need to handle uninitialized
+        --- data, use [`MaybeUninit<T>`] instead.
+        ---
+        --- Note that accessing the value inside a `ManuallyDrop<T>` is safe. This means
+        --- that a `ManuallyDrop<T>` whose content has been dropped must not be exposed
+        --- through a public safe API. Correspondingly, `ManuallyDrop::drop` is unsafe.
+        ---
+        --- # `ManuallyDrop` and drop order
+        ---
+        --- Rust has a well-defined [drop order] of values. To make sure that fields or
+        --- locals are dropped in a specific order, reorder the declarations such that
+        --- the implicit drop order is the correct one.
+        ---
+        --- It is possible to use `ManuallyDrop` to control the drop order, but this
+        --- requires unsafe code and is hard to do correctly in the presence of
+        --- unwinding.
+        ---
+        --- For example, if you want to make sure that a specific field is dropped after
+        --- the others, make it the last field of a struct:
+        ---
+        --- ```
+        --- struct Context;
+        ---
+        --- struct Widget {
+        ---     children: Vec<Widget>,
+        ---     // `context` will be dropped after `children`.
+        ---     // Rust guarantees that fields are dropped in the order of declaration.
+        ---     context: Context,
+        --- }
+        --- ```
+        ---
+        --- # Safety hazards when storing `ManuallyDrop` in a struct or an enum.
+        ---
+        --- Special care is needed when all of the conditions below are met:
+        --- * A struct or enum contains a `ManuallyDrop`.
+        --- * The `ManuallyDrop` is not inside a `union`.
+        --- * The struct or enum is part of public API, or is stored in a struct or an
+        ---   enum that is part of public API.
+        --- * There is a _safe_ function that drops the contents of the `ManuallyDrop`
+        ---   field, and it can be called outside the struct or enum's `Drop` implementation.
+        ---
+        --- In particular, deriving `Debug`, `Clone`, `PartialEq`, `PartialOrd`, `Ord`,
+        --- or `Hash` on the struct or enum could be unsound, since the derived
+        --- implementations of these traits would access the `ManuallyDrop` field.
+        ---
+        --- For example, in the following code, `derive(Debug)` is unsound in combination
+        --- with the `ManuallyDrop::drop` call in `Foo::new`:
+        ---
+        --- ```no_run
+        --- # use std::mem::ManuallyDrop;
+        --- #[derive(Debug)]
+        --- pub struct Foo {
+        ---     /// Invariant: this value may have been dropped!
+        ---     value: ManuallyDrop<String>,
+        --- }
+        --- impl Foo {
+        ---     pub fn new() -> Self {
+        ---         let mut temp = Self {
+        ---             value: ManuallyDrop::new(String::from("Unsafe rust is hard."))
+        ---         };
+        ---         unsafe {
+        ---             // SAFETY: `value` hasn't been dropped yet.
+        ---             ManuallyDrop::drop(&mut temp.value);
+        ---         }
+        ---         temp
+        ---     }
+        --- }
+        --- ```
+        ---
+        --- As one could use the `Debug` implementation to access an already dropped
+        --- field:
+        ---
+        --- ```rust,ignore (uses-type-from-separate-snippet)
+        --- let foo = Foo::new();
+        --- println!("{foo:?}"); // Undefined behavior!
+        --- ```
+        ---
+        --- Note that similar unsoundness can arise without `derive`. The cause of the
+        --- unsoundness are public APIs which allow to access an already dropped value
+        --- inside `ManuallyDrop`.
+        ---
+        --- # Pre-`1.96` Interaction with `Box`
+        ---
+        --- Before Rust `1.96.0`, if you had a `ManuallyDrop<T>`, where the type `T`
+        --- was a `Box` or contained a `Box` inside, then dropping the `T` followed by
+        --- moving the `ManuallyDrop<T>` was [considered to be undefined
+        --- behavior](https://github.com/rust-lang/unsafe-code-guidelines/issues/245).
+        --- That is, the following code caused undefined behavior:
+        ---
+        --- ```no_run
+        --- use std::mem::ManuallyDrop;
+        ---
+        --- let mut x = ManuallyDrop::new(Box::new(42));
+        --- unsafe {
+        ---     ManuallyDrop::drop(&mut x);
+        --- }
+        --- let y = x; // Undefined behavior! (pre 1.96.0)
+        --- ```
+        ---
+        --- Note that this could also have happen with a generic type where the user of
+        --- the library providing it could substitute the generic for a `Box<_>` and
+        --- then move the library type:
+        ---
+        --- ```no_run
+        --- use std::mem::ManuallyDrop;
+        ---
+        --- pub struct BadOption<T> {
+        ---     // Invariant: Has been dropped if `is_some` is false.
+        ---     value: ManuallyDrop<T>,
+        ---     is_some: bool,
+        --- }
+        --- impl<T> BadOption<T> {
+        ---     pub fn new(value: T) -> Self {
+        ---         Self { value: ManuallyDrop::new(value), is_some: true }
+        ---     }
+        ---     pub fn change_to_none(&mut self) {
+        ---         if self.is_some {
+        ---             self.is_some = false;
+        ---             unsafe {
+        ---                 // SAFETY: `value` hasn't been dropped yet, as per the invariant
+        ---                 // (This is actually unsound pre rust 1.96.0!)
+        ---                 ManuallyDrop::drop(&mut self.value);
+        ---             }
+        ---         }
+        ---     }
+        --- }
+        ---
+        --- // In another crate:
+        ---
+        --- let mut option = BadOption::new(Box::new(42));
+        --- option.change_to_none();
+        --- let option2 = option; // Undefined behavior! (pre 1.96)
+        --- ```
+        ---
+        --- [drop order]: https://doc.rust-lang.org/reference/destructors.html
+        --- [`mem::zeroed`]: crate::mem::zeroed
+        --- [`MaybeUninit<T>`]: crate::mem::MaybeUninit
+        --- [`MaybeUninit`]: crate::mem::MaybeUninit
+        ManuallyDrop: mem_ManuallyDropFunctions,
+        --- A wrapper type to construct uninitialized instances of `T`.
+        ---
+        --- # Initialization invariant
+        ---
+        --- The compiler, in general, assumes that a variable is [properly initialized or "valid"][validity]
+        --- according to the requirements of the variable's type. For example, a variable of
+        --- reference type must be aligned and non-null. This is an invariant that must
+        --- *always* be upheld, even in unsafe code. As a consequence, zero-initializing a
+        --- variable of reference type causes instantaneous undefined behavior,
+        --- no matter whether that reference ever gets used to access memory:
+        ---
+        --- ```rust,no_run
+        --- # #![allow(invalid_value)]
+        --- use std::mem::{self, MaybeUninit};
+        ---
+        --- let x: &i32 = unsafe { mem::zeroed() }; // undefined behavior! ⚠️
+        --- // The equivalent code with `MaybeUninit<&i32>`:
+        --- let x: &i32 = unsafe { MaybeUninit::zeroed().assume_init() }; // undefined behavior! ⚠️
+        --- ```
+        ---
+        --- This is exploited by the compiler for various optimizations, such as eliding
+        --- run-time checks and optimizing `enum` layout.
+        ---
+        --- Similarly, entirely uninitialized memory may have any content, while a `bool` must
+        --- always be `true` or `false`. Hence, creating an uninitialized `bool` is undefined behavior:
+        ---
+        --- ```rust,no_run
+        --- # #![allow(invalid_value)]
+        --- use std::mem::{self, MaybeUninit};
+        ---
+        --- let b: bool = unsafe { mem::uninitialized() }; // undefined behavior! ⚠️
+        --- // The equivalent code with `MaybeUninit<bool>`:
+        --- let b: bool = unsafe { MaybeUninit::uninit().assume_init() }; // undefined behavior! ⚠️
+        --- ```
+        ---
+        --- Moreover, uninitialized memory is special in that it does not have a fixed value ("fixed"
+        --- meaning "it won't change without being written to"). Reading the same uninitialized byte
+        --- multiple times can give different results. This makes it undefined behavior to have
+        --- uninitialized data in a variable even if that variable has an integer type, which otherwise can
+        --- hold any *fixed* bit pattern:
+        ---
+        --- ```rust,no_run
+        --- # #![allow(invalid_value)]
+        --- use std::mem::{self, MaybeUninit};
+        ---
+        --- let x: i32 = unsafe { mem::uninitialized() }; // undefined behavior! ⚠️
+        --- // The equivalent code with `MaybeUninit<i32>`:
+        --- let x: i32 = unsafe { MaybeUninit::uninit().assume_init() }; // undefined behavior! ⚠️
+        --- ```
+        ---
+        --- Conversely, sometimes it is okay to not initialize *all* bytes of a `MaybeUninit`
+        --- before calling `assume_init`. For instance, padding bytes do not have to be initialized.
+        --- See the field-by-field struct initialization example below for a case of that.
+        ---
+        --- On top of that, remember that most types have additional invariants beyond merely
+        --- being considered initialized at the type level. For example, a `1`-initialized [`Vec<T>`]
+        --- is considered initialized (under the current implementation; this does not constitute
+        --- a stable guarantee) because the only requirement the compiler knows about it
+        --- is that the data pointer must be non-null. Creating such a `Vec<T>` does not cause
+        --- *immediate* undefined behavior, but will cause undefined behavior with most
+        --- safe operations (including dropping it).
+        ---
+        --- [`Vec<T>`]: ../../std/vec/struct.Vec.html
+        ---
+        --- # Examples
+        ---
+        --- `MaybeUninit<T>` serves to enable unsafe code to deal with uninitialized data.
+        --- It is a signal to the compiler indicating that the data here might *not*
+        --- be initialized:
+        ---
+        --- ```rust
+        --- use std::mem::MaybeUninit;
+        ---
+        --- // Create an explicitly uninitialized reference. The compiler knows that data inside
+        --- // a `MaybeUninit<T>` may be invalid, and hence this is not UB:
+        --- let mut x = MaybeUninit::<&i32>::uninit();
+        --- // Set it to a valid value.
+        --- x.write(&0);
+        --- // Extract the initialized data -- this is only allowed *after* properly
+        --- // initializing `x`!
+        --- let x = unsafe { x.assume_init() };
+        --- ```
+        ---
+        --- The compiler then knows to not make any incorrect assumptions or optimizations on this code.
+        ---
+        --- You can think of `MaybeUninit<T>` as being a bit like `Option<T>` but without
+        --- any of the run-time tracking and without any of the safety checks.
+        ---
+        --- ## out-pointers
+        ---
+        --- You can use `MaybeUninit<T>` to implement "out-pointers": instead of returning data
+        --- from a function, pass it a pointer to some (uninitialized) memory to put the
+        --- result into. This can be useful when it is important for the caller to control
+        --- how the memory the result is stored in gets allocated, and you want to avoid
+        --- unnecessary moves.
+        ---
+        --- ```
+        --- use std::mem::MaybeUninit;
+        ---
+        --- unsafe fn make_vec(out: *mut Vec<i32>) {
+        ---     // `write` does not drop the old contents, which is important.
+        ---     unsafe { out.write(vec![1, 2, 3]); }
+        --- }
+        ---
+        --- let mut v = MaybeUninit::uninit();
+        --- unsafe { make_vec(v.as_mut_ptr()); }
+        --- // Now we know `v` is initialized! This also makes sure the vector gets
+        --- // properly dropped.
+        --- let v = unsafe { v.assume_init() };
+        --- assert_eq!(&v, &[1, 2, 3]);
+        --- ```
+        ---
+        --- ## Initializing an array element-by-element
+        ---
+        --- `MaybeUninit<T>` can be used to initialize a large array element-by-element:
+        ---
+        --- ```
+        --- use std::mem::{self, MaybeUninit};
+        ---
+        --- let data = {
+        ---     // Create an uninitialized array of `MaybeUninit`.
+        ---     let mut data: [MaybeUninit<Vec<u32>>; 1000] = [const { MaybeUninit::uninit() }; 1000];
+        ---
+        ---     // Dropping a `MaybeUninit` does nothing, so if there is a panic during this loop,
+        ---     // we have a memory leak, but there is no memory safety issue.
+        ---     for elem in &mut data[..] {
+        ---         elem.write(vec![42]);
+        ---     }
+        ---
+        ---     // Everything is initialized. Transmute the array to the
+        ---     // initialized type.
+        ---     unsafe { mem::transmute::<_, [Vec<u32>; 1000]>(data) }
+        --- };
+        ---
+        --- assert_eq!(&data[0], &[42]);
+        --- ```
+        ---
+        --- You can also work with partially initialized arrays, which could
+        --- be found in low-level datastructures.
+        ---
+        --- ```
+        --- use std::mem::MaybeUninit;
+        ---
+        --- // Create an uninitialized array of `MaybeUninit`.
+        --- let mut data: [MaybeUninit<String>; 1000] = [const { MaybeUninit::uninit() }; 1000];
+        --- // Count the number of elements we have assigned.
+        --- let mut data_len: usize = 0;
+        ---
+        --- for elem in &mut data[0..500] {
+        ---     elem.write(String::from("hello"));
+        ---     data_len += 1;
+        --- }
+        ---
+        --- // For each item in the array, drop if we allocated it.
+        --- for elem in &mut data[0..data_len] {
+        ---     unsafe { elem.assume_init_drop(); }
+        --- }
+        --- ```
+        ---
+        --- ## Initializing a struct field-by-field
+        ---
+        --- You can use `MaybeUninit<T>` and the [`&raw mut`] syntax to initialize structs field by field:
+        ---
+        --- ```rust
+        --- use std::mem::MaybeUninit;
+        ---
+        --- #[derive(Debug, PartialEq)]
+        --- pub struct Foo {
+        ---     name: String,
+        ---     list: Vec<u8>,
+        --- }
+        ---
+        --- let foo = {
+        ---     let mut uninit: MaybeUninit<Foo> = MaybeUninit::uninit();
+        ---     let ptr = uninit.as_mut_ptr();
+        ---
+        ---     // Initializing the `name` field
+        ---     // Using `write` instead of assignment via `=` to not call `drop` on the
+        ---     // old, uninitialized value.
+        ---     unsafe { (&raw mut (*ptr).name).write("Bob".to_string()); }
+        ---
+        ---     // Initializing the `list` field
+        ---     // If there is a panic here, then the `String` in the `name` field leaks.
+        ---     unsafe { (&raw mut (*ptr).list).write(vec![0, 1, 2]); }
+        ---
+        ---     // All the fields are initialized, so we call `assume_init` to get an initialized Foo.
+        ---     unsafe { uninit.assume_init() }
+        --- };
+        ---
+        --- assert_eq!(
+        ---     foo,
+        ---     Foo {
+        ---         name: "Bob".to_string(),
+        ---         list: vec![0, 1, 2]
+        ---     }
+        --- );
+        --- ```
+        --- [`&raw mut`]: https://doc.rust-lang.org/reference/types/pointer.html#r-type.pointer.raw.constructor
+        --- [validity]: ../../reference/behavior-considered-undefined.html#r-undefined.validity
+        ---
+        --- Note that we have not initialized the padding, but that's fine -- it does not have to be
+        --- initialized. In fact, even if we had initialized the padding in `uninit`, those bytes would be
+        --- lost when copying the result: no matter the contents of the padding bytes in `uninit`, they will
+        --- always be uninitialized in `foo`.
+        ---
+        --- # Layout
+        ---
+        --- `MaybeUninit<T>` is guaranteed to have the same size, alignment, and ABI as `T`:
+        ---
+        --- ```rust
+        --- use std::mem::MaybeUninit;
+        --- assert_eq!(size_of::<MaybeUninit<u64>>(), size_of::<u64>());
+        --- assert_eq!(align_of::<MaybeUninit<u64>>(), align_of::<u64>());
+        --- ```
+        ---
+        --- However remember that a type *containing* a `MaybeUninit<T>` is not necessarily the same
+        --- layout; Rust does not in general guarantee that the fields of a `Foo<T>` have the same order as
+        --- a `Foo<U>` even if `T` and `U` have the same size and alignment. Furthermore because any bit
+        --- value is valid for a `MaybeUninit<T>` the compiler can't apply non-zero/niche-filling
+        --- optimizations, potentially resulting in a larger size:
+        ---
+        --- ```rust
+        --- # use std::mem::MaybeUninit;
+        --- assert_eq!(size_of::<Option<bool>>(), 1);
+        --- assert_eq!(size_of::<Option<MaybeUninit<bool>>>(), 2);
+        --- ```
+        ---
+        --- If `T` is FFI-safe, then so is `MaybeUninit<T>`.
+        ---
+        --- While `MaybeUninit` is `#[repr(transparent)]` (indicating it guarantees the same size,
+        --- alignment, and ABI as `T`), this does *not* change any of the previous caveats. `Option<T>` and
+        --- `Option<MaybeUninit<T>>` may still have different sizes, and types containing a field of type
+        --- `T` may be laid out (and sized) differently than if that field were `MaybeUninit<T>`.
+        --- `MaybeUninit` is a union type, and `#[repr(transparent)]` on unions is unstable (see [the
+        --- tracking issue](https://github.com/rust-lang/rust/issues/60405)). Over time, the exact
+        --- guarantees of `#[repr(transparent)]` on unions may evolve, and `MaybeUninit` may or may not
+        --- remain `#[repr(transparent)]`. That said, `MaybeUninit<T>` will *always* guarantee that it has
+        --- the same size, alignment, and ABI as `T`; it's just that the way `MaybeUninit` implements that
+        --- guarantee may evolve.
+        ---
+        --- Note that even though `T` and `MaybeUninit<T>` are ABI compatible it is still unsound to
+        --- transmute `&mut T` to `&mut MaybeUninit<T>` and expose that to safe code because it would allow
+        --- safe code to access uninitialized memory:
+        ---
+        --- ```rust,no_run
+        --- use core::mem::MaybeUninit;
+        ---
+        --- fn unsound_transmute<T>(val: &mut T) -> &mut MaybeUninit<T> {
+        ---     unsafe { core::mem::transmute(val) }
+        --- }
+        ---
+        --- fn main() {
+        ---     let mut code = 0;
+        ---     let code = &mut code;
+        ---     let code2 = unsound_transmute(code);
+        ---     *code2 = MaybeUninit::uninit();
+        ---     std::process::exit(*code); // UB! Accessing uninitialized memory.
+        --- }
+        --- ```
+        ---
+        --- # Validity
+        ---
+        --- `MaybeUninit<T>` has no validity requirements – any sequence of [bytes] of
+        --- the appropriate length, initialized or uninitialized, are a valid
+        --- representation.
+        ---
+        --- Moving or copying a value of type `MaybeUninit<T>` (i.e., performing a
+        --- "typed copy") will exactly preserve the contents, including the
+        --- [provenance], of all non-padding bytes of type `T` in the value's
+        --- representation.
+        ---
+        --- Therefore `MaybeUninit` can be used to perform a round trip of a value from
+        --- type `T` to type `MaybeUninit<U>` then back to type `T`, while preserving
+        --- the original value, if two conditions are met. One, type `U` must have the
+        --- same size as type `T`. Two, for all byte offsets where type `U` has padding,
+        --- the corresponding bytes in the representation of the value must be
+        --- uninitialized.
+        ---
+        --- For example, due to the fact that the type `[u8; size_of::<T>]` has no
+        --- padding, the following is sound for any type `T` and will return the
+        --- original value:
+        ---
+        --- ```rust,no_run
+        --- # use core::mem::{MaybeUninit, transmute};
+        --- # struct T;
+        --- fn identity(t: T) -> T {
+        ---     unsafe {
+        ---         let u: MaybeUninit<[u8; size_of::<T>()]> = transmute(t);
+        ---         transmute(u) // OK.
+        ---     }
+        --- }
+        --- ```
+        ---
+        --- Note: Copying a value that contains references may implicitly reborrow them
+        --- causing the provenance of the returned value to differ from that of the
+        --- original. This applies equally to the trivial identity function:
+        ---
+        --- ```rust,no_run
+        --- fn trivial_identity<T>(t: T) -> T { t }
+        --- ```
+        ---
+        --- Note: Moving or copying a value whose representation has initialized bytes
+        --- at byte offsets where the type has padding may lose the value of those
+        --- bytes, so while the original value will be preserved, the original
+        --- *representation* of that value as bytes may not be. Again, this applies
+        --- equally to `trivial_identity`.
+        ---
+        --- Note: Performing this round trip when type `U` has padding at byte offsets
+        --- where the representation of the original value has initialized bytes may
+        --- produce undefined behavior or a different value. For example, the following
+        --- is unsound since `T` requires all bytes to be initialized:
+        ---
+        --- ```rust,no_run
+        --- # use core::mem::{MaybeUninit, transmute};
+        --- #[repr(C)] struct T([u8; 4]);
+        --- #[repr(C)] struct U(u8, u16);
+        --- fn unsound_identity(t: T) -> T {
+        ---     unsafe {
+        ---         let u: MaybeUninit<U> = transmute(t);
+        ---         transmute(u) // UB.
+        ---     }
+        --- }
+        --- ```
+        ---
+        --- Conversely, the following is sound since `T` allows uninitialized bytes in
+        --- the representation of a value, but the round trip may alter the value:
+        ---
+        --- ```rust,no_run
+        --- # use core::mem::{MaybeUninit, transmute};
+        --- #[repr(C)] struct T(MaybeUninit<[u8; 4]>);
+        --- #[repr(C)] struct U(u8, u16);
+        --- fn non_identity(t: T) -> T {
+        ---     unsafe {
+        ---         // May lose an initialized byte.
+        ---         let u: MaybeUninit<U> = transmute(t);
+        ---         transmute(u)
+        ---     }
+        --- }
+        --- ```
+        ---
+        --- [bytes]: ../../reference/memory-model.html#bytes
+        --- [provenance]: crate::ptr#provenance
+        MaybeUninit: mem_MaybeUninitFunctions,
         --- Returns the [ABI]-required minimum alignment of the type of the value that `val` points to, in
         --- bytes.
         ---
@@ -11922,6 +20636,432 @@ return (nil :: any) :: {
         --- }
         --- ```
         UdpSocket: net_UdpSocketFunctions,
+    },
+    --- Overloadable operators.
+    ---
+    --- Implementing these traits allows you to overload certain operators.
+    ---
+    --- Some of these traits are imported by the prelude, so they are available in
+    --- every Rust program. Only operators backed by traits can be overloaded. For
+    --- example, the addition operator (`+`) can be overloaded through the [`Add`]
+    --- trait, but since the assignment operator (`=`) has no backing trait, there
+    --- is no way of overloading its semantics. Additionally, this module does not
+    --- provide any mechanism to create new operators. If traitless overloading or
+    --- custom operators are required, you should look toward macros to extend
+    --- Rust's syntax.
+    ---
+    --- Implementations of operator traits should be unsurprising in their
+    --- respective contexts, keeping in mind their usual meanings and
+    --- [operator precedence]. For example, when implementing [`Mul`], the operation
+    --- should have some resemblance to multiplication (and share expected
+    --- properties like associativity).
+    ---
+    --- Note that the `&&` and `||` operators are currently not supported for
+    --- overloading. Due to their short circuiting nature, they require a different
+    --- design from traits for other operators like [`BitAnd`]. Designs for them are
+    --- under discussion.
+    ---
+    --- Many of the operators take their operands by value. In non-generic
+    --- contexts involving built-in types, this is usually not a problem.
+    --- However, using these operators in generic code, requires some
+    --- attention if values have to be reused as opposed to letting the operators
+    --- consume them. One option is to occasionally use [`clone`].
+    --- Another option is to rely on the types involved providing additional
+    --- operator implementations for references. For example, for a user-defined
+    --- type `T` which is supposed to support addition, it is probably a good
+    --- idea to have both `T` and `&T` implement the traits [`Add<T>`][`Add`] and
+    --- [`Add<&T>`][`Add`] so that generic code can be written without unnecessary
+    --- cloning.
+    ---
+    --- # Examples
+    ---
+    --- This example creates a `Point` struct that implements [`Add`] and [`Sub`],
+    --- and then demonstrates adding and subtracting two `Point`s.
+    ---
+    --- ```rust
+    --- use std::ops::{Add, Sub};
+    ---
+    --- #[derive(Debug, Copy, Clone, PartialEq)]
+    --- struct Point {
+    ---     x: i32,
+    ---     y: i32,
+    --- }
+    ---
+    --- impl Add for Point {
+    ---     type Output = Self;
+    ---
+    ---     fn add(self, other: Self) -> Self {
+    ---         Self {x: self.x + other.x, y: self.y + other.y}
+    ---     }
+    --- }
+    ---
+    --- impl Sub for Point {
+    ---     type Output = Self;
+    ---
+    ---     fn sub(self, other: Self) -> Self {
+    ---         Self {x: self.x - other.x, y: self.y - other.y}
+    ---     }
+    --- }
+    ---
+    --- assert_eq!(Point {x: 3, y: 3}, Point {x: 1, y: 0} + Point {x: 2, y: 3});
+    --- assert_eq!(Point {x: -1, y: -3}, Point {x: 1, y: 0} - Point {x: 2, y: 3});
+    --- ```
+    ---
+    --- See the documentation for each trait for an example implementation.
+    ---
+    --- The [`Fn`], [`FnMut`], and [`FnOnce`] traits are implemented by types that can be
+    --- invoked like functions. Note that [`Fn`] takes `&self`, [`FnMut`] takes `&mut
+    --- self` and [`FnOnce`] takes `self`. These correspond to the three kinds of
+    --- methods that can be invoked on an instance: call-by-reference,
+    --- call-by-mutable-reference, and call-by-value. The most common use of these
+    --- traits is to act as bounds to higher-level functions that take functions or
+    --- closures as arguments.
+    ---
+    --- Taking a [`Fn`] as a parameter:
+    ---
+    --- ```rust
+    --- fn call_with_one<F>(func: F) -> usize
+    ---     where F: Fn(usize) -> usize
+    --- {
+    ---     func(1)
+    --- }
+    ---
+    --- let double = |x| x * 2;
+    --- assert_eq!(call_with_one(double), 2);
+    --- ```
+    ---
+    --- Taking a [`FnMut`] as a parameter:
+    ---
+    --- ```rust
+    --- fn do_twice<F>(mut func: F)
+    ---     where F: FnMut()
+    --- {
+    ---     func();
+    ---     func();
+    --- }
+    ---
+    --- let mut x: usize = 1;
+    --- {
+    ---     let add_two_to_x = || x += 2;
+    ---     do_twice(add_two_to_x);
+    --- }
+    ---
+    --- assert_eq!(x, 5);
+    --- ```
+    ---
+    --- Taking a [`FnOnce`] as a parameter:
+    ---
+    --- ```rust
+    --- fn consume_with_relish<F>(func: F)
+    ---     where F: FnOnce() -> String
+    --- {
+    ---     // `func` consumes its captured variables, so it cannot be run more
+    ---     // than once
+    ---     println!("Consumed: {}", func());
+    ---
+    ---     println!("Delicious!");
+    ---
+    ---     // Attempting to invoke `func()` again will throw a `use of moved
+    ---     // value` error for `func`
+    --- }
+    ---
+    --- let x = String::from("x");
+    --- let consume_and_return_x = move || x;
+    --- consume_with_relish(consume_and_return_x);
+    ---
+    --- // `consume_and_return_x` can no longer be invoked at this point
+    --- ```
+    ---
+    --- [`clone`]: Clone::clone
+    --- [operator precedence]: ../../reference/expressions.html#expression-precedence
+    ops: {
+        --- An endpoint of a range of keys.
+        ---
+        --- # Examples
+        ---
+        --- `Bound`s are range endpoints:
+        ---
+        --- ```
+        --- use std::ops::Bound::*;
+        --- use std::ops::RangeBounds;
+        ---
+        --- assert_eq!((..100).start_bound(), Unbounded);
+        --- assert_eq!((1..12).start_bound(), Included(&1));
+        --- assert_eq!((1..12).end_bound(), Excluded(&12));
+        --- ```
+        ---
+        --- Using a tuple of `Bound`s as an argument to [`BTreeMap::range`].
+        --- Note that in most cases, it's better to use range syntax (`1..5`) instead.
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        --- use std::ops::Bound::{Excluded, Included, Unbounded};
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(3, "a");
+        --- map.insert(5, "b");
+        --- map.insert(8, "c");
+        ---
+        --- for (key, value) in map.range((Excluded(3), Included(8))) {
+        ---     println!("{key}: {value}");
+        --- }
+        ---
+        --- assert_eq!(Some((&3, &"a")), map.range((Unbounded, Included(5))).next());
+        --- ```
+        ---
+        --- [`BTreeMap::range`]: ../../std/collections/btree_map/struct.BTreeMap.html#method.range
+        Bound: ops_BoundFunctions,
+        --- Used to tell an operation whether it should exit early or go on as usual.
+        ---
+        --- This is used when exposing things (like graph traversals or visitors) where
+        --- you want the user to be able to choose whether to exit early.
+        --- Having the enum makes it clearer -- no more wondering "wait, what did `false`
+        --- mean again?" -- and allows including a value.
+        ---
+        --- Similar to [`Option`] and [`Result`], this enum can be used with the `?` operator
+        --- to return immediately if the [`Break`] variant is present or otherwise continue normally
+        --- with the value inside the [`Continue`] variant.
+        ---
+        --- # Examples
+        ---
+        --- Early-exiting from [`Iterator::try_for_each`]:
+        --- ```
+        --- use std::ops::ControlFlow;
+        ---
+        --- let r = (2..100).try_for_each(|x| {
+        ---     if 403 % x == 0 {
+        ---         return ControlFlow::Break(x)
+        ---     }
+        ---
+        ---     ControlFlow::Continue(())
+        --- });
+        --- assert_eq!(r, ControlFlow::Break(13));
+        --- ```
+        ---
+        --- A basic tree traversal:
+        --- ```
+        --- use std::ops::ControlFlow;
+        ---
+        --- pub struct TreeNode<T> {
+        ---     value: T,
+        ---     left: Option<Box<TreeNode<T>>>,
+        ---     right: Option<Box<TreeNode<T>>>,
+        --- }
+        ---
+        --- impl<T> TreeNode<T> {
+        ---     pub fn traverse_inorder<B>(&self, f: &mut impl FnMut(&T) -> ControlFlow<B>) -> ControlFlow<B> {
+        ---         if let Some(left) = &self.left {
+        ---             left.traverse_inorder(f)?;
+        ---         }
+        ---         f(&self.value)?;
+        ---         if let Some(right) = &self.right {
+        ---             right.traverse_inorder(f)?;
+        ---         }
+        ---         ControlFlow::Continue(())
+        ---     }
+        ---     fn leaf(value: T) -> Option<Box<TreeNode<T>>> {
+        ---         Some(Box::new(Self { value, left: None, right: None }))
+        ---     }
+        --- }
+        ---
+        --- let node = TreeNode {
+        ---     value: 0,
+        ---     left: TreeNode::leaf(1),
+        ---     right: Some(Box::new(TreeNode {
+        ---         value: -1,
+        ---         left: TreeNode::leaf(5),
+        ---         right: TreeNode::leaf(2),
+        ---     }))
+        --- };
+        --- let mut sum = 0;
+        ---
+        --- let res = node.traverse_inorder(&mut |val| {
+        ---     if *val < 0 {
+        ---         ControlFlow::Break(*val)
+        ---     } else {
+        ---         sum += *val;
+        ---         ControlFlow::Continue(())
+        ---     }
+        --- });
+        --- assert_eq!(res, ControlFlow::Break(-1));
+        --- assert_eq!(sum, 6);
+        --- ```
+        ---
+        --- [`Break`]: ControlFlow::Break
+        --- [`Continue`]: ControlFlow::Continue
+        ControlFlow: ops_ControlFlowFunctions,
+        --- A (half-open) range bounded inclusively below and exclusively above
+        --- (`start..end`).
+        ---
+        --- The range `start..end` contains all values with `start <= x < end`.
+        --- It is empty if `start >= end`.
+        ---
+        --- Note that this type is not suited to represent all possible ranges. For example, `Range<u8>`
+        --- cannot represent the range that covers all of `u8`. Use [`(Bound<T>, Bound<T>)`][Bound] if you
+        --- need a type that can store an arbitrary range.
+        ---
+        --- # Examples
+        ---
+        --- The `start..end` syntax is a `Range`:
+        ---
+        --- ```
+        --- assert_eq!((3..5), std::ops::Range { start: 3, end: 5 });
+        --- assert_eq!(3 + 4 + 5, (3..6).sum());
+        --- ```
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]);
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]);
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]);
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]); // This is a `Range`
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
+        --- ```
+        Range: ops_RangeFunctions,
+        --- A range only bounded inclusively below (`start..`).
+        ---
+        --- The `RangeFrom` `start..` contains all values with `x >= start`.
+        ---
+        --- *Note*: Overflow in the [`Iterator`] implementation (when the contained
+        --- data type reaches its numerical limit) is allowed to panic, wrap, or
+        --- saturate. This behavior is defined by the implementation of the [`Step`]
+        --- trait. For primitive integers, this follows the normal rules, and respects
+        --- the overflow checks profile (panic in debug, wrap in release). Note also
+        --- that overflow happens earlier than you might assume: the overflow happens
+        --- in the call to `next` that yields the maximum value, as the range must be
+        --- set to a state to yield the next value.
+        ---
+        --- [`Step`]: crate::iter::Step
+        ---
+        --- # Examples
+        ---
+        --- The `start..` syntax is a `RangeFrom`:
+        ---
+        --- ```
+        --- assert_eq!((2..), std::ops::RangeFrom { start: 2 });
+        --- assert_eq!(2 + 3 + 4, (2..).take(3).sum());
+        --- ```
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]);
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]);
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]); // This is a `RangeFrom`
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]);
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
+        --- ```
+        RangeFrom: ops_RangeFromFunctions,
+        --- A range bounded inclusively below and above (`start..=end`).
+        ---
+        --- The `RangeInclusive` `start..=end` contains all values with `x >= start`
+        --- and `x <= end`. It is empty unless `start <= end`.
+        ---
+        --- This iterator is [fused], but the specific values of `start` and `end` after
+        --- iteration has finished are **unspecified** other than that [`.is_empty()`]
+        --- will return `true` once no more values will be produced.
+        ---
+        --- [fused]: crate::iter::FusedIterator
+        --- [`.is_empty()`]: RangeInclusive::is_empty
+        ---
+        --- # Examples
+        ---
+        --- The `start..=end` syntax is a `RangeInclusive`:
+        ---
+        --- ```
+        --- assert_eq!((3..=5), std::ops::RangeInclusive::new(3, 5));
+        --- assert_eq!(3 + 4 + 5, (3..=5).sum());
+        --- ```
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]);
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]);
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]);
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]);
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]); // This is a `RangeInclusive`
+        --- ```
+        RangeInclusive: ops_RangeInclusiveFunctions,
+        --- A range only bounded exclusively above (`..end`).
+        ---
+        --- The `RangeTo` `..end` contains all values with `x < end`.
+        --- It cannot serve as an [`Iterator`] because it doesn't have a starting point.
+        ---
+        --- # Examples
+        ---
+        --- The `..end` syntax is a `RangeTo`:
+        ---
+        --- ```
+        --- assert_eq!((..5), std::ops::RangeTo { end: 5 });
+        --- ```
+        ---
+        --- It does not have an [`IntoIterator`] implementation, so you can't use it in
+        --- a `for` loop directly. This won't compile:
+        ---
+        --- ```compile_fail,E0277
+        --- // error[E0277]: the trait bound `std::ops::RangeTo<{integer}>:
+        --- // std::iter::Iterator` is not satisfied
+        --- for i in ..5 {
+        ---     // ...
+        --- }
+        --- ```
+        ---
+        --- When used as a [slicing index], `RangeTo` produces a slice of all array
+        --- elements before the index indicated by `end`.
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]); // This is a `RangeTo`
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]);
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]);
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]);
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
+        --- ```
+        ---
+        --- [slicing index]: crate::slice::SliceIndex
+        RangeTo: ops_RangeToFunctions,
+        --- A range only bounded inclusively above (`..=end`).
+        ---
+        --- The `RangeToInclusive` `..=end` contains all values with `x <= end`.
+        --- It cannot serve as an [`Iterator`] because it doesn't have a starting point.
+        ---
+        --- # Examples
+        ---
+        --- The `..=end` syntax is a `RangeToInclusive`:
+        ---
+        --- ```
+        --- assert_eq!((..=5), std::ops::RangeToInclusive{ end: 5 });
+        --- ```
+        ---
+        --- It does not have an [`IntoIterator`] implementation, so you can't use it in a
+        --- `for` loop directly. This won't compile:
+        ---
+        --- ```compile_fail,E0277
+        --- // error[E0277]: the trait bound `std::ops::RangeToInclusive<{integer}>:
+        --- // std::iter::Iterator` is not satisfied
+        --- for i in ..=5 {
+        ---     // ...
+        --- }
+        --- ```
+        ---
+        --- When used as a [slicing index], `RangeToInclusive` produces a slice of all
+        --- array elements up to and including the index indicated by `end`.
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]);
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]); // This is a `RangeToInclusive`
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]);
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]);
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
+        --- ```
+        ---
+        --- [slicing index]: crate::slice::SliceIndex
+        RangeToInclusive: ops_RangeToInclusiveFunctions,
     },
     --- Optional values.
     ---
@@ -33321,6 +42461,898 @@ return (nil :: any) :: {
         --- ```
         id: () -> number,
     },
+    --- Manually manage memory through raw pointers.
+    ---
+    --- *[See also the pointer primitive types](pointer).*
+    ---
+    --- # Safety
+    ---
+    --- Many functions in this module take raw pointers as arguments and read from or write to them. For
+    --- this to be safe, these pointers must be *valid* for the given access. Whether a pointer is valid
+    --- depends on the operation it is used for (read or write), and the extent of the memory that is
+    --- accessed (i.e., how many bytes are read/written) -- it makes no sense to ask "is this pointer
+    --- valid"; one has to ask "is this pointer valid for a given access". Most functions use `*mut T`
+    --- and `*const T` to access only a single value, in which case the documentation omits the size and
+    --- implicitly assumes it to be `size_of::<T>()` bytes.
+    ---
+    --- The precise rules for validity are not determined yet. The guarantees that are
+    --- provided at this point are very minimal:
+    ---
+    --- * A [null] pointer is *never* valid for reads/writes.
+    --- * For memory accesses of [size zero][zst], *every* non-null pointer is valid for reads/writes.
+    ---   The following points are only concerned with non-zero-sized accesses.
+    --- * For a pointer to be valid for reads/writes, it is necessary, but not always sufficient, that
+    ---   the pointer be *dereferenceable*. The [provenance] of the pointer is used to determine which
+    ---   [allocation] it is derived from; a pointer is dereferenceable if the memory range of the given
+    ---   size starting at the pointer is entirely contained within the bounds of that allocation. Note
+    ---   that in Rust, every (stack-allocated) variable is considered a separate allocation.
+    --- * All accesses performed by functions in this module are *non-atomic* in the sense
+    ---   of [atomic operations] used to synchronize between threads. This means it is
+    ---   undefined behavior to perform two concurrent accesses to the same location from different
+    ---   threads unless both accesses only read from memory.
+    --- * The result of casting a reference to a pointer is valid for reads/writes for as long as the
+    ---   underlying allocation is live and no reference (just raw pointers) is used to
+    ---   access the same memory. That is, reference and pointer accesses cannot be
+    ---   interleaved.
+    ---
+    --- These axioms, along with careful use of [`offset`] for pointer arithmetic,
+    --- are enough to correctly implement many useful things in unsafe code. Stronger guarantees
+    --- will be provided eventually, as the [aliasing] rules are being determined. For more
+    --- information, see the [book] as well as the section in the reference devoted
+    --- to [undefined behavior][ub].
+    ---
+    --- Note that some operations such as [`read`] and [`write`][`write()`] do allow null pointers if
+    --- the total size of the access is zero. However, other operations internally convert pointers into
+    --- references. Therefore, the general notion of "valid for reads/writes" excludes null pointers,
+    --- and the specific operations that permit null pointers mention that as an exception. Furthermore,
+    --- [`read_volatile`] and [`write_volatile`] can be used in even more situations; see their
+    --- documentation for details.
+    ---
+    --- We say that a pointer is "dangling" if it is not valid for any non-zero-sized accesses. This
+    --- means out-of-bounds pointers, pointers to freed memory, null pointers, and pointers created with
+    --- [`NonNull::dangling`] are all dangling.
+    ---
+    --- ## Alignment
+    ---
+    --- Valid raw pointers as defined above are not necessarily properly aligned (where
+    --- "proper" alignment is defined by the pointee type, i.e., `*const T` must be
+    --- aligned to `align_of::<T>()`). However, most functions require their
+    --- arguments to be properly aligned, and will explicitly state
+    --- this requirement in their documentation. Notable exceptions to this are
+    --- [`read_unaligned`] and [`write_unaligned`].
+    ---
+    --- When a function requires proper alignment, it does so even if the access
+    --- has size 0, i.e., even if memory is not actually touched. Consider using
+    --- [`NonNull::dangling`] in such cases.
+    ---
+    --- ## Pointer to reference conversion
+    ---
+    --- When converting a pointer to a reference (e.g. via `&*ptr` or `&mut *ptr`),
+    --- there are several rules that must be followed:
+    ---
+    --- * The pointer must be properly aligned.
+    ---
+    --- * It must be non-null.
+    ---
+    --- * It must be "dereferenceable" in the sense defined above.
+    ---
+    --- * The pointer must point to a [valid value] of type `T`.
+    ---
+    --- * You must enforce Rust's aliasing rules. The exact aliasing rules are not decided yet, so we
+    ---   only give a rough overview here. The rules also depend on whether a mutable or a shared
+    ---   reference is being created.
+    ---   * When creating a mutable reference, then while this reference exists, the memory it points to
+    ---     must not get accessed (read or written) through any other pointer or reference not derived
+    ---     from this reference.
+    ---   * When creating a shared reference, then while this reference exists, the memory it points to
+    ---     must not get mutated (except inside `UnsafeCell`).
+    ---
+    --- If a pointer follows all of these rules, it is said to be
+    --- *convertible to a (mutable or shared) reference*.
+    ---
+    --- These rules apply even if the result is unused!
+    --- (The part about being initialized is not yet fully decided, but until
+    --- it is, the only safe approach is to ensure that they are indeed initialized.)
+    ---
+    --- An example of the implications of the above rules is that an expression such
+    --- as `unsafe { &*(0 as *const u8) }` is Immediate Undefined Behavior.
+    ---
+    --- [valid value]: ../../reference/behavior-considered-undefined.html#invalid-values
+    ---
+    --- ## Allocation
+    ---
+    --- <a id="allocated-object"></a> <!-- keep old URLs working -->
+    ---
+    --- An *allocation* is a subset of program memory which is addressable
+    --- from Rust, and within which pointer arithmetic is possible. Examples of
+    --- allocations include heap allocations, stack-allocated variables,
+    --- statics, and consts. The safety preconditions of some Rust operations -
+    --- such as `offset` and field projections (`expr.field`) - are defined in
+    --- terms of the allocations on which they operate.
+    ---
+    --- An allocation has a base address, a size, and a set of memory
+    --- addresses. It is possible for an allocation to have zero size, but
+    --- such an allocation will still have a base address. The base address
+    --- of an allocation is not necessarily unique. While it is currently the
+    --- case that an allocation always has a set of memory addresses which is
+    --- fully contiguous (i.e., has no "holes"), there is no guarantee that this
+    --- will not change in the future.
+    ---
+    --- An allocation can be either mutable (the common case) or *read-only*.
+    --- Read-only allocations are implicitly introduced by the compiler for `static` items without
+    --- interior mutability and for `const` items. Writing or creating a mutable reference to a
+    --- read-only allocation is undefined behavior, and most atomic operations are not supported
+    --- for read-only allocations either (see [here][atomic-ro] for exceptions).
+    --- Additionally, some target-specific intrinsics are not supported on read-only
+    --- allocations even if their memory write is masked off, such as [`_mm_maskmoveu_si128`].
+    ---
+    --- [atomic-ro]: crate::sync::atomic#atomic-accesses-to-read-only-memory
+    --- [`_mm_maskmoveu_si128`]: ../../core/arch/x86/fn._mm_maskmoveu_si128.html
+    ---
+    --- Allocations must behave like "normal" memory: in particular, reads must not have
+    --- side-effects, and writes must become visible to other threads using the usual synchronization
+    --- primitives.
+    --- Allocations must support all atomic operations that are available for the target (as
+    --- determined by the `target_has_atomic*` set of cfg flags).
+    --- Read-only allocations only have to support the operations [permitted there][atomic-ro].
+    --- The precise instructions used for atomic operations are generally not guaranteed, so portable
+    --- software should place all Rust allocations in memory regions that support all atomic
+    --- instructions.
+    ---
+    --- For any allocation with `base` address, `size`, and a set of
+    --- `addresses`, the following are guaranteed:
+    --- - For all addresses `a` in `addresses`, `a` is in the range `base .. (base +
+    ---   size)` (note that this requires `a < base + size`, not `a <= base + size`)
+    --- - `base` is not equal to [`null()`] (i.e., the address with the numerical
+    ---   value 0)
+    --- - `base + size <= usize::MAX`
+    --- - `size <= isize::MAX`
+    ---
+    --- As a consequence of these guarantees, given any address `a` within the set
+    --- of addresses of an allocation:
+    --- - It is guaranteed that `a - base` does not overflow `isize`
+    --- - It is guaranteed that `a - base` is non-negative
+    --- - It is guaranteed that, given `o = a - base` (i.e., the offset of `a` within
+    ---   the allocation), `base + o` will not wrap around the address space (in
+    ---   other words, will not overflow `usize`)
+    ---
+    --- Allocations typically have a fixed size that cannot change. However, allocations created by
+    --- directly invoking page table operations of the operating system, e.g. via `mmap`, are allowed to
+    --- grow by adding more pages to them at the end. Adding more pages before the beginning, or
+    --- unmapping parts of an allocation (i.e., shrinking it or punching holes into it), is currently
+    --- not supported. Allocations created via "compiler-recognized" operations, such as `std::alloc`
+    --- methods or `libc::malloc`, can never change their size, even if they use `mmap` under the hood.
+    ---
+    --- [`null()`]: null
+    ---
+    --- # Provenance
+    ---
+    --- Pointers are not *simply* an "integer" or "address". For instance, it's uncontroversial
+    --- to say that a Use After Free is clearly Undefined Behavior, even if you "get lucky"
+    --- and the freed memory gets reallocated before your read/write (in fact this is the
+    --- worst-case scenario, UAFs would be much less concerning if this didn't happen!).
+    --- As another example, consider that [`wrapping_offset`] is documented to "remember"
+    --- the allocation that the original pointer points to, even if it is offset far
+    --- outside the memory range occupied by that allocation.
+    --- To rationalize claims like this, pointers need to somehow be *more* than just their addresses:
+    --- they must have **provenance**.
+    ---
+    --- A pointer value in Rust semantically contains the following information:
+    ---
+    --- * The **address** it points to, which can be represented by a `usize`.
+    --- * The **provenance** it has, defining the memory it has permission to access. Provenance can be
+    ---   absent, in which case the pointer does not have permission to access any memory.
+    ---
+    --- The exact structure of provenance is not yet specified, but the permission defined by a
+    --- pointer's provenance have a *spatial* component, a *temporal* component, and a *mutability*
+    --- component:
+    ---
+    --- * Spatial: The set of memory addresses that the pointer is allowed to access.
+    --- * Temporal: The timespan during which the pointer is allowed to access those memory addresses.
+    --- * Mutability: Whether the pointer may only access the memory for reads, or also access it for
+    ---   writes. Note that this can interact with the other components, e.g. a pointer might permit
+    ---   mutation only for a subset of addresses, or only for a subset of its maximal timespan.
+    ---
+    --- When an [allocation] is created, it has a unique Original Pointer. For alloc
+    --- APIs this is literally the pointer the call returns, and for local variables and statics,
+    --- this is the name of the variable/static. (This is mildly overloading the term "pointer"
+    --- for the sake of brevity/exposition.)
+    ---
+    --- The Original Pointer for an allocation has provenance that constrains the *spatial*
+    --- permissions of this pointer to the memory range of the allocation, and the *temporal*
+    --- permissions to the lifetime of the allocation. Provenance is implicitly inherited by all
+    --- pointers transitively derived from the Original Pointer through operations like [`offset`],
+    --- borrowing, and pointer casts. Some operations may *shrink* the permissions of the derived
+    --- provenance, limiting how much memory it can access or how long it's valid for (i.e. borrowing a
+    --- subfield and subslicing can shrink the spatial component of provenance, and all borrowing can
+    --- shrink the temporal component of provenance). However, no operation can ever *grow* the
+    --- permissions of the derived provenance: even if you "know" there is a larger allocation, you
+    --- can't derive a pointer with a larger provenance. Similarly, you cannot "recombine" two
+    --- contiguous provenances back into one (i.e. with a `fn merge(&[T], &[T]) -> &[T]`).
+    ---
+    --- A reference to a place always has provenance over at least the memory that place occupies.
+    --- A reference to a slice always has provenance over at least the range that slice describes.
+    --- Whether and when exactly the provenance of a reference gets "shrunk" to *exactly* fit
+    --- the memory it points to is not yet determined.
+    ---
+    --- A *shared* reference only ever has provenance that permits reading from memory,
+    --- and never permits writes, except inside [`UnsafeCell`].
+    ---
+    --- Provenance can affect whether a program has undefined behavior:
+    ---
+    --- * It is undefined behavior to access memory through a pointer that does not have provenance over
+    ---   that memory. Note that a pointer "at the end" of its provenance is not actually outside its
+    ---   provenance, it just has 0 bytes it can load/store. Zero-sized accesses do not require any
+    ---   provenance since they access an empty range of memory.
+    ---
+    --- * It is undefined behavior to [`offset`] a pointer across a memory range that is not contained
+    ---   in the allocation it is derived from, or to [`offset_from`] two pointers not derived
+    ---   from the same allocation. Provenance is used to say what exactly "derived from" even
+    ---   means: the lineage of a pointer is traced back to the Original Pointer it descends from, and
+    ---   that identifies the relevant allocation. In particular, it's always UB to offset a
+    ---   pointer derived from something that is now deallocated, except if the offset is 0.
+    ---
+    --- But it *is* still sound to:
+    ---
+    --- * Create a pointer without provenance from just an address (see [`without_provenance`]). Such a
+    ---   pointer cannot be used for memory accesses (except for zero-sized accesses). This can still be
+    ---   useful for sentinel values like `null` *or* to represent a tagged pointer that will never be
+    ---   dereferenceable. In general, it is always sound for an integer to pretend to be a pointer "for
+    ---   fun" as long as you don't use operations on it which require it to be valid (non-zero-sized
+    ---   offset, read, write, etc).
+    ---
+    --- * Forge an allocation of size zero at any sufficiently aligned non-null address.
+    ---   i.e. the usual "ZSTs are fake, do what you want" rules apply.
+    ---
+    --- * [`wrapping_offset`] a pointer outside its provenance. This includes pointers
+    ---   which have "no" provenance. In particular, this makes it sound to do pointer tagging tricks.
+    ---
+    --- * Compare arbitrary pointers by address. Pointer comparison ignores provenance and addresses
+    ---   *are* just integers, so there is always a coherent answer, even if the pointers are dangling
+    ---   or from different provenances. Note that if you get "lucky" and notice that a pointer at the
+    ---   end of one allocation is the "same" address as the start of another allocation,
+    ---   anything you do with that fact is *probably* going to be gibberish. The scope of that
+    ---   gibberish is kept under control by the fact that the two pointers *still* aren't allowed to
+    ---   access the other's allocation (bytes), because they still have different provenance.
+    ---
+    --- Note that the full definition of provenance in Rust is not decided yet, as this interacts
+    --- with the as-yet undecided [aliasing] rules.
+    ---
+    --- ## Pointers Vs Integers
+    ---
+    --- From this discussion, it becomes very clear that a `usize` *cannot* accurately represent a pointer,
+    --- and converting from a pointer to a `usize` is generally an operation which *only* extracts the
+    --- address. Converting this address back into pointer requires somehow answering the question:
+    --- which provenance should the resulting pointer have?
+    ---
+    --- Rust provides two ways of dealing with this situation: *Strict Provenance* and *Exposed Provenance*.
+    ---
+    --- Note that a pointer *can* represent a `usize` (via [`without_provenance`]), so the right type to
+    --- use in situations where a value is "sometimes a pointer and sometimes a bare `usize`" is a
+    --- pointer type.
+    ---
+    --- ## Strict Provenance
+    ---
+    --- "Strict Provenance" refers to a set of APIs designed to make working with provenance more
+    --- explicit. They are intended as substitutes for casting a pointer to an integer and back.
+    ---
+    --- Entirely avoiding integer-to-pointer casts successfully side-steps the inherent ambiguity of
+    --- that operation. This benefits compiler optimizations, and it is pretty much a requirement for
+    --- using tools like [Miri] and architectures like [CHERI] that aim to detect and diagnose pointer
+    --- misuse.
+    ---
+    --- The key insight to making programming without integer-to-pointer casts *at all* viable is the
+    --- [`with_addr`] method:
+    ---
+    --- ```text
+    --- /// Creates a new pointer with the given address and the provenance  of `self`.
+    --- ///
+    --- /// This is similar to a `addr as *const T` cast,
+    --- /// but copies the provenance of `self` to the new pointer.
+    --- /// This avoids the inherent ambiguity of the unary cast.
+    --- ///
+    --- /// This is equivalent to using `wrapping_offset` to offset `self` to the given address,
+    --- /// and therefore has all the same capabilities and restrictions.
+    --- pub fn with_addr(self, addr: usize) -> Self;
+    --- ```
+    ---
+    --- So you're still able to drop down to the address representation and do whatever
+    --- clever bit tricks you want *as long as* you're able to keep around a pointer
+    --- into the allocation you care about that can "reconstitute" the provenance.
+    --- Usually this is very easy, because you only are taking a pointer, messing with the address,
+    --- and then immediately converting back to a pointer. To make this use case more ergonomic,
+    --- we provide the [`map_addr`] method.
+    ---
+    --- To help make it clear that code is "following" Strict Provenance semantics, we also provide an
+    --- [`addr`] method which promises that the returned address is not part of a
+    --- pointer-integer-pointer roundtrip. In the future we may provide a lint for pointer<->integer
+    --- casts to help you audit if your code conforms to strict provenance.
+    ---
+    --- ### Using Strict Provenance
+    ---
+    --- Most code needs no changes to conform to strict provenance, as the only really concerning
+    --- operation is casts from `usize` to a pointer. For code which *does* cast a `usize` to a pointer,
+    --- the scope of the change depends on exactly what you're doing.
+    ---
+    --- In general, you just need to make sure that if you want to convert a `usize` address to a
+    --- pointer and then use that pointer to read/write memory, you need to keep around a pointer
+    --- that has sufficient provenance to perform that read/write itself. In this way all of your
+    --- casts from an address to a pointer are essentially just applying offsets/indexing.
+    ---
+    --- This is generally trivial to do for simple cases like tagged pointers *as long as you
+    --- represent the tagged pointer as an actual pointer and not a `usize`*. For instance:
+    ---
+    --- ```
+    --- // A flag we want to pack into our pointer
+    --- static HAS_DATA: usize = 0x1;
+    --- static FLAG_MASK: usize = !HAS_DATA;
+    ---
+    --- // Our value, which must have enough alignment to have spare least-significant-bits.
+    --- let my_precious_data: u32 = 17;
+    --- assert!(align_of::<u32>() > 1);
+    ---
+    --- // Create a tagged pointer
+    --- let ptr = &my_precious_data as *const u32;
+    --- let tagged = ptr.map_addr(|addr| addr | HAS_DATA);
+    ---
+    --- // Check the flag:
+    --- if tagged.addr() & HAS_DATA != 0 {
+    ---     // Untag and read the pointer
+    ---     let data = unsafe { *tagged.map_addr(|addr| addr & FLAG_MASK) };
+    ---     assert_eq!(data, 17);
+    --- } else {
+    ---     unreachable!()
+    --- }
+    --- ```
+    ---
+    --- (Yes, if you've been using [`AtomicUsize`] for pointers in concurrent datastructures, you should
+    --- be using [`AtomicPtr`] instead. If that messes up the way you atomically manipulate pointers,
+    --- we would like to know why, and what needs to be done to fix it.)
+    ---
+    --- Situations where a valid pointer *must* be created from just an address, such as baremetal code
+    --- accessing a memory-mapped interface at a fixed address, cannot currently be handled with strict
+    --- provenance APIs and should use [exposed provenance](#exposed-provenance).
+    ---
+    --- ## Exposed Provenance
+    ---
+    --- As discussed above, integer-to-pointer casts are not possible with Strict Provenance APIs.
+    --- This is by design: the goal of Strict Provenance is to provide a clear specification that we are
+    --- confident can be formalized unambiguously and can be subject to precise formal reasoning.
+    --- Integer-to-pointer casts do not (currently) have such a clear specification.
+    ---
+    --- However, there exist situations where integer-to-pointer casts cannot be avoided, or
+    --- where avoiding them would require major refactoring. Legacy platform APIs also regularly assume
+    --- that `usize` can capture all the information that makes up a pointer.
+    --- Bare-metal platforms can also require the synthesis of a pointer "out of thin air" without
+    --- anywhere to obtain proper provenance from.
+    ---
+    --- Rust's model for dealing with integer-to-pointer casts is called *Exposed Provenance*. However,
+    --- the semantics of Exposed Provenance are on much less solid footing than Strict Provenance, and
+    --- at this point it is not yet clear whether a satisfying unambiguous semantics can be defined for
+    --- Exposed Provenance. (If that sounds bad, be reassured that other popular languages that provide
+    --- integer-to-pointer casts are not faring any better.) Furthermore, Exposed Provenance will not
+    --- work (well) with tools like [Miri] and [CHERI].
+    ---
+    --- Exposed Provenance is provided by the [`expose_provenance`] and [`with_exposed_provenance`] methods,
+    --- which are equivalent to `as` casts between pointers and integers.
+    --- - [`expose_provenance`] is a lot like [`addr`], but additionally adds the provenance of the
+    ---   pointer to a global list of 'exposed' provenances. (This list is purely conceptual, it exists
+    ---   for the purpose of specifying Rust but is not materialized in actual executions, except in
+    ---   tools like [Miri].)
+    ---   Memory which is outside the control of the Rust abstract machine (MMIO registers, for example)
+    ---   is always considered to be exposed, so long as this memory is disjoint from memory that will
+    ---   be used by the abstract machine such as the stack, heap, and statics.
+    --- - [`with_exposed_provenance`] can be used to construct a pointer with one of these previously
+    ---   'exposed' provenances. [`with_exposed_provenance`] takes only `addr: usize` as arguments, so
+    ---   unlike in [`with_addr`] there is no indication of what the correct provenance for the returned
+    ---   pointer is -- and that is exactly what makes integer-to-pointer casts so tricky to rigorously
+    ---   specify! The compiler will do its best to pick the right provenance for you, but currently we
+    ---   cannot provide any guarantees about which provenance the resulting pointer will have. Only one
+    ---   thing is clear: if there is *no* previously 'exposed' provenance that justifies the way the
+    ---   returned pointer will be used, the program has undefined behavior.
+    ---
+    --- If at all possible, we encourage code to be ported to [Strict Provenance] APIs, thus avoiding
+    --- the need for Exposed Provenance. Maximizing the amount of such code is a major win for avoiding
+    --- specification complexity and to facilitate adoption of tools like [CHERI] and [Miri] that can be
+    --- a big help in increasing the confidence in (unsafe) Rust code. However, we acknowledge that this
+    --- is not always possible, and offer Exposed Provenance as a way to explicit "opt out" of the
+    --- well-defined semantics of Strict Provenance, and "opt in" to the unclear semantics of
+    --- integer-to-pointer casts.
+    ---
+    --- [aliasing]: ../../nomicon/aliasing.html
+    --- [allocation]: #allocation
+    --- [provenance]: #provenance
+    --- [book]: ../../book/ch19-01-unsafe-rust.html#dereferencing-a-raw-pointer
+    --- [ub]: ../../reference/behavior-considered-undefined.html
+    --- [zst]: ../../nomicon/exotic-sizes.html#zero-sized-types-zsts
+    --- [atomic operations]: crate::sync::atomic
+    --- [`offset`]: pointer::offset
+    --- [`offset_from`]: pointer::offset_from
+    --- [`wrapping_offset`]: pointer::wrapping_offset
+    --- [`with_addr`]: pointer::with_addr
+    --- [`map_addr`]: pointer::map_addr
+    --- [`addr`]: pointer::addr
+    --- [`AtomicUsize`]: crate::sync::atomic::AtomicUsize
+    --- [`AtomicPtr`]: crate::sync::atomic::AtomicPtr
+    --- [`expose_provenance`]: pointer::expose_provenance
+    --- [`with_exposed_provenance`]: with_exposed_provenance
+    --- [Miri]: https://github.com/rust-lang/miri
+    --- [CHERI]: https://www.cl.cam.ac.uk/research/security/ctsrd/cheri/
+    --- [Strict Provenance]: #strict-provenance
+    --- [`UnsafeCell`]: core::cell::UnsafeCell
+    ptr: {
+        --- `*mut T` but non-zero and [covariant].
+        ---
+        --- This is often the correct thing to use when building data structures using
+        --- raw pointers, but is ultimately more dangerous to use because of its additional
+        --- properties. If you're not sure if you should use `NonNull<T>`, just use `*mut T`!
+        ---
+        --- Unlike `*mut T`, the pointer must always be non-null, even if the pointer
+        --- is never dereferenced. This is so that enums may use this forbidden value
+        --- as a discriminant -- `Option<NonNull<T>>` has the same size as `*mut T`.
+        --- However the pointer may still dangle if it isn't dereferenced.
+        ---
+        --- Unlike `*mut T`, `NonNull<T>` is covariant over `T`. This is usually the correct
+        --- choice for most data structures and safe abstractions, such as `Box`, `Rc`, `Arc`, `Vec`,
+        --- and `LinkedList`.
+        ---
+        --- In rare cases, if your type exposes a way to mutate the value of `T` through a `NonNull<T>`,
+        --- and you need to prevent unsoundness from variance (for example, if `T` could be a reference
+        --- with a shorter lifetime), you should add a field to make your type invariant, such as
+        --- `PhantomData<Cell<T>>` or `PhantomData<&'a mut T>`.
+        ---
+        --- Example of a type that must be invariant:
+        --- ```rust
+        --- use std::cell::Cell;
+        --- use std::marker::PhantomData;
+        --- struct Invariant<T> {
+        ---     ptr: std::ptr::NonNull<T>,
+        ---     _invariant: PhantomData<Cell<T>>,
+        --- }
+        --- ```
+        ---
+        --- Notice that `NonNull<T>` has a `From` instance for `&T`. However, this does
+        --- not change the fact that mutating through a (pointer derived from a) shared
+        --- reference is undefined behavior unless the mutation happens inside an
+        --- [`UnsafeCell<T>`]. The same goes for creating a mutable reference from a shared
+        --- reference. When using this `From` instance without an `UnsafeCell<T>`,
+        --- it is your responsibility to ensure that `as_mut` is never called, and `as_ptr`
+        --- is never used for mutation.
+        ---
+        --- # Layout
+        ---
+        --- `NonNull<T>` is guaranteed to have the same layout and bit validity as `*mut T`
+        --- with the exception that a null pointer is invalid.
+        --- `Option<NonNull<T>>` is guaranteed to be ABI-compatible with `*mut T`, including in
+        --- FFI.
+        ---
+        --- Thanks to the [null pointer optimization],
+        --- `NonNull<T>` and `Option<NonNull<T>>`
+        --- are guaranteed to have the same size and alignment:
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- assert_eq!(size_of::<NonNull<i16>>(), size_of::<Option<NonNull<i16>>>());
+        --- assert_eq!(align_of::<NonNull<i16>>(), align_of::<Option<NonNull<i16>>>());
+        ---
+        --- assert_eq!(size_of::<NonNull<str>>(), size_of::<Option<NonNull<str>>>());
+        --- assert_eq!(align_of::<NonNull<str>>(), align_of::<Option<NonNull<str>>>());
+        --- ```
+        ---
+        --- [covariant]: https://doc.rust-lang.org/reference/subtyping.html
+        --- [`PhantomData`]: crate::marker::PhantomData
+        --- [`UnsafeCell<T>`]: crate::cell::UnsafeCell
+        --- [null pointer optimization]: crate::option#representation
+        NonNull: ptr_NonNullFunctions,
+    },
+    --- # Replacement range types
+    ---
+    --- The types within this module are meant to replace the legacy `Range`,
+    --- `RangeInclusive`, `RangeToInclusive` and `RangeFrom` types in a future edition.
+    ---
+    --- ```
+    --- use core::range::{Range, RangeFrom, RangeInclusive, RangeToInclusive};
+    ---
+    --- let arr = [0, 1, 2, 3, 4];
+    --- assert_eq!(arr[                        ..   ], [0, 1, 2, 3, 4]);
+    --- assert_eq!(arr[                        .. 3 ], [0, 1, 2      ]);
+    --- assert_eq!(arr[RangeToInclusive::from( ..=3)], [0, 1, 2, 3   ]);
+    --- assert_eq!(arr[       RangeFrom::from(1..  )], [   1, 2, 3, 4]);
+    --- assert_eq!(arr[           Range::from(1..3 )], [   1, 2      ]);
+    --- assert_eq!(arr[  RangeInclusive::from(1..=3)], [   1, 2, 3   ]);
+    --- ```
+    range: {
+        --- A (half-open) range bounded inclusively below and exclusively above.
+        ---
+        --- The `Range` contains all values with `start <= x < end`.
+        --- It is empty if `start >= end`.
+        ---
+        --- Note that this type is not suited to represent all possible ranges. For example, `Range<u8>`
+        --- cannot represent the range that covers all of `u8`. Use [`(Bound<T>, Bound<T>)`][Bound] if you
+        --- need a type that can store an arbitrary range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::Range;
+        ---
+        --- assert_eq!(Range::from(3..5), Range { start: 3, end: 5 });
+        --- assert_eq!(3 + 4 + 5, Range::from(3..6).into_iter().sum());
+        --- ```
+        ---
+        --- # Edition notes
+        ---
+        --- It is planned that the syntax `start..end` will construct this
+        --- type in a future edition, but it does not do so today.
+        Range: range_RangeFunctions,
+        --- A range only bounded inclusively below.
+        ---
+        --- The `RangeFrom` contains all values with `x >= start`.
+        ---
+        --- *Note*: Overflow in the [`IntoIterator`] implementation (when the contained
+        --- data type reaches its numerical limit) is allowed to panic, wrap, or
+        --- saturate. This behavior is defined by the implementation of the [`Step`]
+        --- trait. For primitive integers, this follows the normal rules, and respects
+        --- the overflow checks profile (panic in debug, wrap in release). Unlike
+        --- its legacy counterpart, the iterator will only panic after yielding the
+        --- maximum value when overflow checks are enabled.
+        ---
+        --- [`Step`]: crate::iter::Step
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::RangeFrom;
+        ---
+        --- assert_eq!(RangeFrom::from(2..), core::range::RangeFrom { start: 2 });
+        --- assert_eq!(2 + 3 + 4, RangeFrom::from(2..).into_iter().take(3).sum());
+        --- ```
+        ---
+        --- # Edition notes
+        ---
+        --- It is planned that the syntax  `start..` will construct this
+        --- type in a future edition, but it does not do so today.
+        RangeFrom: range_RangeFromFunctions,
+        --- A range bounded inclusively below and above.
+        ---
+        --- The `RangeInclusive` contains all values with `x >= start`
+        --- and `x <= last`. It is empty unless `start <= last`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::RangeInclusive;
+        ---
+        --- assert_eq!(RangeInclusive::from(3..=5), RangeInclusive { start: 3, last: 5 });
+        --- assert_eq!(3 + 4 + 5, RangeInclusive::from(3..=5).into_iter().sum());
+        --- ```
+        ---
+        --- # Edition notes
+        ---
+        --- It is planned that the syntax  `start..=last` will construct this
+        --- type in a future edition, but it does not do so today.
+        RangeInclusive: range_RangeInclusiveFunctions,
+        --- A range only bounded inclusively above.
+        ---
+        --- The `RangeToInclusive` contains all values with `x <= last`.
+        --- It cannot serve as an [`Iterator`] because it doesn't have a starting point.
+        ---
+        --- # Examples
+        ---
+        --- ```standalone_crate
+        --- #![feature(new_range)]
+        --- assert_eq!((..=5), std::range::RangeToInclusive { last: 5 });
+        --- ```
+        ---
+        --- It does not have an [`IntoIterator`] implementation, so you can't use it in a
+        --- `for` loop directly. This won't compile:
+        ---
+        --- ```compile_fail,E0277
+        --- // error[E0277]: the trait bound `std::range::RangeToInclusive<{integer}>:
+        --- // std::iter::Iterator` is not satisfied
+        --- for i in ..=5 {
+        ---     // ...
+        --- }
+        --- ```
+        ---
+        --- When used as a [slicing index], `RangeToInclusive` produces a slice of all
+        --- array elements up to and including the index indicated by `last`.
+        ---
+        --- ```
+        --- let arr = [0, 1, 2, 3, 4];
+        --- assert_eq!(arr[ ..  ], [0, 1, 2, 3, 4]);
+        --- assert_eq!(arr[ .. 3], [0, 1, 2      ]);
+        --- assert_eq!(arr[ ..=3], [0, 1, 2, 3   ]); // This is a `RangeToInclusive`
+        --- assert_eq!(arr[1..  ], [   1, 2, 3, 4]);
+        --- assert_eq!(arr[1.. 3], [   1, 2      ]);
+        --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
+        --- ```
+        ---
+        --- [slicing index]: crate::slice::SliceIndex
+        ---
+        --- # Edition notes
+        ---
+        --- It is planned that the syntax  `..=last` will construct this
+        --- type in a future edition, but it does not do so today.
+        RangeToInclusive: range_RangeToInclusiveFunctions,
+    },
+    --- Single-threaded reference-counting pointers. 'Rc' stands for 'Reference
+    --- Counted'.
+    ---
+    --- The type [`Rc<T>`][`Rc`] provides shared ownership of a value of type `T`,
+    --- allocated in the heap. Invoking [`clone`][clone] on [`Rc`] produces a new
+    --- pointer to the same allocation in the heap. When the last [`Rc`] pointer to a
+    --- given allocation is destroyed, the value stored in that allocation (often
+    --- referred to as "inner value") is also dropped.
+    ---
+    --- Shared references in Rust disallow mutation by default, and [`Rc`]
+    --- is no exception: you cannot generally obtain a mutable reference to
+    --- something inside an [`Rc`]. If you need mutability, put a [`Cell`]
+    --- or [`RefCell`] inside the [`Rc`]; see [an example of mutability
+    --- inside an `Rc`][mutability].
+    ---
+    --- [`Rc`] uses non-atomic reference counting. This means that overhead is very
+    --- low, but an [`Rc`] cannot be sent between threads, and consequently [`Rc`]
+    --- does not implement [`Send`]. As a result, the Rust compiler
+    --- will check *at compile time* that you are not sending [`Rc`]s between
+    --- threads. If you need multi-threaded, atomic reference counting, use
+    --- [`sync::Arc`][arc].
+    ---
+    --- The [`downgrade`][downgrade] method can be used to create a non-owning
+    --- [`Weak`] pointer. A [`Weak`] pointer can be [`upgrade`][upgrade]d
+    --- to an [`Rc`], but this will return [`None`] if the value stored in the allocation has
+    --- already been dropped. In other words, `Weak` pointers do not keep the value
+    --- inside the allocation alive; however, they *do* keep the allocation
+    --- (the backing store for the inner value) alive.
+    ---
+    --- A cycle between [`Rc`] pointers will never be deallocated. For this reason,
+    --- [`Weak`] is used to break cycles. For example, a tree could have strong
+    --- [`Rc`] pointers from parent nodes to children, and [`Weak`] pointers from
+    --- children back to their parents.
+    ---
+    --- `Rc<T>` automatically dereferences to `T` (via the [`Deref`] trait),
+    --- so you can call `T`'s methods on a value of type [`Rc<T>`][`Rc`]. To avoid name
+    --- clashes with `T`'s methods, the methods of [`Rc<T>`][`Rc`] itself are associated
+    --- functions, called using [fully qualified syntax]:
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let my_rc = Rc::new(());
+    --- let my_weak = Rc::downgrade(&my_rc);
+    --- ```
+    ---
+    --- `Rc<T>`'s implementations of traits like `Clone` may also be called using
+    --- fully qualified syntax. Some people prefer to use fully qualified syntax,
+    --- while others prefer using method-call syntax.
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let rc = Rc::new(());
+    --- // Method-call syntax
+    --- let rc2 = rc.clone();
+    --- // Fully qualified syntax
+    --- let rc3 = Rc::clone(&rc);
+    --- ```
+    ---
+    --- [`Weak<T>`][`Weak`] does not auto-dereference to `T`, because the inner value may have
+    --- already been dropped.
+    ---
+    --- # Cloning references
+    ---
+    --- Creating a new reference to the same allocation as an existing reference counted pointer
+    --- is done using the `Clone` trait implemented for [`Rc<T>`][`Rc`] and [`Weak<T>`][`Weak`].
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- let foo = Rc::new(vec![1.0, 2.0, 3.0]);
+    --- // The two syntaxes below are equivalent.
+    --- let a = foo.clone();
+    --- let b = Rc::clone(&foo);
+    --- // a and b both point to the same memory location as foo.
+    --- ```
+    ---
+    --- The `Rc::clone(&from)` syntax is the most idiomatic because it conveys more explicitly
+    --- the meaning of the code. In the example above, this syntax makes it easier to see that
+    --- this code is creating a new reference rather than copying the whole content of foo.
+    ---
+    --- # Examples
+    ---
+    --- Consider a scenario where a set of `Gadget`s are owned by a given `Owner`.
+    --- We want to have our `Gadget`s point to their `Owner`. We can't do this with
+    --- unique ownership, because more than one gadget may belong to the same
+    --- `Owner`. [`Rc`] allows us to share an `Owner` between multiple `Gadget`s,
+    --- and have the `Owner` remain allocated as long as any `Gadget` points at it.
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    ---
+    --- struct Owner {
+    ---     name: String,
+    ---     // ...other fields
+    --- }
+    ---
+    --- struct Gadget {
+    ---     id: i32,
+    ---     owner: Rc<Owner>,
+    ---     // ...other fields
+    --- }
+    ---
+    --- fn main() {
+    ---     // Create a reference-counted `Owner`.
+    ---     let gadget_owner: Rc<Owner> = Rc::new(
+    ---         Owner {
+    ---             name: "Gadget Man".to_string(),
+    ---         }
+    ---     );
+    ---
+    ---     // Create `Gadget`s belonging to `gadget_owner`. Cloning the `Rc<Owner>`
+    ---     // gives us a new pointer to the same `Owner` allocation, incrementing
+    ---     // the reference count in the process.
+    ---     let gadget1 = Gadget {
+    ---         id: 1,
+    ---         owner: Rc::clone(&gadget_owner),
+    ---     };
+    ---     let gadget2 = Gadget {
+    ---         id: 2,
+    ---         owner: Rc::clone(&gadget_owner),
+    ---     };
+    ---
+    ---     // Dispose of our local variable `gadget_owner`.
+    ---     drop(gadget_owner);
+    ---
+    ---     // Despite dropping `gadget_owner`, we're still able to print out the name
+    ---     // of the `Owner` of the `Gadget`s. This is because we've only dropped a
+    ---     // single `Rc<Owner>`, not the `Owner` it points to. As long as there are
+    ---     // other `Rc<Owner>` pointing at the same `Owner` allocation, it will remain
+    ---     // live. The field projection `gadget1.owner.name` works because
+    ---     // `Rc<Owner>` automatically dereferences to `Owner`.
+    ---     println!("Gadget {} owned by {}", gadget1.id, gadget1.owner.name);
+    ---     println!("Gadget {} owned by {}", gadget2.id, gadget2.owner.name);
+    ---
+    ---     // At the end of the function, `gadget1` and `gadget2` are destroyed, and
+    ---     // with them the last counted references to our `Owner`. Gadget Man now
+    ---     // gets destroyed as well.
+    --- }
+    --- ```
+    ---
+    --- If our requirements change, and we also need to be able to traverse from
+    --- `Owner` to `Gadget`, we will run into problems. An [`Rc`] pointer from `Owner`
+    --- to `Gadget` introduces a cycle. This means that their
+    --- reference counts can never reach 0, and the allocation will never be destroyed:
+    --- a memory leak. In order to get around this, we can use [`Weak`]
+    --- pointers.
+    ---
+    --- Rust actually makes it somewhat difficult to produce this loop in the first
+    --- place. In order to end up with two values that point at each other, one of
+    --- them needs to be mutable. This is difficult because [`Rc`] enforces
+    --- memory safety by only giving out shared references to the value it wraps,
+    --- and these don't allow direct mutation. We need to wrap the part of the
+    --- value we wish to mutate in a [`RefCell`], which provides *interior
+    --- mutability*: a method to achieve mutability through a shared reference.
+    --- [`RefCell`] enforces Rust's borrowing rules at runtime.
+    ---
+    --- ```
+    --- use std::rc::Rc;
+    --- use std::rc::Weak;
+    --- use std::cell::RefCell;
+    ---
+    --- struct Owner {
+    ---     name: String,
+    ---     gadgets: RefCell<Vec<Weak<Gadget>>>,
+    ---     // ...other fields
+    --- }
+    ---
+    --- struct Gadget {
+    ---     id: i32,
+    ---     owner: Rc<Owner>,
+    ---     // ...other fields
+    --- }
+    ---
+    --- fn main() {
+    ---     // Create a reference-counted `Owner`. Note that we've put the `Owner`'s
+    ---     // vector of `Gadget`s inside a `RefCell` so that we can mutate it through
+    ---     // a shared reference.
+    ---     let gadget_owner: Rc<Owner> = Rc::new(
+    ---         Owner {
+    ---             name: "Gadget Man".to_string(),
+    ---             gadgets: RefCell::new(vec![]),
+    ---         }
+    ---     );
+    ---
+    ---     // Create `Gadget`s belonging to `gadget_owner`, as before.
+    ---     let gadget1 = Rc::new(
+    ---         Gadget {
+    ---             id: 1,
+    ---             owner: Rc::clone(&gadget_owner),
+    ---         }
+    ---     );
+    ---     let gadget2 = Rc::new(
+    ---         Gadget {
+    ---             id: 2,
+    ---             owner: Rc::clone(&gadget_owner),
+    ---         }
+    ---     );
+    ---
+    ---     // Add the `Gadget`s to their `Owner`.
+    ---     {
+    ---         let mut gadgets = gadget_owner.gadgets.borrow_mut();
+    ---         gadgets.push(Rc::downgrade(&gadget1));
+    ---         gadgets.push(Rc::downgrade(&gadget2));
+    ---
+    ---         // `RefCell` dynamic borrow ends here.
+    ---     }
+    ---
+    ---     // Iterate over our `Gadget`s, printing their details out.
+    ---     for gadget_weak in gadget_owner.gadgets.borrow().iter() {
+    ---
+    ---         // `gadget_weak` is a `Weak<Gadget>`. Since `Weak` pointers can't
+    ---         // guarantee the allocation still exists, we need to call
+    ---         // `upgrade`, which returns an `Option<Rc<Gadget>>`.
+    ---         //
+    ---         // In this case we know the allocation still exists, so we simply
+    ---         // `unwrap` the `Option`. In a more complicated program, you might
+    ---         // need graceful error handling for a `None` result.
+    ---
+    ---         let gadget = gadget_weak.upgrade().unwrap();
+    ---         println!("Gadget {} owned by {}", gadget.id, gadget.owner.name);
+    ---     }
+    ---
+    ---     // At the end of the function, `gadget_owner`, `gadget1`, and `gadget2`
+    ---     // are destroyed. There are now no strong (`Rc`) pointers to the
+    ---     // gadgets, so they are destroyed. This zeroes the reference count on
+    ---     // Gadget Man, so he gets destroyed as well.
+    --- }
+    --- ```
+    ---
+    --- [clone]: Clone::clone
+    --- [`Cell`]: core::cell::Cell
+    --- [`RefCell`]: core::cell::RefCell
+    --- [arc]: crate::sync::Arc
+    --- [`Deref`]: core::ops::Deref
+    --- [downgrade]: Rc::downgrade
+    --- [upgrade]: Weak::upgrade
+    --- [mutability]: core::cell#introducing-mutability-inside-of-something-immutable
+    --- [fully qualified syntax]: https://doc.rust-lang.org/book/ch19-03-advanced-traits.html#fully-qualified-syntax-for-disambiguation-calling-methods-with-the-same-name
+    rc: {
+        --- A single-threaded reference-counting pointer. 'Rc' stands for 'Reference
+        --- Counted'.
+        ---
+        --- See the [module-level documentation](./index.html) for more details.
+        ---
+        --- The inherent methods of `Rc` are all associated functions, which means
+        --- that you have to call them as e.g., [`Rc::get_mut(&mut value)`][get_mut] instead of
+        --- `value.get_mut()`. This avoids conflicts with methods of the inner type `T`.
+        ---
+        --- [get_mut]: Rc::get_mut
+        Rc: rc_RcFunctions,
+        --- `Weak` is a version of [`Rc`] that holds a non-owning reference to the
+        --- managed allocation.
+        ---
+        --- The allocation is accessed by calling [`upgrade`] on the `Weak`
+        --- pointer, which returns an <code>[Option]<[Rc]\<T>></code>.
+        ---
+        --- Since a `Weak` reference does not count towards ownership, it will not
+        --- prevent the value stored in the allocation from being dropped, and `Weak` itself makes no
+        --- guarantees about the value still being present. Thus it may return [`None`]
+        --- when [`upgrade`]d. Note however that a `Weak` reference *does* prevent the allocation
+        --- itself (the backing store) from being deallocated.
+        ---
+        --- A `Weak` pointer is useful for keeping a temporary reference to the allocation
+        --- managed by [`Rc`] without preventing its inner value from being dropped. It is also used to
+        --- prevent circular references between [`Rc`] pointers, since mutual owning references
+        --- would never allow either [`Rc`] to be dropped. For example, a tree could
+        --- have strong [`Rc`] pointers from parent nodes to children, and `Weak`
+        --- pointers from children back to their parents.
+        ---
+        --- The typical way to obtain a `Weak` pointer is to call [`Rc::downgrade`].
+        ---
+        --- [`upgrade`]: Weak::upgrade
+        Weak: rc_WeakFunctions,
+    },
     --- Utilities for the `str` primitive type.
     ---
     --- *[See also the `str` primitive type](str).*
@@ -34091,6 +44123,189 @@ return (nil :: any) :: {
     --- This is only of note to platforms which disallow blocking, such as multithreaded WebAssembly on the main thread.
     --- None of the implementations in `std::sync` are guaranteed to be (or remain) non-blocking in this regard.
     sync: {
+        --- A thread-safe reference-counting pointer. 'Arc' stands for 'Atomically
+        --- Reference Counted'.
+        ---
+        --- The type `Arc<T>` provides shared ownership of a value of type `T`,
+        --- allocated in the heap. Invoking [`clone`][clone] on `Arc` produces
+        --- a new `Arc` instance, which points to the same allocation on the heap as the
+        --- source `Arc`, while increasing a reference count. When the last `Arc`
+        --- pointer to a given allocation is destroyed, the value stored in that allocation (often
+        --- referred to as "inner value") is also dropped.
+        ---
+        --- Shared references in Rust disallow mutation by default, and `Arc` is no
+        --- exception: you cannot generally obtain a mutable reference to something
+        --- inside an `Arc`. If you do need to mutate through an `Arc`, you have several options:
+        ---
+        --- 1. Use interior mutability with synchronization primitives like [`Mutex`][mutex],
+        ---    [`RwLock`][rwlock], or one of the [`Atomic`][atomic] types.
+        ---
+        --- 2. Use clone-on-write semantics with [`Arc::make_mut`] which provides efficient mutation
+        ---    without requiring interior mutability. This approach clones the data only when
+        ---    needed (when there are multiple references) and can be more efficient when mutations
+        ---    are infrequent.
+        ---
+        --- 3. Use [`Arc::get_mut`] when you know your `Arc` is not shared (has a reference count of 1),
+        ---    which provides direct mutable access to the inner value without any cloning.
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let mut data = Arc::new(vec![1, 2, 3]);
+        ---
+        --- // This will clone the vector only if there are other references to it
+        --- Arc::make_mut(&mut data).push(4);
+        ---
+        --- assert_eq!(*data, vec![1, 2, 3, 4]);
+        --- ```
+        ---
+        --- **Note**: This type is only available on platforms that support atomic
+        --- loads and stores of pointers, which includes all platforms that support
+        --- the `std` crate but not all those which only support [`alloc`](crate).
+        --- This may be detected at compile time using `#[cfg(target_has_atomic = "ptr")]`.
+        ---
+        --- ## Thread Safety
+        ---
+        --- Unlike [`Rc<T>`], `Arc<T>` uses atomic operations for its reference
+        --- counting. This means that it is thread-safe. The disadvantage is that
+        --- atomic operations are more expensive than ordinary memory accesses. If you
+        --- are not sharing reference-counted allocations between threads, consider using
+        --- [`Rc<T>`] for lower overhead. [`Rc<T>`] is a safe default, because the
+        --- compiler will catch any attempt to send an [`Rc<T>`] between threads.
+        --- However, a library might choose `Arc<T>` in order to give library consumers
+        --- more flexibility.
+        ---
+        --- `Arc<T>` will implement [`Send`] and [`Sync`] as long as the `T` implements
+        --- [`Send`] and [`Sync`]. Why can't you put a non-thread-safe type `T` in an
+        --- `Arc<T>` to make it thread-safe? This may be a bit counter-intuitive at
+        --- first: after all, isn't the point of `Arc<T>` thread safety? The key is
+        --- this: `Arc<T>` makes it thread safe to have multiple ownership of the same
+        --- data, but it  doesn't add thread safety to its data. Consider
+        --- <code>Arc<[RefCell\<T>]></code>. [`RefCell<T>`] isn't [`Sync`], and if `Arc<T>` was always
+        --- [`Send`], <code>Arc<[RefCell\<T>]></code> would be as well. But then we'd have a problem:
+        --- [`RefCell<T>`] is not thread safe; it keeps track of the borrowing count using
+        --- non-atomic operations.
+        ---
+        --- In the end, this means that you may need to pair `Arc<T>` with some sort of
+        --- [`std::sync`] type, usually [`Mutex<T>`][mutex].
+        ---
+        --- ## Breaking cycles with `Weak`
+        ---
+        --- The [`downgrade`][downgrade] method can be used to create a non-owning
+        --- [`Weak`] pointer. A [`Weak`] pointer can be [`upgrade`][upgrade]d
+        --- to an `Arc`, but this will return [`None`] if the value stored in the allocation has
+        --- already been dropped. In other words, `Weak` pointers do not keep the value
+        --- inside the allocation alive; however, they *do* keep the allocation
+        --- (the backing store for the value) alive.
+        ---
+        --- A cycle between `Arc` pointers will never be deallocated. For this reason,
+        --- [`Weak`] is used to break cycles. For example, a tree could have
+        --- strong `Arc` pointers from parent nodes to children, and [`Weak`]
+        --- pointers from children back to their parents.
+        ---
+        --- # Cloning references
+        ---
+        --- Creating a new reference from an existing reference-counted pointer is done using the
+        --- `Clone` trait implemented for [`Arc<T>`][Arc] and [`Weak<T>`][Weak].
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        --- let foo = Arc::new(vec![1.0, 2.0, 3.0]);
+        --- // The two syntaxes below are equivalent.
+        --- let a = foo.clone();
+        --- let b = Arc::clone(&foo);
+        --- // a, b, and foo are all Arcs that point to the same memory location
+        --- ```
+        ---
+        --- ## `Deref` behavior
+        ---
+        --- `Arc<T>` automatically dereferences to `T` (via the [`Deref`] trait),
+        --- so you can call `T`'s methods on a value of type `Arc<T>`. To avoid name
+        --- clashes with `T`'s methods, the methods of `Arc<T>` itself are associated
+        --- functions, called using [fully qualified syntax]:
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let my_arc = Arc::new(());
+        --- let my_weak = Arc::downgrade(&my_arc);
+        --- ```
+        ---
+        --- `Arc<T>`'s implementations of traits like `Clone` may also be called using
+        --- fully qualified syntax. Some people prefer to use fully qualified syntax,
+        --- while others prefer using method-call syntax.
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let arc = Arc::new(());
+        --- // Method-call syntax
+        --- let arc2 = arc.clone();
+        --- // Fully qualified syntax
+        --- let arc3 = Arc::clone(&arc);
+        --- ```
+        ---
+        --- [`Weak<T>`][Weak] does not auto-dereference to `T`, because the inner value may have
+        --- already been dropped.
+        ---
+        --- [`Rc<T>`]: crate::rc::Rc
+        --- [clone]: Clone::clone
+        --- [mutex]: ../../std/sync/struct.Mutex.html
+        --- [rwlock]: ../../std/sync/struct.RwLock.html
+        --- [atomic]: core::sync::atomic
+        --- [downgrade]: Arc::downgrade
+        --- [upgrade]: Weak::upgrade
+        --- [RefCell\<T>]: core::cell::RefCell
+        --- [`RefCell<T>`]: core::cell::RefCell
+        --- [`std::sync`]: ../../std/sync/index.html
+        --- [`Arc::clone(&from)`]: Arc::clone
+        --- [fully qualified syntax]: https://doc.rust-lang.org/book/ch19-03-advanced-traits.html#fully-qualified-syntax-for-disambiguation-calling-methods-with-the-same-name
+        ---
+        --- # Examples
+        ---
+        --- Sharing some immutable data between threads:
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        --- use std::thread;
+        ---
+        --- let five = Arc::new(5);
+        ---
+        --- for _ in 0..10 {
+        ---     let five = Arc::clone(&five);
+        ---
+        ---     thread::spawn(move || {
+        ---         println!("{five:?}");
+        ---     });
+        --- }
+        --- ```
+        ---
+        --- Sharing a mutable [`AtomicUsize`]:
+        ---
+        --- [`AtomicUsize`]: core::sync::atomic::AtomicUsize "sync::atomic::AtomicUsize"
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        --- use std::sync::atomic::{AtomicUsize, Ordering};
+        --- use std::thread;
+        ---
+        --- let val = Arc::new(AtomicUsize::new(5));
+        ---
+        --- for _ in 0..10 {
+        ---     let val = Arc::clone(&val);
+        ---
+        ---     thread::spawn(move || {
+        ---         let v = val.fetch_add(1, Ordering::Relaxed);
+        ---         println!("{v:?}");
+        ---     });
+        --- }
+        --- ```
+        ---
+        --- See the [`rc` documentation][rc_examples] for more examples of reference
+        --- counting in general.
+        ---
+        --- [rc_examples]: crate::rc#examples
+        Arc: sync_ArcFunctions,
         --- A barrier enables multiple threads to synchronize the beginning
         --- of some computation.
         ---
@@ -34165,6 +44380,283 @@ return (nil :: any) :: {
         --- }
         --- ```
         Condvar: sync_CondvarFunctions,
+        --- A value which is initialized on the first access.
+        ---
+        --- This type is a thread-safe [`LazyCell`], and can be used in statics.
+        --- Since initialization may be called from multiple threads, any
+        --- dereferencing call will block the calling thread if another
+        --- initialization routine is currently running.
+        ---
+        --- [`LazyCell`]: crate::cell::LazyCell
+        ---
+        --- # Poisoning
+        ---
+        --- If the initialization closure passed to [`LazyLock::new`] panics, the lock will be poisoned.
+        --- Once the lock is poisoned, any threads that attempt to access this lock (via a dereference
+        --- or via an explicit call to [`force()`]) will panic.
+        ---
+        --- This concept is similar to that of poisoning in the [`std::sync::poison`] module. A key
+        --- difference, however, is that poisoning in `LazyLock` is _unrecoverable_. All future accesses of
+        --- the lock from other threads will panic, whereas a type in [`std::sync::poison`] like
+        --- [`std::sync::poison::Mutex`] allows recovery via [`PoisonError::into_inner()`].
+        ---
+        --- [`force()`]: LazyLock::force
+        --- [`std::sync::poison`]: crate::sync::poison
+        --- [`std::sync::poison::Mutex`]: crate::sync::poison::Mutex
+        --- [`PoisonError::into_inner()`]: crate::sync::poison::PoisonError::into_inner
+        ---
+        --- # Examples
+        ---
+        --- Initialize static variables with `LazyLock`.
+        --- ```
+        --- use std::sync::LazyLock;
+        ---
+        --- // Note: static items do not call [`Drop`] on program termination, so this won't be deallocated.
+        --- // this is fine, as the OS can deallocate the terminated program faster than we can free memory
+        --- // but tools like valgrind might report "memory leaks" as it isn't obvious this is intentional.
+        --- static DEEP_THOUGHT: LazyLock<String> = LazyLock::new(|| {
+        --- # mod another_crate {
+        --- #     pub fn great_question() -> String { "42".to_string() }
+        --- # }
+        ---     // M3 Ultra takes about 16 million years in --release config
+        ---     another_crate::great_question()
+        --- });
+        ---
+        --- // The `String` is built, stored in the `LazyLock`, and returned as `&String`.
+        --- let _ = &*DEEP_THOUGHT;
+        --- ```
+        ---
+        --- Initialize fields with `LazyLock`.
+        --- ```
+        --- use std::sync::LazyLock;
+        ---
+        --- #[derive(Debug)]
+        --- struct UseCellLock {
+        ---     number: LazyLock<u32>,
+        --- }
+        --- fn main() {
+        ---     let lock: LazyLock<u32> = LazyLock::new(|| 0u32);
+        ---
+        ---     let data = UseCellLock { number: lock };
+        ---     println!("{}", *data.number);
+        --- }
+        --- ```
+        LazyLock: sync_LazyLockFunctions,
+        --- A mutual exclusion primitive useful for protecting shared data
+        ---
+        --- This mutex will block threads waiting for the lock to become available. The
+        --- mutex can be created via a [`new`] constructor. Each mutex has a type parameter
+        --- which represents the data that it is protecting. The data can only be accessed
+        --- through the RAII guards returned from [`lock`] and [`try_lock`], which
+        --- guarantees that the data is only ever accessed when the mutex is locked.
+        ---
+        --- # Poisoning
+        ---
+        --- The mutexes in this module implement a strategy called "poisoning" where a
+        --- mutex becomes poisoned if it recognizes that the thread holding it has
+        --- panicked.
+        ---
+        --- Once a mutex is poisoned, all other threads are unable to access the data by
+        --- default as it is likely tainted (some invariant is not being upheld). For a
+        --- mutex, this means that the [`lock`] and [`try_lock`] methods return a
+        --- [`Result`] which indicates whether a mutex has been poisoned or not. Most
+        --- usage of a mutex will simply [`unwrap()`] these results, propagating panics
+        --- among threads to ensure that a possibly invalid invariant is not witnessed.
+        ---
+        --- Poisoning is only advisory: the [`PoisonError`] type has an [`into_inner`]
+        --- method which will return the guard that would have otherwise been returned
+        --- on a successful lock. This allows access to the data, despite the lock being
+        --- poisoned.
+        ---
+        --- In addition, the panic detection is not ideal, so even unpoisoned mutexes
+        --- need to be handled with care, since certain panics may have been skipped.
+        --- Here is a non-exhaustive list of situations where this might occur:
+        ---
+        --- - If a mutex is locked while a panic is underway, e.g. within a [`Drop`]
+        ---   implementation or a [panic hook], panicking for the second time while the
+        ---   lock is held will leave the mutex unpoisoned. Note that while double panic
+        ---   usually aborts the program, [`catch_unwind`] can prevent this.
+        ---
+        --- - Locking and unlocking the mutex across different panic contexts, e.g. by
+        ---   storing the guard to a [`Cell`] within [`Drop::drop`] and accessing it
+        ---   outside, or vice versa, can affect poisoning status in an unexpected way.
+        ---
+        --- - Foreign exceptions do not currently trigger poisoning even in absence of
+        ---   other panics.
+        ---
+        --- While this rarely happens in realistic code, `unsafe` code cannot rely on
+        --- poisoning for soundness, since the behavior of poisoning can depend on
+        --- outside context. Here's an example of **incorrect** use of poisoning:
+        ---
+        --- ```rust
+        --- use std::sync::Mutex;
+        ---
+        --- struct MutexBox<T> {
+        ---     data: Mutex<*mut T>,
+        --- }
+        ---
+        --- impl<T> MutexBox<T> {
+        ---     pub fn new(value: T) -> Self {
+        ---         Self {
+        ---             data: Mutex::new(Box::into_raw(Box::new(value))),
+        ---         }
+        ---     }
+        ---
+        ---     pub fn replace_with(&self, f: impl FnOnce(T) -> T) {
+        ---         let ptr = self.data.lock().expect("`Mutex` should not be poisoned");
+        ---         // While `f` is running, the data is moved out of `*ptr`. If `f`
+        ---         // panics, `*ptr` keeps pointing at a dropped value. The intention
+        ---         // is that this will poison the mutex, so the following calls to
+        ---         // `replace_with` will panic without reading `*ptr`. But since
+        ---         // poisoning is not guaranteed to occur if this is run from a panic
+        ---         // hook, this can lead to use-after-free.
+        ---         unsafe {
+        ---             (*ptr).write(f((*ptr).read()));
+        ---         }
+        ---     }
+        --- }
+        --- ```
+        ---
+        --- [`new`]: Self::new
+        --- [`lock`]: Self::lock
+        --- [`try_lock`]: Self::try_lock
+        --- [`unwrap()`]: Result::unwrap
+        --- [`PoisonError`]: super::PoisonError
+        --- [`into_inner`]: super::PoisonError::into_inner
+        --- [panic hook]: crate::panic::set_hook
+        --- [`catch_unwind`]: crate::panic::catch_unwind
+        --- [`Cell`]: crate::cell::Cell
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        --- use std::sync::mpsc::channel;
+        ---
+        --- const N: usize = 10;
+        ---
+        --- // Spawn a few threads to increment a shared variable (non-atomically), and
+        --- // let the main thread know once all increments are done.
+        --- //
+        --- // Here we're using an Arc to share memory among threads, and the data inside
+        --- // the Arc is protected with a mutex.
+        --- let data = Arc::new(Mutex::new(0));
+        ---
+        --- let (tx, rx) = channel();
+        --- for _ in 0..N {
+        ---     let (data, tx) = (Arc::clone(&data), tx.clone());
+        ---     thread::spawn(move || {
+        ---         // The shared state can only be accessed once the lock is held.
+        ---         // Our non-atomic increment is safe because we're the only thread
+        ---         // which can access the shared state when the lock is held.
+        ---         //
+        ---         // We unwrap() the return value to assert that we are not expecting
+        ---         // threads to ever fail while holding the lock.
+        ---         let mut data = data.lock().unwrap();
+        ---         *data += 1;
+        ---         if *data == N {
+        ---             tx.send(()).unwrap();
+        ---         }
+        ---         // the lock is unlocked here when `data` goes out of scope.
+        ---     });
+        --- }
+        ---
+        --- rx.recv().unwrap();
+        --- ```
+        ---
+        --- To recover from a poisoned mutex:
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- let lock = Arc::new(Mutex::new(0_u32));
+        --- let lock2 = Arc::clone(&lock);
+        ---
+        --- let _ = thread::spawn(move || -> () {
+        ---     // This thread will acquire the mutex first, unwrapping the result of
+        ---     // `lock` because the lock has not been poisoned.
+        ---     let _guard = lock2.lock().unwrap();
+        ---
+        ---     // This panic while holding the lock (`_guard` is in scope) will poison
+        ---     // the mutex.
+        ---     panic!();
+        --- }).join();
+        ---
+        --- // The lock is poisoned by this point, but the returned result can be
+        --- // pattern matched on to return the underlying guard on both branches.
+        --- let mut guard = match lock.lock() {
+        ---     Ok(guard) => guard,
+        ---     Err(poisoned) => poisoned.into_inner(),
+        --- };
+        ---
+        --- *guard += 1;
+        --- ```
+        ---
+        --- To unlock a mutex guard sooner than the end of the enclosing scope,
+        --- either create an inner scope or drop the guard manually.
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- const N: usize = 3;
+        ---
+        --- let data_mutex = Arc::new(Mutex::new(vec![1, 2, 3, 4]));
+        --- let res_mutex = Arc::new(Mutex::new(0));
+        ---
+        --- let mut threads = Vec::with_capacity(N);
+        --- (0..N).for_each(|_| {
+        ---     let data_mutex_clone = Arc::clone(&data_mutex);
+        ---     let res_mutex_clone = Arc::clone(&res_mutex);
+        ---
+        ---     threads.push(thread::spawn(move || {
+        ---         // Here we use a block to limit the lifetime of the lock guard.
+        ---         let result = {
+        ---             let mut data = data_mutex_clone.lock().unwrap();
+        ---             // This is the result of some important and long-ish work.
+        ---             let result = data.iter().fold(0, |acc, x| acc + x * 2);
+        ---             data.push(result);
+        ---             result
+        ---             // The mutex guard gets dropped here, together with any other values
+        ---             // created in the critical section.
+        ---         };
+        ---         // The guard created here is a temporary dropped at the end of the statement, i.e.
+        ---         // the lock would not remain being held even if the thread did some additional work.
+        ---         *res_mutex_clone.lock().unwrap() += result;
+        ---     }));
+        --- });
+        ---
+        --- let mut data = data_mutex.lock().unwrap();
+        --- // This is the result of some important and long-ish work.
+        --- let result = data.iter().fold(0, |acc, x| acc + x * 2);
+        --- data.push(result);
+        --- // We drop the `data` explicitly because it's not necessary anymore and the
+        --- // thread still has work to do. This allows other threads to start working on
+        --- // the data immediately, without waiting for the rest of the unrelated work
+        --- // to be done here.
+        --- //
+        --- // It's even more important here than in the threads because we `.join` the
+        --- // threads after that. If we had not dropped the mutex guard, a thread could
+        --- // be waiting forever for it, causing a deadlock.
+        --- // As in the threads, a block could have been used instead of calling the
+        --- // `drop` function.
+        --- drop(data);
+        --- // Here the mutex guard is not assigned to a variable and so, even if the
+        --- // scope does not end after this line, the mutex is still released: there is
+        --- // no deadlock.
+        --- *res_mutex.lock().unwrap() += result;
+        ---
+        --- threads.into_iter().for_each(|thread| {
+        ---     thread
+        ---         .join()
+        ---         .expect("Thread creation or execution should not fail")
+        --- });
+        ---
+        --- assert_eq!(*res_mutex.lock().unwrap(), 800);
+        --- ```
+        Mutex: sync_MutexFunctions,
         --- A low-level synchronization primitive for one-time global execution.
         ---
         --- Previously this was the only "execute once" synchronization in `std`.
@@ -34190,9 +44682,235 @@ return (nil :: any) :: {
         --- [`OnceLock<T>`]: crate::sync::OnceLock
         --- [`LazyLock<T, F>`]: crate::sync::LazyLock
         Once: sync_OnceFunctions,
+        --- A synchronization primitive which can nominally be written to only once.
+        ---
+        --- This type is a thread-safe [`OnceCell`], and can be used in statics.
+        --- In many simple cases, you can use [`LazyLock<T, F>`] instead to get the benefits of this type
+        --- with less effort: `LazyLock<T, F>` "looks like" `&T` because it initializes with `F` on deref!
+        --- Where OnceLock shines is when LazyLock is too simple to support a given case, as LazyLock
+        --- doesn't allow additional inputs to its function after you call [`LazyLock::new(|| ...)`].
+        ---
+        --- A `OnceLock` can be thought of as a safe abstraction over uninitialized data that becomes
+        --- initialized once written.
+        ---
+        --- Unlike [`Mutex`](crate::sync::Mutex), `OnceLock` is never poisoned on panic.
+        ---
+        --- [`OnceCell`]: crate::cell::OnceCell
+        --- [`LazyLock<T, F>`]: crate::sync::LazyLock
+        --- [`LazyLock::new(|| ...)`]: crate::sync::LazyLock::new
+        ---
+        --- # Examples
+        ---
+        --- Writing to a `OnceLock` from a separate thread:
+        ---
+        --- ```
+        --- use std::sync::OnceLock;
+        ---
+        --- static CELL: OnceLock<usize> = OnceLock::new();
+        ---
+        --- // `OnceLock` has not been written to yet.
+        --- assert!(CELL.get().is_none());
+        ---
+        --- // Spawn a thread and write to `OnceLock`.
+        --- std::thread::spawn(|| {
+        ---     let value = CELL.get_or_init(|| 12345);
+        ---     assert_eq!(value, &12345);
+        --- })
+        --- .join()
+        --- .unwrap();
+        ---
+        --- // `OnceLock` now contains the value.
+        --- assert_eq!(
+        ---     CELL.get(),
+        ---     Some(&12345),
+        --- );
+        --- ```
+        ---
+        --- You can use `OnceLock` to implement a type that requires "append-only" logic:
+        ---
+        --- ```
+        --- use std::sync::{OnceLock, atomic::{AtomicU32, Ordering}};
+        --- use std::thread;
+        ---
+        --- struct OnceList<T> {
+        ---     data: OnceLock<T>,
+        ---     next: OnceLock<Box<OnceList<T>>>,
+        --- }
+        --- impl<T> OnceList<T> {
+        ---     const fn new() -> OnceList<T> {
+        ---         OnceList { data: OnceLock::new(), next: OnceLock::new() }
+        ---     }
+        ---     fn push(&self, value: T) {
+        ---         // FIXME: this impl is concise, but is also slow for long lists or many threads.
+        ---         // as an exercise, consider how you might improve on it while preserving the behavior
+        ---         if let Err(value) = self.data.set(value) {
+        ---             let next = self.next.get_or_init(|| Box::new(OnceList::new()));
+        ---             next.push(value)
+        ---         };
+        ---     }
+        ---     fn contains(&self, example: &T) -> bool
+        ---     where
+        ---         T: PartialEq,
+        ---     {
+        ---         self.data.get().map(|item| item == example).filter(|v| *v).unwrap_or_else(|| {
+        ---             self.next.get().map(|next| next.contains(example)).unwrap_or(false)
+        ---         })
+        ---     }
+        --- }
+        ---
+        --- // Let's exercise this new Sync append-only list by doing a little counting
+        --- static LIST: OnceList<u32> = OnceList::new();
+        --- static COUNTER: AtomicU32 = AtomicU32::new(0);
+        ---
+        --- # const LEN: u32 = if cfg!(miri) { 50 } else { 1000 };
+        --- # /*
+        --- const LEN: u32 = 1000;
+        --- # */
+        --- thread::scope(|s| {
+        ---     for _ in 0..thread::available_parallelism().unwrap().get() {
+        ---         s.spawn(|| {
+        ---             while let i @ 0..LEN = COUNTER.fetch_add(1, Ordering::Relaxed) {
+        ---                 LIST.push(i);
+        ---             }
+        ---         });
+        ---     }
+        --- });
+        ---
+        --- for i in 0..LEN {
+        ---     assert!(LIST.contains(&i));
+        --- }
+        ---
+        --- ```
+        OnceLock: sync_OnceLockFunctions,
         --- State yielded to [`Once::call_once_force()`]’s closure parameter. The state
         --- can be used to query the poison status of the [`Once`].
         OnceState: sync_OnceStateFunctions,
+        --- A type of error which can be returned whenever a lock is acquired.
+        ---
+        --- Both [`Mutex`]es and [`RwLock`]s are poisoned whenever a thread fails while the lock
+        --- is held. The precise semantics for when a lock is poisoned is documented on
+        --- each lock. For a lock in the poisoned state, unless the state is cleared manually,
+        --- all future acquisitions will return this error.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- let mutex = Arc::new(Mutex::new(1));
+        ---
+        --- // poison the mutex
+        --- let c_mutex = Arc::clone(&mutex);
+        --- let _ = thread::spawn(move || {
+        ---     let mut data = c_mutex.lock().unwrap();
+        ---     *data = 2;
+        ---     panic!();
+        --- }).join();
+        ---
+        --- match mutex.lock() {
+        ---     Ok(_) => unreachable!(),
+        ---     Err(p_err) => {
+        ---         let data = p_err.get_ref();
+        ---         println!("recovered: {data}");
+        ---     }
+        --- };
+        --- ```
+        --- [`Mutex`]: crate::sync::Mutex
+        --- [`RwLock`]: crate::sync::RwLock
+        PoisonError: sync_PoisonErrorFunctions,
+        --- A reader-writer lock
+        ---
+        --- This type of lock allows a number of readers or at most one writer at any
+        --- point in time. The write portion of this lock typically allows modification
+        --- of the underlying data (exclusive access) and the read portion of this lock
+        --- typically allows for read-only access (shared access).
+        ---
+        --- In comparison, a [`Mutex`] does not distinguish between readers or writers
+        --- that acquire the lock, therefore blocking any threads waiting for the lock to
+        --- become available. An `RwLock` will allow multiple readers to acquire the
+        --- lock as long as a writer is not holding the lock.
+        ---
+        --- The priority policy of the lock is dependent on the underlying operating
+        --- system's implementation, and this type does not guarantee that any
+        --- particular policy will be used. In particular, a writer which is waiting to
+        --- acquire the lock in `write` might or might not block concurrent calls to
+        --- `read`, e.g.:
+        ---
+        --- <details><summary>Potential deadlock example</summary>
+        ---
+        --- ```text
+        --- // Thread 1              |  // Thread 2
+        --- let _rg1 = lock.read();  |
+        ---                          |  // will block
+        ---                          |  let _wg = lock.write();
+        --- // may deadlock          |
+        --- let _rg2 = lock.read();  |
+        --- ```
+        ---
+        --- </details>
+        ---
+        --- The type parameter `T` represents the data that this lock protects. It is
+        --- required that `T` satisfies [`Send`] to be shared across threads and
+        --- [`Sync`] to allow concurrent access through readers. The RAII guards
+        --- returned from the locking methods implement [`Deref`] (and [`DerefMut`]
+        --- for the `write` methods) to allow access to the content of the lock.
+        ---
+        --- # Poisoning
+        ---
+        --- An `RwLock`, like [`Mutex`], will [usually] become poisoned on a panic. Note,
+        --- however, that an `RwLock` may only be poisoned if a panic occurs while it is
+        --- locked exclusively (write mode). If a panic occurs in any reader, then the
+        --- lock will not be poisoned.
+        ---
+        --- [usually]: super::Mutex#poisoning
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, RwLock};
+        --- use std::thread;
+        --- use std::time::Duration;
+        ---
+        --- let data = Arc::new(RwLock::new(5));
+        ---
+        --- // Multiple readers can access in parallel.
+        --- for i in 0..3 {
+        ---     let lock_clone = Arc::clone(&data);
+        ---
+        ---     thread::spawn(move || {
+        ---         let value = lock_clone.read().unwrap();
+        ---
+        ---         println!("Reader {}: Read value {}, now holding lock...", i, *value);
+        ---
+        ---         // Simulating a long read operation
+        ---         thread::sleep(Duration::from_secs(1));
+        ---
+        ---         println!("Reader {}: Dropping lock.", i);
+        ---         // Read lock unlocked when going out of scope.
+        ---     });
+        --- }
+        ---
+        --- thread::sleep(Duration::from_millis(100));  // Wait for readers to start
+        ---
+        --- // While all readers can proceed, a call to .write() has to wait for
+        --- let mut writable_data = data.write().unwrap();
+        --- println!("Writer proceeds...");
+        --- *writable_data += 1;
+        --- ```
+        ---
+        --- [`Mutex`]: super::Mutex
+        RwLock: sync_RwLockFunctions,
+        --- An enumeration of possible errors associated with a [`TryLockResult`] which
+        --- can occur while trying to acquire a lock, from the [`try_lock`] method on a
+        --- [`Mutex`] or the [`try_read`] and [`try_write`] methods on an [`RwLock`].
+        ---
+        --- [`try_lock`]: crate::sync::Mutex::try_lock
+        --- [`try_read`]: crate::sync::RwLock::try_read
+        --- [`try_write`]: crate::sync::RwLock::try_write
+        --- [`Mutex`]: crate::sync::Mutex
+        --- [`RwLock`]: crate::sync::RwLock
+        TryLockError: sync_TryLockErrorFunctions,
         --- A type indicating whether a timed wait on a condition variable returned
         --- due to a time out or not.
         ---
@@ -34200,6 +44918,29 @@ return (nil :: any) :: {
         ---
         --- [`wait_timeout`]: Condvar::wait_timeout
         WaitTimeoutResult: sync_WaitTimeoutResultFunctions,
+        --- `Weak` is a version of [`Arc`] that holds a non-owning reference to the
+        --- managed allocation.
+        ---
+        --- The allocation is accessed by calling [`upgrade`] on the `Weak`
+        --- pointer, which returns an <code>[Option]<[Arc]\<T>></code>.
+        ---
+        --- Since a `Weak` reference does not count towards ownership, it will not
+        --- prevent the value stored in the allocation from being dropped, and `Weak` itself makes no
+        --- guarantees about the value still being present. Thus it may return [`None`]
+        --- when [`upgrade`]d. Note however that a `Weak` reference *does* prevent the allocation
+        --- itself (the backing store) from being deallocated.
+        ---
+        --- A `Weak` pointer is useful for keeping a temporary reference to the allocation
+        --- managed by [`Arc`] without preventing its inner value from being dropped. It is also used to
+        --- prevent circular references between [`Arc`] pointers, since mutual owning references
+        --- would never allow either [`Arc`] to be dropped. For example, a tree could
+        --- have strong [`Arc`] pointers from parent nodes to children, and `Weak`
+        --- pointers from children back to their parents.
+        ---
+        --- The typical way to obtain a `Weak` pointer is to call [`Arc::downgrade`].
+        ---
+        --- [`upgrade`]: Weak::upgrade
+        Weak: sync_WeakFunctions,
         --- Atomic types
         ---
         --- Atomic types provide primitive shared-memory communication between
@@ -34663,9 +45404,350 @@ return (nil :: any) :: {
             --- [`hint::spin_loop`]: crate::hint::spin_loop
             spin_loop_hint: () -> (),
         },
+        --- Multi-producer, single-consumer FIFO queue communication primitives.
+        ---
+        --- This module provides message-based communication over channels, concretely
+        --- defined among three types:
+        ---
+        --- * [`Sender`]
+        --- * [`SyncSender`]
+        --- * [`Receiver`]
+        ---
+        --- A [`Sender`] or [`SyncSender`] is used to send data to a [`Receiver`]. Both
+        --- senders are clone-able (multi-producer) such that many threads can send
+        --- simultaneously to one receiver (single-consumer).
+        ---
+        --- These channels come in two flavors:
+        ---
+        --- 1. An asynchronous, infinitely buffered channel. The [`channel`] function
+        ---    will return a `(Sender, Receiver)` tuple where all sends will be
+        ---    **asynchronous** (they never block for space to become available; see
+        ---    [`std::sync`] for precise guarantees on blocking.) The channel
+        ---    conceptually has an infinite buffer.
+        ---
+        --- 2. A synchronous, bounded channel. The [`sync_channel`] function will
+        ---    return a `(SyncSender, Receiver)` tuple where the storage for pending
+        ---    messages is a pre-allocated buffer of a fixed size. All sends will be
+        ---    **synchronous** by blocking until there is buffer space available. Note
+        ---    that a bound of 0 is allowed, causing the channel to become a "rendezvous"
+        ---    channel where each sender atomically hands off a message to a receiver.
+        ---
+        --- [`send`]: Sender::send
+        --- [`std::sync`]: ../index.html#blocking-guarantees
+        ---
+        --- ## Disconnection
+        ---
+        --- The send and receive operations on channels will all return a [`Result`]
+        --- indicating whether the operation succeeded or not. An unsuccessful operation
+        --- is normally indicative of the other half of a channel having "hung up" by
+        --- being dropped in its corresponding thread.
+        ---
+        --- Once half of a channel has been deallocated, most operations can no longer
+        --- continue to make progress, so [`Err`] will be returned. Many applications
+        --- will continue to [`unwrap`] the results returned from this module,
+        --- instigating a propagation of failure among threads if one unexpectedly dies.
+        ---
+        --- [`unwrap`]: Result::unwrap
+        ---
+        --- # Examples
+        ---
+        --- Simple usage:
+        ---
+        --- ```
+        --- use std::thread;
+        --- use std::sync::mpsc::channel;
+        ---
+        --- // Create a simple streaming channel
+        --- let (tx, rx) = channel();
+        --- thread::spawn(move || {
+        ---     tx.send(10).unwrap();
+        --- });
+        --- assert_eq!(rx.recv().unwrap(), 10);
+        --- ```
+        ---
+        --- Shared usage:
+        ---
+        --- ```
+        --- use std::thread;
+        --- use std::sync::mpsc::channel;
+        ---
+        --- // Create a shared channel that can be sent along from many threads
+        --- // where tx is the sending half (tx for transmission), and rx is the receiving
+        --- // half (rx for receiving).
+        --- let (tx, rx) = channel();
+        --- for i in 0..10 {
+        ---     let tx = tx.clone();
+        ---     thread::spawn(move || {
+        ---         tx.send(i).unwrap();
+        ---     });
+        --- }
+        ---
+        --- for _ in 0..10 {
+        ---     let j = rx.recv().unwrap();
+        ---     assert!(0 <= j && j < 10);
+        --- }
+        --- ```
+        ---
+        --- Propagating panics:
+        ---
+        --- ```
+        --- use std::sync::mpsc::channel;
+        ---
+        --- // The call to recv() will return an error because the channel has already
+        --- // hung up (or been deallocated)
+        --- let (tx, rx) = channel::<i32>();
+        --- drop(tx);
+        --- assert!(rx.recv().is_err());
+        --- ```
+        ---
+        --- Synchronous channels:
+        ---
+        --- ```
+        --- use std::thread;
+        --- use std::sync::mpsc::sync_channel;
+        ---
+        --- let (tx, rx) = sync_channel::<i32>(0);
+        --- thread::spawn(move || {
+        ---     // This will wait for the parent thread to start receiving
+        ---     tx.send(53).unwrap();
+        --- });
+        --- rx.recv().unwrap();
+        --- ```
+        ---
+        --- Unbounded receive loop:
+        ---
+        --- ```
+        --- use std::sync::mpsc::sync_channel;
+        --- use std::thread;
+        ---
+        --- let (tx, rx) = sync_channel(3);
+        ---
+        --- for _ in 0..3 {
+        ---     // It would be the same without thread and clone here
+        ---     // since there will still be one `tx` left.
+        ---     let tx = tx.clone();
+        ---     // cloned tx dropped within thread
+        ---     thread::spawn(move || tx.send("ok").unwrap());
+        --- }
+        ---
+        --- // Drop the last sender to stop `rx` waiting for message.
+        --- // The program will not complete if we comment this out.
+        --- // **All** `tx` needs to be dropped for `rx` to have `Err`.
+        --- drop(tx);
+        ---
+        --- // Unbounded receiver waiting for all senders to complete.
+        --- while let Ok(msg) = rx.recv() {
+        ---     println!("{msg}");
+        --- }
+        ---
+        --- println!("completed");
+        --- ```
+        mpsc: {
+            --- The receiving half of Rust's [`channel`] (or [`sync_channel`]) type.
+            --- This half can only be owned by one thread.
+            ---
+            --- Messages sent to the channel can be retrieved using [`recv`].
+            ---
+            --- [`recv`]: Receiver::recv
+            ---
+            --- # Examples
+            ---
+            --- ```rust
+            --- use std::sync::mpsc::channel;
+            --- use std::thread;
+            --- use std::time::Duration;
+            ---
+            --- let (send, recv) = channel();
+            ---
+            --- thread::spawn(move || {
+            ---     send.send("Hello world!").unwrap();
+            ---     thread::sleep(Duration::from_secs(2)); // block for two seconds
+            ---     send.send("Delayed for 2 seconds").unwrap();
+            --- });
+            ---
+            --- println!("{}", recv.recv().unwrap()); // Received immediately
+            --- println!("Waiting...");
+            --- println!("{}", recv.recv().unwrap()); // Received after 2 seconds
+            --- ```
+            Receiver: sync_mpsc_ReceiverFunctions,
+            --- The sending-half of Rust's asynchronous [`channel`] type.
+            ---
+            --- Messages can be sent through this channel with [`send`].
+            ---
+            --- Note: all senders (the original and its clones) need to be dropped for the receiver
+            --- to stop blocking to receive messages with [`Receiver::recv`].
+            ---
+            --- [`send`]: Sender::send
+            ---
+            --- # Examples
+            ---
+            --- ```rust
+            --- use std::sync::mpsc::channel;
+            --- use std::thread;
+            ---
+            --- let (sender, receiver) = channel();
+            --- let sender2 = sender.clone();
+            ---
+            --- // First thread owns sender
+            --- thread::spawn(move || {
+            ---     sender.send(1).unwrap();
+            --- });
+            ---
+            --- // Second thread owns sender2
+            --- thread::spawn(move || {
+            ---     sender2.send(2).unwrap();
+            --- });
+            ---
+            --- let msg = receiver.recv().unwrap();
+            --- let msg2 = receiver.recv().unwrap();
+            ---
+            --- assert_eq!(3, msg + msg2);
+            --- ```
+            Sender: sync_mpsc_SenderFunctions,
+            --- The sending-half of Rust's synchronous [`sync_channel`] type.
+            ---
+            --- Messages can be sent through this channel with [`send`] or [`try_send`].
+            ---
+            --- [`send`] will block if there is no space in the internal buffer.
+            ---
+            --- [`send`]: SyncSender::send
+            --- [`try_send`]: SyncSender::try_send
+            ---
+            --- # Examples
+            ---
+            --- ```rust
+            --- use std::sync::mpsc::sync_channel;
+            --- use std::thread;
+            ---
+            --- // Create a sync_channel with buffer size 2
+            --- let (sync_sender, receiver) = sync_channel(2);
+            --- let sync_sender2 = sync_sender.clone();
+            ---
+            --- // First thread owns sync_sender
+            --- thread::spawn(move || {
+            ---     sync_sender.send(1).unwrap();
+            ---     sync_sender.send(2).unwrap();
+            --- });
+            ---
+            --- // Second thread owns sync_sender2
+            --- thread::spawn(move || {
+            ---     sync_sender2.send(3).unwrap();
+            ---     // thread will now block since the buffer is full
+            ---     println!("Thread unblocked!");
+            --- });
+            ---
+            --- let mut msg;
+            ---
+            --- msg = receiver.recv().unwrap();
+            --- println!("message {msg} received");
+            ---
+            --- // "Thread unblocked!" will be printed now
+            ---
+            --- msg = receiver.recv().unwrap();
+            --- println!("message {msg} received");
+            ---
+            --- msg = receiver.recv().unwrap();
+            ---
+            --- println!("message {msg} received");
+            --- ```
+            SyncSender: sync_mpsc_SyncSenderFunctions,
+            --- This enumeration is the list of the possible error outcomes for the
+            --- [`try_send`] method.
+            ---
+            --- [`try_send`]: SyncSender::try_send
+            TrySendError: sync_mpsc_TrySendErrorFunctions,
+            --- Creates a new asynchronous channel, returning the sender/receiver halves.
+            ---
+            --- All data sent on the [`Sender`] will become available on the [`Receiver`] in
+            --- the same order as it was sent, and no [`send`] will block the calling thread
+            --- (this channel has an "infinite buffer", unlike [`sync_channel`], which will
+            --- block after its buffer limit is reached). [`recv`] will block until a message
+            --- is available while there is at least one [`Sender`] alive (including clones).
+            ---
+            --- The [`Sender`] can be cloned to [`send`] to the same channel multiple times, but
+            --- only one [`Receiver`] is supported.
+            ---
+            --- If the [`Receiver`] is disconnected while trying to [`send`] with the
+            --- [`Sender`], the [`send`] method will return a [`SendError`]. Similarly, if the
+            --- [`Sender`] is disconnected while trying to [`recv`], the [`recv`] method will
+            --- return a [`RecvError`].
+            ---
+            --- [`send`]: Sender::send
+            --- [`recv`]: Receiver::recv
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::mpsc::channel;
+            --- use std::thread;
+            ---
+            --- let (sender, receiver) = channel();
+            ---
+            --- // Spawn off an expensive computation
+            --- thread::spawn(move || {
+            --- #   fn expensive_computation() {}
+            ---     sender.send(expensive_computation()).unwrap();
+            --- });
+            ---
+            --- // Do some useful work for a while
+            ---
+            --- // Let's see what that answer was
+            --- println!("{:?}", receiver.recv().unwrap());
+            --- ```
+            channel: () -> (sync_mpsc_Sender, sync_mpsc_Receiver),
+            --- Creates a new synchronous, bounded channel.
+            ---
+            --- All data sent on the [`SyncSender`] will become available on the [`Receiver`]
+            --- in the same order as it was sent. Like asynchronous [`channel`]s, the
+            --- [`Receiver`] will block until a message becomes available. `sync_channel`
+            --- differs greatly in the semantics of the sender, however.
+            ---
+            --- This channel has an internal buffer on which messages will be queued.
+            --- `bound` specifies the buffer size. When the internal buffer becomes full,
+            --- future sends will *block* waiting for the buffer to open up. Note that a
+            --- buffer size of 0 is valid, in which case this becomes "rendezvous channel"
+            --- where each [`send`] will not return until a [`recv`] is paired with it.
+            ---
+            --- The [`SyncSender`] can be cloned to [`send`] to the same channel multiple
+            --- times, but only one [`Receiver`] is supported.
+            ---
+            --- Like asynchronous channels, if the [`Receiver`] is disconnected while trying
+            --- to [`send`] with the [`SyncSender`], the [`send`] method will return a
+            --- [`SendError`]. Similarly, If the [`SyncSender`] is disconnected while trying
+            --- to [`recv`], the [`recv`] method will return a [`RecvError`].
+            ---
+            --- [`send`]: SyncSender::send
+            --- [`recv`]: Receiver::recv
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::mpsc::sync_channel;
+            --- use std::thread;
+            ---
+            --- let (sender, receiver) = sync_channel(1);
+            ---
+            --- // this returns immediately
+            --- sender.send(1).unwrap();
+            ---
+            --- thread::spawn(move || {
+            ---     // this will block until the previous message has been received
+            ---     sender.send(2).unwrap();
+            --- });
+            ---
+            --- assert_eq!(receiver.recv().unwrap(), 1);
+            --- assert_eq!(receiver.recv().unwrap(), 2);
+            --- ```
+            sync_channel: (bound: number) -> (sync_mpsc_SyncSender, sync_mpsc_Receiver),
+        },
     },
     --- Types and Traits for working with asynchronous tasks.
     task: {
+        --- Indicates whether a value is available or if the current task has been
+        --- scheduled to receive a wakeup instead.
+        ---
+        --- This is returned by [`Future::poll`](core::future::Future::poll).
+        Poll: task_PollFunctions,
         --- A `Waker` is a handle for waking up a task by notifying its executor that it
         --- is ready to be run.
         ---
@@ -34890,6 +45972,69 @@ return (nil :: any) :: {
         --- [naming-threads]: ./index.html#naming-threads
         --- [stack-size]: ./index.html#stack-size
         Builder: thread_BuilderFunctions,
+        --- An owned permission to join on a thread (block on its termination).
+        ---
+        --- A `JoinHandle` *detaches* the associated thread when it is dropped, which
+        --- means that there is no longer any handle to the thread and no way to `join`
+        --- on it.
+        ---
+        --- Due to platform restrictions, it is not possible to [`Clone`] this
+        --- handle: the ability to join a thread is a uniquely-owned permission.
+        ---
+        --- This `struct` is created by the [`thread::spawn`] function and the
+        --- [`thread::Builder::spawn`] method.
+        ---
+        --- # Examples
+        ---
+        --- Creation from [`thread::spawn`]:
+        ---
+        --- ```
+        --- use std::thread;
+        ---
+        --- let join_handle: thread::JoinHandle<_> = thread::spawn(|| {
+        ---     // some work here
+        --- });
+        --- ```
+        ---
+        --- Creation from [`thread::Builder::spawn`]:
+        ---
+        --- ```
+        --- use std::thread;
+        ---
+        --- let builder = thread::Builder::new();
+        ---
+        --- let join_handle: thread::JoinHandle<_> = builder.spawn(|| {
+        ---     // some work here
+        --- }).unwrap();
+        --- ```
+        ---
+        --- A thread being detached and outliving the thread that spawned it:
+        ---
+        --- ```no_run
+        --- use std::thread;
+        --- use std::time::Duration;
+        ---
+        --- let original_thread = thread::spawn(|| {
+        ---     let _detached_thread = thread::spawn(|| {
+        ---         // Here we sleep to make sure that the first thread returns before.
+        ---         thread::sleep(Duration::from_millis(10));
+        ---         // This will be called, even though the JoinHandle is dropped.
+        ---         println!("♫ Still alive ♫");
+        ---     });
+        --- });
+        ---
+        --- original_thread.join().expect("The thread being joined has panicked");
+        --- println!("Original thread is joined.");
+        ---
+        --- // We make sure that the new thread has time to run, before the main
+        --- // thread returns.
+        ---
+        --- thread::sleep(Duration::from_millis(1000));
+        --- ```
+        ---
+        --- [`thread::Builder::spawn`]: super::Builder::spawn
+        --- [`thread::spawn`]: super::spawn
+        JoinHandle: thread_JoinHandleFunctions,
         --- A handle to a thread.
         ---
         --- Threads are represented via the `Thread` type, which you can get in one of
@@ -35539,5 +46684,341 @@ return (nil :: any) :: {
         --- }
         --- ```
         SystemTimeError: time_SystemTimeErrorFunctions,
+    },
+    --- A contiguous growable array type with heap-allocated contents, written
+    --- `Vec<T>`.
+    ---
+    --- Vectors have *O*(1) indexing, amortized *O*(1) push (to the end) and
+    --- *O*(1) pop (from the end).
+    ---
+    --- Vectors ensure they never allocate more than `isize::MAX` bytes.
+    ---
+    --- # Examples
+    ---
+    --- You can explicitly create a [`Vec`] with [`Vec::new`]:
+    ---
+    --- ```
+    --- let v: Vec<i32> = Vec::new();
+    --- ```
+    ---
+    --- ...or by using the [`vec!`] macro:
+    ---
+    --- ```
+    --- let v: Vec<i32> = vec![];
+    ---
+    --- let v = vec![1, 2, 3, 4, 5];
+    ---
+    --- let v = vec![0; 10]; // ten zeroes
+    --- ```
+    ---
+    --- You can [`push`] values onto the end of a vector (which will grow the vector
+    --- as needed):
+    ---
+    --- ```
+    --- let mut v = vec![1, 2];
+    ---
+    --- v.push(3);
+    --- ```
+    ---
+    --- Popping values works in much the same way:
+    ---
+    --- ```
+    --- let mut v = vec![1, 2];
+    ---
+    --- let two = v.pop();
+    --- ```
+    ---
+    --- Vectors also support indexing (through the [`Index`] and [`IndexMut`] traits):
+    ---
+    --- ```
+    --- let mut v = vec![1, 2, 3];
+    --- let three = v[2];
+    --- v[1] = v[1] + 5;
+    --- ```
+    ---
+    --- # Memory layout
+    ---
+    --- A [`Vec`] conceptually consists of a raw pointer `ptr` to the start of the allocation, a
+    --- length `len`, a capacity `cap`, and an allocator `alloc`.
+    --- While the exact fields and their order are not specified, a [`Vec`] can be converted to and
+    --- from these parts using [`Vec::into_raw_parts_with_allocator`], [`Vec::from_raw_parts_in`],
+    --- [`Vec::into_raw_parts`], and [`Vec::from_raw_parts`], as well as their [`NonNull`]-based
+    --- versions.
+    ---
+    --- The parts of a [`Vec`] have the following invariants:
+    ---
+    --- * If [`size_of::<T>()`](size_of) and `cap` are non-zero, then:
+    ---   - `ptr` must point to the start of a memory block [*currently allocated*] via `alloc`.
+    ---   - [`Layout::array::<T>(cap)`] must [*fit*] the memory block of `ptr`. In particular,
+    ---     * `T` must have the same alignment as the [`Layout`] `ptr` was allocated with, and
+    ---     * `size_of::<T>() * cap` must be at least the size of the [`Layout`] `ptr` was
+    ---       allocated with, and at most the size of the allocation returned the allocator.
+    ---   - `size_of::<T>() * cap` must be at most [`isize::MAX`].
+    ---     See the safety documentation of [`pointer::offset`].
+    --- * If [`size_of::<T>()`](size_of) or `cap` is zero, then `ptr` must be any sufficiently aligned non-null pointer.
+    ---
+    ---   NOTE: `ptr` will not be passed to the allocator for deallocation by the destructor of [`Vec`]
+    ---   in this case. Thus, it is unwise to use a pointer acquired from the allocator for this, as
+    ---   overallocated memory may end up being leaked. Use [`ptr::dangling`] instead.
+    --- * The following must always be satisfied:
+    ---   - `len` needs to be less than or equal to `cap`.
+    ---   - At `ptr`, there are at least `len` valid values of type `T`, laid out contiguously
+    ---     (like an array). These values are considered owned by the [`Vec`].
+    ---
+    --- It is sound to create a [`Vec`] from parts that satisfy these invariants.
+    ---
+    --- Conversely, the memory backing `ptr` obtained from [`Vec::as_mut_ptr`] or
+    --- [`Vec::into_raw_parts_with_allocator`]-like methods may be deallocated
+    --- using the allocator, with layout [`Layout::array::<T>(cap)`], provided
+    --- that [`size_of::<T>()`](size_of) or `cap` is non-zero.
+    --- To automatically handle the case where the allocation is zero-sized,
+    --- it is recommended to use [`Vec::from_raw_parts_in`], instead of manually
+    --- deallocating.
+    ---
+    --- [*fit*]: crate::alloc::Allocator#memory-fitting
+    --- [*currently allocated*]: crate::alloc::Allocator#currently-allocated-memory
+    --- [`allocate`]: crate::alloc::Allocator::allocate
+    --- [`push`]: Vec::push
+    --- [`ptr::NonNull::dangling`]: NonNull::dangling
+    --- [`Layout`]: crate::alloc::Layout
+    --- [`Layout::array::<T>(cap)`]: crate::alloc::Layout::array
+    vec: {
+        --- A contiguous growable array type, written as `Vec<T>`, short for 'vector'.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = Vec::new();
+        --- vec.push(1);
+        --- vec.push(2);
+        ---
+        --- assert_eq!(vec.len(), 2);
+        --- assert_eq!(vec[0], 1);
+        ---
+        --- assert_eq!(vec.pop(), Some(2));
+        --- assert_eq!(vec.len(), 1);
+        ---
+        --- vec[0] = 7;
+        --- assert_eq!(vec[0], 7);
+        ---
+        --- vec.extend([1, 2, 3]);
+        ---
+        --- for x in &vec {
+        ---     println!("{x}");
+        --- }
+        --- assert_eq!(vec, [7, 1, 2, 3]);
+        --- ```
+        ---
+        --- The [`vec!`] macro is provided for convenient initialization:
+        ---
+        --- ```
+        --- let mut vec1 = vec![1, 2, 3];
+        --- vec1.push(4);
+        --- let vec2 = Vec::from([1, 2, 3, 4]);
+        --- assert_eq!(vec1, vec2);
+        --- ```
+        ---
+        --- It can also initialize each element of a `Vec<T>` with a given value.
+        --- This may be more efficient than performing allocation and initialization
+        --- in separate steps, especially when initializing a vector of zeros:
+        ---
+        --- ```
+        --- let vec = vec![0; 5];
+        --- assert_eq!(vec, [0, 0, 0, 0, 0]);
+        ---
+        --- // The following is equivalent, but potentially slower:
+        --- let mut vec = Vec::with_capacity(5);
+        --- vec.resize(5, 0);
+        --- assert_eq!(vec, [0, 0, 0, 0, 0]);
+        --- ```
+        ---
+        --- For more information, see
+        --- [Capacity and Reallocation](#capacity-and-reallocation).
+        ---
+        --- Use a `Vec<T>` as an efficient stack:
+        ---
+        --- ```
+        --- let mut stack = Vec::new();
+        ---
+        --- stack.push(1);
+        --- stack.push(2);
+        --- stack.push(3);
+        ---
+        --- while let Some(top) = stack.pop() {
+        ---     // Prints 3, 2, 1
+        ---     println!("{top}");
+        --- }
+        --- ```
+        ---
+        --- # Indexing
+        ---
+        --- The `Vec` type allows access to values by index, because it implements the
+        --- [`Index`] trait. An example will be more explicit:
+        ---
+        --- ```
+        --- let v = vec![0, 2, 4, 6];
+        --- println!("{}", v[1]); // it will display '2'
+        --- ```
+        ---
+        --- However be careful: if you try to access an index which isn't in the `Vec`,
+        --- your software will panic! You cannot do this:
+        ---
+        --- ```should_panic
+        --- let v = vec![0, 2, 4, 6];
+        --- println!("{}", v[6]); // it will panic!
+        --- ```
+        ---
+        --- Use [`get`] and [`get_mut`] if you want to check whether the index is in
+        --- the `Vec`.
+        ---
+        --- # Slicing
+        ---
+        --- A `Vec` can be mutable. On the other hand, slices are read-only objects.
+        --- To get a [slice][prim@slice], use [`&`]. Example:
+        ---
+        --- ```
+        --- fn read_slice(slice: &[usize]) {
+        ---     // ...
+        --- }
+        ---
+        --- let v = vec![0, 1];
+        --- read_slice(&v);
+        ---
+        --- // ... and that's all!
+        --- // you can also do it like this:
+        --- let u: &[usize] = &v;
+        --- // or like this:
+        --- let u: &[_] = &v;
+        --- ```
+        ---
+        --- In Rust, it's more common to pass slices as arguments rather than vectors
+        --- when you just want to provide read access. The same goes for [`String`] and
+        --- [`&str`].
+        ---
+        --- # Capacity and reallocation
+        ---
+        --- The capacity of a vector is the amount of space allocated for any future
+        --- elements that will be added onto the vector. This is not to be confused with
+        --- the *length* of a vector, which specifies the number of actual elements
+        --- within the vector. If a vector's length exceeds its capacity, its capacity
+        --- will automatically be increased, but its elements will have to be
+        --- reallocated.
+        ---
+        --- For example, a vector with capacity 10 and length 0 would be an empty vector
+        --- with space for 10 more elements. Pushing 10 or fewer elements onto the
+        --- vector will not change its capacity or cause reallocation to occur. However,
+        --- if the vector's length is increased to 11, it will have to reallocate, which
+        --- can be slow. For this reason, it is recommended to use [`Vec::with_capacity`]
+        --- whenever possible to specify how big the vector is expected to get.
+        ---
+        --- # Guarantees
+        ---
+        --- The following section is to be read as an addendum of the
+        --- [memory layout](self#memory-layout) section.
+        ---
+        --- Due to its incredibly fundamental nature, `Vec` makes a lot of guarantees
+        --- about its design. This ensures that it's as low-overhead as possible in
+        --- the general case, and can be correctly manipulated in primitive ways
+        --- by unsafe code.
+        ---
+        --- A vector containing the elements `'a'` and `'b'` with capacity 4 can be
+        --- visualized as below. The top part is the `Vec` struct, it contains a
+        --- pointer to the head of the allocation in the heap, length and capacity.
+        --- The bottom part is the allocation on the heap, a contiguous memory block.
+        ---
+        --- ```text
+        ---             ptr      len  capacity
+        ---        +--------+--------+--------+
+        ---        | 0x0123 |      2 |      4 |
+        ---        +--------+--------+--------+
+        ---             |
+        ---             v
+        --- Heap   +--------+--------+--------+--------+
+        ---        |    'a' |    'b' | uninit | uninit |
+        ---        +--------+--------+--------+--------+
+        --- ```
+        ---
+        --- - **uninit** represents memory that is not initialized, see [`MaybeUninit`].
+        --- - Note: the ABI is not stable and `Vec` makes no guarantees about its memory
+        ---   layout (including the order of fields).
+        ---
+        --- `Vec` will never perform a "small optimization" where elements are actually
+        --- stored on the stack for two reasons:
+        ---
+        --- * It would make it more difficult for unsafe code to correctly manipulate
+        ---   a `Vec`. The contents of a `Vec` wouldn't have a stable address if it were
+        ---   only moved, and it would be more difficult to determine if a `Vec` had
+        ---   actually allocated memory.
+        ---
+        --- * It would penalize the general case, incurring an additional branch
+        ---   on every access.
+        ---
+        --- `Vec` will never automatically shrink itself, even if completely empty. This
+        --- ensures no unnecessary allocations or deallocations occur. Emptying a `Vec`
+        --- and then filling it back up to the same [`len`] should incur no calls to
+        --- the allocator. If you wish to free up unused memory, use
+        --- [`shrink_to_fit`] or [`shrink_to`].
+        ---
+        --- [`push`] and [`insert`] will never (re)allocate if the reported capacity is
+        --- sufficient. [`push`] and [`insert`] *will* (re)allocate if
+        --- <code>[len] == [capacity]</code>. That is, the reported capacity is completely
+        --- accurate, and can be relied on. It can even be used to manually free the memory
+        --- allocated by a `Vec` if desired. Bulk insertion methods *may* reallocate, even
+        --- when not necessary.
+        ---
+        --- `Vec` does not guarantee any particular growth strategy when reallocating
+        --- when full, nor when [`reserve`] is called. The current strategy is basic
+        --- and it may prove desirable to use a non-constant growth factor. Whatever
+        --- strategy is used will of course guarantee *O*(1) amortized [`push`].
+        ---
+        --- It is guaranteed, in order to respect the intentions of the programmer, that
+        --- all of `vec![e_1, e_2, ..., e_n]`, `vec![x; n]`, and [`Vec::with_capacity(n)`] produce a `Vec`
+        --- that requests an allocation of the exact size needed for precisely `n` elements from the allocator,
+        --- and no other size (such as, for example: a size rounded up to the nearest power of 2).
+        --- The allocator will return an allocation that is at least as large as requested, but it may be larger.
+        ---
+        --- It is guaranteed that the [`Vec::capacity`] method returns a value that is at least the requested capacity
+        --- and not more than the allocated capacity.
+        ---
+        --- The method [`Vec::shrink_to_fit`] will attempt to discard excess capacity an allocator has given to a `Vec`.
+        --- If <code>[len] == [capacity]</code>, then a `Vec<T>` can be converted
+        --- to and from a [`Box<[T]>`][owned slice] without reallocating or moving the elements.
+        --- `Vec` exploits this fact as much as reasonable when implementing common conversions
+        --- such as [`into_boxed_slice`].
+        ---
+        --- `Vec` will not specifically overwrite any data that is removed from it,
+        --- but also won't specifically preserve it. Its uninitialized memory is
+        --- scratch space that it may use however it wants. It will generally just do
+        --- whatever is most efficient or otherwise easy to implement. Do not rely on
+        --- removed data to be erased for security purposes. Even if you drop a `Vec`, its
+        --- buffer may simply be reused by another allocation. Even if you zero a `Vec`'s memory
+        --- first, that might not actually happen because the optimizer does not consider
+        --- this a side-effect that must be preserved. There is one case which we will
+        --- not break, however: using `unsafe` code to write to the excess capacity,
+        --- and then increasing the length to match, is always valid.
+        ---
+        --- Currently, `Vec` does not guarantee the order in which elements are dropped.
+        --- The order has changed in the past and may change again.
+        ---
+        --- [`get`]: slice::get
+        --- [`get_mut`]: slice::get_mut
+        --- [`String`]: crate::string::String
+        --- [`&str`]: type@str
+        --- [`shrink_to_fit`]: Vec::shrink_to_fit
+        --- [`shrink_to`]: Vec::shrink_to
+        --- [capacity]: Vec::capacity
+        --- [`capacity`]: Vec::capacity
+        --- [`Vec::capacity`]: Vec::capacity
+        --- [size_of::\<T>]: size_of
+        --- [len]: Vec::len
+        --- [`len`]: Vec::len
+        --- [`push`]: Vec::push
+        --- [`insert`]: Vec::insert
+        --- [`reserve`]: Vec::reserve
+        --- [`Vec::with_capacity(n)`]: Vec::with_capacity
+        --- [`MaybeUninit`]: core::mem::MaybeUninit
+        --- [owned slice]: Box
+        --- [`into_boxed_slice`]: Vec::into_boxed_slice
+        Vec: vec_VecFunctions,
     },
 }

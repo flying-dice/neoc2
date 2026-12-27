@@ -107,6 +107,8 @@ pub enum LuauType {
     I64,
     /// A value of this type, which the script holds.
     Held(HeldType),
+    /// What the script chooses: a boolean, a number, a text or a 64-bit integer.
+    Any,
     /// Or `nil`. Never for `Nothing`, another `Optional` or `Several`, and for a parameter not for `Held` yet.
     Optional(Box<Self>),
     /// Only for results. Two or more, each of which is something, and none is `Several`.
@@ -123,6 +125,7 @@ impl LuauType {
             }
             // A number does for an integer.
             (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
+            (Self::Any, _) | (_, Self::Any) => true,
             (one, other) => one == other,
         }
     }
@@ -156,6 +159,8 @@ pub struct HeldType {
     /// Where a function has it, but the crate has no public path to it. If the crate has something at the path there, that is something
     /// else, such as the type of a newer version of itself.
     pub hidden_on: Systems,
+    /// How many type parameters it has without a default. The bindings have `luau-vm`'s `Item` for each of them.
+    pub item_count: usize,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
 }
@@ -174,6 +179,16 @@ pub struct Definition {
 }
 
 impl HeldType {
+    /// As the bindings name it. A type parameter with a default is not there, since that is what the bindings have for it.
+    pub(crate) fn in_source(&self) -> String {
+        let path = &self.path;
+        if self.item_count == 0 {
+            return format!("::{path}");
+        }
+        let items = vec!["::luau_vm::Item"; self.item_count];
+        format!("::{path}<{}>", items.join(", "))
+    }
+
     /// Those of these systems where the path leads to the type.
     pub(crate) fn public_on(&self, systems: &Systems) -> Systems {
         systems.difference(&self.hidden_on).cloned().collect()
@@ -245,7 +260,7 @@ impl Plan {
         if plans.iter().any(|plan| plan.systems.len() > 1) {
             return Err("a plan for several systems cannot be merged again".to_owned());
         }
-        unify_held_types(&mut plans);
+        unify_held_types(&mut plans)?;
         let first = plans.first().ok_or("there is no plan to merge")?;
         let mut merged = Self {
             crate_name: first.crate_name.clone(),
@@ -322,7 +337,7 @@ impl Plan {
 /// Each system can define a type somewhere else, as in a module of its own. To scripts, what has one path is one type.
 /// But if one plan already has several types under a path, such as those of two versions of a crate, nothing says which of the
 /// hidden ones belong together.
-fn unify_held_types(plans: &mut [Plan]) {
+fn unify_held_types(plans: &mut [Plan]) -> Result<(), String> {
     let of_plans: Vec<_> = plans.iter().map(Plan::held_types).collect();
     let ambiguous = paths_of_several_types(&of_plans);
     let key = |of: &HeldType| {
@@ -333,6 +348,13 @@ fn unify_held_types(plans: &mut [Plan]) {
     };
     let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
+        let before = unified.get(&key(of));
+        if before.is_some_and(|before| before.item_count != of.item_count) {
+            let path = &of.path;
+            return Err(format!(
+                "`{path}` does not have the same type parameters on all systems"
+            ));
+        }
         let add = |all: &mut HeldType| {
             all.hidden_on.extend(of.hidden_on.iter().cloned());
             for (definition, systems) in &of.definitions {
@@ -346,6 +368,7 @@ fn unify_held_types(plans: &mut [Plan]) {
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
         *of = unified[&key(of)].clone();
     }
+    Ok(())
 }
 
 /// Those that lead to several types in one plan.

@@ -818,6 +818,182 @@ pub mod chosen {
     }
 }
 
+/// Types with parameters, for which the script chooses.
+pub mod containers {
+    use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, hash::Hash, marker::PhantomData};
+
+    pub struct Pairs<K, V>(BTreeMap<K, V>);
+
+    impl<K: Ord, V> Pairs<K, V> {
+        /// Nothing says what is in it, so the binding has to.
+        pub fn new() -> Self {
+            Self(BTreeMap::new())
+        }
+
+        pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
+        where
+            K: Borrow<Q>,
+        {
+            self.0.get(key)
+        }
+
+        pub fn first(&self) -> Option<(&K, &V)> {
+            self.0.first_key_value()
+        }
+
+        /// Its own `T` is no parameter of the type, so it is a number or a text.
+        pub fn and<T>(&self, other: T) -> T {
+            other
+        }
+
+        pub fn put(&mut self, key: K, value: V) -> Option<V> {
+            self.0.insert(key, value)
+        }
+
+        /// NaN is an error here too.
+        pub fn put_if_some(&mut self, key: Option<K>, value: V) {
+            key.map(|key| self.0.insert(key, value));
+        }
+
+        /// A script passes the key itself, or `nil`.
+        pub fn get_or_first(&self, key: Option<&K>) -> Option<&V> {
+            key.map_or_else(|| self.0.values().next(), |key| self.0.get(key))
+        }
+
+        /// It is not compared.
+        pub fn has_value(&self, value: Option<&V>) -> bool {
+            value.is_some()
+        }
+
+        pub fn turned(self) -> Pairs<V, K> {
+            Pairs(BTreeMap::new())
+        }
+    }
+
+    impl Pairs<u32, u32> {
+        /// Of a map with numbers only, which no script has.
+        pub fn sum(&self) -> u32 {
+            0
+        }
+    }
+
+    /// What compares or hashes takes no NaN, however the condition says it.
+    pub struct Bag<T>(Vec<T>);
+
+    impl<T> Bag<T> {
+        /// The order is that of the references.
+        pub fn is_first(&self, one: &T) -> bool
+        where
+            for<'a> &'a T: Ord,
+        {
+            self.0.iter().all(|other| one <= other)
+        }
+
+        /// The order is that of the `Option`.
+        pub fn is_before(&self, one: Option<T>, other: Option<T>) -> bool
+        where
+            Option<T>: Ord,
+        {
+            one < other
+        }
+
+        /// `PartialOrd` has a type on both sides.
+        pub fn is_below<U>(&self, one: T, all: &Bag<U>) -> bool
+        where
+            U: PartialOrd<T>,
+        {
+            all.0.iter().any(|other| *other > one)
+        }
+
+        /// The trait demands an order.
+        pub fn is_named(&self, _: T) -> bool
+        where
+            T: Name,
+        {
+            true
+        }
+
+        pub fn hash(&self, _: T)
+        where
+            (T, u32): Hash,
+        {
+        }
+
+        /// NaN is equal to itself here.
+        pub fn has(&self, one: &T) -> bool
+        where
+            T: PartialEq,
+        {
+            self.0.contains(one)
+        }
+    }
+
+    pub trait Name: Ord {}
+    impl<T: Ord> Name for T {}
+
+    /// The bindings have the default.
+    pub struct WithDefault<T, S = u8>(T, PhantomData<S>);
+
+    impl<T> WithDefault<T> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+
+        pub fn into_inner(self) -> T {
+            self.0
+        }
+    }
+
+    /// No argument says what `S` is, so the binding has to name the type with its default.
+    pub struct OnlyDefault<S = u8>(PhantomData<S>);
+
+    impl<S> OnlyDefault<S> {
+        pub fn new() -> Self {
+            Self(PhantomData)
+        }
+    }
+
+    /// A number cannot be copied when it could also be a text.
+    pub struct Copied<T: Copy>(T);
+
+    impl<T: Copy> Copied<T> {
+        pub fn new(value: T) -> Self {
+            Self(value)
+        }
+    }
+
+    /// Scripts have no functions of it here, because this crate does not pass it on.
+    pub fn list<T>(first: T) -> Vec<T> {
+        vec![first]
+    }
+
+    /// What it gives is a `Vec` that the script holds, so it takes one too, and no table.
+    pub fn turned<T>(list: Vec<T>) -> Vec<T> {
+        list
+    }
+
+    pub fn change_list<T: Ord>(_: &mut Vec<T>, _: BTreeSet<T>) {}
+
+    mod hidden {
+        pub struct Clock<S = u8>(std::marker::PhantomData<S>);
+        impl<S> Clock<S> {
+            pub fn new() -> Self {
+                Self(std::marker::PhantomData)
+            }
+        }
+
+        pub struct Wrapper<T>(pub T);
+    }
+
+    /// The only name of the type, for what its parameter is by default. That is not enough yet.
+    pub type Clock = hidden::Clock;
+
+    /// Nobody can name the type and say what is in it.
+    pub fn wrap<T>(one: T) -> hidden::Wrapper<T> {
+        hidden::Wrapper(one)
+    }
+}
+
 /// What a script passes lives for the call.
 pub mod kept {
     use std::fmt::Display;

@@ -735,8 +735,8 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
-/// A copy of a text, which [`copied`] makes. Without enough memory for it, a script gets an error once it is given the result: a panic in
-/// the function could meet another one, of a value that is dropped then, and end the program.
+/// A copy of a text, which [`copied`] makes, or `None` if there was too little memory for it. Then the script gets an error once it is given
+/// the result. `copied` itself does not panic, because a value that is dropped meanwhile could panic too, which ends the program.
 pub struct Copied(pub(crate) Option<Vec<u8>>);
 
 /// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
@@ -758,14 +758,18 @@ pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
     }))
 }
 
+impl Copied {
+    pub(crate) fn or_raise(self, state: &State<'_>) -> Vec<u8> {
+        self.0.unwrap_or_else(|| state.raise("not enough memory"))
+    }
+}
+
 impl Value for Copied {
     type During<'call> = Self;
 
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
-        match value.0 {
-            Some(text) => state.return_text(&text),
-            None => state.raise("not enough memory"),
-        }
+        let text = value.or_raise(&state);
+        state.return_text(&text)
     }
 }
 

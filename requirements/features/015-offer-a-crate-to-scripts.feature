@@ -41,6 +41,20 @@ Feature: Offer a crate to scripts
           pub fn split(self) -> (Self, Self) { let mut one = self.0; let other = one.split_off(one.len() / 2); (Self(one), Self(other)) }
           pub fn sell(self) -> Result<Coin, std::fmt::Error> { Ok(Coin(self.0.len() as u32 * 10)) }
       }
+      pub struct Stock<K, V>(std::collections::BTreeMap<K, V>);
+      impl<K: Ord, V> Stock<K, V> {
+          pub fn new() -> Self { Self(Default::default()) }
+          pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
+          pub fn put_if_some(&mut self, name: Option<K>, count: V) { name.map(|name| self.0.insert(name, count)); }
+          pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
+          pub fn count_or_first(&self, name: Option<&K>) -> Option<&V> { name.map_or_else(|| self.0.values().next(), |name| self.0.get(name)) }
+          pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
+          pub fn is_before(&self, one: Option<K>, other: Option<K>) -> bool where Option<K>: Ord { one < other }
+          pub fn is_below<W>(&self, one: K, other: &Stock<K, W>) -> bool where W: PartialOrd<K> { other.0.values().any(|other| *other > one) }
+      }
+      pub trait Name: Ord {}
+      impl<T: Ord> Name for T {}
+      impl<K: Name, V> Stock<K, V> { pub fn put_named(&mut self, name: K, count: V) { self.0.insert(name, count); } }
       """
     And a package that uses `shop` and `luau-vm`
     And the package has the bindings of `shop`, and offers them to scripts
@@ -135,6 +149,44 @@ Feature: Offer a crate to scripts
     Then it fails with "main.luau:4:"
     And it fails with "sell"
 
+  Scenario: A container holds numbers, texts and booleans together, and orders its keys
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      local before, replaced = stock:put("pears", 3), stock:put("pears", true)
+      print(before, replaced, stock:count("pears"), stock:count("apples"))
+      stock:put(5, "five")
+      print(stock:first())
+      print(stock:count_or_first("pears"), stock:count_or_first(nil))
+      """
+    Then it prints:
+      """
+      nil	3	true	nil
+      5	five
+      true	five
+      """
+
+  Scenario Outline: NaN as a key and a table as a value are errors
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local all = shop.Stock.new()
+      all:<call>
+      """
+    Then it fails with "main.luau:3:"
+    And it fails with "<error>"
+
+    Examples:
+      | call                  | error |
+      | put(0 / 0, 3)         | NaN   |
+      | put_if_some(0 / 0, 3) | NaN   |
+      | count_or_first(0 / 0) | NaN   |
+      | put_named(0 / 0, 3)   | NaN   |
+      | is_before(1, 0 / 0)   | NaN   |
+      | is_below(0 / 0, all)  | NaN   |
+      | put("pears", {})      | table |
+
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
       """
@@ -172,5 +224,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin is_open label row sales	nil
+      Basket Coin Stock is_open label row sales	nil
       """
