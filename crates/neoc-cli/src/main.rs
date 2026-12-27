@@ -1,4 +1,5 @@
 mod arguments;
+mod errors;
 mod files;
 mod install;
 mod lute;
@@ -23,8 +24,8 @@ use std::{
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Vm, hash_functions, task_functions, time_functions,
-    vm_functions,
+    CountingAllocator, Files, Module, Vm, hash_functions, luau_functions, task_functions,
+    time_functions, vm_functions,
 };
 
 use crate::{
@@ -41,6 +42,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
+    LUAU,
     TASK,
     VM,
     TIME,
@@ -48,6 +50,11 @@ const MODULES: &[Module] = &[
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
+
+const LUAU: Module = Module {
+    functions: luau_functions,
+    ..program::nothing_in(c"@neoc/luau")
+};
 
 const TASK: Module = Module {
     functions: task_functions,
@@ -76,7 +83,7 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
     run_command_line().unwrap_or_else(|error| {
-        // If nobody can read the error, the status still says it. `eprintln!` would panic.
+        // If nobody can read it, the status still says that there was one. `eprintln!` would panic.
         let _ = writeln!(io::stderr(), "{error}");
         ExitCode::FAILURE
     })
@@ -90,8 +97,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
-    run_with_enough_stack(Path::new(file), arguments)?;
-    Ok(ExitCode::SUCCESS)
+    run_with_enough_stack(Path::new(file), arguments)
 }
 
 /// Goes on if nobody can read it.
@@ -102,7 +108,7 @@ fn warn(problem: impl Display) {
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome {
+fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     if has_enough_stack() {
         return run(file, arguments);
     }
@@ -129,7 +135,7 @@ fn has_enough_stack() -> bool {
     true
 }
 
-fn run(file: &Path, arguments: &Arguments) -> Outcome {
+fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let permissions = Grants::new(arguments, MODULES)?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(
@@ -152,11 +158,22 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
+    // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
+    let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
     ::lute::fs::close_all();
+    // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
+    if let Err(error) = result {
+        errors::tell(error);
+    }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     drop(ending);
-    Ok(result?)
+    errors::finish();
+    Ok(if has_failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 /// What each VM from `vm.create` gets, however deep they are in each other.
@@ -173,6 +190,8 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     } else {
         Vm::without_native_code()?
     };
+    vm.show_stack();
+    vm.report_failed_tasks(errors::tell);
     vm.add_require(files, MODULES, permissions)?;
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(

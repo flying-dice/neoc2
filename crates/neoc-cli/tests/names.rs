@@ -384,3 +384,19 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
         assert_eq!(stdout.trim_end(), "mine\ttable", "{stderr}");
     }
 }
+
+/// As in Lute. On macOS, the system refuses such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let dir = TempDir::new().unwrap();
+    let waits = "require('@lute/task').wait() return 1";
+    fs::write(dir.path().join(OsStr::from_bytes(b"\xff.luau")), waits).unwrap();
+    let main = r"local _, problem = pcall(require, './\xff')
+        print(string.find(problem, '\xff.luau:1', 1, true) ~= nil)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let shown = run(dir.path(), Path::new("main.luau"));
+    assert_eq!(shown, ("true\n".to_owned(), String::new()));
+}

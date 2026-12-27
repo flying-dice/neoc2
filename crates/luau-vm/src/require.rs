@@ -22,11 +22,12 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    loaded,
     native::NativeModule,
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
-    state::{abort_on_panic, bytes_at, raise, set_function, text_at},
-    tasks::retire,
+    place::stack_lines,
+    state::{abort_on_panic, bytes_at, raise, raise_text, set_function, text_at},
     vm::{Offer, load_source},
 };
 
@@ -44,6 +45,8 @@ use crate::{
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
+    ///
+    /// A script can choose any text as `name` with [`luau_functions`](crate::luau_functions): it gives one to `load`, and what it loads can call `require`.
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
@@ -501,25 +504,24 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
         // The file can load others, which would keep the sources of all of them in memory.
         drop(source);
         if is_loaded {
-            // The line in front of the error is the one of the `require`, so this names the module.
-            let refuse = |problem: &str| -> ! {
-                let name = chunk_name.to_string_lossy();
-                let name = name.strip_prefix('@').unwrap_or(&name);
-                // Else the script could go on with one that has yielded.
-                lua_resetthread(state);
-                raise(l, &format!("{name}: {problem}"))
-            };
             let status = lua_resume(state, l, 0);
-            // Also if it has yielded: nothing goes on with it.
-            retire(l, state);
             match status {
                 LUA_OK if lua_gettop(state) == 1 => {
                     lua_xmove(state, l, 1);
                     lua_remove(l, -2);
                     return;
                 }
-                LUA_OK => refuse("module must return a single value"),
-                LUA_YIELD => refuse("module can not yield"),
+                // The line in front of the error is the one of the `require`, so this names the module.
+                LUA_OK => {
+                    let name = chunk_name.to_string_lossy();
+                    let name = name.strip_prefix('@').unwrap_or(&name);
+                    raise(l, &format!("{name}: module must return a single value"))
+                }
+                // As in Lute, it goes on later all the same, once what it waits for is there.
+                LUA_YIELD => {
+                    let text = [b"module can not yield\n", &*stack_lines(state)].concat();
+                    raise_text(l, &text)
+                }
                 _ => {}
             }
         }
@@ -619,11 +621,16 @@ unsafe fn allow_or_raise(
     }
     // SAFETY: as above.
     unsafe {
+        let is_maybe_loaded = loaded::is_maybe_at(l, 1);
         luaL_where(l, 1);
         let place = text_at(l, -1);
         lua_settop(l, -2);
-        let place = place.strip_suffix(": ").unwrap_or(&place);
-        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, place)) {
+        let mut place = place.strip_suffix(": ").unwrap_or(&place).to_owned();
+        if is_maybe_loaded && !place.is_empty() {
+            // This also keeps the host from showing that line of the file, see `Permissions::ask`.
+            place += ", or source that a script has loaded under this name";
+        }
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, &place)) {
             raise(l, &denial);
         }
     }

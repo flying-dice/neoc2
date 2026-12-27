@@ -17,15 +17,15 @@
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
-- **Review it before Barricade does, if you can.** With Claude or Codex at hand, the
-  [local-barricade-review skill](.claude/skills/local-barricade-review/SKILL.md) finds many of its remarks before the push. Without them, go on as
-  usual.
-- **When a second review round finds something again,** do not fix remark by remark. Look for a
-  [design that rules out that kind of mistake](.claude/skills/local-barricade-review/SKILL.md#from-the-second-round-on).
+- **Barricade reviews last,** once `test`, `cost` and `benchmarks` have passed. The [barricade skill](.claude/skills/barricade/SKILL.md) says how to
+  act on its findings, and how to get a review before you push, which saves a pipeline on a larger change.
+- **When a second review round finds something again,** do not fix remark by remark. Put the findings of all rounds side by side, name the kind of
+  mistake they share, and look for a design that rules it out: remove what keeps raising them, leave it to the compiler or a library, make the wrong
+  state impossible to write, keep each fact in one place, or let it fail where it goes wrong.
 - **Learnings** go in `.journal/`, not in the requirements.
 - **Everything goes in as a merge request** that Barricade has approved.
-- **Review threads get closed.** Fix what a reviewer found, small remarks too, or leave it for a reason. Answer in the thread what you changed,
-  or why you did not, and resolve it. A merge request with an open thread is not done.
+- **Every review thread gets an answer.** Fix what is right and worth it, and do not chase the rest. Answer in the thread what you changed, or
+  why you did not. Leave it to Barricade to resolve its threads: it does so when the finding is fixed, or when it accepts your reason.
 - **Comments in GitLab say where they come from**, because all sessions write as the owner. Start each one on a merge request or ticket with this
   header and an empty line. Leave out what you do not have.
 
