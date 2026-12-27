@@ -6,6 +6,16 @@ include:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: # everything that a build or a test reads, so that a change of only text runs none of them
+        - .cargo/**/*
+        - .gitlab-ci.yml
+        - .gitmodules
+        - Cargo.*
+        - bench/**/*
+        - crates/**/*
+        - requirements/features/**/*
+        - rust-toolchain.toml
+        - vendor/*
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
     # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
@@ -17,23 +27,42 @@ include:
   before_script:
     # Cargo never removes what it no longer uses.
     - &limit if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
-    - apt-get update && apt-get install --yes --no-install-recommends valgrind
     - rustup toolchain install --no-self-update
 
+lint:
+  extends: .rust
+  script:
+    - cargo fmt --check
+    - cargo clippy --workspace --all-targets -- -D warnings
+
+# `--no-fail-fast`: one run tells everything that is wrong.
 test:
+  extends: .rust
+  script:
+    - cargo test --workspace --exclude module-bindgen --no-fail-fast
+
+bindgen:
+  extends: .rust
+  script:
+    - cargo test --package module-bindgen --no-fail-fast
+
+memory:
   extends: .rust
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
     # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
-    # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
+    # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it. So two of them share the tests,
+    # each about half of the time.
     VALGRIND: >-
       valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
       --soname-synonyms=somalloc=nouserintercepts
   script:
-    - cargo fmt --check
-    - cargo clippy --workspace --all-targets -- -D warnings
-    - cargo test --workspace
-    - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
+    - &valgrind apt-get update && apt-get install --yes --no-install-recommends valgrind
+    - |
+      check() { cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
+      check child:: native:: & half=$!
+      check --skip child:: --skip native::
+      wait $half
 
 # The jobs below tell how fast neoc is. Someone starts them, when a change may have slowed neoc or adds something to compare: AGENTS.md says when.
 # Until then, nothing waits for them.
@@ -47,6 +76,7 @@ test:
 cost:
   extends: .optional
   script:
+    - *valgrind
     - bash bench/check.sh
 
 # On the two cores of our server that nothing else uses: benchmarks/server.
