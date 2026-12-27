@@ -22,6 +22,11 @@ int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* 
     std::string requirerChunkname = luaL_checkstring(L, 2);
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
         luaL_error(L, "requirer chunkname must start with '@'");
+#ifndef _WIN32
+    // One at the start is not the root for Lute, which only looks for a `/` there.
+    if (requirerChunkname[1] == '\\')
+        requirerChunkname.insert(1, ".");
+#endif
     // Lute also reads a `\` as a `/`, on every system, but only later, where it splits the path.
     std::replace(requirerChunkname.begin(), requirerChunkname.end(), '\\', '/');
 

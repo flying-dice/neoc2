@@ -137,6 +137,10 @@ impl Files for FilesAndLibrary {
         path.is_absolute().then_some(path)
     }
 
+    fn current_directory(&self) -> PathBuf {
+        env::current_dir().unwrap_or_else(|_| ".".into())
+    }
+
     fn name(&self, file: &Path) -> PathBuf {
         with_slashes(file.to_owned())
     }

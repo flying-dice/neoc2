@@ -118,13 +118,6 @@ impl Navigator {
     /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.followed_aliases = 0;
-        // Without the `./` it could be of the host's library, which Lute does not look in.
-        let is_like_library = name.as_os_str().as_encoded_bytes().starts_with(b"@");
-        let name = &if is_like_library {
-            Path::new(".").join(name)
-        } else {
-            name.to_owned()
-        };
         let file = self.locate_to_resolve(name);
         let folder = |file: &PathBuf| self.files.outermost_configuration_folder(file);
         self.outermost_configuration_folder = file.as_ref().and_then(folder);
@@ -150,11 +143,13 @@ impl Navigator {
             let path = rest.get(1..).unwrap_or_default();
             return self.go_to_library(alias, is_known.then_some(path));
         }
-        let with_slashes = bytes.iter().map(|&byte| match byte {
-            b'\\' => b'/',
-            byte => byte,
-        });
-        let name = with_slashes.collect::<Vec<_>>();
+        // One at the start is only a root on Windows.
+        let is_relative = cfg!(unix) && bytes.starts_with(b"\\");
+        let start: &[u8] = if is_relative { b"." } else { b"" };
+        let mut name = [start, bytes].concat();
+        name.iter_mut()
+            .filter(|byte| **byte == b'\\')
+            .for_each(|byte| *byte = b'/');
         path_from_bytes(&name).map_or(NAVIGATE_NOT_FOUND, |name| self.start_to_resolve(&name))
     }
 
@@ -206,7 +201,8 @@ impl Navigator {
     fn as_written(&self, path: &Path) -> Option<PathBuf> {
         // Joined with nothing, a folder would only get a `/` behind it.
         let is_path = !path.as_os_str().is_empty();
-        is_path.then(|| Some(self.files.locate(Path::new("."))?.join(path)))?
+        let folder = self.files.current_directory();
+        is_path.then(|| Some(self.files.locate(&folder)?.join(path)))?
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
@@ -248,7 +244,13 @@ impl Navigator {
 
     /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
     fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
-        let mut path = PathBuf::new();
+        // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
+        let is_relative = !written.has_root() && !written.starts_with("~");
+        let mut path = if is_relative {
+            self.files.current_directory()
+        } else {
+            PathBuf::new()
+        };
         for part in written.components() {
             let is_name_before =
                 matches!(path.components().next_back(), Some(Component::Normal(_)));
