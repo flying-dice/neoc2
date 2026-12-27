@@ -3,7 +3,7 @@
 //! The two VMs share no memory of Luau. A [`Request`] goes one way and its answer the other, with copies of the values. The other VM runs a script
 //! too, `child.luau`, which waits for requests as any script waits for something.
 //!
-//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit`, a panic there or a lack of memory can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
+//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit`, a panic there, a lack of memory, or a module that fails while `create` loads it can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
 //! to do, or a panic or a limit of its host ends it.
 //!
 //! | The call is | and belongs to | If the caller stops | If the other VM ends |
@@ -47,8 +47,8 @@ use self::queue::Queue;
 use crate::{
     schedule::Finish,
     state::{
-        NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function,
-        text_of_error,
+        NO_MEMORY, NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text,
+        set_function, text_of_error,
     },
     tags::userdata::CALL,
     tasks::{drop_turns, spawn, wait_for_call, with_tasks},
@@ -377,11 +377,15 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                 }
             };
             if let Some(arguments) = arguments {
-                requests.add(Request {
+                let added = requests.add(Request {
                     function: luaL_checknumber(l, PLACE) as usize,
                     arguments,
                     answer,
                 });
+                if added.is_err() {
+                    make_room_to_raise(l);
+                    raise(l, NO_MEMORY);
+                }
             }
         }
         wait_for_call(

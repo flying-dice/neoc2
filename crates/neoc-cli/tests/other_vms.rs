@@ -147,9 +147,24 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
     assert_eq!(errors, "");
 }
 
+/// Millions of them, until the list cannot grow.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
+    let main = "local waits = coroutine.create(function() while true do coroutine.yield() end end)
+        local ok, problem = pcall(function() while true do task.defer(waits) end end)
+        assert(not ok and problem == 'not enough memory', problem)";
+    assert_eq!(errors_without_memory("return {}", main), "");
+}
+
 /// Runs a script that has `task` and the functions of another module in `other`, with 3 GB of memory. It must reach its end.
 #[cfg(target_os = "linux")]
 fn errors_without_memory(other: &str, main: &str) -> String {
+    use std::sync::{Mutex, PoisonError};
+
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("other.luau"), other).unwrap();
     let main = format!(
@@ -223,19 +238,25 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
     fs::write(dir.path().join("child.luau"), child).unwrap();
     let exits = "return { exit = function() require('@lute/task').wait(0.3) require('@lute/process').exit(4) end }";
     fs::write(dir.path().join("exits.luau"), exits).unwrap();
-    for (main, status) in [
-        (format!("{open} {fail}"), 1),
-        (format!("{open} require('@lute/task').wait() {fail}"), 0),
+    for (main, status, is_complete) in [
+        (format!("{open} {fail}"), 1, true),
+        (
+            format!("{open} require('@lute/task').wait() {fail}"),
+            0,
+            true,
+        ),
         // What runs for its end closes the file.
         (
             format!(
                 "{open} coroutine.finally(coroutine.running(), function() require('@lute/fs').close(KEPT) end) {fail}"
             ),
             0,
+            true,
         ),
         (
             format!("{open} require('@lute/task').defer(require('@lute/fs').close, KEPT) {fail}"),
             0,
+            true,
         ),
         // Exiting closes it.
         (
@@ -243,8 +264,9 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
                 "{open} require('@lute/task').defer(function() require('@lute/process').exit(3) end) {fail}"
             ),
             3,
+            true,
         ),
-        ("require('@lute/vm').create('./child')".to_owned(), 0),
+        ("require('@lute/vm').create('./child')".to_owned(), 0, true),
         // These files only end with the process, so the error is cut.
         (
             format!(
@@ -252,12 +274,14 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
                 require('@lute/task').defer(function() require('@lute/process').exit(4) end) {fail}"
             ),
             4,
+            false,
         ),
         (
             format!(
                 "{open} require('@lute/task').spawn(require('@lute/vm').create('./exits').exit) {fail}"
             ),
             4,
+            false,
         ),
     ] {
         fs::write(dir.path().join("main.luau"), &main).unwrap();
@@ -270,11 +294,11 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         assert!(reader.unwrap().status.success(), "{main}");
         let output = neoc.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(status), "{main}");
-        assert!(status == 4 || output.stderr.len() > 200_000, "{main}");
+        assert!(!is_complete || output.stderr.len() > 200_000, "{main}");
     }
 }
 
-/// With a pause between parts that is shorter than what `exit` waits for, but takes longer in all.
+/// The parts that it reads are so small that `neoc` cannot write more for longer than `exit` waits.
 #[cfg(target_os = "linux")]
 #[test]
 fn exit_waits_for_a_slow_reader_of_an_error() {
@@ -286,15 +310,12 @@ fn exit_waits_for_a_slow_reader_of_an_error() {
     let mut neoc = neoc_with_deadline(dir.path());
     let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
     let mut errors = neoc.stderr.take().unwrap();
-    let mut length = 0;
-    loop {
-        let read = errors.read(&mut [0; 4096]).unwrap();
-        if read == 0 {
-            break;
-        }
-        length += read;
-        std::thread::sleep(std::time::Duration::from_millis(80));
+    for _ in 0..12 {
+        errors.read_exact(&mut [0; 256]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
+    let mut rest = Vec::new();
+    errors.read_to_end(&mut rest).unwrap();
     assert_eq!(neoc.wait().unwrap().code(), Some(3));
-    assert!(length > 200_000, "{length}");
+    assert!(rest.len() > 200_000 - 12 * 256, "{}", rest.len());
 }

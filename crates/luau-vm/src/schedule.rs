@@ -6,10 +6,10 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, TryReserveError, VecDeque},
     ffi::c_int,
     future::poll_fn,
-    io, mem,
+    io,
     pin::Pin,
     rc::Rc,
     task::Poll,
@@ -131,7 +131,7 @@ pub(crate) struct Schedule {
     calls: BTreeMap<usize, WaitingCall>,
     /// Those of `calls` that have not started.
     new_calls: Vec<(usize, Call)>,
-    /// The last number that a timer or call got since the last [`Self::end`].
+    /// The last number that a timer or call got in this schedule.
     last_number: usize,
     /// Made when a script first needs it, and gone at its end.
     background: Option<Background>,
@@ -147,6 +147,16 @@ struct Background {
 impl Schedule {
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.timers.is_empty() && self.calls.is_empty()
+    }
+
+    /// Before each [`Self::add`]. A script can give one coroutine as many turns as it likes.
+    pub fn reserve_turn(&mut self) -> Result<(), TryReserveError> {
+        self.turns.try_reserve(1)
+    }
+
+    /// Before each [`Self::add_after`]. Calls whose coroutines were closed pile up until the script waits.
+    pub fn reserve_call(&mut self) -> Result<(), TryReserveError> {
+        self.new_calls.try_reserve(1)
     }
 
     /// Resumes it after those that already have their turn.
@@ -195,10 +205,11 @@ impl Schedule {
     }
 
     /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
-    /// the next of them, but not after `end`.
+    /// the next of them, but not after `end`. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
     pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
         self.start_new_calls()?;
-        let mut ready = self.take_due();
+        let mut ready = Vec::new();
+        self.take_due(&mut ready)?;
         if !self.turns.is_empty() || !ready.is_empty() {
             if let Some(background) = &mut self.background
                 && background.runtime.metrics().num_alive_tasks() > 0
@@ -206,6 +217,8 @@ impl Schedule {
                 background.runtime.block_on(tokio::task::yield_now());
             }
         } else if !self.is_empty() {
+            // For the one that ends this wait.
+            ready.try_reserve(1)?;
             let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Background {
@@ -219,10 +232,11 @@ impl Schedule {
             });
             match finished {
                 Some(finished) => ready.push(self.accept(finished)),
-                None => ready = self.take_due(),
+                None => self.take_due(&mut ready)?,
             }
         }
         while let Some(background) = &mut self.background
+            && ready.try_reserve(1).is_ok()
             && let Ok(finished) = background.receiver.try_recv()
         {
             ready.push(self.accept(finished));
@@ -240,40 +254,44 @@ impl Schedule {
         }
     }
 
-    fn take_due(&mut self) -> Vec<EndedWait> {
-        let mut due = Vec::new();
+    fn take_due(&mut self, due: &mut Vec<EndedWait>) -> io::Result<()> {
         if self.timers.is_empty() {
-            return due;
+            return Ok(());
         }
         let now = Instant::now();
         while let Some(timer) = self.timers.first_entry()
             && timer.key().0 <= now
         {
-            due.push(timer.remove());
+            match due.try_reserve(1) {
+                Ok(()) => due.push(timer.remove()),
+                Err(error) if due.is_empty() => return Err(error.into()),
+                Err(_) => break,
+            }
         }
-        due
+        Ok(())
     }
 
-    /// Drops everything, and gives the references. Work that a call has given to another thread goes on there, because
+    /// Drops everything, and gives each reference to `release`. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
-    pub fn end(&mut self) -> Vec<c_int> {
-        let ended = mem::take(self);
-        let turns = ended.turns.into_iter().map(|turn| turn.reference);
-        let timers = ended.timers.into_values().map(EndedWait::into_reference);
-        let mut references: Vec<_> = turns.chain(timers).collect();
-        for (_, call) in ended.new_calls {
+    pub fn end(self, mut release: impl FnMut(c_int)) {
+        for turn in self.turns {
+            release(turn.reference);
+        }
+        for waited in self.timers.into_values() {
+            release(waited.into_reference());
+        }
+        for (_, call) in self.new_calls {
             drop_quietly(call);
         }
-        for waiting in ended.calls.into_values() {
+        for waiting in self.calls.into_values() {
             if let Some(call) = waiting.started {
-                call.cancel(ended.background.as_ref());
+                call.cancel(self.background.as_ref());
             }
-            references.push(waiting.reference);
+            release(waiting.reference);
         }
-        if let Some(background) = ended.background {
+        if let Some(background) = self.background {
             background.runtime.shutdown_background();
         }
-        references
     }
 }
 
@@ -356,7 +374,8 @@ mod tests {
             assert!(schedule.take_ended_waits(None).unwrap().is_empty());
         }
         schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
-        assert_eq!(schedule.end(), [1, 2, 3, 4, 5, 6]);
-        assert!(schedule.is_empty());
+        let mut references = Vec::new();
+        schedule.end(|reference| references.push(reference));
+        assert_eq!(references, [1, 2, 3, 4, 5, 6]);
     }
 }

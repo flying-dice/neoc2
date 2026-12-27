@@ -17,8 +17,8 @@ use crate::{
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{
-        NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
-        set_function, text_at,
+        NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
+        set_function, text_at, try_copy_text,
     },
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
@@ -228,7 +228,7 @@ impl Vm {
     /// [`offer`](Self::offer) lists, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
     /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. The call goes on if the script
-    /// closes the coroutine or resumes it by other means before that. The future is only dropped early if a limit ends the script.
+    /// closes the coroutine or resumes it by other means before that. The future is only dropped early if the script has to stop before its end, such as for a limit or for lack of memory.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
     /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
@@ -339,7 +339,7 @@ impl Vm {
     /// vm.report_failed_tasks(|error| println!("a task failed: {error}"));
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
-    pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {
+    pub fn report_failed_tasks(&mut self, report: impl Fn(String) + 'static) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
         unsafe { (*self.tasks).report = Rc::new(report) };
     }
@@ -435,10 +435,11 @@ impl Vm {
             protect(self.main, |l| child::prepare(l))?;
             let result =
                 self.run_with_globals(script, child::SOURCE, |l| child::set_globals(l, path));
-            if let Err(error) = &result {
+            result.map_err(|error| {
+                let copy = try_copy_text(&error);
                 abort_on_panic(|| ((*self.tasks).report)(error));
-            }
-            result
+                copy.unwrap_or_else(|| NO_MEMORY.into())
+            })
         }
     }
 

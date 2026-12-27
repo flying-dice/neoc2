@@ -157,7 +157,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
-    if let Err(error) = &result {
+    if let Err(error) = result {
         errors::tell(error);
     }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.

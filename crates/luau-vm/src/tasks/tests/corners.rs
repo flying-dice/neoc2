@@ -6,7 +6,7 @@ use luau_sys::*;
 
 use super::*;
 
-/// Each turn brings its own values, in the same order whatever the coroutine waits for.
+/// The values of turns are taken from the stack of the coroutine in the same order, whatever it waits for.
 #[test]
 fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
     let turns = |wait: &str| {
@@ -167,6 +167,18 @@ fn a_coroutine_that_runs_another_task_can_get_as_many_values_as_in_lute() {
             note(if turned == outer then 'given' else 'other')
         end)";
     assert_eq!(notes(source), "given");
+}
+
+/// As in Lute, what the outer one has passed to `task.spawn` counts for how many values it can get meanwhile.
+#[test]
+fn a_coroutine_that_runs_another_task_keeps_its_arguments() {
+    let source = "
+        local outer = coroutine.running()
+        local many = table.create(3950, 1)
+        task.spawn(function()
+            for _ = 1, 2 do note(tostring(pcall(task.defer, outer, table.unpack(many)))) end
+        end, table.unpack(table.create(100, 1)))";
+    assert_eq!(notes(source), "true false");
 }
 
 /// Its arguments are on its stack already, so they need no more room. `defer` puts them there again, as in Lute.

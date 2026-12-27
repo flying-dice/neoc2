@@ -552,6 +552,14 @@ fn copy_of_error(text: &[u8]) -> Vec<u8> {
     try_copy(text).unwrap_or_else(|| NO_MEMORY.into())
 }
 
+/// The same as [`try_copy`].
+pub(crate) fn try_copy_text(text: &str) -> Option<String> {
+    let mut copy = String::new();
+    copy.try_reserve_exact(text.len()).ok()?;
+    copy.push_str(text);
+    Some(copy)
+}
+
 /// Nothing if there is no memory for it. What a script has can be of any size.
 pub(crate) fn try_copy(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut copy = Vec::new();

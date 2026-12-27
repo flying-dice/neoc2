@@ -1,7 +1,7 @@
 //! Calls on their way to another VM.
 
 use std::{
-    collections::VecDeque,
+    collections::{TryReserveError, VecDeque},
     mem,
     sync::{Mutex, MutexGuard, PoisonError},
     task::{Context, Waker},
@@ -25,16 +25,18 @@ impl<T> Queue<T> {
         }))
     }
 
-    /// Drops it if the queue is closed.
-    pub fn add(&self, item: T) {
+    /// Drops it if the queue is closed. Fails if there is no memory for it: those whose callers were closed pile up while the other VM is busy.
+    pub fn add(&self, item: T) -> Result<(), TryReserveError> {
         let mut state = self.lock();
         if state.is_closed {
-            return;
+            return Ok(());
         }
+        state.waiting.try_reserve(1)?;
         state.waiting.push_back(item);
         if let Some(waker) = state.waker.take() {
             waker.wake();
         }
+        Ok(())
     }
 
     /// Whether one waits, or none can come any more. If not, the caller is woken once that changes.
@@ -79,16 +81,16 @@ mod tests {
         let queue = Queue::new();
         let context = Context::from_waker(Waker::noop());
         assert!(!queue.poll_waiting(&context));
-        queue.add("pears");
-        queue.add("plums");
+        queue.add("pears").unwrap();
+        queue.add("plums").unwrap();
         assert!(queue.poll_waiting(&context));
         assert_eq!(queue.take(), Some("pears"));
         assert_eq!(queue.take(), Some("plums"));
         assert_eq!(queue.take(), None);
 
-        queue.add("figs");
+        queue.add("figs").unwrap();
         queue.close();
-        queue.add("figs");
+        queue.add("figs").unwrap();
         assert_eq!(queue.take(), None);
         assert!(queue.poll_waiting(&context));
     }

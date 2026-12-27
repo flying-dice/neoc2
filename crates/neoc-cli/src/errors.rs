@@ -4,9 +4,10 @@
 use std::{
     collections::VecDeque,
     io::{self, Write},
+    mem,
     sync::{Condvar, Mutex, MutexGuard, PoisonError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Usually an error is written at once. Waiting for that keeps the order of what scripts print and of their errors.
@@ -14,6 +15,8 @@ const PATIENCE: Duration = Duration::from_millis(100);
 
 struct Errors {
     waiting: VecDeque<String>,
+    /// How many there was no memory for, since the last that was written.
+    lost: u64,
     has_writer: bool,
     /// How many there were, and how many of them are written.
     told: u64,
@@ -24,6 +27,7 @@ struct Errors {
 
 static ERRORS: Mutex<Errors> = Mutex::new(Errors {
     waiting: VecDeque::new(),
+    lost: 0,
     has_writer: false,
     told: 0,
     written: 0,
@@ -31,29 +35,26 @@ static ERRORS: Mutex<Errors> = Mutex::new(Errors {
 });
 static CHANGED: Condvar = Condvar::new();
 
-/// Returns once it is written, or after [`PATIENCE`].
-pub fn tell(error: &str) {
-    let mut line = String::new();
-    // A script can raise a text that is so long that there is no memory for another copy.
-    if line.try_reserve_exact(error.len() + 1).is_err() {
-        write(error.as_bytes());
-        write(b"\n");
-        return;
-    }
-    line += error;
-    line.push('\n');
+/// Returns once it is written, or after [`PATIENCE`]. This takes the error itself, because it can be so long that there is no memory for a copy.
+pub fn tell(error: String) {
+    /// Enough to write.
+    const STACK_SIZE: usize = 128 << 10;
 
     let mut errors = lock();
+    if errors.waiting.try_reserve(1).is_err() {
+        errors.lost += 1;
+        return;
+    }
+    errors.waiting.push_back(error);
+    errors.told += 1;
     if !errors.has_writer {
-        if thread::Builder::new().spawn(write_all).is_err() {
-            drop(errors);
-            write(line.as_bytes());
+        let writer = thread::Builder::new().stack_size(STACK_SIZE);
+        if writer.spawn(write_for_ever).is_err() {
+            // Another try comes with the next error. What still waits at the end is written then.
             return;
         }
         errors.has_writer = true;
     }
-    errors.waiting.push_back(line);
-    errors.told += 1;
     let place = errors.told;
     CHANGED.notify_all();
     drop(CHANGED.wait_timeout_while(errors, PATIENCE, |errors| errors.written < place));
@@ -62,6 +63,10 @@ pub fn tell(error: &str) {
 /// Waits until all that were told before are written, however long that takes. For when nothing is open any more that their reader could wait for.
 pub fn finish() {
     let errors = lock();
+    if !errors.has_writer {
+        drop(write_waiting(errors));
+        return;
+    }
     let told = errors.told;
     drop(CHANGED.wait_while(errors, |errors| errors.written < told));
 }
@@ -71,37 +76,65 @@ pub fn finish_or_give_up() -> bool {
     const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
     let mut errors = lock();
+    if !errors.has_writer {
+        // Without a thread, this can only wait as Lute does.
+        drop(write_waiting(errors));
+        return true;
+    }
     let told = errors.told;
+    let mut progress = (errors.parts, unread());
+    let mut since = Instant::now();
     while errors.written < told {
-        let parts = errors.parts;
-        let (after, wait) = CHANGED
-            .wait_timeout_while(errors, LONGEST_PAUSE, |errors| errors.parts == parts)
+        (errors, _) = CHANGED
+            .wait_timeout(errors, PATIENCE)
             .unwrap_or_else(PoisonError::into_inner);
-        if wait.timed_out() {
+        let now = (errors.parts, unread());
+        if now != progress {
+            progress = now;
+            since = Instant::now();
+        } else if since.elapsed() >= LONGEST_PAUSE {
             return false;
         }
-        errors = after;
     }
     true
 }
 
-fn write_all() {
+/// How many bytes are in the pipe, where the system tells. A reader can take a few of them long before there is room for more.
+fn unread() -> Option<u64> {
+    #[cfg(unix)]
+    return rustix::io::ioctl_fionread(io::stderr()).ok();
+    #[cfg(not(unix))]
+    None
+}
+
+fn write_for_ever() {
     let mut errors = lock();
     loop {
-        if let Some(line) = errors.waiting.pop_front() {
-            // So small that a slow reader shows that it still reads.
-            for part in line.as_bytes().chunks(4096) {
-                drop(errors);
-                write(part);
-                errors = lock();
-                errors.parts += 1;
-                CHANGED.notify_all();
-            }
-            errors.written += 1;
-        } else {
-            errors = CHANGED.wait(errors).unwrap_or_else(PoisonError::into_inner);
-        }
+        errors = write_waiting(errors);
+        errors = CHANGED.wait(errors).unwrap_or_else(PoisonError::into_inner);
     }
+}
+
+fn write_waiting(mut errors: MutexGuard<'static, Errors>) -> MutexGuard<'static, Errors> {
+    while let Some(error) = errors.waiting.pop_front() {
+        // So small that a slow reader shows that it still reads.
+        for part in error.as_bytes().chunks(4096).chain([&b"\n"[..]]) {
+            drop(errors);
+            write(part);
+            errors = lock();
+            errors.parts += 1;
+            CHANGED.notify_all();
+        }
+        let lost = mem::take(&mut errors.lost);
+        if lost > 0 {
+            drop(errors);
+            write(format!("errors without memory to tell them: {lost}\n").as_bytes());
+            errors = lock();
+        }
+        errors.written += 1;
+        CHANGED.notify_all();
+    }
+    errors
 }
 
 /// Goes on if nobody can read it. `eprint!` would panic.

@@ -10,7 +10,7 @@
 use std::{
     ffi::{CStr, c_int},
     io::{self, Write},
-    ptr,
+    mem, ptr,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -44,7 +44,7 @@ pub(crate) struct Tasks {
     /// Whether that was so when `last_error` happened. Then the script counts as one that has not failed.
     pub is_last_error_ignored: bool,
     /// Tells of an error that nothing caught, when it happens, unless it is `last_error`.
-    pub report: Rc<dyn Fn(&str)>,
+    pub report: Rc<dyn Fn(String)>,
     /// Whether the text of an error has the lines of the stack.
     pub shows_stack: bool,
     /// Makes the VMs of `vm.create`, if scripts can have some.
@@ -140,14 +140,12 @@ pub(crate) unsafe fn run(
 ) -> Result<(), Error> {
     // SAFETY: as above.
     unsafe {
-        with_tasks(main, |tasks| {
-            tasks.schedule.add(Turn {
-                coroutine,
-                reference,
-                resume_with: ResumeWith::Values(0),
-            });
-        });
-        let result = run_turns(main);
+        let turn = Turn {
+            coroutine,
+            reference,
+            resume_with: ResumeWith::Values(0),
+        };
+        let result = add_turn(main, turn).and_then(|()| run_turns(main));
         with_tasks(main, |tasks| {
             tasks.children.release();
             if let Some(parent) = &tasks.parent {
@@ -159,6 +157,22 @@ pub(crate) unsafe fn run(
     }
 }
 
+/// Fails, and releases its reference, if there is no memory for it.
+///
+/// # Safety
+/// As for [`run`].
+unsafe fn add_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
+    // SAFETY: as above.
+    unsafe {
+        if with_tasks(main, |tasks| tasks.schedule.reserve_turn()).is_err() {
+            lua_unref(main, turn.reference);
+            return Err(NO_MEMORY.into());
+        }
+        with_tasks(main, |tasks| tasks.schedule.add(turn));
+    }
+    Ok(())
+}
+
 /// Takes away all turns, so that the script ends once the running coroutine does, if there is one. Raises nothing.
 ///
 /// # Safety
@@ -166,9 +180,9 @@ pub(crate) unsafe fn run(
 pub(crate) unsafe fn drop_turns(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        for reference in with_tasks(l, |tasks| tasks.schedule.end()) {
+        with_tasks(l, |tasks| mem::take(&mut tasks.schedule)).end(|reference| {
             lua_unref(l, reference);
-        }
+        });
     }
 }
 
@@ -250,7 +264,7 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
 
 /// # Safety
 /// As for [`with_tasks`].
-unsafe fn report(l: *mut lua_State, error: &str) {
+unsafe fn report(l: *mut lua_State, error: String) {
     // SAFETY: as above.
     let report = unsafe { with_tasks(l, |tasks| tasks.report.clone()) };
     abort_on_panic(|| report(error));
@@ -447,7 +461,7 @@ unsafe fn record_failure(l: *mut lua_State, can_be_result: bool, error: String) 
                 tasks.is_last_error_ignored = tasks.has_open_timer;
             });
         } else {
-            report(l, &error);
+            report(l, error);
         }
     }
 }
@@ -514,6 +528,7 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let expected = "task.defer: Expected a thread or function as the first argument.";
+        reserve_turn(l);
         let prepared = give_arguments(l, 1, expected, IfRunning::Copy);
         let turn = Turn {
             coroutine: prepared.coroutine,
@@ -525,12 +540,26 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     1
 }
 
+/// Raises an error if there is no memory for one turn more.
+///
+/// # Safety
+/// `l` must be running a call.
+unsafe fn reserve_turn(l: *mut lua_State) {
+    // SAFETY: as above.
+    unsafe {
+        if with_tasks(l, |tasks| tasks.schedule.reserve_turn()).is_err() {
+            raise(l, NO_MEMORY);
+        }
+    }
+}
+
 unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         if lua_gettop(l) != 0 {
             raise(l, "task.deferSelf does not take any arguments");
         }
+        reserve_turn(l);
         let turn = Turn {
             coroutine: l,
             reference: reference_to_running(l),
@@ -682,7 +711,8 @@ unsafe fn give_arguments(
             LUA_TFUNCTION => (lua_newthread(l), argument),
             _ => raise(l, expected),
         };
-        let mut place = lua_gettop(l);
+        // What is below stays as in Lute, where it counts for how many values another coroutine can give to this one meanwhile.
+        let place = lua_gettop(l);
         // `coroutine.resume` would drop them anyway, but expects its own values at fixed places when it runs what the coroutine that it has resumed left for its end.
         let stays = coroutine == l && if_running == IfRunning::Keep;
         if !stays && !is_in_coroutine_resume(l, coroutine) {
@@ -695,12 +725,6 @@ unsafe fn give_arguments(
             for index in first..place {
                 lua_xpush(l, coroutine, index);
             }
-        }
-        if coroutine != l {
-            // Leaves room for more.
-            lua_replace(l, argument);
-            lua_settop(l, argument);
-            place = argument;
         }
         Prepared {
             coroutine,
