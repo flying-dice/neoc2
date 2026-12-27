@@ -220,7 +220,7 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
     let open = "KEPT = require('@lute/fs').open('pipe', 'w')";
     let fail = "error(string.rep('x', 200000), 0)";
     let child = format!(
-        "{open} require('@lute/task').delay(0.01, function() {fail} end) return {{ ok = type }}"
+        "require('@lute/task').delay(0.01, function() {open} {fail} end) return {{ ok = type }}"
     );
     fs::write(dir.path().join("child.luau"), child).unwrap();
     let exits = "return { exit = function() require('@lute/task').wait(0.3) require('@lute/process').exit(4) end }";
