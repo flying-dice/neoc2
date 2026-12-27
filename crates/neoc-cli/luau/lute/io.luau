@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/io`.
 local stdio = require("@neoc/stdio")
 
