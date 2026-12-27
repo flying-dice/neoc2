@@ -107,9 +107,7 @@ def mebibytes(runtime):
 
 def glance(results):
     """One row per benchmark: neoc's time and memory, and how they compare."""
-    measured = {name for result in results for name in result["runtimes"]}
-    others = [name for name in ("node", "lute", "cpp") if name in measured]
-    others_memory = [name for name in ("node", "lute") if name in measured]
+    others, others_memory = ("node", "lute", "cpp"), ("node", "lute")
     rows = []
     for result in results:
         neoc = result["runtimes"].get("neoc")

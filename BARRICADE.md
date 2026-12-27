@@ -9,8 +9,9 @@ CI runs all tests, lints and memory checks on every merge request. So do not run
 everything, nor anything in a loop to see how often it fails, and do not wait with `sleep` for such a run. Read the code, and run a single test
 or a few lines of script only to confirm a particular problem that you suspect. Other changes wait until your review ends.
 
-The jobs `cost`, `benchmarks` and `other-runtimes` are optional. That they have not run is no defect. If this change plausibly makes neoc slower, say
-which of them to start.
+Neoc sets no limit for scripts. So run each one of yours with limits, such as `ulimit -v 3000000; timeout 60 neoc ...`, and leave nothing running.
+
+The job `cost` is optional. That it has not run is no defect. If this change plausibly makes neoc slower, say that it should be started.
 
 ## Not a defect
 
