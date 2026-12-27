@@ -17,7 +17,8 @@ use rustc_infer::{
     traits::util::elaborate,
 };
 use rustc_middle::ty::{
-    self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, UintTy,
+    self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, TypingEnv,
+    UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
@@ -469,7 +470,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// The type that the function is in, or that it makes as a variant, is the one of the alias.
     fn take_types_of(&self, alias: DefId, arguments: GenericArgsRef<'tcx>) {
         let of_alias = self.infcx.fresh_args_for_item(DUMMY_SP, alias);
-        let types = [(self.tcx.parent(self.id), arguments), (alias, of_alias)];
+        let mut own = self.tcx.parent(self.id);
+        if self.tcx.def_kind(own) == DefKind::Variant {
+            own = self.tcx.parent(own);
+        }
+        let types = [(own, arguments), (alias, of_alias)];
         let [own, alias] = types.map(|(id, arguments)| {
             let of = self.tcx.type_of(id).instantiate(self.tcx, arguments);
             self.ocx.normalize(&self.cause, self.env, of)
@@ -511,12 +516,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn choose_for_containers(&self, signature: FnSig<'tcx>) {
         let resolved = |of| self.infcx.deeply_resolve_ignoring_regions(of);
         // For a `Vec<T>` that the function takes, a script passes a table, and `choose` says of what.
-        let is_table = |of| {
+        let passed_as_table = |of| {
             let of = resolved(of);
             let of = self.inside_option(of).unwrap_or(of);
             self.is_list(of).then_some(of)
         };
-        let inputs = signature.inputs().iter().map(|&of| (of, is_table(of)));
+        let inputs = signature
+            .inputs()
+            .iter()
+            .map(|&of| (of, passed_as_table(of)));
         let (value, _) = self.calls.value_and_error(signature.output());
         for (of, table) in inputs.chain([(value, None)]) {
             for part in resolved(of).walk().filter_map(GenericArg::as_type) {
@@ -556,8 +564,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let parameters = self.tcx.generics_of(id).own_params.iter().zip(arguments);
         let parameters = parameters.map(|(parameter, argument)| {
             let default = parameter.default_value(self.tcx);
-            let default =
-                default.map(|default| default.instantiate(self.tcx, arguments).skip_norm_wip());
+            let default = default.map(|default| {
+                let default = default.instantiate(self.tcx, arguments);
+                self.ocx.normalize(&self.cause, self.env, default)
+            });
             Some(TypeParameter {
                 argument: argument.as_type()?,
                 default: default.and_then(GenericArg::as_type),
@@ -660,7 +670,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .zip(names.chain(iter::repeat(None)))
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
-                let during_call = ty::fold_regions(self.tcx, input, |_, _| self.during);
+                let during_call = self.during_call(input);
                 let passed = self.passed(input, written);
                 if let Some(passed) = passed
                     && let Some(luau) = self.luau_type(input)
@@ -678,6 +688,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 Err(Stop::Refused(Stage::Arguments, reason))
             })
             .collect()
+    }
+
+    /// The type with each reference in it for the time of the call. What is inside a value that a script holds stays as it is.
+    fn during_call(&self, input: Ty<'tcx>) -> Ty<'tcx> {
+        match *input.kind() {
+            _ if self.held_type(input).is_some() => input,
+            ty::Ref(_, to, mutability) if self.held_type(to).is_some() => {
+                Ty::new_ref(self.tcx, self.during, to, mutability)
+            }
+            _ => ty::fold_regions(self.tcx, input, |_, _| self.during),
+        }
     }
 
     /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
@@ -733,6 +754,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// Whether the function asks for an order or a hash of a type parameter that is in this type. If only for something else with
     /// that parameter, as in `(K, u32): Ord`, that needs one of the parameter too.
     fn orders_or_hashes(&self, written: Ty<'tcx>) -> bool {
+        // As in `<Map<K, V> as Entry>::Value`, which can be `V`.
+        let env = TypingEnv::non_body_analysis(self.tcx, self.id);
+        let resolved = ty::Unnormalized::new_wip(written);
+        let resolved = self.tcx.try_normalize_erasing_regions(env, resolved);
+        let written = resolved.unwrap_or(written);
         let is_in = |part: GenericArg<'tcx>, all: &[GenericArg<'tcx>]| {
             let is_parameter = matches!(part.as_type().map(Ty::kind), Some(ty::Param(_)));
             let mut parts = all.iter().flat_map(|one| one.walk());

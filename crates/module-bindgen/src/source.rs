@@ -75,23 +75,18 @@ impl Passed {
                 needs_key,
                 is_borrowed,
                 is_optional,
-            } => {
-                let start = if *is_borrowed { "&" } else { "" };
-                let end = if *needs_key { ".0" } else { "" };
-                if !is_optional {
-                    return format!("{start}{name}{end}");
-                }
-                let option = if *is_borrowed {
-                    format!("::std::option::Option::as_ref(&{name})")
-                } else {
-                    name.to_owned()
-                };
-                if *needs_key {
-                    format!("::std::option::Option::map({option}, |key| {start}key.0)")
-                } else {
-                    option
-                }
-            }
+            } => match (is_optional, is_borrowed, needs_key) {
+                (false, false, false) => name.to_owned(),
+                (false, false, true) => format!("{name}.0"),
+                (false, true, false) => format!("&{name}"),
+                (false, true, true) => format!("&{name}.0"),
+                (true, false, false) => name.to_owned(),
+                (true, false, true) => format!("::std::option::Option::map({name}, |key| key.0)"),
+                (true, true, false) => format!("::std::option::Option::as_ref(&{name})"),
+                (true, true, true) => format!(
+                    "::std::option::Option::map(::std::option::Option::as_ref(&{name}), |key| &key.0)"
+                ),
+            },
         }
     }
 }

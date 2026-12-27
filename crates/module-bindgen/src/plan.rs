@@ -60,8 +60,8 @@ pub struct Binding {
     /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no
-    /// longer recommends. So a file of bindings begins with `#![allow(warnings, clippy::all)]`. It has no
-    /// `use`, which could bring a trait with a `kind()` of its own, and so another code for an error.
+    /// longer recommends. So a file of bindings begins with an attribute that allows them. It has no `use`, which
+    /// could bring a trait with a `kind()` of its own, and so another code for an error.
     pub source: String,
 }
 
@@ -125,7 +125,9 @@ impl LuauType {
             }
             // A number does for an integer.
             (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
-            (Self::Any, _) | (_, Self::Any) => true,
+            (Self::Any, other) | (other, Self::Any) => {
+                !matches!(other, Self::Held(_) | Self::Texts | Self::Nothing)
+            }
             (one, other) => one == other,
         }
     }
@@ -255,6 +257,7 @@ impl Plan {
     ///   could stay apart that are one.
     /// - for plans of different crates.
     /// - for two plans that are about one [`System`], such as for Linux with another C library. The bindings could not tell them apart.
+    /// - for a type with a different number of type parameters without a default on two systems. One path cannot stand for both.
     pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
         let mut plans: Vec<_> = plans.into_iter().collect();
         if plans.iter().any(|plan| plan.systems.len() > 1) {

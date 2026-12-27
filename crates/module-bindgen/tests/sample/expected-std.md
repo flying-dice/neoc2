@@ -208,6 +208,7 @@
 - method `std::ffi::OsString::shrink_to_fit`: offered as `(&mut OsString) -> ()`
 - method `std::ffi::OsString::try_reserve`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
 - method `std::ffi::OsString::try_reserve_exact`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- variant `std::fmt::Result::Err`: offered as `(std::fmt::Error) -> (), or the error 'error'`
 - method `std::fs::DirBuilder::create`: offered as `(&DirBuilder, &str) -> (), or an error by its kind, else 'error'`
 - associated function `std::fs::DirBuilder::new`: offered as `() -> DirBuilder`
 - method `std::fs::DirEntry::file_name`: offered as `(&DirEntry) -> OsString`
@@ -306,6 +307,7 @@
 - method `std::io::IntoInnerError::into_parts`: offered as `(IntoInnerError<W>) -> (std::io::Error, W)`
 - method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
 - method `std::io::PipeWriter::try_clone`: offered as `(&PipeWriter) -> PipeWriter, or an error by its kind, else 'error'`
+- variant `std::io::Result::Ok`: offered as `(f64) -> f64, or an error by its kind, else 'error'` or `(&str) -> &str, or an error by its kind, else 'error'`
 - variant `std::io::SeekFrom::Current`: offered as `(i64) -> SeekFrom`
 - variant `std::io::SeekFrom::End`: offered as `(i64) -> SeekFrom`
 - variant `std::io::SeekFrom::Start`: offered as `(u64) -> SeekFrom`

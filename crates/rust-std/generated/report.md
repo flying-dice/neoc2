@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2583 | 29027 |
+| all | 2585 | 29025 |
 | associated constant | 0 | 350 |
 | associated function | 172 | 2476 |
 | associated type | 0 | 74 |
@@ -23,7 +23,7 @@
 | trait alias | 0 | 1 |
 | type alias | 26 | 205 |
 | union | 1 | 0 |
-| variant | 17 | 372 |
+| variant | 19 | 370 |
 
 ## Every public item
 
@@ -18703,9 +18703,9 @@
 - trait `std::fmt::Pointer`: not available: scripts only get functions
 - method `std::fmt::Pointer::fmt`: not available: it belongs to a trait
 - type alias `std::fmt::Result`: a table
-- variant `std::fmt::Result::Err`: not available: nothing in a call tells rustc its type parameter `T`
+- variant `std::fmt::Result::Err`: offered as `(std::fmt::Error) -> (), or the error 'error'`
 - field `std::fmt::Result::Err::0`: not available: scripts only get functions
-- variant `std::fmt::Result::Ok`: not available: nothing in a call tells rustc its type parameter `E`
+- variant `std::fmt::Result::Ok`: not available: it takes `()`
 - field `std::fmt::Result::Ok::0`: not available: scripts only get functions
 - method `std::fmt::Result::and`: not available: it takes `Result<(), std::fmt::Error>`
 - method `std::fmt::Result::and_then`: not available: none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`
@@ -19519,7 +19519,7 @@
 - type alias `std::io::Result`: a table
 - variant `std::io::Result::Err`: not available: nothing in a call tells rustc its type parameter `T`
 - field `std::io::Result::Err::0`: not available: scripts only get functions
-- variant `std::io::Result::Ok`: not available: nothing in a call tells rustc its type parameter `E`
+- variant `std::io::Result::Ok`: offered as `(f64) -> f64, or an error by its kind, else 'error'` or `(&str) -> &str, or an error by its kind, else 'error'`
 - field `std::io::Result::Ok::0`: not available: scripts only get functions
 - method `std::io::Result::and`: not available: it takes `Result<T, std::io::Error>`
 - method `std::io::Result::and_then`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`

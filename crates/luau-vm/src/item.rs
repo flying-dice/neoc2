@@ -52,8 +52,24 @@ enum Scalar {
     Number(f64),
     Integer(Integer),
     /// Shared, so that a copy for the script does not copy the text twice. A `Vec`, because an `Rc<[u8]>` ends the program if
-    /// there is too little memory for a long text.
+    /// there is too little memory for a long text. [`shared`] makes it.
     Text(Rc<Vec<u8>>),
+}
+
+/// `Rc::new` ends the program without memory for the counts and the `Vec`, and in stable Rust nothing else makes an `Rc`. So room for
+/// that is there before the text is copied, and is free again just before `Rc::new` asks for as much.
+fn shared(state: &State<'_>, text: &[u8]) -> Rc<Vec<u8>> {
+    let mut room = Vec::<usize>::new();
+    let counts = 2;
+    if room
+        .try_reserve_exact(counts + size_of::<Vec<u8>>() / size_of::<usize>())
+        .is_err()
+    {
+        state.raise("not enough memory");
+    }
+    let text = copied(text).or_raise(state);
+    drop(room);
+    Rc::new(text)
 }
 
 /// An [`Item`] that a function compares with others. A script that passes NaN gets an error, as with a key of a Luau
@@ -167,7 +183,7 @@ impl Item {
         Self(if let Some(number) = state.number_only(argument) {
             Scalar::Number(number)
         } else if state.is_text(argument) {
-            Scalar::Text(Rc::new(copied(state.text(argument)).or_raise(state)))
+            Scalar::Text(shared(state, state.text(argument)))
         } else if state.is_boolean(argument) {
             Scalar::Boolean(state.boolean(argument))
         } else if let Some(integer) = state.integer(argument) {

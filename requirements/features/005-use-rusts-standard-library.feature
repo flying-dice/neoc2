@@ -83,6 +83,23 @@ Feature: Use Rust's standard library
     When I run `neoc --allow @rust/std/collections main.luau`
     Then stdout is "2"
 
+  Scenario: Find what is in a map
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local stock = std.collections.BTreeMap.new()
+      stock:insert("pears", 3)
+      stock:insert("apples", 5)
+      print(stock:get("pears"), stock:get("plums"), stock:len())
+      print(stock:pop_first())
+      """
+    When I run `neoc --allow @rust/std/collections main.luau`
+    Then stdout is:
+      """
+      3	nil	2
+      apples	5
+      """
+
   Scenario Outline: What cannot be in a map says so
     Given a file `main.luau` containing:
       """

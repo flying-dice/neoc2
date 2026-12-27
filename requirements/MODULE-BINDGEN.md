@@ -99,7 +99,7 @@ A line of the report says one of these:
   `nil` after a `None`, and the first one says whether there is any.
   If it takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too. Bindings do not take an object in
   an `Option` yet. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. For a `Vec<T>` where the caller chooses `T`, a script passes
-  such a table, or a `Vec` that it holds if the function gives a container with `T` in it.
+  such a table. If another argument or the result is a container with `T` in it, a script passes a `Vec` that it holds instead.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
@@ -174,10 +174,10 @@ that a script has thrown away can pile up until memory runs out:
   types and for those that it passes on with `pub use`. If `shop` has functions with `Duration` but does not pass it on, a `Duration` from it has
   no methods until a script has `require("@rust/std")`.
 - A type parameter without a default is always [one type](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), `luau-vm`'s `Item`: a
-  number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. So one `BTreeMap` can have all of them, and `BTreeMap<u32, u32>`
-  is another type, which no script can hold. One with a default is always that.
-- If the function orders or hashes what it gets, as a map does with its keys, NaN is an error. For one that only asks whether two are equal, such as
-  `VecDeque::contains`, NaN is equal to itself.
+  number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. A type parameter with a default always has its default, such as
+  the hasher of a `HashMap`. So one `BTreeMap` can have all kinds of `Item`, and `BTreeMap<u32, u32>` is another type, which no script can hold.
+- If a function orders or hashes an argument, as a map does with its keys, NaN is an error there. One that is already in a container comes after all
+  other numbers. For a function that only asks whether two are equal, such as `VecDeque::contains`, NaN is equal to itself.
 - These are not available: a type that demands more than `Item` has, as `Holder<T: Copy>` does, and one with parameters for which neither this crate
   nor Rust itself has a public name of its own. An alias for one choice of the parameters, such as `type Clock = hidden::Clock<u8>`, is no such name.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:

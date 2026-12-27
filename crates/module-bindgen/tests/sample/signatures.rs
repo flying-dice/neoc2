@@ -919,6 +919,9 @@ pub mod containers {
         {
         }
 
+        /// It is `T`, which nothing orders.
+        pub fn keep<K: Ord>(&self, _: BTreeSet<K>, _: <Two<K, T> as Second>::Out) {}
+
         /// NaN is equal to itself here.
         pub fn has(&self, one: &T) -> bool
         where
@@ -930,6 +933,43 @@ pub mod containers {
 
     pub trait Name: Ord {}
     impl<T: Ord> Name for T {}
+
+    pub struct Two<A, B>(A, B);
+    pub trait Second {
+        type Out;
+    }
+    impl<A, B> Second for Two<A, B> {
+        type Out = B;
+    }
+
+    pub trait Meta {
+        type Output;
+    }
+    impl<T> Meta for T {
+        type Output = u8;
+    }
+
+    /// The default is only a `u8` once rustc has looked up what it stands for.
+    pub struct WithMeta<T, M = <T as Meta>::Output>(T, PhantomData<M>);
+
+    impl<T> WithMeta<T, u8> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+    }
+
+    /// The text in the default lives for ever, and the reference to the value for the call.
+    pub struct WithText<T, S = &'static str>(T, PhantomData<S>);
+
+    impl<T> WithText<T> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+
+        pub fn get(&self) -> &T {
+            &self.0
+        }
+    }
 
     /// The bindings have the default.
     pub struct WithDefault<T, S = u8>(T, PhantomData<S>);
@@ -953,7 +993,7 @@ pub mod containers {
         }
     }
 
-    /// A number cannot be copied when it could also be a text.
+    /// Scripts cannot hold it: `Item`, which stands for `T`, can be a text, and so is not `Copy`.
     pub struct Copied<T: Copy>(T);
 
     impl<T: Copy> Copied<T> {

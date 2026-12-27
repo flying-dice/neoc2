@@ -53,6 +53,8 @@ type containers_BagFunctions = {
     is_first: (self: containers_Bag, one: any) -> boolean,
     --- The trait demands an order.
     is_named: (self: containers_Bag, any) -> boolean,
+    --- It is `T`, which nothing orders.
+    keep: (self: containers_Bag, std_collections_BTreeSet, any) -> (),
 }
 export type containers_Bag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Bag", __index: containers_BagFunctions }))
 
@@ -84,6 +86,17 @@ type containers_WithDefaultFunctions = {
     new: (value: any) -> containers_WithDefault,
 }
 export type containers_WithDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithDefault", __index: containers_WithDefaultFunctions }))
+
+type containers_WithMetaFunctions = {
+    new: (value: any) -> containers_WithMeta,
+}
+export type containers_WithMeta = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithMeta", __index: containers_WithMetaFunctions }))
+
+type containers_WithTextFunctions = {
+    get: (self: containers_WithText) -> any,
+    new: (value: any) -> containers_WithText,
+}
+export type containers_WithText = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithText", __index: containers_WithTextFunctions }))
 
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
@@ -212,6 +225,10 @@ return (nil :: any) :: {
         Pairs: containers_PairsFunctions,
         --- The bindings have the default.
         WithDefault: containers_WithDefaultFunctions,
+        --- The default is only a `u8` once rustc has looked up what it stands for.
+        WithMeta: containers_WithMetaFunctions,
+        --- The text in the default lives for ever, and the reference to the value for the call.
+        WithText: containers_WithTextFunctions,
         change_list: (std_vec_Vec, std_collections_BTreeSet) -> (),
         --- Scripts have no functions of it here, because this crate does not pass it on.
         list: (first: any) -> std_vec_Vec,

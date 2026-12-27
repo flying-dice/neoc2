@@ -831,6 +831,45 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"fmt",
+            functions: || ::std::vec![
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Result",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Err", |a0: &::std::fmt::Error| ::std::result::Result::map_err(::std::fmt::Result::Err(*a0), |error| ::luau_vm::Coded::new(&error, "error"))),
+                    ],
+                    methods_of: ::std::option::Option::None,
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "`(): DerefMut` does not hold", names: "as_deref_mut" },
+                        ::luau_vm::Refused { reason: "`(): Deref` does not hold", names: "as_deref" },
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`unwrap_infallible`)", names: "into_err into_ok" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "unwrap_err_unchecked unwrap_unchecked" },
+                        ::luau_vm::Refused { reason: "it takes `&Result<(), std::fmt::Error>`", names: "as_ref is_err is_ok iter" },
+                        ::luau_vm::Refused { reason: "it takes `&mut Result<(), std::fmt::Error>`", names: "as_mut iter_mut" },
+                        ::luau_vm::Refused { reason: "it takes `()`", names: "Ok" },
+                        ::luau_vm::Refused { reason: "it takes `Result<(), std::fmt::Error>`", names: "and err expect expect_err ok or unwrap unwrap_err unwrap_or unwrap_or_default" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`", names: "and_then is_ok_and map map_or map_or_default" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(std::fmt::Error)`, `&str: FnOnce(std::fmt::Error)`", names: "is_err_and map_err map_or_else or_else unwrap_or_else" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a ())`, `for<'a> &str: FnOnce(&'a ())`", names: "inspect" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::fmt::Error)`, `for<'a> &str: FnOnce(&'a std::fmt::Error)`", names: "inspect_err" },
+                    ],
+                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "`for<'a, 'b> Item: Fn(&'a mut Formatter<'b>)` does not hold", names: "from_fn" },
+                ::luau_vm::Refused { reason: "it is not in stable Rust (`formatting_options`)", names: "DebugAsHex FormattingOptions Sign" },
+                ::luau_vm::Refused { reason: "it takes `&mut dyn std::fmt::Write`", names: "write" },
+                ::luau_vm::Refused { reason: "it takes `Arguments<'_>`", names: "format" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Alignment Arguments DebugList DebugMap DebugSet DebugStruct DebugTuple Error Formatter FromFn NumBuffer" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Binary Debug Display LowerExp LowerHex Octal Pointer UpperExp UpperHex Write" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"canonicalize", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::fs::canonicalize(a0), ::luau_vm::Object::<::std::path::PathBuf>::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -1221,6 +1260,31 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     ],
                 },
                 ::luau_vm::Module {
+                    name: c"Result",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"Ok", ::luau_vm::Either(|a0: f64| ::std::result::Result::map_err(::std::io::Result::Ok(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error")), |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::std::io::Result::Ok(a0), ::luau_vm::copied), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error")))),
+                    ],
+                    methods_of: ::std::option::Option::None,
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                        ::luau_vm::Refused { reason: "it is not in stable Rust (`unwrap_infallible`)", names: "into_err into_ok" },
+                        ::luau_vm::Refused { reason: "it is unsafe", names: "unwrap_err_unchecked unwrap_unchecked" },
+                        ::luau_vm::Refused { reason: "it takes `&Result<T, std::io::Error>`", names: "as_deref as_ref is_err is_ok iter" },
+                        ::luau_vm::Refused { reason: "it takes `&mut Result<T, std::io::Error>`", names: "as_deref_mut as_mut iter_mut" },
+                        ::luau_vm::Refused { reason: "it takes `Result<&T, std::io::Error>`", names: "cloned copied" },
+                        ::luau_vm::Refused { reason: "it takes `Result<Option<T>, std::io::Error>`", names: "transpose" },
+                        ::luau_vm::Refused { reason: "it takes `Result<Result<T, std::io::Error>, std::io::Error>`", names: "flatten" },
+                        ::luau_vm::Refused { reason: "it takes `Result<T, std::io::Error>`", names: "and err expect expect_err ok or unwrap unwrap_err unwrap_or_default" },
+                        ::luau_vm::Refused { reason: "it takes `Result<f64, std::io::Error>`", names: "unwrap_or" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`", names: "and_then is_ok_and map map_or map_or_default" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(std::io::Error)`, `&str: FnOnce(std::io::Error)`", names: "is_err_and map_err map_or_else or_else unwrap_or_else" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a _)`, `for<'a> &str: FnOnce(&'a _)`", names: "inspect" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::io::Error)`, `for<'a> &str: FnOnce(&'a std::io::Error)`", names: "inspect_err" },
+                        ::luau_vm::Refused { reason: "nothing in a call tells rustc its type parameter `T`", names: "Err" },
+                    ],
+                },
+                ::luau_vm::Module {
                     name: c"SeekFrom",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"Current", |a0: i64| ::luau_vm::Object::<::std::io::SeekFrom>::new(::std::io::SeekFrom::Current(a0))),
@@ -1267,7 +1331,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`raw_os_error_ty`)", names: "RawOsError" },
                 ::luau_vm::Refused { reason: "it takes `&mut R`", names: "copy" },
                 ::luau_vm::Refused { reason: "none of these holds: `f64: std::io::Read`, `&str: std::io::Read`", names: "read_to_string" },
-                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BufWriter Bytes Empty ErrorKind IoSlice IoSliceMut LineWriter Lines Repeat Result Sink Split Stderr StderrLock Stdin StdinLock Stdout StdoutLock prelude" },
+                ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "BufWriter Bytes Empty ErrorKind IoSlice IoSliceMut LineWriter Lines Repeat Sink Split Stderr StderrLock Stdin StdinLock Stdout StdoutLock prelude" },
                 ::luau_vm::Refused { reason: "scripts only get functions", names: "BufRead IsTerminal Read Seek Write" },
             ],
         },
@@ -4639,7 +4703,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Refused { reason: "it is not in stable Rust (`trace_macros`)", names: "trace_macros" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`unsafe_binders`)", names: "unsafe_binder" },
         ::luau_vm::Refused { reason: "it is not in stable Rust (`view_type_macro`)", names: "view" },
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "array borrow clone default error f32 f64 fmt i128 i16 i32 i64 i8 isize marker num pin prelude result slice u128 u16 u32 u64 u8 usize" },
+        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "array borrow clone default error f32 f64 i128 i16 i32 i64 i8 isize marker num pin prelude result slice u128 u16 u32 u64 u8 usize" },
         #[cfg(target_arch = "aarch64")] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "arch" },
         ::luau_vm::Refused { reason: "scripts only get functions", names: "assert assert_eq assert_matches assert_ne cfg cfg_select column compile_error concat dbg debug_assert debug_assert_eq debug_assert_matches debug_assert_ne derive eprint eprintln file format format_args include include_bytes include_str is_x86_feature_detected line matches module_path option_env print println stringify thread_local todo try unimplemented unreachable write writeln" },
     ],

@@ -295,7 +295,8 @@ fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<S
         let functions = signatures.entry((item.kind, item.path)).or_default();
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
             let printed = bindings.iter().map(Binding::to_string);
-            // Where a type's short name is not enough, it is under the name of the crate.
+            // Where a type's short name is not enough, its path begins with the name of the crate. Without that name, a signature is
+            // the same for `core`, `alloc` and `std`.
             let is_in_path = |one: char| one.is_alphanumeric() || one == '_' || one == ':';
             let start = format!("{crate_name}::");
             let printed = printed.map(|one| {
