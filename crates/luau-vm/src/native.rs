@@ -6,10 +6,12 @@ use std::{
     task::{Context, Poll},
 };
 
+mod copies;
 pub(crate) mod data;
 #[cfg(test)]
 mod tests;
 
+use copies::{Copies, NoRoom};
 use luau_sys::*;
 use neoc_module::{
     KeptData,
@@ -22,9 +24,10 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::{
     integer::add_types,
-    limits::{HeldByCall, hold_for_call},
+    limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function_with_data},
+    tasks::{Tasks, with_tasks},
     typed::{Argument, Value, catch_panic, raise_panic_message},
 };
 
@@ -56,16 +59,21 @@ macro_rules! kinds {
         }
 
         /// Raises an error in the script if it passed something else.
-        fn read(state: &State<'_>, argument: c_int, kind: u32, kept: &mut KeptData) -> Payload {
-            match kind {
-                kind::DATA => data::read(state, argument, kept),
+        fn read(
+            state: &State<'_>,
+            argument: c_int,
+            kind: u32,
+            copies: &mut Copies,
+        ) -> Result<Payload, NoRoom> {
+            Ok(match kind {
+                kind::DATA => data::read(state, argument, copies)?,
                 $(kind::$KIND => {
                     // What this points to is Luau's, and not in `held`.
                     let mut held = <$Type as Argument>::hold(state, argument);
                     $to_payload(<$Type as Argument>::lend(&mut held))
                 },)*
                 _ => unreachable!("`Check` refuses what is not in the list"),
-            }
+            })
         }
 
         /// # Safety
@@ -265,14 +273,24 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     unsafe { give_or_raise(state, function, &answer.returned) }
 }
 
+/// How many threads one VM can use for its calls at the same time. More calls wait until one is free.
+pub(crate) const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
+
 /// What native functions with [`flag::ON_THREAD`] are in Luau.
 fn call_on_thread(state: &State<'_>) -> Call {
     let function = called_function(state);
-    let arguments = Arguments::read(state, function).copy_for_other_thread(state, function);
+    let arguments = OwnArguments::read(state, function);
+    // SAFETY: the call is running.
+    let threads = unsafe { with_tasks(state.as_raw(), Tasks::threads) };
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
-            let started = tokio::task::spawn_blocking(move || arguments.pass_to(function));
+            let thread = threads.acquire_owned().await;
+            let started = tokio::task::spawn_blocking(move || {
+                // Until the function returns, also if the script has ended before that.
+                let _thread = thread;
+                arguments.pass_to(function)
+            });
             CanceledWithCall(started).await
         });
         let result = result.await;
@@ -311,38 +329,20 @@ fn called_function(state: &State<'_>) -> &'static Function {
 struct Arguments {
     payloads: [Payload; MAX_PARAMETERS],
     /// Has what the payloads point to, unless that is Luau's.
-    kept: KeptData,
+    _kept: KeptData,
 }
 
 impl Arguments {
     /// Raises an error in the script if it passed something else than the function takes.
     fn read(state: &State<'_>, function: &Function) -> Self {
-        let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-        let mut kept = KeptData::default();
-        for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
-            *payload = read(state, index, *kind, &mut kept);
-        }
-        Self { payloads, kept }
-    }
-
-    /// For a call that can go on when Luau no longer has the texts. Luau does not count the copies, so a script could fill all memory with
-    /// calls that wait: raises an error in it instead.
-    fn copy_for_other_thread(mut self, state: &State<'_>, function: &Function) -> OwnArguments {
-        for (payload, kind) in self.payloads.iter_mut().zip(kinds_of(function)) {
-            if matches!(*kind, kind::TEXT | kind::BYTES) {
-                // SAFETY: the kind says that it is a text, and Luau still has it.
-                let text = unsafe { payload.text.items() };
-                payload.text = self.kept.text(text);
-            }
-        }
-        let bytes = size_of::<OwnArguments>() + self.kept.size();
-        // SAFETY: the call is running.
-        match unsafe { hold_for_call(state.as_raw(), bytes) } {
-            Ok(held) => OwnArguments {
-                arguments: self,
-                _held: held,
-            },
-            Err(problem) => state.raise(&problem),
+        let mut copies = Copies::new(usize::MAX);
+        let payloads = read_payloads(state, function, &mut copies, |_, text| Ok(text));
+        let Ok(payloads) = payloads else {
+            unreachable!("nobody has as much as there is room for");
+        };
+        Self {
+            payloads,
+            _kept: copies.finish().0,
         }
     }
 
@@ -368,16 +368,70 @@ impl Arguments {
     }
 }
 
-/// Arguments that point to nothing of Luau's. Only [`Arguments::copy_for_other_thread`] makes them.
+/// Raises an error in the script if it passed something else than the function takes. `keep` gets each text, which is Luau's.
+fn read_payloads(
+    state: &State<'_>,
+    function: &Function,
+    copies: &mut Copies,
+    keep: impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
+) -> Result<[Payload; MAX_PARAMETERS], NoRoom> {
+    let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+    for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
+        *payload = read(state, index, *kind, copies)?;
+        if matches!(*kind, kind::TEXT | kind::BYTES) {
+            // SAFETY: the kind says that it is a text.
+            payload.text = keep(copies, unsafe { payload.text })?;
+        }
+    }
+    Ok(payloads)
+}
+
+/// Arguments that point to nothing of Luau's, for a call that can go on when Luau no longer has the texts.
 struct OwnArguments {
     arguments: Arguments,
+    /// Luau does not count the copies, so a script could fill all memory with calls that wait.
     _held: HeldByCall,
 }
 
-// SAFETY: the pointers lead to what `kept` has, which moves with them.
+// SAFETY: the pointers lead to what the arguments have kept, which moves with them.
 unsafe impl Send for OwnArguments {}
 
 impl OwnArguments {
+    /// Raises an error in the script if it passed something else than the function takes, or if there is no room for the copies, also
+    /// without garbage.
+    fn read(state: &State<'_>, function: &Function) -> Self {
+        let l = state.as_raw();
+        // SAFETY: the call is running.
+        unsafe {
+            Self::read_if_room(state, function)
+                .or_else(|NoRoom| {
+                    collect(l);
+                    Self::read_if_room(state, function)
+                })
+                .unwrap_or_else(|NoRoom| state.raise(&no_room_for_call(l)))
+        }
+    }
+
+    fn read_if_room(state: &State<'_>, function: &Function) -> Result<Self, NoRoom> {
+        let l = state.as_raw();
+        // SAFETY: the call is running.
+        let mut copies = Copies::new(unsafe { room_for_call(l) });
+        copies.add(size_of::<Self>())?;
+        let payloads = read_payloads(state, function, &mut copies, |copies, text| {
+            // SAFETY: Luau still has it.
+            copies.text(unsafe { text.items() })
+        })?;
+        let (kept, bytes) = copies.finish();
+        Ok(Self {
+            arguments: Arguments {
+                payloads,
+                _kept: kept,
+            },
+            // SAFETY: the call is running.
+            _held: unsafe { hold_for_call(l, bytes) },
+        })
+    }
+
     /// As [`Arguments::pass_to`].
     fn pass_to(self, function: &Function) -> Answer<Self> {
         Answer {

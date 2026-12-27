@@ -171,11 +171,11 @@ Feature: Use a native module
           is_ripe = true
         end)
         local turns = 0
-        while not is_ripe do
+        while not is_ripe and turns < 1000 do
           turns += 1
           task.wait(0.01)
         end
-        print(turns > 5)
+        print(is_ripe and turns > 5)
         """
       When I run `neoc --allow pears main.luau`
       Then stdout is "true"
@@ -222,7 +222,7 @@ Feature: Use a native module
       Then it exits with status 1
       And stderr contains "cannot wait here"
 
-    Scenario: Nobody waits for what was canceled
+    Scenario: neoc ends without waiting for a function whose coroutine was closed
       Given a file `main.luau` containing:
         """
         local task = require("@lute/task")

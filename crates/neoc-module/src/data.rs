@@ -222,15 +222,11 @@ impl KeptData {
         self.lists[self.lists.len() - 1].as_ptr()
     }
 
-    /// How many bytes this has, without what the allocator adds and what is free in the lists for more.
-    pub fn size(&self) -> usize {
-        let outer = size_of_val(&self.texts[..])
-            + size_of_val(&self.lists[..])
-            + size_of_val(&self.maps[..]);
-        let texts = self.texts.iter().map(|text| text.len());
-        let lists = self.lists.iter().map(|list| size_of_val(&list[..]));
-        let maps = self.maps.iter().map(|map| size_of_val(&map[..]));
-        outer + texts.chain(lists).chain(maps).sum::<usize>()
+    /// Gives back what is free for more. What this returned stays valid.
+    pub fn shrink_to_fit(&mut self) {
+        self.texts.shrink_to_fit();
+        self.lists.shrink_to_fit();
+        self.maps.shrink_to_fit();
     }
 
     /// A copy, for a text that may not stay as long as this.
@@ -239,7 +235,8 @@ impl KeptData {
         List::new(&self.texts[self.texts.len() - 1])
     }
 
-    pub fn list(&mut self, items: Vec<interface::Data>) -> interface::Data {
+    pub fn list(&mut self, mut items: Vec<interface::Data>) -> interface::Data {
+        items.shrink_to_fit();
         let list = List::new(&items);
         self.lists.push(items);
         interface::Data {
@@ -248,7 +245,8 @@ impl KeptData {
         }
     }
 
-    pub fn map(&mut self, named: Vec<NamedData>) -> interface::Data {
+    pub fn map(&mut self, mut named: Vec<NamedData>) -> interface::Data {
+        named.shrink_to_fit();
         let map = List::new(&named);
         self.maps.push(named);
         interface::Data {

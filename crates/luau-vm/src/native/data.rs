@@ -8,11 +8,11 @@ use std::{
 
 use luau_sys::*;
 use neoc_module::{
-    KeptData,
     interface::{self, DEEPEST_DATA, NamedData, Payload, Text, kind},
     too_deep,
 };
 
+use super::copies::{Copies, NoRoom};
 use crate::state::{self, State, bytes_at, push_text, raise};
 
 /// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
@@ -78,11 +78,11 @@ const STACK_FOR_TABLE: c_int = 3;
 /// Raises an error in the script if there is something in the argument that is no data. Metatables do not count.
 ///
 /// The data is a copy, also of the texts. Luau would not keep those that are in a table with weak values.
-pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload {
+pub fn read(state: &State<'_>, argument: c_int, copies: &mut Copies) -> Result<Payload, NoRoom> {
     let l = state.as_raw();
     let mut reader = Reader {
         l,
-        kept,
+        copies,
         totals: Totals::of_outermost(),
         deepest: 0,
         tables: HashMap::new(),
@@ -93,10 +93,13 @@ pub fn read(state: &State<'_>, argument: c_int, kept: &mut KeptData) -> Payload 
         reader.read(argument, 0)
     };
     match data {
-        Ok(data) => Payload {
-            data: kept.pointer_to(data),
-        },
-        Err(problem) => state.refuse(argument, &format!("plain data expected, without {problem}")),
+        Ok(data) => Ok(Payload {
+            data: copies.pointer_to(data)?,
+        }),
+        Err(Problem::NoRoom) => Err(NoRoom),
+        Err(Problem::NoData(problem)) => {
+            state.refuse(argument, &format!("plain data expected, without {problem}"))
+        }
     }
 }
 
@@ -157,7 +160,7 @@ unsafe fn reserve_stack(l: *mut lua_State) {
 
 struct Reader<'a> {
     l: *mut lua_State,
-    kept: &'a mut KeptData,
+    copies: &'a mut Copies,
     /// Up to now.
     totals: Totals,
     /// How many tables were around the innermost one up to now, with itself. This starts again for each table, and then goes together with
@@ -177,18 +180,36 @@ struct ReadTable {
     totals: Totals,
 }
 
+/// Why something cannot be read.
+enum Problem {
+    /// What the script must leave out.
+    NoData(String),
+    NoRoom,
+}
+
+impl From<String> for Problem {
+    fn from(problem: String) -> Self {
+        Self::NoData(problem)
+    }
+}
+
+impl From<NoRoom> for Problem {
+    fn from(NoRoom: NoRoom) -> Self {
+        Self::NoRoom
+    }
+}
+
 impl Reader<'_> {
-    fn copy(&mut self, text: &[u8]) -> Result<Text, String> {
+    fn copy(&mut self, text: &[u8]) -> Result<Text, Problem> {
         self.totals.add(0, text.len())?;
-        Ok(self.kept.text(text))
+        Ok(self.copies.text(text)?)
     }
 
-    /// Returns what the script must leave out if it is no data.
     ///
     /// # Safety
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
     /// stack.
-    unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, String> {
+    unsafe fn read(&mut self, index: c_int, depth: usize) -> Result<interface::Data, Problem> {
         let l = self.l;
         // SAFETY: as above.
         unsafe {
@@ -212,7 +233,7 @@ impl Reader<'_> {
                 LUA_TTABLE => return self.read_table_once(index, depth + 1),
                 _ => {
                     let name = CStr::from_ptr(luaL_typename(l, index)).to_string_lossy();
-                    return Err(format!("a value of the type {name}"));
+                    return Err(format!("a value of the type {name}").into());
                 }
             };
             Ok(interface::Data { kind, payload })
@@ -225,7 +246,7 @@ impl Reader<'_> {
         &mut self,
         table: c_int,
         depth: usize,
-    ) -> Result<interface::Data, String> {
+    ) -> Result<interface::Data, Problem> {
         // SAFETY: as above. Luau frees nothing while this reads, so no other table gets the same address.
         let address = unsafe { lua_topointer(self.l, table) };
         let known = self.tables.get(&address).copied();
@@ -236,7 +257,7 @@ impl Reader<'_> {
             None => 0,
         };
         if depth + height > DEEPEST_DATA {
-            return Err(format!("more than {DEEPEST_DATA} tables in each other"));
+            return Err(format!("more than {DEEPEST_DATA} tables in each other").into());
         }
         if let Some(Some(read)) = known {
             self.deepest = self.deepest.max(depth + height);
@@ -244,6 +265,9 @@ impl Reader<'_> {
                 .add(read.totals.values, read.totals.text_bytes)?;
             return Ok(read.data);
         }
+        // A `HashMap` can have a few times as many places while it grows.
+        self.copies
+            .add_temporary(4 * size_of::<(*const c_void, Option<ReadTable>)>())?;
         self.tables.insert(address, None);
         let before = self.totals;
         let deepest_outside = mem::replace(&mut self.deepest, depth);
@@ -264,7 +288,11 @@ impl Reader<'_> {
 
     /// # Safety
     /// As for [`Self::read`], and there must be a table.
-    unsafe fn read_table(&mut self, table: c_int, depth: usize) -> Result<interface::Data, String> {
+    unsafe fn read_table(
+        &mut self,
+        table: c_int,
+        depth: usize,
+    ) -> Result<interface::Data, Problem> {
         let l = self.l;
         let mut items = Vec::new();
         let mut named = Vec::new();
@@ -278,30 +306,39 @@ impl Reader<'_> {
                 self.totals.add(1, 0)?;
                 match lua_type(l, key) {
                     LUA_TNUMBER => {
+                        self.copies.add_place::<interface::Data>()?;
+                        // Until they are in order.
+                        self.copies
+                            .add_temporary(2 * size_of::<(f64, interface::Data)>())?;
                         let place = number_at(l, key);
                         items.push((place, self.read(value, depth)?));
                     }
                     LUA_TSTRING => {
+                        self.copies.add_place::<NamedData>()?;
                         let name = bytes_at(l, key);
                         if str::from_utf8(name).is_err() {
-                            return Err("a name that is not UTF-8".to_owned());
+                            return Err("a name that is not UTF-8".to_owned().into());
                         }
                         let name = self.copy(name)?;
                         let value = self.read(value, depth)?;
                         named.push(NamedData { name, value });
                     }
-                    _ => return Err("a key that is neither a number nor a text".to_owned()),
+                    _ => {
+                        return Err("a key that is neither a number nor a text"
+                            .to_owned()
+                            .into());
+                    }
                 }
                 lua_settop(l, key);
             }
         }
         if named.is_empty() {
-            return Ok(self.kept.list(in_order(items)?));
+            return Ok(self.copies.list(in_order(items)?)?);
         }
         if !items.is_empty() {
-            return Err("a table that has both items and names".to_owned());
+            return Err("a table that has both items and names".to_owned().into());
         }
-        Ok(self.kept.map(named))
+        Ok(self.copies.map(named)?)
     }
 }
 

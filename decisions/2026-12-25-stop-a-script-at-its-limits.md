@@ -35,8 +35,8 @@ and goes on. Three things differ:
 - **Time** is elapsed time, for one run with all its tasks. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
   failed too, so a host can rely on the time of what succeeds.
 - **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. The program itself is
-  not limited. Copies of arguments for [native functions on other threads](2026-12-25-let-native-modules-only-describe-themselves.md) count too, when such a
-  call starts. If they do not fit after collecting all garbage, that call is an error, which the script can catch: it can wait for some of its calls and go on.
+  not limited. Copies of arguments for [native functions on other threads](2026-12-25-let-native-modules-only-describe-themselves.md) count too, until
+  the function returns, and Luau gets that much less. If they do not fit after collecting all garbage, that call is an error, which the script can catch: it can wait for some of its calls and go on.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
   So a script can go on for as long as the operating system takes to wake that thread. A callback that is
   always set, and only looks at a flag, would make a loop take 2.4 times as long, if it makes nothing.

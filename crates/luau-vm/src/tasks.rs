@@ -10,14 +10,17 @@ use std::{
     mem,
     ptr::{self, NonNull},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use luau_sys::*;
+use tokio::sync::Semaphore;
 
 use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
+    native::MOST_THREADS,
     schedule::{Anchor, Call, Coroutine, Finish, Schedule, Turn},
     state::{NativeFunction, abort_on_panic, finish_call, raise, text_at},
     tags::userdata::HASH,
@@ -45,6 +48,8 @@ pub(crate) struct Tasks {
     pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
+    /// For native functions that take long. Those of a script that has ended can still have some.
+    threads: Option<Arc<Semaphore>>,
 }
 
 /// How far the script is. It goes from one to the next, and never back.
@@ -116,7 +121,14 @@ impl Tasks {
             new_child: None,
             children: Children::default(),
             parent: None,
+            threads: None,
         }
+    }
+
+    /// Made when they are first needed, because few scripts do.
+    pub fn threads(&mut self) -> Arc<Semaphore> {
+        let new = || Arc::new(Semaphore::new(MOST_THREADS));
+        self.threads.get_or_insert_with(new).clone()
     }
 }
 

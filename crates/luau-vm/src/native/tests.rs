@@ -15,6 +15,7 @@ use neoc_module::{
     interface::{self, Function, List, Module, NamedData, Payload, Returned, kind},
 };
 
+use super::MOST_THREADS;
 use super::NativeModule;
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
@@ -527,13 +528,18 @@ fn a_function_on_another_thread_works_as_any_other() {
 }
 
 #[test]
-fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
+fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
     static GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
     static SOLD: AtomicU32 = AtomicU32::new(0);
+    static WAITING: AtomicU32 = AtomicU32::new(0);
     fn wait(_text: &str) {
+        WAITING.fetch_add(1, Ordering::Relaxed);
         let is_open = GATE.0.lock().unwrap();
         drop(GATE.1.wait_while(is_open, |is_open| !*is_open).unwrap());
     }
+    #[expect(clippy::too_many_arguments)]
+    #[rustfmt::skip]
+    fn take_all(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) {}
     fn open() {
         *GATE.0.lock().unwrap() = true;
         GATE.1.notify_all();
@@ -542,12 +548,16 @@ fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
     let module = MODULE.get_or_init(|| {
         neoc_module::Module::new()
             .function_on_thread("wait", wait)
+            .function_on_thread("take", |_data: Data| ())
+            .function_on_thread("take_all", take_all)
             .function_on_thread("sell", || {
                 SOLD.fetch_add(1, Ordering::Relaxed);
             })
             .function_on_thread("nothing", || ())
             .function("open", open)
+            .function("waiting", || WAITING.load(Ordering::Relaxed))
             .function("sold", || SOLD.load(Ordering::Relaxed))
+            .function("most_threads", || MOST_THREADS as u32)
             .into_library()
     });
     let mut vm = Vm::new().unwrap();
@@ -564,26 +574,57 @@ fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
     };
     vm.add_require(Library(module), &[TASK], Everything)
         .unwrap();
-    let script = br#"
+
+    let fill = br#"
         local task = require("@lute/task")
         local native = require("./native")
         local text = string.rep("x", 1048576)
+        local no_room = "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of 16 MiB"
+
+        -- What is garbage at once makes no call fail.
+        local long = string.rep("z", 1572864)
+        for letter = 65, 68 do string.rep(string.char(letter), 1048576) end
+        native.take_all(long, long, long, long, long, long, long, long)
+
+        long = nil
+
+        local waiting = {}
         local problem
-        local calls = 0
-        repeat
-            -- This is garbage at once, and makes no call fail.
-            string.rep(string.char(65 + calls), 1048576)
-            task.spawn(function()
+        local function start(text)
+            local call = coroutine.create(function()
                 local works, error = pcall(native.wait, text)
                 problem = problem or not works and error
             end)
-            calls += 1
+            table.insert(waiting, call)
+            task.spawn(call)
+        end
+        repeat
+            start(text)
         until problem
-        assert(string.find(problem, "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of 16 MiB", 1, true), problem)
-        assert(calls > 13 and calls <= 16, calls)
-        for _ = calls, 16 do task.spawn(native.wait, "") end
+        assert(string.find(problem, no_room, 1, true), problem)
+        assert(#waiting > 13 and #waiting <= 16, #waiting)
+        -- Luau has the text once, but the copy has it 16 times.
+        local _, problem = pcall(native.take, table.create(16, string.rep("y", 65500)))
+        assert(problem == no_room, problem)
+        for _ = #waiting, native.most_threads() do start("") end
+        while native.waiting() < native.most_threads() do task.wait(0.01) end
+        for _, call in waiting do coroutine.close(call) end
+    "#;
+    vm.run(c"@main.luau", fill).unwrap();
 
-        -- No thread is free, so this has not started.
+    // The calls go on, and Luau gets only what they leave.
+    let error = vm
+        .run(c"@main.luau", b"local text = string.rep('x', 4194304)")
+        .unwrap_err();
+    assert!(
+        error.contains("more memory than its limit of 16 MiB"),
+        "{error}"
+    );
+
+    let wait_for_threads = br#"
+        local task = require("@lute/task")
+        local native = require("./native")
+        -- No thread is free, so this does not start.
         local sale = coroutine.create(native.sell)
         task.spawn(sale)
         task.wait(0.05)
@@ -591,13 +632,14 @@ fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
         native.open()
         native.nothing()
         assert(native.sold() == 0)
-
-        -- What the calls held is free again, once their threads are done with it.
-        while not pcall(native.wait, text) do task.wait(0.01) end
         native.sell()
         assert(native.sold() == 1)
+
+        -- What the calls held is free again, once their threads are done with it.
+        local text = string.rep("x", 4194304)
+        while not pcall(native.wait, text) do task.wait(0.01) end
     "#;
-    vm.run(c"@main.luau", script).unwrap();
+    vm.run(c"@main.luau", wait_for_threads).unwrap();
 }
 
 #[test]
