@@ -1,9 +1,11 @@
 // Lute's `typeofModule`, from `lute/luau/src` at version 1.0.0: `luau.cpp`, `tcmoduleresolver.cpp`, `configresolver.cpp` and `resolvemodule.cpp`. They are
-// under the MIT license, see `vendor/lute/LICENSE`. Lute's own `type.cpp` makes the tables from the types. This differs from Lute in these points:
+// under the MIT license, see `vendor/lute/LICENSE`. Lute's own `type.cpp` makes the tables from the types, see `serialize.cpp`. This differs from Lute in these points:
 //
 // - What Luau's checker takes counts for the memory of the script, see `native_memory.h`.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`. Lute crashes.
 // - A `.config.luau` that does not end, or takes too much memory, is left out. Lute goes on for ever.
+// - After 500,000 types in a result, one that is in it already is the same table again. Lute makes another copy of it, until the memory is full.
+// - A pipe and a file of over 1 GiB have no source. Lute waits for a program that writes to the pipe before it says so, and crashes with some such files.
 // - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
 
 #include <chrono>
@@ -30,11 +32,10 @@
 #include "lua.h"
 #include "lualib.h"
 
-#include "lute/type.h"
-
 #include "lute.h"
 #include "native_memory.h"
 #include "resolve.h"
+#include "serialize.h"
 #include "syntax_depth.h"
 
 namespace
@@ -261,7 +262,7 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files)
     frontend.check(path);
 
     if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
-        Luau::serializeTypePack(L, module->returnType);
+        writeTypes(L, module->returnType);
     else
         lua_pushnil(L);
     return 1;

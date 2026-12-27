@@ -61,7 +61,7 @@ fn main() {
     build
         .include(lute.join("common/include"))
         .include(lute.join("luau/include"))
-        .file(lute.join("luau/src/type.cpp"))
+        .include(lute.join("luau/src"))
         // Of Luau's own programs. Lute uses it as well.
         .include(luau.join("CLI/include"))
         .file(luau.join("CLI/src/FileUtils.cpp"));
@@ -77,6 +77,7 @@ fn main() {
             "src/stacks.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",
+            "src/serialize.cpp",
             "src/types.cpp",
             "src/vm_memory_limit.cpp",
         ])

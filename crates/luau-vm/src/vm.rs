@@ -352,7 +352,7 @@ impl Vm {
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
     /// vm.show_stack();
-    /// let error = vm.run(c"=example", b"local function buy() error('no pears') end buy()").unwrap_err();
+    /// let error = vm.run(c"=example", b"function buy() error('no pears') end buy()").unwrap_err();
     /// assert_eq!(error, "example:1: no pears\nstacktrace:\n[C] function error\nexample:1 function buy\nexample:1\n");
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
