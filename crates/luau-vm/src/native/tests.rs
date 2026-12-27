@@ -571,14 +571,16 @@ fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
         local problem
         local calls = 0
         repeat
+            -- This is garbage at once, and makes no call fail.
+            string.rep(string.char(65 + calls), 1048576)
             task.spawn(function()
                 local works, error = pcall(native.wait, text)
                 problem = problem or not works and error
             end)
             calls += 1
         until problem
-        assert(string.find(problem, "too many calls at once: their arguments need more memory than the limit of 16 MiB", 1, true), problem)
-        assert(calls > 5 and calls <= 16, calls)
+        assert(string.find(problem, "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of 16 MiB", 1, true), problem)
+        assert(calls > 13 and calls <= 16, calls)
         for _ = calls, 16 do task.spawn(native.wait, "") end
 
         -- No thread is free, so this has not started.
@@ -590,8 +592,8 @@ fn calls_on_other_threads_hold_only_so_much_and_only_start_if_somebody_waits() {
         native.nothing()
         assert(native.sold() == 0)
 
-        -- What the calls held is free again.
-        native.wait(text)
+        -- What the calls held is free again, once their threads are done with it.
+        while not pcall(native.wait, text) do task.wait(0.01) end
         native.sell()
         assert(native.sold() == 1)
     "#;

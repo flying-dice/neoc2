@@ -89,22 +89,16 @@ impl Limiter {
         }
     }
 
-    /// Fails if that is too much together with what all such calls and the VM hold. Unlike what Luau asks for, a script can go on
-    /// after that, because it can wait for some of its calls.
-    pub fn hold_for_call(&self, bytes: usize) -> Result<HeldByCall, String> {
+    /// `None` if that is too much together with what all such calls and the VM hold.
+    fn try_to_hold(&self, bytes: usize) -> Option<HeldByCall> {
         let before = self.held_by_calls.fetch_add(bytes, Ordering::Relaxed);
         let held = HeldByCall {
             bytes,
             held_by_calls: Arc::clone(&self.held_by_calls),
         };
         let all = self.used.get().saturating_add(before).saturating_add(bytes);
-        match self.limits.get().memory {
-            Some(limit) if all > limit => Err(format!(
-                "too many calls at once: their arguments need more memory than the limit of {}",
-                size_text(limit)
-            )),
-            _ => Ok(held),
-        }
+        let limit = self.limits.get().memory;
+        limit.is_none_or(|limit| all <= limit).then_some(held)
     }
 
     /// A new main state that takes its memory through this limiter, or null.
@@ -383,6 +377,27 @@ impl Limiter {
 pub(crate) unsafe fn collect(l: *mut lua_State) {
     // SAFETY: as above. The state of every `Vm` is from `new_state`.
     unsafe { limiter_of(l).collect(l) };
+}
+
+/// Counts what a call on another thread holds. Fails if there is no room for it, also without garbage. Unlike with what Luau asks for,
+/// a script can go on after that, because it can wait for some of its calls.
+///
+/// # Safety
+/// As for [`collect`].
+pub(crate) unsafe fn hold_for_call(l: *mut lua_State, bytes: usize) -> Result<HeldByCall, String> {
+    // SAFETY: as above.
+    let limiter = unsafe { limiter_of(l) };
+    if let Some(held) = limiter.try_to_hold(bytes) {
+        return Ok(held);
+    }
+    // SAFETY: as above.
+    unsafe { limiter.collect(l) };
+    limiter.try_to_hold(bytes).ok_or_else(|| {
+        let limit = size_text(limiter.limits.get().memory.unwrap_or(usize::MAX));
+        format!(
+            "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of {limit}"
+        )
+    })
 }
 
 /// Luau's allocator, as `luaL_newstate` has it, but counted.

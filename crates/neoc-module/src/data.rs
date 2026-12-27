@@ -222,12 +222,15 @@ impl KeptData {
         self.lists[self.lists.len() - 1].as_ptr()
     }
 
-    /// About how many bytes this has.
+    /// How many bytes this has, without what the allocator adds and what is free in the lists for more.
     pub fn size(&self) -> usize {
+        let outer = size_of_val(&self.texts[..])
+            + size_of_val(&self.lists[..])
+            + size_of_val(&self.maps[..]);
         let texts = self.texts.iter().map(|text| text.len());
         let lists = self.lists.iter().map(|list| size_of_val(&list[..]));
         let maps = self.maps.iter().map(|map| size_of_val(&map[..]));
-        texts.chain(lists).chain(maps).sum()
+        outer + texts.chain(lists).chain(maps).sum::<usize>()
     }
 
     /// A copy, for a text that may not stay as long as this.

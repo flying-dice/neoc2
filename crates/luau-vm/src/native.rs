@@ -22,10 +22,9 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::{
     integer::add_types,
-    limits::HeldByCall,
+    limits::{HeldByCall, hold_for_call},
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function_with_data},
-    tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
 };
 
@@ -269,8 +268,7 @@ fn call(state: State<'_>) -> state::Returned<'_> {
 /// What native functions with [`flag::ON_THREAD`] are in Luau.
 fn call_on_thread(state: &State<'_>) -> Call {
     let function = called_function(state);
-    let mut arguments = Arguments::read(state, function);
-    arguments.keep_for_other_thread(state, function);
+    let arguments = Arguments::read(state, function).copy_for_other_thread(state, function);
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
@@ -289,10 +287,10 @@ fn call_on_thread(state: &State<'_>) -> Call {
 }
 
 /// If the script no longer waits before a thread was free, the function is not called any more. One that runs already goes on.
-struct CanceledWithCall(JoinHandle<Answer>);
+struct CanceledWithCall(JoinHandle<Answer<OwnArguments>>);
 
 impl Future for CanceledWithCall {
-    type Output = Result<Answer, JoinError>;
+    type Output = Result<Answer<OwnArguments>, JoinError>;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         Pin::new(&mut self.0).poll(context)
@@ -314,13 +312,7 @@ struct Arguments {
     payloads: [Payload; MAX_PARAMETERS],
     /// Has what the payloads point to, unless that is Luau's.
     kept: KeptData,
-    /// Only for another thread.
-    held: Option<HeldByCall>,
 }
-
-// SAFETY: the pointers lead to what `kept` has, which moves with them. Of those that lead to Luau, `keep_for_other_thread` makes copies, and until then
-// nothing gives this to another thread.
-unsafe impl Send for Arguments {}
 
 impl Arguments {
     /// Raises an error in the script if it passed something else than the function takes.
@@ -330,16 +322,12 @@ impl Arguments {
         for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
             *payload = read(state, index, *kind, &mut kept);
         }
-        Self {
-            payloads,
-            kept,
-            held: None,
-        }
+        Self { payloads, kept }
     }
 
     /// For a call that can go on when Luau no longer has the texts. Luau does not count the copies, so a script could fill all memory with
     /// calls that wait: raises an error in it instead.
-    fn keep_for_other_thread(&mut self, state: &State<'_>, function: &Function) {
+    fn copy_for_other_thread(mut self, state: &State<'_>, function: &Function) -> OwnArguments {
         for (payload, kind) in self.payloads.iter_mut().zip(kinds_of(function)) {
             if matches!(*kind, kind::TEXT | kind::BYTES) {
                 // SAFETY: the kind says that it is a text, and Luau still has it.
@@ -347,18 +335,27 @@ impl Arguments {
                 payload.text = self.kept.text(text);
             }
         }
-        let bytes = size_of::<Self>() + self.kept.size();
+        let bytes = size_of::<OwnArguments>() + self.kept.size();
         // SAFETY: the call is running.
-        let held =
-            unsafe { with_tasks(state.as_raw(), |tasks| tasks.limiter.hold_for_call(bytes)) };
-        match held {
-            Ok(held) => self.held = Some(held),
+        match unsafe { hold_for_call(state.as_raw(), bytes) } {
+            Ok(held) => OwnArguments {
+                arguments: self,
+                _held: held,
+            },
             Err(problem) => state.raise(&problem),
         }
     }
 
     /// Calls the function, which must be the one that these were read for.
-    fn pass_to(self, function: &Function) -> Answer {
+    fn pass_to(self, function: &Function) -> Answer<Self> {
+        Answer {
+            returned: self.returned_by(function),
+            _arguments: self,
+        }
+    }
+
+    /// The result can point into these.
+    fn returned_by(&self, function: &Function) -> Returned {
         let mut returned = Returned {
             kind: kind::NOTHING,
             payload: Payload { unsigned: 0 },
@@ -367,8 +364,24 @@ impl Arguments {
         };
         // SAFETY: the arguments are of the kinds that the function asks for.
         unsafe { (function.call)(self.payloads.as_ptr(), &mut returned) };
+        returned
+    }
+}
+
+/// Arguments that point to nothing of Luau's. Only [`Arguments::copy_for_other_thread`] makes them.
+struct OwnArguments {
+    arguments: Arguments,
+    _held: HeldByCall,
+}
+
+// SAFETY: the pointers lead to what `kept` has, which moves with them.
+unsafe impl Send for OwnArguments {}
+
+impl OwnArguments {
+    /// As [`Arguments::pass_to`].
+    fn pass_to(self, function: &Function) -> Answer<Self> {
         Answer {
-            returned,
+            returned: self.arguments.returned_by(function),
             _arguments: self,
         }
     }
@@ -380,16 +393,16 @@ fn kinds_of(function: &Function) -> &'static [u32] {
 }
 
 /// What a function has returned. Gives it back when it is dropped, also when Luau raises an error meanwhile.
-struct Answer {
+struct Answer<A> {
     returned: Returned,
     /// The result can point into these.
-    _arguments: Arguments,
+    _arguments: A,
 }
 
-// SAFETY: only what a function on another thread has returned gets to another one, and `flag::ON_THREAD` allows that.
-unsafe impl Send for Answer {}
+// SAFETY: `flag::ON_THREAD` allows it for what the function has returned.
+unsafe impl Send for Answer<OwnArguments> {}
 
-impl Drop for Answer {
+impl<A> Drop for Answer<A> {
     fn drop(&mut self) {
         if let Some(free) = self.returned.free {
             // SAFETY: this is the only call, and the payload is not used after it.
