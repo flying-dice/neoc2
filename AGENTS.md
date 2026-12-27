@@ -11,13 +11,13 @@
   another tool, add it to the Dockerfile.
 - **Before a push, run CI's checks** in the dev container: what the jobs `test` and `cost` in [.gitlab-ci.yml](.gitlab-ci.yml) run.
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
-- **Report times only from the CI job `benchmarks`.** It puts them on every merge request. To find out why something is slow, use
-  [the scripts in benchmarks](benchmarks/README.md) before you guess.
+- **Do not report times from a shared computer.** CI does not time anything until benchmarks have a computer of their own. To find out why something
+  is slow, use [the scripts in benchmarks](benchmarks/README.md) before you guess.
 - **A benchmark does only the work it is named for:** no formatting, nothing else on the side, and only so little input that making it takes next to
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
-- **Barricade reviews last,** once `test`, `cost` and `benchmarks` have passed. The [barricade skill](.claude/skills/barricade/SKILL.md) says how to
+- **Barricade reviews last,** once `test` and `cost` have passed. The [barricade skill](.claude/skills/barricade/SKILL.md) says how to
   act on its findings, and how to get a review before you push, which saves a pipeline on a larger change.
 - **When a second review round finds something again,** do not fix remark by remark. Put the findings of all rounds side by side, name the kind of
   mistake they share, and look for a design that rules it out: remove what keeps raising them, leave it to the compiler or a library, make the wrong
