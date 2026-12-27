@@ -139,12 +139,19 @@ impl Returns {
     /// Whether a call can give fewer results than there are types: for a `None`, `luau-vm` gives one `nil`, whatever is inside.
     pub fn can_be_shorter(&self) -> bool {
         match self {
-            Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
+            Self::Optional(inside) => inside.is_pair() || inside.can_be_shorter(),
+            Self::Borrowed(inside) => inside.can_be_shorter(),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Borrowed(_) | Self::Object(_) | Self::AsItIs(_) => {
-                false
-            }
+            Self::Never | Self::Text | Self::Object(_) | Self::AsItIs(_) => false,
+        }
+    }
+
+    fn is_pair(&self) -> bool {
+        match self {
+            Self::Pair(_) => true,
+            Self::Borrowed(inside) => inside.is_pair(),
+            _ => false,
         }
     }
 

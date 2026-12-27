@@ -1111,7 +1111,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                     Returns::Pair(Box::new([one_returns, other_returns])),
                 )
             }
-            ty::Ref(_, to, Mutability::Not) if self.is_as_good_as_a_clone(to) => {
+            // Luau has a text as its own, so a script cannot tell a copy from it.
+            ty::Ref(_, to, Mutability::Not) if self.is_owned_text(to) => {
+                (LuauType::Text, Returns::Text)
+            }
+            ty::Ref(_, to, Mutability::Not) if self.is_copied(to) => {
                 let (of, returns) = self.given(to, part_of(written, 0))?;
                 (of, Returns::Borrowed(Box::new(returns)))
             }
@@ -1124,15 +1128,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
-    /// Whether a script cannot tell a clone of the value from the value: one that Rust copies too, or that Luau has as its own.
-    fn is_as_good_as_a_clone(&self, of: Ty<'tcx>) -> bool {
-        let is_text = self.is_owned_text(of);
-        is_text
-            || self
-                .tcx
-                .lang_items()
-                .copy_trait()
-                .is_some_and(|copy| self.implements(copy, of))
+    /// Whether Rust copies the value too, so that a script cannot tell a clone from it.
+    fn is_copied(&self, of: Ty<'tcx>) -> bool {
+        let copy = self.tcx.lang_items().copy_trait();
+        copy.is_some_and(|copy| self.implements(copy, of))
     }
 
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if

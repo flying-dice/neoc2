@@ -132,6 +132,31 @@ print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000)
     }
 }
 
+/// Each loop has to know which function ended it.
+#[test]
+fn to_end_many_loops_needs_no_memory_for_each() {
+    let script = r#"
+local std = require("@rust/std")
+local list = std.vec.Vec.new()
+list:push(1)
+local start = getmetatable(list).__iter
+local kept = table.create(2000000)
+local reserve = std.collections.BTreeMap.new()
+for key = 1, 5000 do reserve:insert(key, key) end
+pcall(function()
+    while true do table.insert(kept, start(list)) end
+end)
+reserve:clear()
+local fits, problem = pcall(list.clear, list)
+local step = kept[#kept]
+kept = nil
+print(fits or problem, string.find(select(2, pcall(step)), "'clear' ended this loop") ~= nil)
+"#;
+    for memory in [180_000, 200_000, 220_000] {
+        assert_eq!(printed_with(memory, script), "true\ttrue\n");
+    }
+}
+
 fn printed_with_full_memory(script: &str) -> String {
     printed_with(1_000_000, &format!("{FILL_MEMORY}{script}"))
 }

@@ -30,7 +30,7 @@ pub(crate) struct Loops(Cell<Vec<Weak<dyn Borrows>>>);
 trait Borrows {
     /// Panics if the iterator is running right now, since it would still borrow from the value. Its code has no way to get here: only
     /// a function that a script calls and Luau's collector do, and the script waits for the iterator.
-    fn end(&self, ended_by: &str);
+    fn end(&self, ended_by: Option<&Rc<str>>);
 }
 
 impl Loops {
@@ -51,13 +51,15 @@ impl Loops {
         }
     }
 
-    /// Nothing borrows from the value for a loop after this. `ended_by` is the function that the next step of each loop names.
+    /// Nothing borrows from the value for a loop after this. `ended_by` is the function that the next step of each loop names, or
+    /// `None` if no script can take that step. All of them share the name, so a caller that has room for it once has enough.
     /// If this panics, the value must stay as it is, so then the process has to end.
     #[cold]
-    pub(crate) fn end_all(&self, ended_by: &str) {
+    pub(crate) fn end_all(&self, ended_by: Option<&str>) {
+        let ended_by = ended_by.map(Rc::from);
         for one in self.0.take() {
             if let Some(one) = one.upgrade() {
-                one.end(ended_by);
+                one.end(ended_by.as_ref());
             }
         }
     }
@@ -78,7 +80,7 @@ where
     /// At the last entry.
     Finished,
     /// The function that changed or took the value.
-    EndedBy(String),
+    EndedBy(Rc<str>),
 }
 
 /// Rust drops these in this order: nothing borrows from the value when the `Ref` lets it go.
@@ -94,12 +96,14 @@ impl<T: 'static> Borrows for RefCell<Progress<T>>
 where
     &'static T: IntoIterator,
 {
-    fn end(&self, ended_by: &str) {
+    fn end(&self, ended_by: Option<&Rc<str>>) {
         let mut progress = self.borrow_mut();
         if let Progress::Runs(_) = *progress {
             drop_quietly(mem::replace(
                 &mut *progress,
-                Progress::EndedBy(ended_by.to_owned()),
+                ended_by.map_or(Progress::Finished, |name| {
+                    Progress::EndedBy(Rc::clone(name))
+                }),
             ));
         }
     }
