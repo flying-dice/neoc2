@@ -124,7 +124,6 @@ fn write_waiting() {
             return;
         };
         drop(queue);
-        flush_output();
         // Nobody may wait for it any more.
         let _ = rest.done.send(write_all(&rest.text));
     }
@@ -149,8 +148,12 @@ fn write_what_fits(text: &[u8]) -> io::Result<Option<usize>> {
     write_while_ready(text, Some(&no_wait)).map(Some)
 }
 
+/// Behind what was printed before.
 #[cfg(unix)]
 fn write_all(text: &[u8]) -> io::Result<()> {
+    // C locks its buffer until all in it is written, so a script that prints meanwhile would wait for the reader too. And it loses what an output that never waits has no room for.
+    is_ready(None)?;
+    flush_output();
     write_while_ready(text, None).map(|_| ())
 }
 
@@ -196,13 +199,14 @@ fn tells_room() -> bool {
 
 #[cfg(windows)]
 fn write_what_fits(text: &[u8]) -> io::Result<Option<usize>> {
-    flush_output();
     write_all(text)?;
     Ok(Some(text.len()))
 }
 
+/// Behind what was printed before.
 #[cfg(windows)]
 fn write_all(text: &[u8]) -> io::Result<()> {
+    flush_output();
     let mut stdout = io::stdout().lock();
     stdout.write_all(text)?;
     stdout.flush()

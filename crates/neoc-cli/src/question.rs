@@ -66,7 +66,13 @@ impl Question<'_> {
             warn("neoc cannot ask while the script reads what is typed");
             return false;
         };
-        // One that comes later could change what the question seems to say.
+        if lute::process::shares_input() {
+            warn(
+                "neoc cannot ask while a program that the script has started can read what is typed",
+            );
+            return false;
+        }
+        // What comes later could change what the question seems to say.
         if !stdio::finish_or_give_up() {
             return false;
         }

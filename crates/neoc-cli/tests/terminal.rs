@@ -388,6 +388,36 @@ fn nobody_is_asked_while_the_script_reads() {
     assert!(shown.contains("got\tpears"), "{shown}");
 }
 
+/// So would a program that it has started.
+#[test]
+fn nobody_is_asked_while_a_program_of_the_script_can_read() {
+    let dir = shop(
+        "local process, task = require('@lute/process'), require('@lute/task')
+        task.spawn(function()
+            process.system('read answer; echo got $answer', { stdio = 'inherit' })
+            require('@lute/system')
+        end)
+        task.wait(0.1)
+        print(pcall(require, '@lute/fs'))",
+    );
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["--allow", "@lute/process,@lute/task", "main.luau"]);
+    let mut typed = 0;
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        let shown = String::from_utf8_lossy(shown);
+        // Once the program has ended, neoc asks again.
+        for (place, sign) in ["permission denied", "[o]nce > "].iter().enumerate() {
+            if typed == place && shown.contains(sign) {
+                controller.write_all(b"o\n").unwrap();
+                typed += 1;
+            }
+        }
+    });
+    assert!(shown.contains("got o"), "{shown}");
+    assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
+    assert!(shown.contains("wants to load @lute/system"), "{shown}");
+}
+
 #[test]
 fn a_terminal_that_shows_nothing_holds_up_only_who_writes() {
     let dir = shop(
