@@ -3,7 +3,7 @@
   "build": { "dockerfile": "Dockerfile" },
   "capAdd": ["PERFMON"], // perf needs it, for benchmarks/profile.sh
   // Barricade's reviews build in here too, on the server that GitLab runs on. When the processor is busy, others go first.
-  "runArgs": ["--cpu-shares=256", "--memory=12g", "--memory-swap=12g"],
+  "runArgs": ["--memory=8g", "--memory-swap=8g", "--cpus=3", "--cpu-shares=256", "--pids-limit=2048"],
   "remoteUser": "dev",
   // Outside the mounted folder, so that builds stay apart from those on the computer, and programs start fast on Windows and macOS too.
   "containerEnv": { "CARGO_TARGET_DIR": "/home/dev/target" },
