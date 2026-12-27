@@ -226,22 +226,22 @@ fn start_with(
         .map_err(|error| Error::Spawning(error.kind().into()))?
         .enter();
     let number = handles::next_number()?;
-    let mut started = command.spawn();
+    let started = command.spawn();
     // On Linux, a file that the system cannot start is a script for the shell, as in Lute.
     #[cfg(target_os = "linux")]
-    if is_no_program(&started) {
-        started = if program.as_encoded_bytes().contains(&b'/') {
-            let mut shell = new_command(OsStr::new("/bin/sh"))?;
-            shell.arg(program).args(arguments).spawn()
-        } else {
-            // Rust has another function of C look for the program then, which does the same.
-            match env::var_os("PATH") {
-                Some(path) => command.env("PATH", path),
-                None => command.env_remove("PATH"),
-            };
-            command.spawn()
+    let started = if !is_no_program(&started) {
+        started
+    } else if program.as_encoded_bytes().contains(&b'/') {
+        let mut shell = new_command(OsStr::new("/bin/sh"))?;
+        shell.arg(program).args(arguments).spawn()
+    } else {
+        // Rust has another function of C look for the program then, which does the same.
+        match env::var_os("PATH") {
+            Some(path) => command.env("PATH", path),
+            None => command.env_remove("PATH"),
         };
-    }
+        command.spawn()
+    };
     let program = started.map_err(Error::Spawning)?;
     HAS_SHARED_INPUT.fetch_or(stdio == "inherit", Relaxed);
     STARTED.with_borrow_mut(|started| started.insert(number, program));
