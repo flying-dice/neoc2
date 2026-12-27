@@ -643,14 +643,14 @@ unsafe fn is_in_coroutine_resume(l: *mut lua_State, coroutine: Coroutine) -> boo
 enum IfRunning {
     /// Puts them on top again.
     Copy,
-    /// Leaves them where they are.
+    /// Leaves them where they are. For `delay`, which drops them when it returns, so that copies would only take room.
     Keep,
 }
 
 /// What [`give_arguments`] has made ready.
 struct Prepared {
     coroutine: Coroutine,
-    /// How many it was given. They are on top of its stack, unless it is in `coroutine.resume`, which would drop them.
+    /// How many it was given. They are on top of its stack, unless it is in `coroutine.resume`, which would drop them, or [`IfRunning::Keep`] has left them where they were.
     arguments: c_int,
     /// Where the coroutine is on the stack of the call.
     place: c_int,

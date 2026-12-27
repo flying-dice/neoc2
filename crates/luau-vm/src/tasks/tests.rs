@@ -781,6 +781,7 @@ fn odd_times_are_no_time_or_a_very_long_one() {
         task.wait(0.01)
         note(coroutine.status(waits))
         string.rep('x', 5e6)";
+    // Only a limit ends a script that still waits.
     let mut vm = vm();
     vm.limit(Limits {
         time: None,
@@ -788,7 +789,8 @@ fn odd_times_are_no_time_or_a_very_long_one() {
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "suspended");
-    result.unwrap_err();
+    let error = result.unwrap_err();
+    assert!(error.contains("more memory than its limit"), "{error}");
 }
 
 /// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.

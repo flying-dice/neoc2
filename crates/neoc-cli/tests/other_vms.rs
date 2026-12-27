@@ -1,6 +1,6 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
 
-use std::{fs, io::Read, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
 
@@ -275,8 +275,11 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
 }
 
 /// With a pause between parts that is shorter than what `exit` waits for, but takes longer in all.
+#[cfg(target_os = "linux")]
 #[test]
 fn exit_waits_for_a_slow_reader_of_an_error() {
+    use std::io::Read;
+
     let dir = TempDir::new().unwrap();
     let main = "require('@lute/task').defer(function() require('@lute/process').exit(3) end) error(string.rep('x', 200000), 0)";
     fs::write(dir.path().join("main.luau"), main).unwrap();

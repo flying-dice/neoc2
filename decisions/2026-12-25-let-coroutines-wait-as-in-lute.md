@@ -51,7 +51,7 @@ A few programs differ because our Luau is newer than that of Lute 1.0.0: `task.w
 - The futures need not be safe to share between threads. A Rust function that blocks holds up the script, unless it uses
   `tokio::task::spawn_blocking`, and nothing can stop such work once it runs.
 - The arguments of a call of an `async` function stay in Luau until it has finished, also if its coroutine is closed or goes on before. So the call can borrow texts, and what many waiting calls take counts for the limit of the memory.
-- A script that fails while a task waits for an hour ends after that hour, as in Lute. `exit` does not wait for what is left to do, only for errors that are not written yet, as above. Only a limit of the host stops everything.
+- A script that fails while a task waits for an hour ends after that hour, as in Lute. `exit` does not wait for what is left to do, only for errors that are not written yet, as above, and for what is printed, as in [the decision on other VMs](2026-12-26-create-vms-as-lute-does.md). Only a limit of the host stops everything.
 - We first let the error of a task end the script, as Go, Deno, Bun and Node.js do. But one bad request must not end a server, so there each task would have to
   catch its own errors.
 - `coroutine.resume`, `wrap` and `close` are Luau's own.

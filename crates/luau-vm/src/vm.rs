@@ -227,9 +227,8 @@ impl Vm {
     /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow what
     /// [`offer`](Self::offer) lists, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
-    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
-    /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
-    /// where it tries, and the call goes on.
+    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. The call goes on if the script
+    /// closes the coroutine or resumes it by other means before that. The future is only dropped early if a limit ends the script.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
     /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
