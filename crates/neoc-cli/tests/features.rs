@@ -22,6 +22,8 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 const MOST_TIMED_RUNS: usize = 100;
+/// No run starts after that, so that a program that has become very slow does not hold up all tests.
+const TIME_FOR_TIMED_RUNS: Duration = Duration::from_secs(20);
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -397,7 +399,9 @@ fn finishes_within(world: &mut World, limit: u64) {
     };
     let limit = Duration::from_millis(limit);
     let mut fastest = Duration::MAX;
-    let is_within = (0..MOST_TIMED_RUNS).map(run).any(|time| {
+    let start = Instant::now();
+    let runs = (0..MOST_TIMED_RUNS).take_while(|_| start.elapsed() < TIME_FOR_TIMED_RUNS);
+    let is_within = runs.map(run).any(|time| {
         fastest = fastest.min(time);
         time <= limit
     });
