@@ -15,6 +15,16 @@ fn crypto_gives_what_it_gives_in_lute() {
     compare("crypto");
 }
 
+#[test]
+fn odd_trees_loaded_sources_and_options_are_those_of_lute() {
+    compare("luau");
+}
+
+#[test]
+fn generated_trees_are_those_of_lute() {
+    compare("luau-trees");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]

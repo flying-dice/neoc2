@@ -160,6 +160,33 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
     );
 }
 
+/// The source chooses the name of the script, whose own third line asks for nothing.
+#[test]
+fn a_loaded_source_does_not_pass_for_a_line_of_the_script() {
+    let dir = shop(
+        "local luau = require('@lute/luau')
+        local source = '\\n\\nrequire(\"@lute/process\")'
+        print('a line of the script') luau.load(luau.compile(source), '@main.luau')()",
+    );
+    let shown = run(dir.path(), &["o\n", "n\n"]);
+    let place = "at main.luau:3, or source that a script has loaded under this name";
+    assert!(shown.contains(place), "{shown}");
+    assert!(!shown.contains("a line of the script')"), "{shown}");
+}
+
+/// A VM remembers the names of 1,000 sources. After that, each name may be one that a script has made up.
+#[test]
+fn after_very_many_loaded_sources_any_place_can_be_one() {
+    let dir = shop(
+        "local luau = require('@lute/luau')
+        for name = 1, 2000 do luau.load(luau.compile(''), `@{name}`) end
+        require('@lute/process')",
+    );
+    let shown = run(dir.path(), &["o\n", "n\n"]);
+    let place = "at main.luau:3, or source that a script has loaded under this name";
+    assert!(shown.contains(place), "{shown}");
+}
+
 #[test]
 fn a_question_that_does_not_fit_is_a_no() {
     let dir = shop("require('@lute/fs')");
