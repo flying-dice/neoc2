@@ -2,13 +2,36 @@ include:
   # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
   - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
 
+# The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
+# own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
+default:
+  before_script:
+    - &limits ulimit -d 4000000
+
+variables:
+  CARGO_BUILD_JOBS: 4
+  RUST_TEST_THREADS: 4
+
+barricade:
+  timeout: 1h
+
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
+  timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
+    # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
+    # cargo builds only what depends on these, as on a developer's machine.
+    GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
+    CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
+    - *limits
+    # Cargo never removes what it no longer uses.
+    - if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
     - apt-get update && apt-get install --yes --no-install-recommends valgrind
     - rustup toolchain install --no-self-update
 
@@ -16,95 +39,30 @@ test:
   extends: .rust
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
+    # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
     # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
-    VALGRIND: valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+    VALGRIND: >-
+      valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+      --soname-synonyms=somalloc=nouserintercepts
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     - cargo test --workspace
     - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
 
+# Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.
 cost:
   extends: .rust
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
   script:
     - bash bench/check.sh
 
-# On the two cores of our server that nothing else uses: benchmarks/server.
-.benchmarks:
-  extends: .rust
-  tags: [bench]
-  resource_group: bench # one job at a time on these cores, whatever the number of runners
-  interruptible: true
-  variables:
-    BENCH_TOOLS: $CI_PROJECT_DIR/.bench-tools
-  cache:
-    key:
-      files: [benchmarks/pins.txt]
-    paths: [.bench-tools]
-  artifacts:
-    when: always
-    paths: [benchmarks/results/]
-
-# Compares every change with the neoc before it and with other runtimes, and puts the report on the merge request.
-benchmarks:
-  extends: .benchmarks
-  artifacts:
-    paths: [benchmarks/results/, before/, target/release/neoc, target/release/bench]
-    reports:
-      codequality: benchmarks/results/code-quality.json
-  before_script:
-    - benchmarks/server/check-cores.sh
-    - rustup toolchain install --no-self-update
-    - benchmarks/setup.sh
-    - git fetch --depth 1 origin $CI_MERGE_REQUEST_DIFF_BASE_SHA
-    - git checkout $CI_MERGE_REQUEST_DIFF_BASE_SHA
-    - git submodule update --init --recursive
-    - &build cargo build --release -p neoc-cli -p bench
-    - mkdir -p before
-    - cp target/release/neoc target/release/bench before
-    - git checkout $CI_COMMIT_SHA
-    - git submodule update --init --recursive
-    - *build
-  script:
-    - BEFORE=before benchmarks/run.sh || failed=$?
-    - python3 benchmarks/reporting/comment.py benchmarks/results/report.md # also when neoc became slower
-    - exit ${failed:-0}
-
-# Finds out why neoc became slower. Starts by itself when `benchmarks` fails, with the same two builds of neoc.
-investigate:
-  extends: .benchmarks
-  needs: [benchmarks]
-  when: on_failure
-  variables:
-    BEFORE: before
-    RUNTIMES: neoc before
-  artifacts:
-    expose_as: Why neoc became slower
-  before_script:
-    - benchmarks=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if `benchmarks` failed for another reason
-    - benchmarks/server/check-cores.sh
-    - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
-    - benchmarks/setup.sh
-  script:
-    - |
-      for benchmark in $benchmarks; do
-        benchmarks/trace.sh $benchmark $RUNTIMES
-        benchmarks/profile.sh $benchmark $RUNTIMES
-      done
-
-# The same for any benchmark and any runtimes. Start it by hand with other values.
-investigate-by-hand:
-  extends: investigate
-  when: manual
-  allow_failure: true
-  variables:
-    BENCHMARK: compute/method-calls
-    RUNTIMES: neoc node
-  artifacts:
-    expose_as: Investigated by hand
-
-# GitLab shows which benchmarks became slower only if the commit of main that a merge request starts from has a pipeline, whatever is in it.
+# GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
 code-quality-base:
+  timeout: 5m
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:

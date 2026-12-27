@@ -3,6 +3,16 @@
 A panic or an abort that input from outside can reach is a defect: from a script, a file, the network or the environment. An `unwrap` that the
 code just above makes safe is not, and neither is one in a test.
 
+## Leave the tests to CI
+
+CI runs all tests, lints and memory checks on every merge request. So do not run `cargo test --workspace`, all tests of a crate, Clippy or Valgrind over
+everything, nor anything in a loop to see how often it fails, and do not wait with `sleep` for such a run. Read the code, and run a single test
+or a few lines of script only to confirm a particular problem that you suspect. Other changes wait until your review ends.
+
+Neoc sets no limit for scripts. So run each one of yours with limits, such as `ulimit -v 3000000; timeout 60 neoc ...`, and leave nothing running.
+
+The job `cost` is optional. That it has not run is no defect. If this change plausibly makes neoc slower, say that it should be started.
+
 ## Not a defect
 
 Report these three as low, if at all:
