@@ -138,11 +138,13 @@ impl Navigator {
             let path = rest.get(1..).unwrap_or_default();
             return self.go_to_library(alias, is_known.then_some(path));
         }
-        let with_slashes = bytes.iter().map(|&byte| match byte {
-            b'\\' => b'/',
-            byte => byte,
-        });
-        let name = with_slashes.collect::<Vec<_>>();
+        // One at the start is only a root on Windows.
+        let is_relative = cfg!(unix) && bytes.starts_with(b"\\");
+        let start: &[u8] = if is_relative { b"." } else { b"" };
+        let mut name = [start, bytes].concat();
+        name.iter_mut()
+            .filter(|byte| **byte == b'\\')
+            .for_each(|byte| *byte = b'/');
         path_from_bytes(&name).map_or(NAVIGATE_NOT_FOUND, |name| self.start_to_resolve(&name))
     }
 
@@ -194,7 +196,8 @@ impl Navigator {
     fn as_written(&self, path: &Path) -> Option<PathBuf> {
         // Joined with nothing, a folder would only get a `/` behind it.
         let is_path = !path.as_os_str().is_empty();
-        is_path.then(|| Some(self.files.locate(Path::new("."))?.join(path)))?
+        let folder = self.files.current_directory();
+        is_path.then(|| Some(self.files.locate(&folder)?.join(path)))?
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
