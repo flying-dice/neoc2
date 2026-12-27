@@ -22,7 +22,8 @@
 | A `.feature` file | its scenarios |
 
 - **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen` or `neoc-install` for the
-  features with that tag, and `neoc-cli` for all others. If you do not know what a change affects, run the tests of the crate, and no more.
+  features with that tag, and `neoc-cli` for all others. The name also finds scenarios with `@next`, which fail because they are not built yet.
+  If you do not know what a change affects, run the tests of the crate, and no more.
 - **Speed is checked only when a change asks for it.** No merge request waits for these jobs of its pipeline, and nobody starts them by habit:
   - `cost` and `benchmarks`, when you think that the change may have slowed neoc: in how a call, an object, a string or the start of a script
     works, or in how neoc is built. `cost` counts instructions, also on your machine with `bash bench/check.sh`. `benchmarks` compares with neoc before the change.
@@ -31,7 +32,8 @@
   Start them right after the push, so that Barricade waits for the result. One that ends after its review needs the job `barricade` again.
 - **Format and lint:** `cargo fmt`, and `cargo clippy -p CRATE --all-targets -- -D warnings`.
 - **Keep the build files**, so that builds stay incremental: one clone per piece of work, and no `cargo clean` between runs. A full `target` takes
-  over 6 GB. When less than 15 GB are free (`df -h .`), delete the clones and worktrees that you no longer need, then `target/debug/incremental`.
+  over 6 GB. When less than 15 GB are free (`df -h .`), delete the clones and worktrees that you no longer need, then `debug/incremental` in the folder that
+  cargo builds into, which is `/home/dev/target` in the dev container.
 
 ## Rules
 

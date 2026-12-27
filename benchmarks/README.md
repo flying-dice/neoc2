@@ -39,7 +39,8 @@ Make a folder `GROUP/NAME` with a `benchmark.luau`, `.js`, `.py` or `.lua`. Ther
 ## In CI
 
 Three jobs of a merge request's pipeline run on [two cores of our server that nothing else uses](server/). None starts by itself, and the merge
-request does not wait for them. [AGENTS.md](../AGENTS.md) says when to start which. Each puts its report in a comment.
+request does not wait for them. [AGENTS.md](../AGENTS.md) says when to start which. The first two put their
+report in a comment.
 
 - **`benchmarks`** compares neoc with neoc from before the change. It fails if neoc takes 1.1 times as long as before, or more, in the median and in
   the fastest run. The merge request then lists each of these benchmarks under Code Quality. "Not comparable" means that neoc from before the change
