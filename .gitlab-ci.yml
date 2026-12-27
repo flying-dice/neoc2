@@ -8,7 +8,15 @@ include:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
+    # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
+    # cargo builds only what depends on these, as on a developer's machine.
+    GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
+    CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
+    # Cargo never removes what it no longer uses.
+    - &limit if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
     - apt-get update && apt-get install --yes --no-install-recommends valgrind
     - rustup toolchain install --no-self-update
 
@@ -68,6 +76,7 @@ benchmarks:
     reports:
       codequality: benchmarks/results/code-quality.json
   before_script:
+    - *limit
     - benchmarks/server/check-cores.sh
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh
