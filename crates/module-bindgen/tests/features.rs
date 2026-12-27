@@ -602,7 +602,7 @@ fn it_fails_with(world: &mut World, error: String) {
 /// crates stay, since Luau takes minutes.
 fn remove_results_of_earlier_runs() {
     let world = World::new();
-    let packages = ["uses", "shop"];
+    let packages = ["uses", "shop", "loud"];
     world.write(
         "Cargo.toml",
         &format!("[workspace]\nmembers = {packages:?}\n"),
