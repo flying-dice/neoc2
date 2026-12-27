@@ -2,6 +2,20 @@ include:
   # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
   - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
 
+# The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
+# own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
+default:
+  timeout: 30m
+  before_script:
+    - &limits ulimit -d 4000000
+
+variables:
+  CARGO_BUILD_JOBS: 4
+  RUST_TEST_THREADS: 4
+
+barricade:
+  timeout: 1h
+
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
   rules:
@@ -25,8 +39,9 @@ include:
     RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
     CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
+    - *limits
     # Cargo never removes what it no longer uses.
-    - &limit if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
+    - &size if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
     - rustup toolchain install --no-self-update
 
 lint:
@@ -107,7 +122,8 @@ benchmarks:
     reports:
       codequality: benchmarks/results/code-quality.json
   before_script:
-    - *limit
+    - *limits
+    - *size
     - benchmarks/server/check-cores.sh
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh
@@ -128,7 +144,9 @@ benchmarks:
 # Compares neoc with other runtimes, and puts the report on the merge request.
 other-runtimes:
   extends: .benchmarks
+  timeout: 1h
   before_script:
+    - *limits
     - benchmarks/server/check-cores.sh
     - rustup toolchain install --no-self-update
     - benchmarks/setup.sh
@@ -148,6 +166,7 @@ investigate:
   artifacts:
     expose_as: Why neoc became slower
   before_script:
+    - *limits
     - benchmarks=${BENCHMARK:-$(grep . benchmarks/results/slower.txt)} # fails if none became slower
     - benchmarks/server/check-cores.sh
     - apt-get update && apt-get install --yes --no-install-recommends heaptrack linux-perf strace time
