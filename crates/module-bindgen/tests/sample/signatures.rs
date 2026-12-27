@@ -210,6 +210,10 @@ pub mod parts {
         loop {}
     }
 
+    pub fn nine_borrowed() -> &'static (Eight, Option<u8>) {
+        loop {}
+    }
+
     type Double<T> = Option<(T, T)>;
     // The number says how often it was doubled, so the last one has more than 2^25 values.
     type Doubled4 = Double<Eight>;
@@ -1003,6 +1007,14 @@ pub mod containers {
     impl<T> WithMeta<T, u8> {
         pub fn new(value: T) -> Self {
             Self(value, PhantomData)
+        }
+    }
+
+    impl<'a, T, M> IntoIterator for &'a WithMeta<T, M> {
+        type Item = &'a T;
+        type IntoIter = std::option::IntoIter<&'a T>;
+        fn into_iter(self) -> Self::IntoIter {
+            Some(&self.0).into_iter()
         }
     }
 

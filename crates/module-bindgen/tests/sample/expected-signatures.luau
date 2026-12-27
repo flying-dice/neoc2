@@ -114,6 +114,14 @@ export type containers_WithDefault<T> = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+export type containers_WithMeta<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::WithMeta",
+    ["@T"]: T,
+    __iter: (containers_WithMeta<T>) -> () -> T?,
+    __index: {
+    },
+}))
+
 export type containers_WithText<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::WithText",
     ["@T"]: T,
@@ -322,6 +330,10 @@ return (nil :: any) :: {
         WithDefault: {
             into_inner: (self: any) -> any,
             new: <T>(value: T) -> containers_WithDefault<T>,
+        },
+        --- The default is only a `u8` once rustc has looked up what it stands for.
+        WithMeta: {
+            new: <T>(value: T) -> containers_WithMeta<T>,
         },
         --- The text in the default lives for ever, and the reference to the value for the call.
         WithText: {

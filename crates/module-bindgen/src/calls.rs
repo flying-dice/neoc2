@@ -709,14 +709,26 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn entries(&self) -> Option<Result<Alternatives, String>> {
         let tcx = self.tcx;
         let written = tcx.type_of(self.id).instantiate_identity().skip_norm_wip();
-        self.parameters_of(written)?;
+        let ty::Adt(_, parameters) = *written.kind() else {
+            return None;
+        };
+        if !parameters
+            .iter()
+            .all(|parameter| parameter.as_type().is_some())
+        {
+            return None;
+        }
         let arguments = ty::GenericArgs::for_item(tcx, self.id, |parameter, before| {
             let default = parameter.default_value(tcx);
             let default = default.map(|default| default.instantiate(tcx, before).skip_norm_wip());
             default.unwrap_or(self.calls.item.into())
         });
         let value = tcx.type_of(self.id).instantiate(tcx, arguments);
-        let value = value.skip_norm_wip();
+        // A default can be a type that rustc has to look up first.
+        let value = self.ocx.normalize(&self.cause, self.env, value);
+        let errors = self.ocx.try_evaluate_obligations();
+        self.check_no_errors(errors).ok()?;
+        let value = self.infcx.deeply_resolve_ignoring_regions(value);
         let of = self.held_type(value)?;
         let entry = self.entry_of(value, self.env)?;
         let written = self.entry_of(written, tcx.param_env(self.id));
@@ -1045,6 +1057,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         while let Some(part) = pending.pop() {
             match *part.kind() {
                 ty::Tuple(both) if both.len() == 2 => pending.extend(both),
+                ty::Ref(_, to, Mutability::Not) => pending.push(to),
                 _ if let Some(inside) = self.inside_option(part) => pending.push(inside),
                 _ => results += 1,
             }
@@ -1236,14 +1249,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// What the script has chosen for each type parameter of a type that it holds.
     fn choices_of(&self, of: Ty<'tcx>, written: Ty<'tcx>) -> Vec<LuauType> {
         // If the crate has an alias for the whole, nothing has a name.
-        let written = self.parameters_of(written).filter(|_| {
-            let definition = |one: Ty<'tcx>| one.ty_adt_def().map(|definition| definition.did());
-            definition(of) == definition(written)
-        });
+        let written = match *written.kind() {
+            ty::Adt(definition, arguments) if Some(definition) == of.ty_adt_def() => {
+                Some(arguments)
+            }
+            _ => None,
+        };
         let all = self.parameters_of(of).into_iter().flatten().enumerate();
         all.filter(|(_, parameter)| parameter.default.is_none())
             .map(|(place, _)| match &written {
-                Some(written) => self.choice_in_luau(written[place].argument),
+                Some(written) => self.choice_in_luau(written.type_at(place)),
                 None => LuauType::Any,
             })
             .collect()

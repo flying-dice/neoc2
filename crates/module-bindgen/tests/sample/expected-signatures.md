@@ -2,15 +2,15 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 208 | 131 |
+| all | 209 | 131 |
 | associated constant | 0 | 2 |
-| associated function | 15 | 10 |
+| associated function | 16 | 9 |
 | associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 84 | 63 |
+| function | 84 | 64 |
 | method | 32 | 9 |
 | module | 15 | 0 |
 | static | 0 | 3 |
@@ -109,8 +109,8 @@
 - struct `signatures::containers::WithDefault`: a table
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
-- struct `signatures::containers::WithMeta`: a table
-- associated function `signatures::containers::WithMeta::new`: not available: `T: Sized` does not hold
+- struct `signatures::containers::WithMeta`: a table, and a loop over a value gives `&T`
+- associated function `signatures::containers::WithMeta::new`: offered as `(T) -> WithMeta<T, u8>`
 - struct `signatures::containers::WithText`: a table
 - method `signatures::containers::WithText::get`: offered as `(&WithText<T, &str>) -> &T`
 - associated function `signatures::containers::WithText::new`: offered as `(T) -> WithText<T, &str>`
@@ -355,6 +355,7 @@
 - function `signatures::parts::list`: offered as `() -> Option<Vec<String>>`
 - function `signatures::parts::millions`: not available: it gives more than 8 results
 - function `signatures::parts::nine`: not available: it gives more than 8 results
+- function `signatures::parts::nine_borrowed`: not available: it gives more than 8 results
 - function `signatures::parts::number`: offered as `() -> Option<u64>`
 - function `signatures::parts::or_error`: offered as `() -> Option<(Duration, u32)>, or the error 'error'`
 - function `signatures::parts::three`: offered as `() -> ((u32, Duration), Option<&str>)`
