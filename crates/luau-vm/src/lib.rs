@@ -18,6 +18,7 @@ mod hashes;
 mod integer;
 mod item;
 mod limits;
+mod loops;
 mod memory;
 mod native;
 mod object;

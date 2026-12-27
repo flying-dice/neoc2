@@ -188,17 +188,33 @@ export type held_private_Unnamed = typeof(setmetatable({} :: {}, {} :: { ["@type
 
 export type held_secret_Unseen = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::secret::Unseen" }))
 
+type loops_FruitFunctions = {
+}
+export type loops_Fruit = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Fruit", __index: loops_FruitFunctions, __iter: (loops_Fruit) -> () -> number? }))
+
+export type loops_Gaps = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Gaps" }))
+
+export type loops_Lines = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Lines" }))
+
+type loops_NamesFunctions = {
+}
+export type loops_Names = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Names", __index: loops_NamesFunctions, __iter: (loops_Names) -> () -> string? }))
+
+type loops_PricesFunctions = {
+}
+export type loops_Prices = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Prices", __index: loops_PricesFunctions, __iter: (loops_Prices) -> () -> (loops_Fruit?, number?) }))
+
 type offered_WithFunctionFunctions = {
     count: () -> number,
     method: (self: offered_WithFunction) -> (),
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
-export type std_collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: any }))
+export type std_collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: any, __iter: any }))
 
-export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
+export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any, __iter: any }))
 
-export type std_vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: any }))
+export type std_vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: any, __iter: any }))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {
@@ -342,6 +358,15 @@ return (nil :: any) :: {
     kept: {
         --- A number has no lifetime.
         value: (number) -> (),
+    },
+    --- Types that Rust can loop over a reference to.
+    loops: {
+        --- Scripts only get one from the loop above.
+        Fruit: loops_FruitFunctions,
+        Names: loops_NamesFunctions,
+        Prices: loops_PricesFunctions,
+        --- The functions that give them, and nothing else, so scripts can hold them.
+        all: () -> (loops_Names, loops_Prices, loops_Gaps, loops_Lines),
     },
     offered: {
         EnumWithFunction: {

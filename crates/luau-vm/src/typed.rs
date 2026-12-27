@@ -394,6 +394,12 @@ fn return_or_raise<'call, R: Outcome>(
     }
 }
 
+/// The result, or an error in the script if it panics.
+pub(crate) fn catch_or_raise<R>(state: &State<'_>, function: impl FnOnce() -> R) -> R {
+    // As in `return_or_raise`.
+    catch_unwind(AssertUnwindSafe(function)).unwrap_or_else(|panic| raise_panic(state, panic))
+}
+
 #[inline]
 fn deliver<'call, V: Value>(
     result: Result<V::During<'call>, Failure>,

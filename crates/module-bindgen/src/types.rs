@@ -22,8 +22,7 @@ const FUNCTIONS_SUFFIX: &str = "Functions";
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
     pub fn luau_types(&self) -> String {
-        let held_types = self.held_types();
-        let root = self.root_with(&held_types);
+        let (root, held_types) = self.root_and_held_types();
         let mut text = START.to_owned();
         let printer = SignaturePrinter::new(&self.crate_name, held_types.keys().copied());
         for (of, held_on) in &held_types {
@@ -55,12 +54,41 @@ impl Plan {
             text.push('\n');
         }
         let index = self.index_field(of, functions.is_some(), printer);
+        let loops = self.loop_field(of, name, functions.as_ref(), printer);
+        let loops = loops.map_or(String::new(), |field| format!(", {field}"));
         // What makes this type another one than all that have the same functions. A script cannot read it there.
         let brand = format!("[\"@type\"]: \"{}\"", of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
-            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index} }}))\n\n"
+            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index}{loops} }}))\n\n"
         );
+    }
+
+    /// What the checker takes for a loop over a value of the type `name`.
+    fn loop_field(
+        &self,
+        of: &HeldType,
+        name: &str,
+        functions: Option<&Entry<'_>>,
+        printer: &SignaturePrinter<'_>,
+    ) -> Option<String> {
+        if !self.knows_all_methods_of(of) {
+            return Some("__iter: any".to_owned());
+        }
+        let loops = &functions?.loops;
+        let entries = loops.iter().map(|(_, entries)| {
+            let mut entries = (*entries).clone();
+            // Luau ends the loop at the first `nil`, and its checker takes that out for the script.
+            entries.result.luau.make_first_optional();
+            entries
+        });
+        let entries: Vec<_> = entries.collect();
+        let entries = match &entries[..] {
+            [] => return None,
+            [entry] => printer.name_of(&entry.result.luau),
+            several => printer.merged_result(&several.iter().collect::<Vec<_>>()),
+        };
+        Some(format!("__iter: ({name}) -> () -> {entries}"))
     }
 
     /// What the checker takes for the methods of a value, behind another field.

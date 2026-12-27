@@ -23,7 +23,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
             source: format!("::{path}"),
         }])
     };
-    let modules = modules.iter().map(|path| (*path, Offer::Table));
+    let modules = modules.iter().map(|path| (*path, Offer::Table(None)));
     let functions = functions.iter().map(|path| (*path, function(path)));
     let items = modules.chain(functions).map(|(path, offer)| Item {
         path: path.to_owned(),
@@ -117,7 +117,7 @@ fn luau_takes_some_names_after_a_dot() {
             kind: "field",
             documentation: String::new(),
             systems: Systems::new(),
-            answer: Answer::Offered(Offer::Table),
+            answer: Answer::Offered(Offer::Table(None)),
         };
         item.is_luau_name()
     };

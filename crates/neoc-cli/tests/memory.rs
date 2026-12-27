@@ -112,6 +112,26 @@ print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000, (pca
     }
 }
 
+#[test]
+fn a_loop_that_does_not_fit_is_an_error_in_the_script() {
+    let script = r#"
+local std = require("@rust/std")
+local list = std.vec.Vec.new()
+list:push(1)
+local start = getmetatable(list).__iter
+local kept = table.create(2000000)
+local fits, problem = pcall(function()
+    while true do table.insert(kept, start(list)) end
+end)
+local count = #kept
+kept = nil
+print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000)
+"#;
+    for memory in [180_000, 200_000, 220_000] {
+        assert_eq!(printed_with(memory, script), "false\ttrue\ttrue\n");
+    }
+}
+
 fn printed_with_full_memory(script: &str) -> String {
     printed_with(1_000_000, &format!("{FILL_MEMORY}{script}"))
 }

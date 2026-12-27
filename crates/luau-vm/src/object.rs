@@ -5,7 +5,7 @@
 
 use std::{
     any::{Any, TypeId, type_name},
-    cell::{Ref, RefCell, RefMut},
+    cell::{BorrowMutError, Ref, RefCell, RefMut},
     ffi::{CString, c_int, c_void},
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
@@ -17,8 +17,11 @@ use std::{
 use luau_sys::*;
 
 use crate::{
+    integer::add_types,
+    loops::{Loops, start_function},
     memory::collect_if_due,
-    state::{Returned, State},
+    room::has_room_for_parts,
+    state::{NO_MEMORY, Returned, State, abort_on_panic},
     tags,
     typed::{Argument, Value, drop_quietly},
 };
@@ -88,14 +91,42 @@ impl<T> Drop for Object<T> {
 pub(crate) struct Stored {
     /// Of the `T`. It is here so that asking for it needs no call.
     id: TypeId,
-    /// A `RefCell<Content<T>>`.
+    /// An `Owned<T>`.
     value: ManuallyDrop<Box<dyn Slot>>,
 }
 
-/// A `RefCell<Content<T>>` of any type.
+/// The value, and who uses it.
+pub struct Owned<T> {
+    content: RefCell<Content<T>>,
+    loops: Loops,
+}
+
+impl<T> Owned<T> {
+    pub(crate) fn content(&self) -> &RefCell<Content<T>> {
+        &self.content
+    }
+
+    pub(crate) fn loops(&self) -> &Loops {
+        &self.loops
+    }
+
+    /// For when somebody uses the value already. If those are only loops, the function gets it, and they end.
+    #[cold]
+    fn end_loops_and_borrow(
+        &self,
+        function_name: &str,
+    ) -> Result<RefMut<'_, Content<T>>, BorrowMutError> {
+        self.loops.end_all(function_name);
+        self.content.try_borrow_mut()
+    }
+}
+
+/// An [`Owned`] of any type.
 trait Slot {
     /// Nobody else can use the value while the result is there.
     fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String>;
+
+    fn loops(&self) -> &Loops;
 }
 
 /// Takes a value of any type out of an object.
@@ -121,9 +152,11 @@ impl<T> HeldToTake<'_, T> {
     }
 }
 
-impl<T: 'static> Slot for RefCell<Content<T>> {
+impl<T: 'static> Slot for Owned<T> {
     fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String> {
-        let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
+        let content = self.content.try_borrow_mut();
+        let content = content.or_else(|_| self.end_loops_and_borrow(&function_name));
+        let content = content.map_err(|_| about_used::<T>())?;
         match &*content {
             Content::Here(_) => Ok(Box::new(HeldToTake {
                 content,
@@ -131,6 +164,10 @@ impl<T: 'static> Slot for RefCell<Content<T>> {
             })),
             Content::TakenBy(earlier) => Err(about_taken::<T>(earlier)),
         }
+    }
+
+    fn loops(&self) -> &Loops {
+        &self.loops
     }
 }
 
@@ -146,8 +183,11 @@ pub(crate) fn hold_any<'state>(
     argument: c_int,
 ) -> Option<Box<dyn Taker + 'state>> {
     let slot = &**state.stored(argument)?.value;
-    // As in `collect_then_content_or_refuse`. Here nothing says whether the type has something to drop.
+    // As in `collect_then_owned_or_refuse`. Here nothing says whether the type has something to drop.
     state.collect_if_due();
+    if !has_room_for_parts() {
+        state.raise(NO_MEMORY);
+    }
     let taker = slot.taker(state.function_name());
     Some(taker.unwrap_or_else(|problem| state.refuse(argument, &problem)))
 }
@@ -156,6 +196,8 @@ pub(crate) fn hold_any<'state>(
 /// says is on stderr.
 impl Drop for Stored {
     fn drop(&mut self) {
+        // A loop can still be there: Luau drops objects in any order. No script can reach it any more, so nothing names a function.
+        abort_on_panic(|| self.value.loops().end_all(""));
         // SAFETY: nobody uses the value after this.
         drop_quietly(unsafe { ManuallyDrop::take(&mut self.value) });
     }
@@ -173,6 +215,9 @@ pub enum Content<T> {
 pub struct ObjectType {
     id: fn() -> TypeId,
     name: fn() -> CString,
+    /// Starts a loop over a value.
+    start_loop: Option<lua_CFunction>,
+    needs_integer_types: bool,
 }
 
 impl ObjectType {
@@ -180,6 +225,37 @@ impl ObjectType {
         Self {
             id: TypeId::of::<T>,
             name: short_name_for_luau::<T>,
+            start_loop: None,
+            needs_integer_types: false,
+        }
+    }
+
+    /// A type that scripts can also loop over, as in `for key, value in map do`. The closure makes what they get from each entry of
+    /// Rust's iterator, which cannot be `nil`, because Luau ends a loop there.
+    ///
+    /// ```
+    /// # use std::collections::BTreeMap;
+    /// use luau_vm::ObjectType;
+    ///
+    /// const PRICES: ObjectType =
+    ///     ObjectType::of_iterable::<BTreeMap<u32, f64>, _, _>(|(number, price)| (*number, *price));
+    /// ```
+    ///
+    /// During a loop, functions can use the value as `&T`. One that takes it as `&mut T` or for itself ends the loop: the next step
+    /// is an error that names the function.
+    ///
+    /// The type can go to a VM on another thread, so the closure cannot have captured what must stay on this one.
+    pub const fn of_iterable<T, F, R>(give: F) -> Self
+    where
+        T: 'static,
+        for<'a> &'a T: IntoIterator,
+        F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Copy + Send + Sync + 'static,
+        R: for<'call> Value<During<'call> = R> + 'static,
+    {
+        Self {
+            start_loop: Some(start_function::<T, F, R>(give)),
+            needs_integer_types: R::NEEDS_INTEGER_TYPES,
+            ..Self::of::<T>()
         }
     }
 
@@ -212,7 +288,7 @@ impl ObjectType {
 
 /// The name of a type without its path and type parameters: `Duration` for `core::time::Duration`. What has no path, such as `(String, u32)`, keeps all of its name.
 #[cold]
-fn short_name<T>() -> String {
+pub(crate) fn short_name<T>() -> String {
     without_path(type_name::<T>())
 }
 
@@ -280,7 +356,10 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
 pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
     let value = Stored {
         id: TypeId::of::<T>(),
-        value: ManuallyDrop::new(Box::new(RefCell::new(Content::Here(value)))),
+        value: ManuallyDrop::new(Box::new(Owned {
+            content: RefCell::new(Content::Here(value)),
+            loops: Loops::default(),
+        })),
     };
     // SAFETY: as above. The value is not Luau's yet, so the collector cannot drop it.
     unsafe { collect_if_due(l) };
@@ -307,7 +386,8 @@ unsafe fn push_metatable(l: *mut lua_State, of: ObjectType) {
             return;
         }
         lua_settop(l, -2);
-        lua_createtable(l, 0, 2);
+        // The other two are `__index` and `__iter`.
+        lua_createtable(l, 0, 3);
         // What `typeof` gives. Luau copies it.
         lua_pushstring(l, (of.name)().as_ptr());
         lua_setfield(l, -2, c"__type".as_ptr());
@@ -356,7 +436,7 @@ pub(crate) unsafe fn push_prepared_metatable(l: *mut lua_State, of: ObjectType) 
     }
 }
 
-/// Takes the methods away from all types, since a script must not find what an earlier one asked for.
+/// Takes the methods and the loops away from all types, since a script must not find what an earlier one asked for.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values.
@@ -373,6 +453,7 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
             for place in 1..=lua_objlen(l, -1) {
                 lua_rawgeti(l, -1, place);
                 lua_pushnil(l);
+                lua_pushboolean(l, 0);
                 set_methods(l);
                 lua_settop(l, -2);
             }
@@ -388,16 +469,44 @@ pub(crate) unsafe fn forget_methods(l: *mut lua_State) {
     }
 }
 
-/// Takes a table off the stack, and lets scripts write `value:name()` for its functions, until [`forget_methods`]. With
-/// `nil` there are no methods. Raises no error, because the metatable has room for the field, whose name Luau keeps.
+/// Pushes the function that starts a loop over a value of the type, for [`set_methods`], or `false` if scripts cannot loop over one.
+///
+/// # Safety
+/// `l` must be running a protected call, with room for a few values.
+pub(crate) unsafe fn push_loop(l: *mut lua_State, of: ObjectType) {
+    // SAFETY: as above.
+    unsafe {
+        let Some(start_loop) = of.start_loop else {
+            lua_pushboolean(l, 0);
+            return;
+        };
+        if of.needs_integer_types {
+            add_types(l);
+        }
+        // The name for `State::function_name`.
+        lua_pushstring(l, c"for".as_ptr());
+        lua_pushcclosurek(l, Some(start_loop), c"__iter".as_ptr(), 1, None);
+    }
+}
+
+/// Takes two values off the stack, and gives them to a type until [`forget_methods`]: a table, so that scripts can write `value:name()` for
+/// its functions, and on top of it what [`push_loop`] pushed. With `nil` and `false` there are no methods and no loops. Raises no error,
+/// because the metatable has room for both fields, whose names Luau keeps.
+/// That holds however often it is called, since in a table of this size no two of the three names begin their search at the same place
+/// (`luaS_hash & 3`). Otherwise a field that was removed and collected could make Luau grow the table. Check it when you update Luau.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a value. On its stack must be a metatable from
-/// [`push_prepared_metatable`], and the table or `nil` on top of it.
+/// [`push_prepared_metatable`], and the two values on top of it.
 pub(crate) unsafe fn set_methods(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        lua_setreadonly(l, -2, 0);
+        lua_setreadonly(l, -3, 0);
+        if lua_type(l, -1) == LUA_TBOOLEAN {
+            lua_settop(l, -2);
+            lua_pushnil(l);
+        }
+        lua_setfield(l, -3, c"__iter".as_ptr());
         lua_setfield(l, -2, c"__index".as_ptr());
         lua_setreadonly(l, -1, 1);
     }
@@ -425,10 +534,10 @@ pub(crate) unsafe fn stored<'a>(l: *mut lua_State, argument: c_int) -> Option<&'
 /// `l` must be running a call, the index must be one that Luau allows, and what is there must stay there for as
 /// long as the result is in use.
 #[inline]
-pub(crate) unsafe fn content<'a, T: 'static>(
+pub(crate) unsafe fn owned<'a, T: 'static>(
     l: *mut lua_State,
     argument: c_int,
-) -> Option<&'a RefCell<Content<T>>> {
+) -> Option<&'a Owned<T>> {
     // SAFETY: as above.
     let stored = unsafe { stored(l, argument) }?;
     if stored.id != TypeId::of::<T>() {
@@ -436,14 +545,14 @@ pub(crate) unsafe fn content<'a, T: 'static>(
     }
     let value: *const dyn Slot = &**stored.value;
     // SAFETY: `push` only stores this type beside its `id`.
-    Some(unsafe { &*value.cast::<RefCell<Content<T>>>() })
+    Some(unsafe { &*value.cast::<Owned<T>>() })
 }
 
 /// Has Luau collect first, if that is due.
-fn collect_then_content_or_refuse<'call, T: 'static>(
+fn collect_then_owned_or_refuse<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
-) -> &'call RefCell<Content<T>> {
+) -> &'call Owned<T> {
     // The calls before this one can have made objects larger, but not those that have nothing to drop.
     if mem::needs_drop::<T>() {
         state.collect_if_due();
@@ -455,8 +564,14 @@ fn collect_then_content_or_refuse<'call, T: 'static>(
 
 /// The value cannot be taken while the result is there, nor changed. That ends with the call.
 #[inline]
-fn borrow_shared<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Ref<'call, T> {
-    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow() else {
+pub(crate) fn borrow_shared<'call, T: 'static>(
+    state: &State<'call>,
+    argument: c_int,
+) -> Ref<'call, T> {
+    let Ok(content) = collect_then_owned_or_refuse::<T>(state, argument)
+        .content
+        .try_borrow()
+    else {
         refuse_used::<T>(state, argument)
     };
     Ref::filter_map(content, |content| match content {
@@ -466,7 +581,7 @@ fn borrow_shared<'call, T: 'static>(state: &State<'call>, argument: c_int) -> Re
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// As [`borrow_shared`], but nobody else can use the value at all. The result is always `Here`, because a value that is gone
+/// As [`borrow_shared`], but nobody else can use the value at all, and loops over it end. The result is always `Here`, because a value that is gone
 /// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
 ///
 /// `Slot::taker` does the same with an error as its result. To share that costs each call of a method 3 instructions.
@@ -475,7 +590,16 @@ fn borrow_exclusively<'call, T: 'static>(
     state: &State<'call>,
     argument: c_int,
 ) -> RefMut<'call, Content<T>> {
-    let Ok(content) = collect_then_content_or_refuse::<T>(state, argument).try_borrow_mut() else {
+    let owned = collect_then_owned_or_refuse::<T>(state, argument);
+    let content = owned.content.try_borrow_mut();
+    let content = content.or_else(|_| {
+        // Each loop keeps the name of the function that ends it.
+        if !has_room_for_parts() {
+            state.raise(NO_MEMORY);
+        }
+        owned.end_loops_and_borrow(&state.function_name())
+    });
+    let Ok(content) = content else {
         refuse_used::<T>(state, argument)
     };
     if matches!(*content, Content::TakenBy(_)) {

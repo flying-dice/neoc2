@@ -5,6 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map},
     fmt::{self, Display, Formatter},
+    mem, slice,
 };
 
 use crate::systems::restriction;
@@ -44,10 +45,38 @@ pub enum Answer {
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Offer {
-    /// A module or a type: a table with the names of what is inside.
-    Table,
+    /// A module or a type: a table with the names of what is inside. `None` for a type whose values scripts cannot hold, or that
+    /// Rust cannot loop over.
+    Table(Option<Loop>),
     /// If the caller chooses a type, there is a binding for each that fits. Never empty.
     Function(Vec<Binding>),
+}
+
+/// Whether scripts can loop over the values of a type, as Rust does over a reference to one.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Loop {
+    /// Its `result` is what a script gets from each entry. There are no parameters, and `source` is the `ObjectType` for the type.
+    Offered(Binding),
+    /// Why they cannot.
+    NotAvailable(String),
+}
+
+impl Offer {
+    fn bindings(&self) -> &[Binding] {
+        match self {
+            Self::Function(bindings) => bindings,
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_ref(entries),
+            Self::Table(_) => &[],
+        }
+    }
+
+    fn bindings_mut(&mut self) -> &mut [Binding] {
+        match self {
+            Self::Function(bindings) => bindings,
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_mut(entries),
+            Self::Table(_) => &mut [],
+        }
+    }
 }
 
 /// How a script calls a function. Only `source` is there to be compiled.
@@ -130,6 +159,24 @@ impl LuauType {
             }
             (one, other) => one == other,
         }
+    }
+
+    /// Whether the first or only result can be `nil`.
+    pub(crate) fn can_start_with_nil(&self) -> bool {
+        match self {
+            Self::Nothing | Self::Optional(_) => true,
+            Self::Several(all) => all.first().is_some_and(Self::can_start_with_nil),
+            _ => false,
+        }
+    }
+
+    /// As for `None`, which has no value at the end of an iterator. The first or only result must not be optional already.
+    pub(crate) fn make_first_optional(&mut self) {
+        let first = match self {
+            Self::Several(all) => &mut all[0],
+            only => only,
+        };
+        *first = Self::Optional(Box::new(first.clone()));
     }
 
     /// The types of the values in it that scripts hold.
@@ -253,8 +300,8 @@ impl Plan {
     /// Fails:
     ///
     /// - without a plan.
-    /// - for one that is for several systems already. It no longer says which of its types were public on which system, so types
-    ///   could stay apart that are one.
+    /// - for one that is for several systems already. A type that is hidden on only some of them would
+    ///   count as hidden on all, so types could stay apart that are one.
     /// - for plans of different crates.
     /// - for two plans that are about one [`System`], such as for Linux with another C library. The bindings could not tell them apart.
     /// - for a type with a different number of type parameters without a default on two systems. One path cannot stand for both.
@@ -307,14 +354,40 @@ impl Plan {
 }
 
 impl Plan {
+    /// Leaves out the loops over types of which no script ever has a value.
+    pub(crate) fn drop_useless_loops(&mut self) {
+        let mut loops = BTreeMap::new();
+        for (place, item) in self.items.iter_mut().enumerate() {
+            if let Answer::Offered(Offer::Table(entries)) = &mut item.answer
+                && let Some(entries) = entries.take()
+            {
+                loops.insert(place, entries);
+            }
+        }
+        // The entries of one loop can be the only values of another type.
+        loop {
+            let held: BTreeSet<_> = self.held_types().keys().map(|of| of.path.clone()).collect();
+            let (useful, others): (BTreeMap<_, _>, _) = mem::take(&mut loops)
+                .into_iter()
+                .partition(|(place, _)| held.contains(&self.items[*place].path));
+            if useful.is_empty() {
+                return;
+            }
+            for (place, entries) in useful {
+                self.items[place].answer = Answer::Offered(Offer::Table(Some(entries)));
+            }
+            loops = others;
+        }
+    }
+
     /// The types of the values that scripts hold, with the systems where a function has them.
     pub(crate) fn held_types(&self) -> BTreeMap<&HeldType, Systems> {
         let mut held_types: BTreeMap<_, Systems> = BTreeMap::new();
         for item in &self.items {
-            let Answer::Offered(Offer::Function(bindings)) = &item.answer else {
+            let Answer::Offered(offer) = &item.answer else {
                 continue;
             };
-            let types = bindings.iter().flat_map(Binding::types);
+            let types = offer.bindings().iter().flat_map(Binding::types);
             for of in types.flat_map(|of| of.luau.held()) {
                 let systems = held_types.entry(of).or_default();
                 systems.extend(item.systems.iter().cloned());
@@ -329,8 +402,8 @@ impl Plan {
             .items
             .iter_mut()
             .flat_map(|item| match &mut item.answer {
-                Answer::Offered(Offer::Function(bindings)) => &mut bindings[..],
-                _ => &mut [],
+                Answer::Offered(offer) => offer.bindings_mut(),
+                Answer::NotAvailable(_) => &mut [],
             });
         let types = bindings.flat_map(Binding::types_mut);
         types.flat_map(|of| of.luau.held_mut())
