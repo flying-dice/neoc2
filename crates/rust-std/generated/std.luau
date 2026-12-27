@@ -23927,7 +23927,7 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [`RefCell`]: crate::cell::RefCell
-        drop: ((_x: number) -> ()) & ((_x: string) -> ()),
+        drop: (_x: any) -> (),
         --- Takes ownership and "forgets" about the value **without running its destructor**.
         ---
         --- Any resources the value manages, such as heap memory or a file handle, will linger
@@ -24040,7 +24040,7 @@ return (nil :: any) :: {
         --- [`Box::into_raw`]: ../../std/boxed/struct.Box.html#method.into_raw
         --- [`mem::drop`]: drop
         --- [ub]: ../../reference/behavior-considered-undefined.html
-        forget: ((t: number) -> ()) & ((t: string) -> ()),
+        forget: (t: any) -> (),
         --- Returns the [ABI]-required minimum alignment of the type of the value that `val` points to in
         --- bytes.
         ---

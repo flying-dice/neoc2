@@ -13,7 +13,7 @@ std.cmp: max min
 std.cmp.Ordering: is_eq is_ge is_gt is_le is_lt is_ne reverse then
 std.convert: identity
 std.hint: black_box cold_path select_unpredictable spin_loop
-std.mem: align_of_val drop forget min_align_of_val size_of_val
+std.mem: align_of_val drop min_align_of_val size_of_val
 std.mem.ManuallyDrop: into_inner
 std.mem.MaybeUninit: uninit zeroed
 std.primitive.bool: then_some

@@ -249,6 +249,7 @@ Feature: Check scripts against a crate
             fn into_iter(self) -> Self::IntoIter { self.0.iter() }
         }
         pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
+        pub fn close<T>(_: T) {}
         """
       And the Luau types of `shop` are in my project
 
@@ -270,6 +271,8 @@ Feature: Check scripts against a crate
         if name and first then print(name:upper(), first + 1) end
         for fruit, many in mine do print(fruit:upper(), many + 1) end
         for day in shop.Days.new() do print(day + 1) end
+        shop.close({})
+        shop.close(mine)
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing

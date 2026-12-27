@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 209 | 131 |
+| all | 211 | 131 |
 | associated constant | 0 | 2 |
 | associated function | 16 | 9 |
 | associated type | 0 | 10 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 84 | 64 |
+| function | 86 | 64 |
 | method | 32 | 9 |
 | module | 15 | 0 |
 | static | 0 | 3 |
@@ -63,7 +63,7 @@
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
-- function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
 - module `signatures::containers`: a table
 - struct `signatures::containers::Bag`: a table
 - method `signatures::containers::Bag::has`: offered as `(&Bag<T>, &T) -> bool`
@@ -115,6 +115,8 @@
 - method `signatures::containers::WithText::get`: offered as `(&WithText<T, &str>) -> &T`
 - associated function `signatures::containers::WithText::new`: offered as `(T) -> WithText<T, &str>`
 - function `signatures::containers::change_list`: offered as `(&mut Vec<T>, BTreeSet<T>) -> ()`
+- function `signatures::containers::close`: offered as `(T) -> ()`
+- function `signatures::containers::close_a_copy`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - function `signatures::containers::turned`: offered as `(Vec<T>) -> Vec<T>`

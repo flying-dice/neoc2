@@ -67,6 +67,7 @@ Feature: Offer a crate to scripts
           type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
           fn into_iter(self) -> Self::IntoIter { self.0.iter() }
       }
+      pub fn close<T>(_: T) {}
       impl<'a> IntoIterator for &'a Basket {
           type Item = &'a String;
           type IntoIter = std::slice::Iter<'a, String>;
@@ -223,6 +224,7 @@ Feature: Offer a crate to scripts
       | change              | function   |
       | stock:put(name, 4)  | put        |
       | stock:into_count()  | into_count |
+      | shop.close(stock)   | close      |
 
   Scenario Outline: NaN as a key and a table as a value are errors
     When the package runs a script `main.luau` containing:
@@ -245,6 +247,18 @@ Feature: Offer a crate to scripts
       | is_before(1, 0 / 0)   | NaN   |
       | is_below(0 / 0, all)  | NaN   |
       | put("pears", {})      | table |
+
+  Scenario: A function that only takes a value takes any
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      shop.close({})
+      local stock = shop.Stock.new()
+      shop.close(stock)
+      stock:first()
+      """
+    Then it fails with "main.luau:5:"
+    And it fails with "close"
 
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
@@ -283,5 +297,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin Stock is_open label row sales	nil
+      Basket Coin Stock close is_open label row sales	nil
       """
