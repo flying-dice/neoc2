@@ -147,7 +147,7 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
     assert_eq!(errors, "");
 }
 
-/// Very many of them, until Luau or the list of `neoc` cannot grow.
+/// Very many of them, until the list of `neoc` cannot grow. With 300 MB, Luau would have no memory before that.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
@@ -161,7 +161,7 @@ fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
     }
 }
 
-/// Runs a script that has `task` and the functions of another module in `other`, with 300 MB of memory, because several of our pipelines share one server. It must reach its end.
+/// Runs a script that has `task` and the functions of another module in `other`, with 200 MB of memory. It must reach its end.
 #[cfg(target_os = "linux")]
 fn errors_without_memory(other: &str, main: &str) -> String {
     use std::sync::{Mutex, PoisonError};
@@ -182,8 +182,8 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     shell.env_remove("NEOC_ALLOW");
     shell.args([
         "-c",
-        // Without a deadline, a mistake would hold up all tests.
-        "ulimit -v 300000; exec timeout 60 \"$0\" -A main.luau",
+        // No more memory than that, because several pipelines share one server. Without a deadline, a mistake would hold up all tests.
+        "ulimit -v 200000; exec timeout 60 \"$0\" -A main.luau",
         env!("CARGO_BIN_EXE_neoc"),
     ]);
     let output = shell.current_dir(dir.path()).output().unwrap();
