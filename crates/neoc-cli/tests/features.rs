@@ -149,6 +149,18 @@ fn a_native_module(world: &mut World, folder: String) {
     world.copy_library("pears", &format!("{folder}/native"));
 }
 
+/// The example `pears` of `neoc-module` has them too.
+#[given("these functions of the module can take long:")]
+fn functions_on_threads(_: &mut World) {}
+
+#[given(
+    regex = "^the folder `(.+)` has the example `(.+)`, whose `find` searches a folder on several threads$"
+)]
+fn an_example_module(world: &mut World, folder: String, example: String) {
+    world.write(&format!("{folder}/native.luau"), "return nil");
+    world.copy_library(&example, &format!("{folder}/native"));
+}
+
 #[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
@@ -396,6 +408,7 @@ fn build_programs() {
         .args(["--package", "neoc-cli", "--bin", "neoc"])
         .args(["--package", "luau-vm", "--example", "program"])
         .args(["--package", "neoc-module", "--example", "pears"])
+        .args(["--package", "neoc-module", "--example", "glob"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
