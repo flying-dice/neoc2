@@ -62,3 +62,19 @@ fn what_is_not_there_cannot_be_watched() {
     let error = watch(path.to_str().unwrap().as_bytes()).err().unwrap();
     assert_eq!(error.to_string(), "no such file or directory");
 }
+
+/// Linux allows one user only 128 of what tells of changes, unless they share it.
+#[tokio::test]
+async fn many_can_watch_the_same_folder() {
+    let folder = tempdir().unwrap();
+    let folder = folder.path();
+    let watcher = || watch(folder.to_str().unwrap().as_bytes()).unwrap();
+    let watchers: Vec<_> = (0..300).map(|_| watcher()).collect();
+    let (first, others) = watchers.split_first().unwrap();
+    first.close();
+    assert!(next_changes(first.number()).await.unwrap().is_none());
+    fs::write(folder.join("pears"), "").unwrap();
+    for watcher in others {
+        assert_eq!(changes(watcher, "pears rename").await, ["pears rename"]);
+    }
+}

@@ -10,12 +10,16 @@ use tokio::{
     select,
     sync::{
         Notify,
-        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+        mpsc::{Receiver, Sender, channel},
     },
 };
 
 use super::path_of;
 use crate::{error::Error, handles::next_number};
+
+/// While a script is busy, changes wait for it. More than these are lost, or they would take ever more memory. Linux keeps as many for Lute, and loses
+/// the others too.
+const MAX_WAITING: usize = 16384;
 
 /// Watches a path until [`Self::close`] is called, or this is dropped.
 pub struct Watcher {
@@ -25,11 +29,11 @@ pub struct Watcher {
 
 struct Changes {
     /// What has happened at once. After an error there is no more.
-    found: UnboundedReceiver<io::Result<Vec<Change>>>,
+    found: Receiver<io::Result<Vec<Change>>>,
     _source: platform::Source,
 }
 
-type Tell = UnboundedSender<io::Result<Vec<Change>>>;
+type Tell = Sender<io::Result<Vec<Change>>>;
 
 struct Watched {
     /// Nothing while [`next_changes`] waits.
@@ -52,7 +56,7 @@ struct Change {
 
 /// What is in a folder below this one does not count.
 pub fn watch(path: &[u8]) -> Result<Watcher, Error> {
-    let (tell, found) = unbounded_channel();
+    let (tell, found) = channel(MAX_WAITING);
     let source = platform::Source::of(&path_of(path)?, tell).map_err(Error::File)?;
     let changes = Changes {
         found,

@@ -15,8 +15,8 @@ impl Source {
         // Otherwise the error for a path with nothing there depends on the system.
         path.metadata()?;
         let tell_all = move |event: notify::Result<Event>| {
-            // Nobody waits for it any more once the watcher is closed.
-            let _ = tell.send(event.map(|event| changes_of(&event)).map_err(as_io));
+            // Lost if too many wait already, or if the watcher is closed.
+            let _ = tell.try_send(event.map(|event| changes_of(&event)).map_err(as_io));
         };
         let watcher = RecommendedWatcher::new(tell_all, Config::default());
         let mut watcher = watcher.map_err(as_io)?;
