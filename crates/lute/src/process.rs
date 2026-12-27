@@ -9,7 +9,10 @@ use std::{
     fs, io,
     path::PathBuf,
     process::{Command, ExitStatus, Stdio},
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    },
 };
 
 use output::output_of;
@@ -129,20 +132,52 @@ pub fn start_in_shell(
 /// If this is dropped before, the program is ended too. A script cannot do that, but the end of its VM does.
 pub async fn finish(program: usize) -> Result<Finished, Error> {
     let started = STARTED.with_borrow_mut(|started| started.remove(&program));
-    let mut started = started.ok_or(Error::Closed)?;
-    let (status, [stdout, stderr]) = if started.stdout.is_some() {
-        output_of(started, MAX_TEXT_SIZE).await?
+    let Started {
+        mut program,
+        _shares_input,
+    } = started.ok_or(Error::Closed)?;
+    let (status, [stdout, stderr]) = if program.stdout.is_some() {
+        output_of(program, MAX_TEXT_SIZE).await?
     } else {
-        let status = started.wait().await.map_err(Error::Waiting)?;
+        let status = program.wait().await.map_err(Error::Waiting)?;
         (status, [Vec::new(), Vec::new()])
     };
     let [stdout, stderr] = [stdout, stderr].map(with_unix_lines);
     Ok(((status.code(), signal(status)), (stdout, stderr)))
 }
 
+/// Whether a program runs that has the stdin of this one, so that it could get what is typed next.
+#[doc(hidden)]
+pub fn shares_input() -> bool {
+    SHARING_INPUT.load(Relaxed) > 0
+}
+
+/// How many [`SharesInput`] there are.
+static SHARING_INPUT: AtomicUsize = AtomicUsize::new(0);
+
+struct SharesInput;
+
+impl SharesInput {
+    fn new() -> Self {
+        SHARING_INPUT.fetch_add(1, Relaxed);
+        Self
+    }
+}
+
+impl Drop for SharesInput {
+    fn drop(&mut self) {
+        SHARING_INPUT.fetch_sub(1, Relaxed);
+    }
+}
+
+struct Started {
+    program: Child,
+    _shares_input: Option<SharesInput>,
+}
+
 thread_local! {
     /// Those that [`finish`] was not called for yet.
-    static STARTED: RefCell<BTreeMap<usize, Child>> = RefCell::default();
+    static STARTED: RefCell<BTreeMap<usize, Started>> = RefCell::default();
 }
 
 /// Tokio only starts a program where a runtime is around, but a script starts one before it waits for anything. So there is one beside it, which
@@ -209,8 +244,11 @@ fn start_with(
         .map_err(|error| Error::Spawning(error.kind().into()))?
         .enter();
     let number = handles::next_number()?;
-    let program = command.spawn().map_err(Error::Spawning)?;
-    STARTED.with_borrow_mut(|started| started.insert(number, program));
+    let started = Started {
+        program: command.spawn().map_err(Error::Spawning)?,
+        _shares_input: (stdio == "inherit").then(SharesInput::new),
+    };
+    STARTED.with_borrow_mut(|all| all.insert(number, started));
     Ok(number)
 }
 
