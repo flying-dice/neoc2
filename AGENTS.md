@@ -14,7 +14,7 @@
 |---|---|
 | Only text: `*.md`, `decisions/`, `docs/`, `.journal/` | nothing |
 | `crates/luau-vm`, `crates/luau-sys` | `cargo test -p luau-vm --lib MODULE`, and the scenarios of what changed |
-| The same, in `unsafe` code or in what owns memory | also the Valgrind command of the job `memory`, with `MODULE` at its end |
+| The same, in `unsafe` code or in what owns memory | also the Valgrind command of the job `test`, once and with `MODULE` at its end |
 | `crates/lute` | `cargo test -p lute`, and `cargo test -p neoc-cli --test NAME` for the test that uses it |
 | What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
@@ -25,12 +25,9 @@
 - **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen` or `neoc-install` for the
   features with that tag, and `neoc-cli` for all others.
   If you do not know what a change affects, run the tests of the crate, and no more.
-- **Speed is checked only when a change asks for it.** No merge request waits for these jobs of its pipeline, and nobody starts them by habit:
-  - `cost` and `benchmarks`, when you think that the change may have slowed neoc: in how a call, an object, a string or the start of a script
-    works, or in how neoc is built. `cost` counts instructions, also on your machine with `bash bench/check.sh`. `benchmarks` compares with neoc before the change.
-  - `other-runtimes`, when you add something new that is worth comparing with Node.js, Lute, Python, OpenResty or C++.
-
-  Start them right after the push, so that Barricade waits for the result. One that ends after its review needs the job `barricade` again.
+- **Speed is checked only when a change asks for it.** Start the job `cost` when you think that the change may have slowed neoc: in how a call, an
+  object, a string or the start of a script works, or in how neoc is built. It counts instructions, also on your machine with `bash bench/check.sh`.
+  No merge request waits for it, and nobody starts it by habit. Start it right after the push, so that Barricade waits for the result.
 - **Format and lint:** `cargo fmt`, and `cargo clippy -p CRATE --all-targets -- -D warnings`.
 - **Keep the build files**, so that builds stay incremental: one clone per piece of work, and no `cargo clean` between runs. A full `target` takes
   over 6 GB. When less than 15 GB are free (`df -h .`), delete the clones and worktrees that you no longer need, then `debug/incremental` in the folder that
@@ -48,8 +45,8 @@
   `devcontainer exec --workspace-folder . COMMAND`. Edit files and use Git on the computer itself, in a clone or worktree of your own. If neoc needs
   another tool, add it to the Dockerfile.
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
-- **Report times only from the CI jobs `benchmarks` and `other-runtimes`,** which put them on the merge request. To find out why something is slow, use
-  [the scripts in benchmarks](benchmarks/README.md) before you guess.
+- **Do not report times from a shared computer.** CI does not time anything until benchmarks have a computer of their own. To find out why something
+  is slow, use [the scripts in benchmarks](benchmarks/README.md) before you guess.
 - **A benchmark does only the work it is named for:** no formatting, nothing else on the side, and only so little input that making it takes next to
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the

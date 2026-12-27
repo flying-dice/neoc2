@@ -459,8 +459,12 @@ fn run_in_the_package(world: &mut World, arguments: String) {
     }
     for (variable, _) in env::vars_os() {
         let name = variable.to_string_lossy();
-        // In its home, cargo has the crates that it has downloaded.
-        if name != "CARGO_HOME" && (name.starts_with("CARGO") || name.starts_with("RUST")) {
+        // In its home, cargo has the crates that it has downloaded. CI sets the other two: with another profile, Luau would be built twice.
+        let stays = matches!(
+            &*name,
+            "CARGO_HOME" | "CARGO_BUILD_JOBS" | "CARGO_PROFILE_DEV_DEBUG"
+        );
+        if !stays && (name.starts_with("CARGO") || name.starts_with("RUST")) {
             program.env_remove(&variable);
         }
     }
