@@ -11,7 +11,7 @@ const SCRIPT: &str = r#"
 local str = require("@rust/std").primitive.str
 local texts = {}
 while true do
-    local fits, text = pcall(string.rep, "x", 50_000_000 + #texts)
+    local fits, text = pcall(string.rep, "x", 10_000_000 + #texts)
     if not fits then break end
     table.insert(texts, text)
 end
@@ -24,7 +24,7 @@ fn a_text_that_cannot_be_copied_is_an_error_in_the_script() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("main.luau"), SCRIPT).unwrap();
     let output = Command::new("sh")
-        .args(["-c", r#"ulimit -v 1000000 && exec "$0" main.luau"#])
+        .args(["-c", r#"ulimit -v 200000 && exec "$0" main.luau"#])
         .arg(env!("CARGO_BIN_EXE_neoc"))
         .env_remove("NEOC_ALLOW")
         .current_dir(&dir)

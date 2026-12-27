@@ -1233,6 +1233,10 @@ dependencies = [
 [[package]]
 name = "neoc-module"
 version = "0.1.0"
+dependencies = [
+ "globset",
+ "ignore",
+]
 
 [[package]]
 name = "neoc-packages"

@@ -222,13 +222,21 @@ impl KeptData {
         self.lists[self.lists.len() - 1].as_ptr()
     }
 
+    /// Gives back what is free for more. What this returned stays valid.
+    pub fn shrink_to_fit(&mut self) {
+        self.texts.shrink_to_fit();
+        self.lists.shrink_to_fit();
+        self.maps.shrink_to_fit();
+    }
+
     /// A copy, for a text that may not stay as long as this.
     pub fn text(&mut self, text: &[u8]) -> interface::Text {
         self.texts.push(text.into());
         List::new(&self.texts[self.texts.len() - 1])
     }
 
-    pub fn list(&mut self, items: Vec<interface::Data>) -> interface::Data {
+    pub fn list(&mut self, mut items: Vec<interface::Data>) -> interface::Data {
+        items.shrink_to_fit();
         let list = List::new(&items);
         self.lists.push(items);
         interface::Data {
@@ -237,7 +245,8 @@ impl KeptData {
         }
     }
 
-    pub fn map(&mut self, named: Vec<NamedData>) -> interface::Data {
+    pub fn map(&mut self, mut named: Vec<NamedData>) -> interface::Data {
+        named.shrink_to_fit();
         let map = List::new(&named);
         self.maps.push(named);
         interface::Data {
