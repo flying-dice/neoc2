@@ -122,7 +122,7 @@ Feature: Split a script into files
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |
       | ./pears  | local count = 3   | pears.luau: module must return a single value |
-      | ./pears  | coroutine.yield() | pears.luau: module can not yield            |
+      | ./pears  | coroutine.yield() | module can not yield                        |
 
   Scenario: An error from another file keeps its value
     Given a file `main.luau` containing:

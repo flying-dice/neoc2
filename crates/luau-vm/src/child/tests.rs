@@ -14,7 +14,8 @@ use std::{
 };
 
 use crate::{
-    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions, vm_functions,
+    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions,
+    tests::ALLOCATIONS_LEFT, values::CannotCopy, vm_functions,
 };
 
 const MODULES: &[Module] = &[
@@ -37,8 +38,8 @@ const MODULES: &[Module] = &[
 /// One module, for every test.
 const SHOP: &str = "
 local task = require('@neoc/task')
-task.delay(3600, error)
 local missing = 0
+local kept = {}
 return {
     same = function(...) return ... end,
     change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
@@ -46,10 +47,9 @@ return {
     results = function() return print end,
     many = function() return table.unpack(table.create(7998, 1)) end,
     meet = meet,
-    work = function() while true do pcall(error) end end,
     grow = function() local all = {} while true do table.insert(all, buffer.create(100000)) end end,
-    wait = function() task.wait(3600) end,
-    has_clean_globals = function() return getfenv(0).next_call == nil and getfenv(0).ready == nil end,
+    wait = function() task.wait(0.05) end,
+    has_clean_globals = function() return next_call == nil and ready == nil end,
     late = function() task.wait(0.05) return table.unpack(table.create(50, buffer.create(60000))) end,
     expect = function(value, bytes, size)
         if value ~= 5 or buffer.len(bytes) ~= size then missing += 1 end
@@ -57,8 +57,13 @@ return {
     end,
     missing = function() return missing end,
     forget = function()
-        task.defer(coroutine.close, coroutine.running())
+        -- Whoever keeps the function that runs a call does not keep the call.
+        KEPT = debug.info(2, 'f')
         task.delay(0.01, collect)
+        coroutine.yield()
+    end,
+    close = function()
+        task.defer(coroutine.close, coroutine.running())
         coroutine.yield()
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
@@ -66,13 +71,31 @@ return {
     hold = hold,
     hold_and_wait_in_another = function()
         hold()
-        require('@neoc/vm').create('./shop').wait_until_released()
+        require('@neoc/vm').create('./shop').wait_until_released_later()
+        while not is_waiting() do task.wait(0.001) end
     end,
-    wait_until_released = wait_until_released,
+    wait_until_released_later = function() task.defer(wait_until_released) end,
+    start = function() task.delay(0.02, done) end,
+    done = done,
+    block_later = function() task.defer(block) end,
+    refuse_after = refuse_after,
+    keep = function(count) for _ = 1, count do table.insert(kept, coroutine.create(print)) end end,
+    keep_running = function() task.spawn(function() while not is_over() do task.wait(0.05) end end) end,
+    start_in_another = function() require('@neoc/vm').create('./shop').start() end,
+    fail_deeply = function()
+        local function fail(depth) if depth > 0 then fail(depth - 1) end error({}, 0) end
+        task.wait()
+        fail(9000)
+    end,
+    call_what_is_below = function() return 42, pcall(debug.info(2, 'f'), 1) end,
+    trace = function() return debug.traceback() end,
 }";
 
-/// Leaves something running before it fails.
+/// Has started something before it fails, which must not hold up the end.
 const BROKEN: &str = "require('@neoc/task').delay(3600, error) error('sold out')";
+
+/// Cannot tell the name of its function, because that is too large to copy.
+const TOO_LARGE: &str = "require('@neoc/task').delay(3600, error) return { [string.rep('x', 4 * 1024 * 1024)] = print }";
 
 struct Shop;
 
@@ -97,8 +120,8 @@ impl Files for Shop {
         match file.to_str() {
             Some("/shop.luau") => Ok(SHOP.into()),
             Some("/broken.luau") => Ok(BROKEN.into()),
+            Some("/too_large.luau") => Ok(TOO_LARGE.into()),
             Some("/broken_in_rust.luau") => Ok("fail_in_rust()".into()),
-            Some("/endless.luau") => Ok("while true do end".into()),
             _ => Err(io::ErrorKind::NotFound.into()),
         }
     }
@@ -153,8 +176,10 @@ fn values_are_copied_as_in_lute() {
             for place, value in { shop.same(...) } do assert(value == select(place, ...)) end
         end
         check()
-        check(nil, nil)
-        check(true, false, -0.5, 1 / 0, '', 'a\\0\\xff', vector.create(1.5, -2, 3), nil)
+        check(nil, true, nil, false, -0.5, 1 / 0, '', 'a\\0\\xff', vector.create(1.5, -2, 3))
+        -- As in Lute, those at the end are lost if the last one is `nil`.
+        assert(select('#', shop.same(nil, nil)) == 0)
+        assert(select('#', shop.same(1, nil, 2, nil)) == 3)
         check(table.unpack(table.create(7900, 1)))
 
         local copy = shop.same(table.freeze(setmetatable({ 1, nil, { 'x' }, [vector.one] = 2, [{ 7 }] = {} }, {})))
@@ -208,14 +233,15 @@ fn an_error_in_a_call_is_a_text_for_the_caller() {
     run(
         &mut vm_with_children(),
         "local shop = create('./shop')
-        local function check(problem, expected)
-            local is_ok, found = pcall(shop.fail, problem)
+        local function check(fail, problem, expected)
+            local is_ok, found = pcall(fail, problem)
             assert(not is_ok and found == expected, found)
         end
-        check('no\\0pears\\xff', 'no\\0pears\\xff')
-        check(5, '5')
-        check({}, 'cross-VM call failed')
-        check(nil, 'cross-VM call failed')",
+        check(shop.fail, 'no\\0pears\\xff', 'no\\0pears\\xff')
+        check(shop.fail, 5, '5')
+        check(shop.fail, {}, 'cross-VM call failed')
+        check(shop.fail, nil, 'cross-VM call failed')
+        check(shop.fail_deeply, nil, 'cross-VM call failed')",
     )
     .unwrap();
 }
@@ -252,19 +278,59 @@ fn a_vm_can_create_others() {
     .unwrap();
 }
 
-/// If one of these did not end, this would never return.
+/// However deep that is, and whether the script has failed, or let go of the VM.
 #[test]
-fn a_vm_ends_with_the_one_that_created_it() {
-    let mut vm = vm_with_children();
-    for call in ["work", "wait", "create, './endless'"] {
-        let source = format!("task.spawn(create('./shop').{call}) task.wait(0.01) error('own', 0)");
-        assert_eq!(run(&mut vm, &source).unwrap_err(), "own");
+fn what_another_vm_has_started_goes_on_to_its_end() {
+    static DONE: AtomicUsize = AtomicUsize::new(0);
+    fn vm_that_counts() -> Result<Vm, Error> {
+        let mut vm = vm();
+        vm.offer(c"done", || {
+            DONE.fetch_add(1, Ordering::Relaxed);
+        })?;
+        vm.add_child_vms(vm_that_counts);
+        Ok(vm)
     }
+
+    for (source, error) in [
+        ("create('./shop').start()", None),
+        ("create('./shop').start_in_another()", None),
+        ("create('./shop').start() error('own', 0)", Some("own")),
+        ("create('./shop').start() collect()", None),
+    ] {
+        DONE.store(0, Ordering::Relaxed);
+        let mut vm = vm_that_counts().unwrap();
+        assert_eq!(run(&mut vm, source).err().as_deref(), error, "{source}");
+        drop(vm);
+        assert_eq!(DONE.load(Ordering::Relaxed), 1, "{source}");
+    }
+}
+
+#[test]
+fn a_function_can_do_no_harm_with_what_calls_it() {
+    run(
+        &mut vm_with_children(),
+        "local result, is_ok, problem = create('./shop').call_what_is_below()
+        assert(result == 42 and not is_ok and problem == 'a call expected', problem)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_function_has_its_name_and_runs_below_nothing_of_ours() {
+    run(
+        &mut vm_with_children(),
+        "local trace = create('./shop').trace
+        collect()
+        assert(debug.info(trace, 'n') == 'trace')
+        local lines = trace()
+        assert(string.match(lines, '^/shop.luau:%d+ function trace\\n$'), lines)",
+    )
+    .unwrap();
 }
 
 /// A host can keep the VM of the script.
 #[test]
-fn the_end_of_a_run_stops_its_vms_and_dropping_the_vm_waits_for_them() {
+fn the_end_of_a_run_releases_its_vms_and_dropping_the_vm_waits_for_them() {
     static OPEN: AtomicUsize = AtomicUsize::new(0);
     thread_local!(static THREAD: Open = Open::new(&OPEN));
 
@@ -273,8 +339,7 @@ fn the_end_of_a_run_stops_its_vms_and_dropping_the_vm_waits_for_them() {
         THREAD.with(|_| ());
         Ok(self::vm())
     });
-    let source = "task.spawn(create('./shop').work) create('./shop') error('own', 0)";
-    assert_eq!(run(&mut vm, source).unwrap_err(), "own");
+    run(&mut vm, "create('./shop') create('./shop').wait()").unwrap();
     while OPEN.load(Ordering::Relaxed) > 0 {
         thread::sleep(Duration::from_millis(1));
     }
@@ -297,6 +362,105 @@ impl Drop for Open {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+/// As in Lute, whose function for this returns all that has come onto the stack of its call.
+#[test]
+fn a_call_also_returns_what_others_gave_to_its_coroutine() {
+    let source = "
+        local same = create('./shop').same
+        local got = {}
+        local caller = task.spawn(function() got = { same() } end)
+        task.defer(caller, 'a')
+        task.resume(caller, 'b')
+        assert(table.concat(got, ' ') == 'a b')";
+    run(&mut vm_with_children(), source).unwrap();
+}
+
+/// The other VM is busy until nothing is left of its functions here.
+#[test]
+fn a_call_that_was_closed_runs_all_the_same() {
+    static DONE: AtomicUsize = AtomicUsize::new(0);
+    static IS_COLLECTED: AtomicBool = AtomicBool::new(false);
+
+    let mut vm = vm();
+    vm.offer(c"set_collected", || {
+        IS_COLLECTED.store(true, Ordering::Relaxed)
+    })
+    .unwrap();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"done", || {
+            DONE.fetch_add(1, Ordering::Relaxed);
+        })?;
+        vm.offer(c"block", || {
+            let start = Instant::now();
+            while !IS_COLLECTED.load(Ordering::Relaxed) && start.elapsed().as_secs() < 20 {
+                thread::sleep(Duration::from_millis(1));
+            }
+        })?;
+        Ok(vm)
+    });
+    let source = "
+        local function start()
+            local shop = create('./shop')
+            shop.block_later()
+            coroutine.close(task.spawn(shop.done))
+        end
+        start()
+        collect()
+        collect()
+        set_collected()";
+    run(&mut vm, source).unwrap();
+    drop(vm);
+    assert_eq!(DONE.load(Ordering::Relaxed), 1);
+}
+
+/// Whatever step of the call that is, and at once. The other VM still has something to do, so it can take long until Luau collects a call there that nothing goes on with.
+#[test]
+fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
+        vm.offer(c"refuse_after", |allocations: u32| {
+            ALLOCATIONS_LEFT.set(Some(allocations));
+        })?;
+        vm.report_failed_tasks(|_| ());
+        Ok(vm)
+    });
+    let source = "
+        local value = {}
+        for size = 2000, 2010 do table.insert(value, { string.rep('x', size), buffer.create(size) }) end
+        local refused, slowest = 0, 0
+        for allocations = 0, 40 do
+            local shop = create('./shop')
+            shop.keep_running()
+            shop.refuse_after(allocations)
+            for _ = 1, 3 do
+                if not pcall(shop.same, value, value, 5) then refused += 1 end
+            end
+        end
+        -- Luau asks for memory for many small values at once. So what is refused here depends on how many there are, and is the coroutine of the call at times.
+        for count = 0, 80, 2 do
+            local shop = create('./shop')
+            shop.keep_running()
+            shop.keep(count)
+            shop.refuse_after(0)
+            for _ = 1, 3 do
+                local start = os.clock()
+                pcall(shop.same)
+                slowest = math.max(slowest, os.clock() - start)
+            end
+        end
+        assert(refused > 5, refused)
+        assert(slowest < 10, slowest)";
+    let result = run(&mut vm, source);
+    // Also if it has failed before, or else the end of the VM would wait for the others.
+    IS_OVER.store(true, Ordering::Relaxed);
+    result.unwrap();
 }
 
 /// One holds what the other waits for, and Luau can collect them in any order.
@@ -334,9 +498,8 @@ fn vms_that_wait_for_each_other_can_be_collected() {
         });
         let source = format!(
             "local function wait()
-                local call = task.spawn(create('./shop').wait_until_released)
+                create('./shop').wait_until_released_later()
                 while not is_waiting() do task.wait(0.001) end
-                coroutine.close(call)
             end
             local function hold() create('./shop').hold() end
             {order}
@@ -369,18 +532,14 @@ fn a_vm_waits_for_others_only_after_its_thread_is_gone() {
         let mut vm = vm();
         vm.offer(c"hold", || HELD.set(Some(Held)))?;
         vm.offer(c"wait_until_released", wait_until_released)?;
+        vm.offer(c"is_waiting", || IS_WAITING.load(Ordering::Relaxed))?;
         vm.add_child_vms(middle);
         Ok(vm)
     }
 
     let mut vm = vm();
-    vm.offer(c"is_waiting", || IS_WAITING.load(Ordering::Relaxed))
-        .unwrap();
     vm.add_child_vms(middle);
-    let source = "task.spawn(create('./shop').hold_and_wait_in_another)
-        while not is_waiting() do task.wait(0.001) end
-        error('own', 0)";
-    assert_eq!(run(&mut vm, source).unwrap_err(), "own");
+    run(&mut vm, "create('./shop').hold_and_wait_in_another()").unwrap();
     drop(vm);
     assert!(IS_RELEASED.load(Ordering::Relaxed));
 }
@@ -426,6 +585,7 @@ fn a_vm_ends_once_nothing_can_call_it() {
     .unwrap();
 }
 
+/// It has globals of its own.
 #[test]
 fn a_module_does_not_reach_what_runs_it() {
     run(
@@ -524,11 +684,12 @@ fn a_vm_that_panics_as_it_starts_is_an_error() {
 
 #[test]
 fn a_module_that_does_not_load_leaves_nothing_running() {
-    let error = run(&mut vm_with_children(), "create('./broken')").unwrap_err();
-    assert_eq!(
-        error,
-        "/main.luau:2: Failed to spawn, target module error: /broken.luau:1: sold out\nstacktrace:\n"
-    );
+    let started = "Failed to spawn, target module error: /broken.luau:1: sold out\nstacktrace:\n";
+    for (module, problem) in [("broken", started), ("too_large", CannotCopy::TEXT)] {
+        let source = format!("create('./{module}')");
+        let error = run(&mut vm_with_children(), &source).unwrap_err();
+        assert_eq!(error, format!("/main.luau:2: {problem}"));
+    }
 }
 
 #[test]
@@ -545,8 +706,14 @@ fn create_needs_a_script_that_calls_it() {
 
 #[test]
 fn a_call_that_nothing_goes_on_with_is_an_error() {
-    let error = run(&mut vm_with_children(), "create('./shop').forget()").unwrap_err();
-    assert_eq!(error, "nothing in the other VM goes on with this call");
+    for call in ["forget", "close"] {
+        let source = format!("create('./shop').{call}()");
+        let error = run(&mut vm_with_children(), &source).unwrap_err();
+        assert_eq!(
+            error, "nothing in the other VM goes on with this call",
+            "{call}"
+        );
+    }
 }
 
 /// It ends the process, so the test starts itself again.
@@ -597,10 +764,10 @@ fn a_vm_that_ends_by_itself_reports_why() {
     run(
         &mut vm,
         "local shop = create('./shop')
-        for _, name in { 'grow', 'same' } do
-            local is_ok, problem = pcall(shop[name])
-            assert(not is_ok and problem == 'nothing in the other VM goes on with this call', problem)
-        end",
+        local is_ok, problem = pcall(shop.grow)
+        assert(not is_ok and problem == 'not enough memory', problem)
+        is_ok, problem = pcall(shop.same)
+        assert(not is_ok and problem == 'nothing in the other VM goes on with this call', problem)",
     )
     .unwrap();
     drop(vm);
