@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     iter,
+    ops::ControlFlow,
 };
 
 use heck::ToSnakeCase;
@@ -12,10 +13,13 @@ use rustc_hir::{
     def::{DefKind, Res},
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
-use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
+use rustc_infer::{
+    infer::{BoundRegionConversionTime::FnCall, InferCtxt},
+    traits::util::elaborate,
+};
 use rustc_middle::ty::{
-    self, AdtDef, FnSig, GenericArg, GenericArgsRef, IntTy, ParamTy, Ty, TyCtxt, TypeVisitableExt,
-    UintTy,
+    self, AdtDef, FnSig, GenericArg, GenericArgsRef, IntTy, ParamTy, Ty, TyCtxt,
+    TypeSuperVisitable, TypeVisitable, TypeVisitableExt, TypeVisitor, UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
@@ -309,8 +313,7 @@ impl<'tcx> Calls<'tcx> {
         let occurrences: usize = types.map(occurrences_in).sum();
         parameter.index as usize >= self.tcx.generics_of(id).parent_count
             && occurrences == 1
-            // One with a parameter is probably about this one.
-            && !others.any(|clause| clause.has_param())
+            && !others.any(|clause| clause.visit_with(&mut Search(of)).is_break())
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
@@ -332,14 +335,34 @@ impl<'tcx> Calls<'tcx> {
     }
 }
 
-/// The name of a type parameter in the Luau types. If Luau cannot have it, as with `impl Trait` or a letter such as `ö`, it is `T`
-/// and its place, counted from 1.
-fn name_in_luau(name: Symbol, place: u32) -> String {
-    let name = name.as_str();
-    if is_luau_name(name) {
-        name.to_owned()
-    } else {
-        format!("T{}", place + 1)
+/// The names of these type parameters in the Luau types. If Luau cannot have one, as with `impl Trait` or a letter such as `ö`, it is
+/// `T` and its place, counted from 1, and a `_` if another one has that name.
+fn names_in_luau(all: &[Symbol]) -> Vec<String> {
+    let named = all.iter().enumerate().map(|(place, name)| {
+        if is_luau_name(name.as_str()) {
+            return name.as_str().to_owned();
+        }
+        let mut made_up = format!("T{}", place + 1);
+        while all.iter().any(|other| other.as_str() == made_up) {
+            made_up.push('_');
+        }
+        made_up
+    });
+    named.collect()
+}
+
+/// Looks for a type.
+struct Search<'tcx>(Ty<'tcx>);
+
+impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'tcx> {
+    type Result = ControlFlow<()>;
+
+    fn visit_ty(&mut self, of: Ty<'tcx>) -> Self::Result {
+        if of == self.0 {
+            ControlFlow::Break(())
+        } else {
+            of.super_visit_with(self)
+        }
     }
 }
 
@@ -600,10 +623,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return None;
         };
         let id = definition.did();
-        let is_of_luau_vm = id.krate == self.calls.anything.did().krate;
-        if is_of_luau_vm
-            || self.is_owned_text(of)
-            || self.calls.is_known_as(id, &["Option", "Result"])
+        // `luau-vm` gives and takes these in ways of their own, such as `Item`. Others in it are like those of any crate.
+        let is_special = id.krate == self.calls.anything.did().krate
+            && (self.implements(self.calls.argument, of) || self.implements(self.calls.value, of));
+        if is_special || self.is_owned_text(of) || self.calls.is_known_as(id, &["Option", "Result"])
         {
             return None;
         }
@@ -827,13 +850,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let is_this = is_borrow && *bound.args.type_at(1).kind() == ty::Param(parameter);
             (is_this && owner != parameter).then_some(owner)
         });
-        let named = borrowed_from.unwrap_or(parameter);
-        name_in_luau(named.name, named.index)
+        let place = borrowed_from.unwrap_or(parameter).index;
+        let generics = self.tcx.generics_of(self.id);
+        let all: Vec<_> = (0..generics.count())
+            .map(|place| generics.param_at(place, self.tcx).name)
+            .collect();
+        names_in_luau(&all).swap_remove(place as usize)
     }
 
     /// Whether the function asks for an order or a hash of a type parameter.
     fn compares(&self, written: Ty<'tcx>) -> bool {
-        self.calls.bounds(self.id).into_iter().any(|clause| {
+        // With those of its traits, such as `Ord` for a trait that demands it.
+        elaborate(self.tcx, self.calls.bounds(self.id)).any(|clause| {
             let bound = clause.as_trait_clause();
             bound.is_some_and(|bound| {
                 bound.skip_binder().self_ty() == written
@@ -848,13 +876,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// chooses.
     fn held_type(&self, of: Ty<'tcx>) -> Option<HeldType> {
         let (id, parameters) = self.parameters_of(of)?;
+        let all: Vec<_> = parameters.iter().map(|parameter| parameter.name).collect();
         let mut names = Vec::new();
-        for (place, parameter) in (0..).zip(parameters) {
+        for (name, parameter) in names_in_luau(&all).into_iter().zip(parameters) {
             if parameter.argument != parameter.default.unwrap_or(self.calls.item) {
                 return None;
             }
             if parameter.default.is_none() {
-                names.push(name_in_luau(parameter.name, place));
+                names.push(name);
             }
         }
         let path = self.calls.paths_of_types.get(&id).cloned();
@@ -941,19 +970,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// The `T` of a `Vec<T>`.
     fn inside_list(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
-        match *of.kind() {
-            ty::Adt(list, inside) if self.tcx.is_diagnostic_item(sym::Vec, list.did()) => {
-                Some(inside.type_at(0))
-            }
-            _ => None,
-        }
+        self.inside(sym::Vec, of)
     }
 
     /// The `T` of an `Option<T>`.
     fn inside_option(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        self.inside(sym::Option, of)
+    }
+
+    /// The first argument of a type that rustc knows by this name.
+    fn inside(&self, known: Symbol, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
         match *of.kind() {
-            ty::Adt(option, inside) if self.tcx.is_diagnostic_item(sym::Option, option.did()) => {
-                Some(inside.type_at(0))
+            ty::Adt(found, arguments) if self.tcx.is_diagnostic_item(known, found.did()) => {
+                Some(arguments.type_at(0))
             }
             _ => None,
         }
@@ -966,7 +995,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         if let Some((of, is_borrowed)) = self.chosen(value, written) {
             let returns = if is_borrowed {
-                Returns::Borrowed
+                Returns::BorrowedItem
             } else {
                 Returns::AsItIs("::luau_vm::Item".to_owned())
             };

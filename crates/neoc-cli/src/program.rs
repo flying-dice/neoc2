@@ -24,6 +24,7 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
+const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
@@ -31,6 +32,31 @@ const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
+            Module {
+                modules: || {
+                    vec![Module {
+                        refused: || {
+                            refuse(
+                                "into_non_null into_non_null_with_allocator",
+                                NOTHING_FREES_IT,
+                            )
+                        },
+                        ..nothing_in(c"Box")
+                    }]
+                },
+                ..nothing_in(c"boxed")
+            },
+            Module {
+                modules: || {
+                    let without_new = |name| Module {
+                        refused: || refuse("new", NOTHING_FREES_IT),
+                        ..nothing_in(name)
+                    };
+                    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
+                },
+                refused: || refuse("forget", NOTHING_FREES_IT),
+                ..nothing_in(c"mem")
+            },
             Module {
                 functions: || vec![Offer::new(c"exit", exit)],
                 refused: || refuse("abort", "it would lose what the script has printed"),

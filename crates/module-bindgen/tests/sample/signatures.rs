@@ -848,8 +848,8 @@ pub mod containers {
         }
 
         /// Its own `T` is no parameter of the type.
-        pub fn and<T>(&self, _: T) -> T {
-            loop {}
+        pub fn and<T>(&self, other: T) -> T {
+            other
         }
     }
 
@@ -882,6 +882,11 @@ pub mod containers {
 
     impl<T: Ord> Pairs<T, T> {
         pub fn swap(&mut self) {}
+
+        /// The script can have a text for one and a number for the other, so the type does not say which this is.
+        pub fn last(&self) -> Option<&T> {
+            self.0.values().next_back()
+        }
     }
 
     impl Pairs<u32, u32> {
@@ -921,6 +926,38 @@ pub mod containers {
     /// Scripts have no functions of it here, because this crate does not pass it on.
     pub fn list<T>(first: T) -> Vec<T> {
         vec![first]
+    }
+
+    pub trait Name: Ord {}
+    impl<T: Ord> Name for T {}
+
+    /// The trait demands an order, so NaN is an error.
+    pub fn put_named<K: Name>(all: &mut BTreeSet<K>, name: K) -> bool {
+        all.insert(name)
+    }
+
+    /// The condition for the label says nothing about the value, so a script can pass any.
+    pub fn close_with<T>(_: T, label: impl std::fmt::Display) {
+        let _ = label.to_string();
+    }
+
+    /// Luau has no name for the second parameter, and `T2` is the first one.
+    pub struct Named<T2, Ä>(T2, Ä);
+    impl<T2, Ä> Named<T2, Ä> {
+        pub fn new(one: T2, other: Ä) -> Self {
+            Self(one, other)
+        }
+
+        pub fn into_other(self) -> Ä {
+            self.1
+        }
+    }
+
+    /// Its own two must stay two in the type, where one has the name of the container's.
+    impl<X: Ord, Y> Pairs<X, Y> {
+        pub fn swapped<K, K_>(&self, both: Named<K, K_>) -> Named<K_, K> {
+            Named(both.1, both.0)
+        }
     }
 
     /// No argument says what is in it, so the binding has to.

@@ -41,6 +41,15 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+export type containers_Named<T2, T2_> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Named",
+    ["@T2"]: T2,
+    ["@T2_"]: T2_,
+    __index: {
+        into_other: (self: containers_Named<T2, T2_>) -> T2_,
+    },
+}))
+
 type containers_OnlyDefaultFunctions = {
     new: () -> containers_OnlyDefault,
 }
@@ -52,7 +61,7 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
     ["@V"]: V,
     __index: {
         --- Its own `T` is no parameter of the type.
-        ["and"]: ((self: containers_Pairs<K, V>, number) -> number) & ((self: containers_Pairs<K, V>, string) -> string),
+        ["and"]: ((self: containers_Pairs<K, V>, other: number) -> number) & ((self: containers_Pairs<K, V>, other: string) -> string),
         first: (self: containers_Pairs<K, V>) -> (K?, V?),
         --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
         get: (self: containers_Pairs<K, V>, key: K) -> V?,
@@ -60,11 +69,14 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
         get_or_first: (self: containers_Pairs<K, V>, name: K?) -> V?,
         --- It is not compared.
         has_count: (self: containers_Pairs<K, V>, count: V?) -> boolean,
+        --- The script can have a text for one and a number for the other, so the type does not say which this is.
+        last: (self: any) -> any?,
         --- `Name` and `Count` become `K` and `V` in the Luau type.
         put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
         --- NaN is an error here too.
         put_if_some: (self: containers_Pairs<K, V>, name: K?, count: V) -> (),
-        swap: <T>(self: any) -> (),
+        swap: (self: any) -> (),
+        swapped: <K__, K_>(self: containers_Pairs<K, V>, both: containers_Named<K__, K_>) -> containers_Named<K_, K__>,
         --- Luau refuses a type in itself with others for its parameters.
         turned: (self: containers_Pairs<K, V>) -> any,
     },
@@ -206,11 +218,16 @@ return (nil :: any) :: {
     },
     --- Types with parameters, for which the script chooses.
     containers: {
+        --- Luau has no name for the second parameter, and `T2` is the first one.
+        Named: {
+            into_other: (self: any) -> any,
+            new: <T2, T2_>(one: T2, other: T2_) -> containers_Named<T2, T2_>,
+        },
         --- No argument says what `S` is, so the binding has to name the type with its default.
         OnlyDefault: containers_OnlyDefaultFunctions,
         Pairs: {
             --- Its own `T` is no parameter of the type.
-            ["and"]: ((self: any, number) -> number) & ((self: any, string) -> string),
+            ["and"]: ((self: any, other: number) -> number) & ((self: any, other: string) -> string),
             first: (self: any) -> (any?, any?),
             --- The order of the parameters makes no difference.
             from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
@@ -220,6 +237,8 @@ return (nil :: any) :: {
             get_or_first: (self: any, name: any?) -> any?,
             --- It is not compared.
             has_count: (self: any, count: any?) -> boolean,
+            --- The script can have a text for one and a number for the other, so the type does not say which this is.
+            last: (self: any) -> any?,
             --- Nothing says what is in it, so its type has `any` for both.
             new: () -> containers_Pairs<any, any>,
             --- `Name` and `Count` become `K` and `V` in the Luau type.
@@ -227,6 +246,7 @@ return (nil :: any) :: {
             --- NaN is an error here too.
             put_if_some: (self: any, name: any?, count: any) -> (),
             swap: (self: any) -> (),
+            swapped: (self: any, both: any) -> any,
             --- Luau refuses a type in itself with others for its parameters.
             turned: (self: any) -> any,
         },
@@ -236,12 +256,16 @@ return (nil :: any) :: {
             new: <T>(value: T) -> containers_WithDefault<T>,
         },
         close_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
+        --- The condition for the label says nothing about the value, so a script can pass any.
+        close_with: ((any, label: number) -> ()) & ((any, label: string) -> ()),
         --- No argument says what is in it, so the binding has to.
         empty_list: () -> std_vec_Vec<any>,
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
         is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
         list: <T>(first: T) -> std_vec_Vec<T>,
+        --- The trait demands an order, so NaN is an error.
+        put_named: <K>(all: std_collections_BTreeSet<K>, name: K) -> boolean,
     },
     --- What a script gets when a function fails.
     errors: {

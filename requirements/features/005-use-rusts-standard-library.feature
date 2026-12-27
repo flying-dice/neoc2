@@ -153,16 +153,20 @@ Feature: Use Rust's standard library
     And stderr contains "<name> is not available: <reason>"
 
     Examples:
-      | module             | name         | reason                                                             |
-      | process            | abort        | it would lose what the script has printed                          |
-      | sync.Barrier       | wait         | nothing could wake the script again                                |
-      | sync.Once          | wait         | nothing could wake the script again                                |
-      | sync.Once          | wait_force   | nothing could wake the script again                                |
-      | sync.OnceLock      | wait         | nothing could wake the script again                                |
-      | sync.mpsc.Receiver | recv         | nothing is sent while it waits, use `try_recv`                     |
-      | sync.mpsc.Receiver | recv_timeout | nothing is sent while it waits, use `try_recv`                     |
-      | sync.mpsc          | sync_channel | it aborts the program if there is too little memory, use `channel` |
-      | thread             | park         | nothing could wake the script again                                |
+      | module             | name          | reason                                                             |
+      | boxed.Box          | into_non_null | the memory of its value would never be free again                  |
+      | mem                | forget        | the memory of its value would never be free again                  |
+      | mem.ManuallyDrop   | new           | the memory of its value would never be free again                  |
+      | mem.MaybeUninit    | new           | the memory of its value would never be free again                  |
+      | process            | abort         | it would lose what the script has printed                          |
+      | sync.Barrier       | wait          | nothing could wake the script again                                |
+      | sync.Once          | wait          | nothing could wake the script again                                |
+      | sync.Once          | wait_force    | nothing could wake the script again                                |
+      | sync.OnceLock      | wait          | nothing could wake the script again                                |
+      | sync.mpsc.Receiver | recv          | nothing is sent while it waits, use `try_recv`                     |
+      | sync.mpsc.Receiver | recv_timeout  | nothing is sent while it waits, use `try_recv`                     |
+      | sync.mpsc          | sync_channel  | it aborts the program if there is too little memory, use `channel` |
+      | thread             | park          | nothing could wake the script again                                |
 
   Scenario: What Rust gives a script can have methods
     Given a file `main.luau` containing:

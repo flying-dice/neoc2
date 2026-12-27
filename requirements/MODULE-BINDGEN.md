@@ -28,7 +28,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered.
+   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. For what is [in a
+   container](#values-that-scripts-hold), or what a function only takes, it has types for any of a script's values.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -174,7 +175,8 @@ that a script has thrown away can pile up until memory runs out:
   no methods until a script has `require("@rust/std")`.
 - A type parameter without a default is always [one type](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), `luau-vm`'s `Item`: a
   number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. So one `BTreeMap` can have all of them, and `BTreeMap<u32, u32>`
-  is another type, which no script can hold. If the function compares or hashes what it gets, as a map does with its keys, NaN is an error.
+  is another type, which no script can hold. If the function orders or hashes what it gets, as a map does with its keys, NaN is an error.
+  For one that only asks whether two are equal, such as `VecDeque::contains`, NaN is equal to itself.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.

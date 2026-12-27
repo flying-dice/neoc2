@@ -36,8 +36,8 @@ pub enum Passed {
     Copied(String),
     /// The function has the value of this type for itself.
     Taken(String),
-    /// What the script chooses, as an `Item`, or an `Option` of that. If the function compares it, it comes as a `Key`, which has an `Item` that is no
-    /// NaN, since that has no order.
+    /// What the script chooses, as an `Item`, or an `Option` of that. If the function compares it, it comes as a `Key`, which has an
+    /// `Item` that is no NaN, since that has no order.
     Chosen {
         is_compared: bool,
         is_borrowed: bool,
@@ -80,18 +80,21 @@ impl Passed {
             } => {
                 let start = if *is_borrowed { "&" } else { "" };
                 let end = if *is_compared { ".0" } else { "" };
-                if !is_optional {
-                    return format!("{start}{name}{end}");
-                }
-                let option = if *is_borrowed {
-                    format!("::std::option::Option::as_ref(&{name})")
-                } else {
-                    name.to_owned()
-                };
-                if *is_compared {
-                    format!("::std::option::Option::map({option}, |key| {start}key.0)")
-                } else {
-                    option
+                let inside = |name: &str| format!("{start}{name}{end}");
+                match (is_optional, is_borrowed, is_compared) {
+                    (false, _, _) => inside(name),
+                    (true, false, false) => name.to_owned(),
+                    (true, true, false) => format!("::std::option::Option::as_ref(&{name})"),
+                    (true, false, true) => {
+                        format!(
+                            "::std::option::Option::map({name}, |key| {})",
+                            inside("key")
+                        )
+                    }
+                    (true, true, true) => format!(
+                        "::std::option::Option::map(::std::option::Option::as_ref(&{name}), |key| {})",
+                        inside("key")
+                    ),
                 }
             }
         }
@@ -106,7 +109,7 @@ pub enum Returns {
     /// nothing else in the call has to say what its parameters are. Without a name for it, this is `_`.
     Object(String),
     /// A `&Item`, of which the script gets a copy.
-    Borrowed,
+    BorrowedItem,
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -121,7 +124,9 @@ impl Returns {
             Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Borrowed | Self::Object(_) | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::BorrowedItem | Self::Object(_) | Self::AsItIs(_) => {
+                false
+            }
         }
     }
 
@@ -129,7 +134,7 @@ impl Returns {
     pub fn as_it_is(&self) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed => None,
+            Self::Never | Self::Text | Self::Object(_) | Self::BorrowedItem => None,
             Self::Optional(inside) => {
                 Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
             }
@@ -146,7 +151,7 @@ impl Returns {
             Self::Object(_) => Self::Object("_".to_owned()),
             Self::Never => Self::Never,
             Self::Text => Self::Text,
-            Self::Borrowed => Self::Borrowed,
+            Self::BorrowedItem => Self::BorrowedItem,
             Self::AsItIs(of) => Self::AsItIs(of.clone()),
             Self::Optional(inside) => Self::Optional(Box::new(inside.with_inferred_objects())),
             Self::Pair(both) => {
@@ -158,7 +163,7 @@ impl Returns {
     fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
-            Self::Never | Self::Text | Self::Borrowed | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::BorrowedItem | Self::AsItIs(_) => false,
             Self::Optional(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
@@ -178,7 +183,7 @@ impl Returns {
                 let (one, other) = (one.converted("one"), other.converted("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed | Self::AsItIs(_) => {
+            Self::Never | Self::Text | Self::Object(_) | Self::BorrowedItem | Self::AsItIs(_) => {
                 format!("{}({value})", self.converter())
             }
         }
@@ -190,7 +195,7 @@ impl Returns {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::luau_vm::copied".to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{of}>::new"),
-            Self::Borrowed => "::std::clone::Clone::clone".to_owned(),
+            Self::BorrowedItem => "::std::clone::Clone::clone".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
             }

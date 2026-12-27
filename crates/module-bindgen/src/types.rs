@@ -2,6 +2,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    iter,
+    rc::Rc,
     slice,
 };
 
@@ -194,18 +196,24 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
     let distinct: BTreeSet<_> = of_function.iter().collect();
     // As in `impl<T> Stock<T, T>`, whose methods are only there for some of the values.
     if distinct.len() != of.parameters.len() {
-        return Some(binding.clone());
+        return Some(without_choices(of, binding));
     }
     let mut method = binding.clone();
-    for name in method.types_mut().flat_map(|one| one.luau.chosen_mut()) {
-        if let Some(place) = of_function.iter().position(|other| other == name) {
-            name.clone_from(&of.parameters[place]);
-        } else {
-            // A type parameter of the function itself, which must not get the name of one of the type.
-            while of.parameters.contains(name) {
-                name.push('_');
-            }
+    let mut names: BTreeMap<&str, String> = iter::zip(of_function, of.parameters.clone()).collect();
+    // The type parameters of the function itself must not get the name of one of the type, or of each other.
+    let all: BTreeSet<_> = types_in_luau(binding).flat_map(LuauType::chosen).collect();
+    for &own in &all {
+        if names.contains_key(own) {
+            continue;
         }
+        let mut name = own.to_owned();
+        while names.values().any(|taken| *taken == name) || (name != own && all.contains(&*name)) {
+            name.push('_');
+        }
+        names.insert(own, name);
+    }
+    for name in method.types_mut().flat_map(|one| one.luau.chosen_mut()) {
+        name.clone_from(&names[&**name]);
     }
     Some(method)
 }
@@ -213,7 +221,7 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
 /// Writes types and signatures.
 struct SignaturePrinter<'a> {
     /// How the file calls the types of the values that scripts hold.
-    names: BTreeMap<&'a HeldType, String>,
+    names: Rc<BTreeMap<&'a HeldType, String>>,
     place: Place<'a>,
 }
 
@@ -238,14 +246,14 @@ impl<'a> SignaturePrinter<'a> {
             names.insert(of, name);
         }
         Self {
-            names,
+            names: Rc::new(names),
             place: Place::Table,
         }
     }
 
     fn at<'b>(&'b self, place: Place<'b>) -> SignaturePrinter<'b> {
         SignaturePrinter {
-            names: self.names.clone(),
+            names: Rc::clone(&self.names),
             place,
         }
     }
@@ -265,7 +273,8 @@ impl<'a> SignaturePrinter<'a> {
         format!("<{}>", names.join(", "))
     }
 
-    fn is_inside_with_others(&self, of: &HeldType, choices: &[LuauType]) -> bool {
+    /// Whether a type is in itself with others for its parameters.
+    fn refers_to_itself_with_others(&self, of: &HeldType, choices: &[LuauType]) -> bool {
         let Place::Type(inside) = self.place else {
             return false;
         };
@@ -290,7 +299,7 @@ impl<'a> SignaturePrinter<'a> {
             // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of, choices) if choices.is_empty() => &*self.names[of],
             // Luau refuses a type in itself with other parameters than its own.
-            LuauType::Held(of, choices) if self.is_inside_with_others(of, choices) => "any",
+            LuauType::Held(of, choices) if self.refers_to_itself_with_others(of, choices) => "any",
             LuauType::Held(of, choices) => {
                 let choices: Vec<_> = choices.iter().map(|one| self.name_of(one)).collect();
                 return format!("{}<{}>", self.names[of], choices.join(", "));

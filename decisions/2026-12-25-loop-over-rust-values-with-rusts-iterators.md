@@ -18,8 +18,8 @@ of each.
 
 - **`for key, value in map` runs Rust's own iterator**, through Luau's `__iter`, for every type whose reference is `IntoIterator` in Rust. Each step
   gives copies of the key and the value. If the map changes, the next step is an error that names the call.
-- **A value has only the methods of Rust.** There is no `#map`, `map[key]` or `map[key] = value`, unlike in today's neoc, whose map objects have them.
-  Rust's traits do not say what these would mean, and keys would hide methods. `#map` alone would clash with nothing, and can come if scripts want it.
+- **A value has only the methods of Rust.** There is no `#map`, `map[key]` or `map[key] = value`, unlike in the first neoc, whose map objects have
+  them. Rust's traits do not say what these would mean, and keys would hide methods. `#map` alone would clash with nothing, and can come if scripts want it.
 - **An iterator of Rust works in `for`, and has `next`.** It has no adaptors that take a function of the script.
 - **The Luau types are generic.** The methods are part of `BTreeMap<K, V>`. In the table of the module, only the functions that make one have full
   types. The methods are listed there too, with `any` for `self`, and Luau's checker does not check that argument.

@@ -225,7 +225,7 @@ Feature: See what scripts get of a crate
         - function `shop::drop`: offered as `(T) -> ()`
         """
 
-    Scenario: A borrowed result, or a value of a type with other parameters, is not available
+    Scenario: A borrowed object, and a type with a lifetime or with its parameters already chosen, are not available
       Given a Rust crate `shop` containing:
         """
         pub struct Fruit;

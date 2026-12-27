@@ -13,9 +13,9 @@ std.cmp: max min
 std.cmp.Ordering: is_eq is_ge is_gt is_le is_lt is_ne reverse then
 std.convert: identity
 std.hint: black_box cold_path select_unpredictable spin_loop
-std.mem: align_of_val drop forget min_align_of_val size_of_val
-std.mem.ManuallyDrop: into_inner new
-std.mem.MaybeUninit: new uninit zeroed
+std.mem: align_of_val drop min_align_of_val size_of_val
+std.mem.ManuallyDrop: into_inner
+std.mem.MaybeUninit: uninit zeroed
 std.primitive.bool: then_some
 std.primitive.f64: abs abs_sub acos acosh algebraic_add algebraic_div algebraic_mul algebraic_rem algebraic_sub asin asinh atan atan2 atanh cbrt ceil clamp classify copysign cos cosh div_euclid exp exp2 exp_m1 floor fract from_bits hypot is_finite is_infinite is_nan is_normal is_sign_negative is_sign_positive is_subnormal ln ln_1p log log10 log2 max midpoint min mul_add next_down next_up powf powi recip rem_euclid round round_ties_even signum sin sin_cos sinh sqrt tan tanh to_bits to_degrees to_radians trunc
 std.primitive.i16: abs abs_diff cast_unsigned checked_abs checked_add checked_add_unsigned checked_div checked_div_euclid checked_ilog checked_ilog10 checked_ilog2 checked_isqrt checked_mul checked_neg checked_pow checked_rem checked_rem_euclid checked_shl checked_shr checked_sub checked_sub_unsigned count_ones count_zeros div_euclid from_be from_le from_str_radix highest_one ilog ilog10 ilog2 is_negative is_positive isolate_highest_one isolate_lowest_one isqrt leading_ones leading_zeros lowest_one max_value midpoint min_value overflowing_abs overflowing_add overflowing_add_unsigned overflowing_div overflowing_div_euclid overflowing_mul overflowing_neg overflowing_pow overflowing_rem overflowing_rem_euclid overflowing_shl overflowing_shr overflowing_sub overflowing_sub_unsigned pow rem_euclid reverse_bits rotate_left rotate_right saturating_abs saturating_add saturating_add_unsigned saturating_div saturating_mul saturating_neg saturating_pow saturating_sub saturating_sub_unsigned signum strict_abs strict_add strict_add_unsigned strict_div strict_div_euclid strict_mul strict_neg strict_pow strict_rem strict_rem_euclid strict_shl strict_shr strict_sub strict_sub_unsigned swap_bytes to_be to_le trailing_ones trailing_zeros unbounded_shl unbounded_shr unsigned_abs wrapping_abs wrapping_add wrapping_add_unsigned wrapping_div wrapping_div_euclid wrapping_mul wrapping_neg wrapping_pow wrapping_rem wrapping_rem_euclid wrapping_shl wrapping_shr wrapping_sub wrapping_sub_unsigned

@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 179 | 119 |
+| all | 186 | 120 |
 | associated constant | 0 | 2 |
-| associated function | 13 | 7 |
+| associated function | 14 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 83 | 62 |
-| method | 22 | 9 |
+| function | 85 | 62 |
+| method | 25 | 9 |
 | module | 14 | 0 |
 | static | 0 | 3 |
-| struct | 35 | 0 |
-| trait | 0 | 8 |
+| struct | 36 | 0 |
+| trait | 0 | 9 |
 | type alias | 1 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
@@ -65,6 +65,10 @@
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
 - module `signatures::containers`: a table
+- trait `signatures::containers::Name`: not available: scripts only get functions
+- struct `signatures::containers::Named`: a table
+- method `signatures::containers::Named::into_other`: offered as `(signatures::containers::Named<T2, Ä>) -> Ä`
+- associated function `signatures::containers::Named::new`: offered as `(T2, Ä) -> signatures::containers::Named<T2, Ä>`
 - struct `signatures::containers::OnlyDefault`: a table
 - associated function `signatures::containers::OnlyDefault::new`: offered as `() -> OnlyDefault`
 - struct `signatures::containers::Pairs`: a table
@@ -74,19 +78,23 @@
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
 - method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<Name, Count>, Option<&Name>) -> Option<&Count>`
 - method `signatures::containers::Pairs::has_count`: offered as `(&Pairs<Name, Count>, Option<&Count>) -> bool`
+- method `signatures::containers::Pairs::last`: offered as `(&Pairs<T, T>) -> Option<&T>`
 - associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
 - method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
 - method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<Name, Count>, Option<Name>, Count) -> ()`
 - method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
 - method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
+- method `signatures::containers::Pairs::swapped`: offered as `(&Pairs<X, Y>, signatures::containers::Named<K, K_>) -> signatures::containers::Named<K_, K>`
 - method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
 - struct `signatures::containers::WithDefault`: a table
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
 - function `signatures::containers::close_list`: offered as `(Vec<&str>) -> ()` or `(Vec<T>) -> ()`
+- function `signatures::containers::close_with`: offered as `(T, f64) -> ()` or `(T, &str) -> ()`
 - function `signatures::containers::empty_list`: offered as `() -> Vec<T>`
 - function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
+- function `signatures::containers::put_named`: offered as `(&mut BTreeSet<K>, K) -> bool`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions
 - associated type `signatures::errors::Find::Error`: not available: scripts only get functions

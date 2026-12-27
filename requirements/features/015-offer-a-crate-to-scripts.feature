@@ -51,6 +51,9 @@ Feature: Offer a crate to scripts
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
           pub fn names(self) -> Vec<K> { self.0.into_keys().collect() }
       }
+      pub trait Name: Ord {}
+      impl<T: Ord> Name for T {}
+      impl<K: Name, V> Stock<K, V> { pub fn put_named(&mut self, name: K, count: V) { self.0.insert(name, count); } }
       pub fn close<T>(_: T) {}
       pub fn total<T>(of: Vec<T>) -> usize { of.len() }
       """
@@ -152,7 +155,8 @@ Feature: Offer a crate to scripts
       """
       local shop = require("@rust/shop")
       local stock = shop.Stock.new()
-      print(stock:put("pears", 3), stock:put("pears", true), stock:count("pears"), stock:count("apples"))
+      local before, replaced = stock:put("pears", 3), stock:put("pears", true)
+      print(before, replaced, stock:count("pears"), stock:count("apples"))
       stock:put(5, "five")
       print(stock:first())
       print(stock:count_or_first("pears"), stock:count_or_first(nil))
@@ -191,6 +195,7 @@ Feature: Offer a crate to scripts
       | put(0 / 0, 3)         | NaN   |
       | put_if_some(0 / 0, 3) | NaN   |
       | count_or_first(0 / 0) | NaN   |
+      | put_named(0 / 0, 3)   | NaN   |
       | put("pears", {})      | table |
 
   Scenario: A function that only takes a value takes any
