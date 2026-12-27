@@ -8,6 +8,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+use rustix::fs::{OFlags, fcntl_setfl};
 use tempfile::TempDir;
 
 /// To run `main.luau` in this folder. A mistake would hold up all tests.
@@ -18,24 +19,33 @@ fn neoc(folder: &Path) -> Command {
     neoc
 }
 
-/// Runs this script until it has told an error, and only then reads what it writes.
-fn read_after_the_error(script: &str) -> String {
+/// Runs this script until it has told an error, and only then reads what it writes. Once with an output that waits for its reader, and once with one that
+/// refuses what it has no room for.
+fn read_after_the_error(script: &str) -> [String; 2] {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("main.luau"), script).unwrap();
-    let mut neoc = neoc(dir.path());
-    let neoc = neoc.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut neoc = neoc.spawn().unwrap();
-    let mut told = [0; 4];
-    let errors = neoc.stderr.as_mut().unwrap();
-    errors.read_exact(&mut told).unwrap();
-    assert_eq!(&told, b"told");
-    let output = neoc.wait_with_output().unwrap();
-    String::from_utf8(output.stdout).unwrap()
+    [OFlags::empty(), OFlags::NONBLOCK].map(|flags| {
+        let (mut reader, writer) = pipe().unwrap();
+        fcntl_setfl(&writer, flags).unwrap();
+        let mut neoc = neoc(dir.path())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut told = [0; 4];
+        let errors = neoc.stderr.as_mut().unwrap();
+        errors.read_exact(&mut told).unwrap();
+        assert_eq!(&told, b"told");
+        let mut text = String::new();
+        reader.read_to_string(&mut text).unwrap();
+        neoc.wait().unwrap();
+        text
+    })
 }
 
 #[test]
 fn a_full_output_holds_up_only_the_coroutine_that_writes() {
-    let text = read_after_the_error(
+    let texts = read_after_the_error(
         "local io, task = require('@lute/io'), require('@lute/task')
         for _, letter in { 'a', 'b', 'c' } do
             task.spawn(function() io.write(string.rep(letter, 300000)) io.write(string.upper(letter)) end)
@@ -45,23 +55,29 @@ fn a_full_output_holds_up_only_the_coroutine_that_writes() {
     let whole = ["a", "b", "c"]
         .map(|letter| letter.repeat(300_000))
         .concat();
-    assert_eq!(text.replace(['A', 'B', 'C'], ""), whole);
-    let mut ends: Vec<_> = text.chars().filter(char::is_ascii_uppercase).collect();
-    ends.sort_unstable();
-    assert_eq!(ends, ['A', 'B', 'C']);
+    for text in texts {
+        assert_eq!(text.replace(['A', 'B', 'C'], ""), whole);
+        let mut ends: Vec<_> = text.chars().filter(char::is_ascii_uppercase).collect();
+        ends.sort_unstable();
+        assert_eq!(ends, ['A', 'B', 'C']);
+    }
 }
 
-/// The pipe is full before the line is out of C's buffer.
+/// The pipe is full before the first line is out of C's buffer, and the second one is printed while the thread waits for the reader.
 #[test]
-fn a_printed_line_waits_for_the_reader_with_the_text_behind_it() {
-    let text = read_after_the_error(
+fn printed_lines_wait_for_the_reader_without_the_script() {
+    let texts = read_after_the_error(
         "local io, task = require('@lute/io'), require('@lute/task')
         io.write(string.rep('a', 65536))
-        print('line')
+        print('first')
         task.spawn(io.write, 'behind it')
+        task.wait(0.1)
+        print('second')
         error('told', 0)",
     );
-    assert_eq!(text.trim_start_matches('a'), "line\nbehind it");
+    for text in texts {
+        assert_eq!(text.trim_start_matches('a'), "first\nsecond\nbehind it");
+    }
 }
 
 #[test]
@@ -70,7 +86,7 @@ fn input_that_does_not_wait_is_waited_for() {
     let main = "print(require('@lute/io').read())";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let (reader, mut writer) = pipe().unwrap();
-    rustix::fs::fcntl_setfl(&reader, rustix::fs::OFlags::NONBLOCK).unwrap();
+    fcntl_setfl(&reader, OFlags::NONBLOCK).unwrap();
     let mut neoc = neoc(dir.path());
     let neoc = neoc.stdin(reader).stdout(Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
