@@ -11,6 +11,7 @@ mod error;
 pub mod fs;
 mod handles;
 pub mod io;
+pub mod net;
 mod os_text;
 pub mod process;
 pub mod system;

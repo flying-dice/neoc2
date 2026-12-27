@@ -11,6 +11,8 @@ pub enum Error {
     CannotOpenBox,
     /// For [`crypto::seal`](crate::crypto::seal).
     CannotSealBox,
+    /// Another program has the port, or there is no such host or no such file for TLS.
+    CannotListen,
     Closed,
     CurrentDirectory(io::Error),
     EndOfInput,
@@ -20,6 +22,8 @@ pub enum Error {
     HandlesExhausted,
     HostName(io::Error),
     NoHomeDirectory,
+    /// What a server or libcurl answers, or that there is no network at all.
+    Network(String),
     NotEnoughMemory,
     /// What a program wrote cannot be read, or is longer than a text can be.
     ProgramOutput(io::Error),
@@ -69,7 +73,7 @@ impl Error {
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
-            Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
+            Self::CannotListen | Self::CannotSealBox | Self::Network(_) | Self::Random(_) => io::ErrorKind::Other,
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
@@ -94,6 +98,7 @@ impl fmt::Display for Error {
             Self::CannotHashPassword => f.write_str("hash: hit memory limit for password hashing"),
             Self::CannotOpenBox => f.write_str("open: failed to verify the message"),
             Self::CannotSealBox => f.write_str("the message is too long"),
+            Self::CannotListen => f.write_str("failed to listen"),
             Self::Closed => f.write_str("File handle is closed"),
             Self::CurrentDirectory(error) => {
                 write!(
@@ -112,6 +117,7 @@ impl fmt::Display for Error {
             Self::NoHomeDirectory => {
                 f.write_str("failed to get home directory: no such file or directory")
             }
+            Self::Network(problem) => f.write_str(problem),
             Self::NotEnoughMemory => f.write_str("not enough memory"),
             Self::ProgramOutput(error) => {
                 write!(f, "Failed to read what the process wrote: {error}")

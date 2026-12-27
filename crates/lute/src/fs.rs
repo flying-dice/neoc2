@@ -274,3 +274,19 @@ fn path_of(bytes: &[u8]) -> Result<PathBuf, Error> {
 
 #[cfg(test)]
 mod tests;
+
+/// As [`net::client::request`](crate::net::client::request), for the address of a file such as `file:///etc/hosts`. It is here because only who may read
+/// files may do this.
+pub async fn request_file(
+    url: &[u8],
+    method: &[u8],
+    body: &[u8],
+    headers: Vec<&[u8]>,
+) -> Result<((Vec<u8>, u32), Vec<Vec<u8>>), Error> {
+    crate::net::client::request_any(url, method, body, &headers).await
+}
+
+/// As [`net::websocket::connect`](crate::net::websocket::connect), for the address of a file. It always fails, but says whether there is a file.
+pub async fn connect_file(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
+    crate::net::websocket::connect_any(url, &headers).await
+}

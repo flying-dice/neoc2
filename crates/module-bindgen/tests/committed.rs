@@ -28,6 +28,24 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The crates that the bindings use.
 const CRATES: [&str; 2] = ["luau-vm", "lute"];
 
+/// What the build script of `openssl-sys` says of the version in `Cargo.lock`. If it has changed, take these from its
+/// output, in cargo's folder.
+const OPENSSL: [(&str, &str); 4] = [
+    ("version_number", "'40100000'"),
+    ("include", "'/usr/include'"),
+    (
+        "conf",
+        "'OPENSSL_NO_IDEA,OPENSSL_NO_CAMELLIA,OPENSSL_NO_COMP,OPENSSL_NO_ENGINE,OPENSSL_NO_SEED'",
+    ),
+    (
+        "rustc-cfg",
+        r#"['osslconf="OPENSSL_NO_IDEA"', 'osslconf="OPENSSL_NO_CAMELLIA"', 'osslconf="OPENSSL_NO_COMP"',
+        'osslconf="OPENSSL_NO_ENGINE"', 'osslconf="OPENSSL_NO_SEED"', 'openssl', 'ossl101', 'ossl102', 'ossl102f',
+        'ossl102h', 'ossl110', 'ossl110f', 'ossl110g', 'ossl110h', 'ossl111', 'ossl111b', 'ossl111c', 'ossl111d',
+        'ossl300', 'ossl320', 'ossl330', 'ossl340', 'ossl350', 'ossl400', 'ossl410']"#,
+    ),
+];
+
 /// The files that cargo has built for all systems. Their paths come from cargo's messages in JSON: nothing else
 /// says where it puts them.
 static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
@@ -44,12 +62,17 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     build.args(CRATES.map(|name| format!("--package={name}")));
     for system in systems() {
         build.args(["--target", system]);
-        // This takes the place of the build script of `luau-sys`, which needs a C++ compiler for the system.
-        // Without Luau, the crates only cannot be linked to a program.
-        build.args([
-            "--config",
-            &format!("target.{system}.luau.rustc-link-lib=[]"),
-        ]);
+        // These take the place of build scripts that need a C compiler for the system. Without the libraries, the crates
+        // only cannot be linked to a program.
+        for library in ["luau", "curl", "openssl", "z"] {
+            build.args([
+                "--config",
+                &format!("target.{system}.{library}.rustc-link-lib=[]"),
+            ]);
+        }
+        for (setting, value) in OPENSSL {
+            build.args(["--config", &format!("target.{system}.openssl.{setting}={value}")]);
+        }
     }
     let build = build.current_dir(REPOSITORY).stderr(Stdio::inherit());
     let output = build.output().unwrap();
