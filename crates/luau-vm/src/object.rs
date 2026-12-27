@@ -581,6 +581,18 @@ pub(crate) fn borrow_shared<'call, T: 'static>(
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
+/// Raises an error if there is no memory for the name of the function, which each loop keeps.
+#[cold]
+fn end_loops_and_borrow<'call, T>(
+    state: &State<'_>,
+    owned: &'call Owned<T>,
+) -> Result<RefMut<'call, Content<T>>, BorrowMutError> {
+    if !has_room_for_parts() {
+        state.raise(NO_MEMORY);
+    }
+    owned.end_loops_and_borrow(&state.function_name())
+}
+
 /// As [`borrow_shared`], but nobody else can use the value at all, and loops over it end. The result is always `Here`, because a value that is gone
 /// raises an error. The caller asks for it again, which is 3 instructions a call less than `RefMut::filter_map`.
 ///
@@ -592,14 +604,7 @@ fn borrow_exclusively<'call, T: 'static>(
 ) -> RefMut<'call, Content<T>> {
     let owned = collect_then_owned_or_refuse::<T>(state, argument);
     let content = owned.content.try_borrow_mut();
-    let content = content.or_else(|_| {
-        // Each loop keeps the name of the function that ends it.
-        if !has_room_for_parts() {
-            state.raise(NO_MEMORY);
-        }
-        owned.end_loops_and_borrow(&state.function_name())
-    });
-    let Ok(content) = content else {
+    let Ok(content) = content.or_else(|_| end_loops_and_borrow(state, owned)) else {
         refuse_used::<T>(state, argument)
     };
     if matches!(*content, Content::TakenBy(_)) {
