@@ -21,7 +21,8 @@ use tokio::{
 use super::{
     address::Address,
     client::{
-        Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system, url_text,
+        Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system,
+        url_text,
     },
     frames, runtime,
     transport::{CurlSocket, Sockets, Transport},
@@ -205,10 +206,7 @@ enum Opened {
     Other(Option<CurlSocket>),
 }
 
-async fn open(
-    url: Vec<u8>,
-    headers: Vec<(Vec<u8>, Vec<u8>)>,
-) -> Result<Opened, Error> {
+async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, Error> {
     let address = Address::new(&url);
     let (scheme, usual_port) = if address.has_scheme("ws") {
         ("ws", 80)
@@ -236,7 +234,9 @@ async fn open(
     let transport = Transport::of_curl(socket);
     transport.write(&handshake);
     let input = read_answer(&transport).await?;
-    Ok(input.map_or(Opened::Other(None), |input| Opened::WebSocket(transport, input)))
+    Ok(input.map_or(Opened::Other(None), |input| {
+        Opened::WebSocket(transport, input)
+    }))
 }
 
 /// Asks for an address that is not one of WebSockets.
@@ -257,7 +257,10 @@ async fn ask_anyway(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Cu
         .await?
         .map_err(|problem: Problem| refused(problem.short()))?;
     // This only works if libcurl still has the connection.
-    let is_connected = easy.connect_only(true).and_then(|()| easy.send(b"")).is_ok();
+    let is_connected = easy
+        .connect_only(true)
+        .and_then(|()| easy.send(b""))
+        .is_ok();
     let socket = is_connected.then(|| CurlSocket::new(easy)).flatten();
     socket.ok_or_else(no_socket)
 }
@@ -288,7 +291,10 @@ fn handshake(
     if let Some(user) = address.user()
         && given("Authorization").is_none()
     {
-        add("Authorization", format!("Basic {}", base64::encode_block(&user)).as_bytes());
+        add(
+            "Authorization",
+            format!("Basic {}", base64::encode_block(&user)).as_bytes(),
+        );
     }
     let usual = [
         ("Accept", "*/*"),
@@ -439,7 +445,11 @@ async fn read_messages(
                     }
                     all.extend(content);
                     if is_last && let Some((kind, content)) = message.take() {
-                        let kind = if kind == frames::TEXT { "text" } else { "bytes" };
+                        let kind = if kind == frames::TEXT {
+                            "text"
+                        } else {
+                            "bytes"
+                        };
                         let _ = events.send((kind, (content, 0))).await;
                     }
                 }

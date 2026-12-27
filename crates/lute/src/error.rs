@@ -73,7 +73,9 @@ impl Error {
             | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
-            Self::CannotListen | Self::CannotSealBox | Self::Network(_) | Self::Random(_) => io::ErrorKind::Other,
+            Self::CannotListen | Self::CannotSealBox | Self::Network(_) | Self::Random(_) => {
+                io::ErrorKind::Other
+            }
             Self::EndOfInput => io::ErrorKind::UnexpectedEof,
             Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,

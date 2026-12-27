@@ -91,9 +91,13 @@ impl<'a> Address<'a> {
         let colon = colon.filter(|&colon| !host[colon..].contains(&b']'));
         let (name, port) = host.split_at(colon.unwrap_or(host.len()));
         let name = ipv4(name).map_or(name.to_vec(), |address| address.to_string().into_bytes());
-        let port = port.strip_prefix(b":").and_then(|port| str::from_utf8(port).ok());
+        let port = port
+            .strip_prefix(b":")
+            .and_then(|port| str::from_utf8(port).ok());
         match port.and_then(|port| port.parse::<u16>().ok()) {
-            Some(port) if port != usual_port => [name.as_slice(), format!(":{port}").as_bytes()].concat(),
+            Some(port) if port != usual_port => {
+                [name.as_slice(), format!(":{port}").as_bytes()].concat()
+            }
             _ => name,
         }
     }
@@ -120,7 +124,9 @@ impl<'a> Address<'a> {
         if is_folder && !parts.is_empty() {
             target.push(b'/');
         }
-        let query = self.whole[self.end_of_path..].split(|&byte| byte == b'#').next();
+        let query = self.whole[self.end_of_path..]
+            .split(|&byte| byte == b'#')
+            .next();
         target.extend(query.unwrap_or_default());
         target
     }
@@ -135,7 +141,9 @@ fn ipv4(name: &[u8]) -> Option<Ipv4Addr> {
             None => (part, 10),
         };
         let is_number = digits.bytes().all(|digit| digit.is_ascii_hexdigit());
-        is_number.then(|| u32::from_str_radix(digits, radix).ok()).flatten()
+        is_number
+            .then(|| u32::from_str_radix(digits, radix).ok())
+            .flatten()
     });
     let parts = parts.collect::<Option<Vec<_>>>()?;
     let (last, bytes) = parts.split_last()?;
@@ -144,14 +152,20 @@ fn ipv4(name: &[u8]) -> Option<Ipv4Addr> {
         return None;
     }
     let bytes = bytes.iter().zip([24, 16, 8]);
-    Some(bytes.fold(*last, |address, (byte, place)| address | byte << place).into())
+    Some(
+        bytes
+            .fold(*last, |address, (byte, place)| address | byte << place)
+            .into(),
+    )
 }
 
 fn unescape(text: &[u8]) -> Vec<u8> {
     let mut plain = Vec::with_capacity(text.len());
     let mut rest = text;
     while let [byte, after @ ..] = rest {
-        let escaped = (*byte == b'%').then(|| after.split_first_chunk::<2>()).flatten();
+        let escaped = (*byte == b'%')
+            .then(|| after.split_first_chunk::<2>())
+            .flatten();
         let number = escaped.and_then(|(digits, after)| {
             let digits = str::from_utf8(digits).ok()?;
             let is_number = digits.bytes().all(|digit| digit.is_ascii_hexdigit());

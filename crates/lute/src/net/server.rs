@@ -154,10 +154,7 @@ pub fn listen(
 /// Without `host`, anyone can reach it. IPv6 goes first.
 fn bind(host: &str, port: u16, shares_port: bool) -> Option<TcpListener> {
     let mut addresses: Vec<SocketAddr> = if host.is_empty() {
-        vec![
-            ([0_u16; 8], port).into(),
-            ([0_u8; 4], port).into(),
-        ]
+        vec![([0_u16; 8], port).into(), ([0_u8; 4], port).into()]
     } else {
         (host, port).to_socket_addrs().ok()?.collect()
     };
@@ -237,7 +234,9 @@ pub async fn next_event(server: usize) -> Result<((String, usize), (Vec<u8>, u16
 /// The method, the path and the body of a request, and then the names and values of the headers and of what is behind the `?`.
 /// This can be read once.
 #[expect(clippy::type_complexity, reason = "scripts get these as four results")]
-pub fn request(connection: usize) -> Result<((Vec<u8>, Vec<u8>), (Vec<u8>, (Vec<Vec<u8>>, Vec<Vec<u8>>))), Error> {
+pub fn request(
+    connection: usize,
+) -> Result<((Vec<u8>, Vec<u8>), (Vec<u8>, (Vec<Vec<u8>>, Vec<Vec<u8>>))), Error> {
     let connection = find(connection).ok_or(Error::Closed)?;
     let mut request = connection
         .request
@@ -316,7 +315,9 @@ fn write_upgrade(connection: &Connection, head: &Head) {
         b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
     ];
     let accept = base64::encode_block(&sha1(&key.concat()));
-    let mut response = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n".to_vec();
+    let mut response =
+        b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            .to_vec();
     write_header(&mut response, b"Sec-WebSocket-Accept", accept.as_bytes());
     let protocols = head.header("sec-websocket-protocol");
     if !protocols.is_empty() {
@@ -624,9 +625,7 @@ impl Client {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Request { head, body };
         let can_upgrade = kind == "upgrade";
-        connection
-            .can_upgrade
-            .store(can_upgrade, Ordering::Relaxed);
+        connection.can_upgrade.store(can_upgrade, Ordering::Relaxed);
         let has_more = !self.parser.input.is_empty();
         connection.holds.store(has_more, Ordering::Relaxed);
         self.tell(kind, Vec::new(), 0).await;
@@ -769,7 +768,9 @@ fn reason_to_close(content: &[u8]) -> (u16, &[u8]) {
 
     match frames::read_close(content) {
         None => (NO_CODE, b""),
-        Some((code @ (1000..=1003 | 1007..=1011 | 4000..=4999), reason)) if str::from_utf8(reason).is_ok() => {
+        Some((code @ (1000..=1003 | 1007..=1011 | 4000..=4999), reason))
+            if str::from_utf8(reason).is_ok() =>
+        {
             (code, reason)
         }
         Some(_) => (ABNORMAL, b"Received invalid close payload"),

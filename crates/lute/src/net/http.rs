@@ -276,10 +276,7 @@ impl Chunks {
                 .len()
                 .min(usize::try_from(self.size).unwrap_or(usize::MAX));
             let content = usize::try_from(self.size - LINE_END.min(self.size));
-            add(
-                body,
-                &rest[..come.min(content.unwrap_or(usize::MAX))],
-            )?;
+            add(body, &rest[..come.min(content.unwrap_or(usize::MAX))])?;
             used += come;
             self.size -= come as u64;
             if self.size == 0 {

@@ -26,6 +26,8 @@ fn runtime() -> Result<&'static Runtime, Error> {
         let mut builder = Builder::new_multi_thread();
         builder
             .worker_threads(1)
+            // For what libcurl does. As in Lute, where libuv has four: the others wait. Without a limit, 500 requests at once are 500 threads.
+            .max_blocking_threads(4)
             .thread_name("network")
             .enable_io()
             .enable_time()

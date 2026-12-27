@@ -49,7 +49,9 @@ pub fn is_file(url: &[u8]) -> bool {
 
 pub(super) fn refuse_file(url: &[u8]) -> Result<(), Error> {
     if is_file(url) {
-        return Err(Error::Network("this needs the permission to read files".into()));
+        return Err(Error::Network(
+            "this needs the permission to read files".into(),
+        ));
     }
     Ok(())
 }
@@ -156,7 +158,9 @@ fn as_in_lute(text: &str) -> String {
         return text;
     };
     if reason.contains(UNEXPECTED_END) {
-        return format!("{before}error:00000000:invalid library (0):OPENSSL_internal:invalid library (0)");
+        return format!(
+            "{before}error:00000000:invalid library (0):OPENSSL_internal:invalid library (0)"
+        );
     }
     // OpenSSL's number has the library in front and the reason in the last 23 bits, but BoringSSL has the reason in the last 12.
     let number = code & 0x7f_ffff;

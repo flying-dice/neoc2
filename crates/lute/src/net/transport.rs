@@ -58,7 +58,10 @@ impl CurlSocket {
         let port = easy.local_port().ok()?;
         let mut sockets = mem::take(&mut easy.get_mut().0).into_iter().rev();
         let socket = sockets.find(|socket| {
-            let address = socket.local_addr().ok().and_then(|address| address.as_socket());
+            let address = socket
+                .local_addr()
+                .ok()
+                .and_then(|address| address.as_socket());
             address.is_some_and(|address| address.port() == port)
         })?;
         socket.set_nonblocking(true).ok()?;
