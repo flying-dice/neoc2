@@ -19,4 +19,5 @@ name = "glob"
 crate-type = ["cdylib"]
 
 [dev-dependencies]
+globset = "0.4"
 ignore = "0.4"

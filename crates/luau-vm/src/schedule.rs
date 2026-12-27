@@ -22,6 +22,7 @@ use tokio::{
 };
 
 use crate::{
+    native::MOST_THREADS,
     state::{Returned, State},
     typed::drop_quietly,
     vm::Vm,
@@ -339,6 +340,8 @@ impl Schedule {
             }
             let runtime = Builder::new_current_thread()
                 .enable_all()
+                // As many as tokio has by default for async functions, beside those for native modules.
+                .max_blocking_threads(MOST_THREADS + 512)
                 // A function has as much there as on the thread of the script.
                 .thread_stack_size(Vm::STACK_SIZE)
                 .build_local(LocalOptions::default())?;

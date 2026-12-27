@@ -1,24 +1,38 @@
 //! A native module that finds files. The search uses several threads, and scripts notice nothing of them: they call a function, and
 //! get a table with the paths.
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    fmt::{self, Display, Formatter},
+    fs, io,
+    path::PathBuf,
+    sync::Mutex,
+};
 
-use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
+use globset::GlobBuilder;
+use ignore::{WalkBuilder, WalkState};
 use neoc_module::{ErrorCode, Module};
 
-struct GlobError(ignore::Error);
+enum GlobError {
+    Pattern(globset::Error),
+    Folder(io::Error),
+    Search(ignore::Error),
+}
 
-impl std::fmt::Display for GlobError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(formatter)
+impl Display for GlobError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pattern(error) => error.fmt(formatter),
+            Self::Folder(error) => error.fmt(formatter),
+            Self::Search(error) => error.fmt(formatter),
+        }
     }
 }
 
 impl ErrorCode for GlobError {
     fn code(&self) -> &str {
-        match self.0.io_error() {
-            Some(_) => "io",
-            None => "pattern",
+        match self {
+            Self::Pattern(_) => "pattern",
+            Self::Folder(_) | Self::Search(_) => "io",
         }
     }
 }
@@ -34,28 +48,34 @@ fn bytes_of(path: PathBuf) -> Vec<u8> {
     bytes
 }
 
-/// The files in the folder, and in those inside it, whose path matches a pattern such as `**/*.luau`. In the order of their paths.
+/// The files in the folder, and in those inside it, whose path from there matches a pattern such as `**/*.luau`. In the order of their paths.
 fn find(folder: &str, pattern: &str) -> Result<Vec<Vec<u8>>, GlobError> {
-    let pattern = OverrideBuilder::new(folder)
-        .add(pattern)
-        .map_err(GlobError)?
-        .build();
+    let pattern = GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+        .map_err(GlobError::Pattern)?
+        .compile_matcher();
+    // The search would take a file for a folder with only itself in it.
+    fs::read_dir(folder).map_err(GlobError::Folder)?;
     let walk = WalkBuilder::new(folder)
         .standard_filters(false)
-        .overrides(pattern.map_err(GlobError)?)
         .build_parallel();
     let found = Mutex::new(Ok(Vec::new()));
     walk.run(|| {
         Box::new(|entry| {
-            let mut found = found.lock().unwrap();
-            match (entry, &mut *found) {
-                (Ok(entry), Ok(paths)) if entry.file_type().is_some_and(|kind| kind.is_file()) => {
-                    paths.push(entry.into_path());
-                }
-                (Ok(_), _) => {}
-                (Err(error), _) => {
-                    *found = Err(GlobError(error));
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    *found.lock().unwrap() = Err(GlobError::Search(error));
                     return WalkState::Quit;
+                }
+            };
+            let is_file = entry.file_type().is_some_and(|kind| kind.is_file());
+            let path = entry.path().strip_prefix(folder);
+            if is_file && path.is_ok_and(|path| pattern.is_match(path)) {
+                // After an error, nobody asks for them.
+                if let Ok(paths) = &mut *found.lock().unwrap() {
+                    paths.push(entry.into_path());
                 }
             }
             WalkState::Continue

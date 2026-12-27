@@ -95,13 +95,16 @@ impl Limiter {
     /// How much Luau may hold: what calls on other threads hold is not there for it.
     fn limit_of_luau(&self) -> Option<usize> {
         let limit = self.limits.get().memory?;
+        Some(limit.saturating_sub(self.held_by_calls()))
+    }
+
+    pub fn held_by_calls(&self) -> usize {
         let held = self.held_by_calls.get();
-        let held = held.map_or(0, |held| held.load(Ordering::Relaxed));
-        Some(limit.saturating_sub(held))
+        held.map_or(0, |held| held.load(Ordering::Relaxed))
     }
 
     /// Counts what a call on another thread holds, which must fit into [`room_for_call`]. Luau gets that much less until then.
-    fn hold(&self, bytes: usize) -> HeldByCall {
+    pub fn hold(&self, bytes: usize) -> HeldByCall {
         let held_by_calls = Arc::clone(self.held_by_calls.get_or_init(Arc::default));
         held_by_calls.fetch_add(bytes, Ordering::Relaxed);
         self.update_threshold();

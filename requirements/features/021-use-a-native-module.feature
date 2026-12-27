@@ -252,14 +252,18 @@ Feature: Use a native module
         """
         local glob = require("./glob/native")
         for _, path in glob.find("shop", "**/*.luau") do print(path) end
+        print(#glob.find("shop", "#*"))
         print(select(2, pcall(glob.find, "shop", "{")).code)
+        print(select(2, pcall(glob.find, "shop/plums.luau", "*")).code)
         """
       When I run `neoc --allow glob main.luau`
       Then stdout is:
         """
         shop/pears/green.luau
         shop/plums.luau
+        0
         pattern
+        io
         """
 
   Rule: A script loads only the native modules that I allow

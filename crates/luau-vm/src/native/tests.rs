@@ -5,18 +5,21 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Condvar, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
 
 use neoc_module::{
-    Data,
-    interface::{self, Function, List, Module, NamedData, Payload, Returned, kind},
+    Data, KeptData,
+    interface::{
+        self, Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, flag, kind,
+    },
 };
 
-use super::MOST_THREADS;
-use super::NativeModule;
+use tokio::sync::Semaphore;
+
+use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 /// Every file is this module, and none has a content.
@@ -540,6 +543,11 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
     }
     #[expect(clippy::too_many_arguments)]
     #[rustfmt::skip]
+    fn wait_with_all(text: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) {
+        wait(text);
+    }
+    #[expect(clippy::too_many_arguments)]
+    #[rustfmt::skip]
     fn take_all(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) {}
     fn open() {
         *GATE.0.lock().unwrap() = true;
@@ -550,6 +558,7 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         neoc_module::Module::new()
             .function_on_thread("wait", wait)
             .function_on_thread("take", |_data: Data| ())
+            .function_on_thread("wait_with_all", wait_with_all)
             .function_on_thread("take_all", take_all)
             .function_on_thread("is_one", |_data: Data, other: Data| {
                 matches!(other, Data::Nothing)
@@ -589,7 +598,6 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         local long = string.rep("z", 1572864)
         for letter = 65, 68 do string.rep(string.char(letter), 1048576) end
         native.take_all(long, long, long, long, long, long, long, long)
-
         long = nil
 
         local waiting = {}
@@ -602,11 +610,12 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
             table.insert(waiting, call)
             task.spawn(call)
         end
-        -- What was little garbage before the calls does not stop the script after them.
+        -- What was little garbage before a call does not stop the script after it.
+        local call = coroutine.create(native.wait_with_all)
+        table.insert(waiting, call)
         buffer.create(6500000)
-        for _ = 1, 8 do start(text) end
+        task.spawn(call, text, text, text, text, text, text, text, text)
         buffer.create(1000000)
-        assert(not problem, problem)
 
         -- What each row needs only for a moment does not add up.
         for _ = 1, 3 do start(text) end
@@ -628,7 +637,7 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
             start(text)
         until problem
         assert(string.find(problem, no_room, 1, true), problem)
-        assert(#waiting > 13 and #waiting <= 16, #waiting)
+        assert(#waiting > 6 and #waiting <= 9, #waiting)
         -- Luau has the text once, but the copy has it 16 times.
         local _, problem = pcall(native.take, table.create(16, string.rep("y", 65500)))
         assert(problem == no_room, problem)
@@ -667,6 +676,45 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         while not pcall(native.wait, text) do task.wait(0.01) end
     "#;
     vm.run(c"@main.luau", wait_for_threads).unwrap();
+}
+
+#[test]
+fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
+    let function = keep(Function {
+        name: List::new(b"f"),
+        parameters: List::new(&[]),
+        result: kind::NOTHING,
+        flags: flag::ON_THREAD,
+        call: no_call,
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let limiter = crate::limits::Limiter::new();
+    let threads = Arc::new(Semaphore::new(1));
+    let (free_thread, is_free) = std::sync::mpsc::channel::<()>();
+    runtime.spawn_blocking(move || is_free.recv());
+    let entered = runtime.enter();
+    let call = CanceledWithCall::start(
+        function,
+        OwnArguments {
+            arguments: Arguments {
+                payloads: [Payload { unsigned: 0 }; MAX_PARAMETERS],
+                _kept: KeptData::default(),
+            },
+            _held: limiter.hold(1),
+        },
+        threads.clone().try_acquire_owned().unwrap(),
+    );
+    drop(entered);
+    assert_eq!(limiter.held_by_calls(), 1);
+    drop(call);
+    assert_eq!(limiter.held_by_calls(), 0);
+    // Or else a script could fill the memory with tasks that never start.
+    assert_eq!(threads.available_permits(), 0);
+    free_thread.send(()).unwrap();
+    drop(runtime.block_on(threads.acquire()).unwrap());
 }
 
 #[test]

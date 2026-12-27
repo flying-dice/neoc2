@@ -3,6 +3,7 @@
 use std::{
     ffi::{CString, c_int, c_void},
     pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
 };
 
@@ -20,7 +21,10 @@ use neoc_module::{
         MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
     },
 };
-use tokio::task::{JoinError, JoinHandle};
+use tokio::{
+    sync::OwnedSemaphorePermit,
+    task::{JoinError, JoinHandle},
+};
 
 use crate::{
     integer::add_types,
@@ -285,18 +289,14 @@ fn call_on_thread(state: &State<'_>) -> Call {
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
-            let thread = threads.acquire_owned().await;
-            let started = tokio::task::spawn_blocking(move || {
-                // Until the function returns, also if the script has ended before that.
-                let _thread = thread;
-                arguments.pass_to(function)
-            });
-            CanceledWithCall(started).await
+            let thread = threads.acquire_owned().await.ok()?;
+            let call = CanceledWithCall::start(function, arguments, thread);
+            call.await.ok()?
         });
         let result = result.await;
         let finish: Finish = Box::new(move |state| match result {
             // SAFETY: as in `call`.
-            Ok(Ok(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
+            Ok(Some(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
             // It neither panics nor is canceled while the script waits, so there was no thread for it.
             _ => raise_panic_message(&state, "the system gave no thread for this call"),
         });
@@ -304,20 +304,51 @@ fn call_on_thread(state: &State<'_>) -> Call {
     })
 }
 
-/// If the script no longer waits before a thread was free, the function is not called any more. One that runs already goes on.
-struct CanceledWithCall(JoinHandle<Answer<OwnArguments>>);
+/// The arguments of a call. The thread that runs the function takes them, or the script takes them back if it no longer waits. A canceled task
+/// of tokio would keep them until a thread is free.
+type NotStarted = Arc<Mutex<Option<OwnArguments>>>;
+
+/// If the script no longer waits before the function has started, it is not called any more. One that runs already goes on.
+struct CanceledWithCall {
+    not_started: NotStarted,
+    task: JoinHandle<Option<Answer<OwnArguments>>>,
+}
+
+impl CanceledWithCall {
+    fn start(
+        function: &'static Function,
+        arguments: OwnArguments,
+        thread: OwnedSemaphorePermit,
+    ) -> Self {
+        let not_started = NotStarted::new(Mutex::new(Some(arguments)));
+        let to_start = not_started.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            // Until the function returns, also if the script has ended before that. A canceled call has it until tokio is done with this
+            // task, or a script could make more and more of them.
+            let _thread = thread;
+            Some(take(&to_start)?.pass_to(function))
+        });
+        Self { not_started, task }
+    }
+}
+
+fn take(not_started: &NotStarted) -> Option<OwnArguments> {
+    // Nothing panics while it is locked.
+    let mut not_started = not_started.lock().unwrap_or_else(PoisonError::into_inner);
+    not_started.take()
+}
 
 impl Future for CanceledWithCall {
-    type Output = Result<Answer<OwnArguments>, JoinError>;
+    type Output = Result<Option<Answer<OwnArguments>>, JoinError>;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        Pin::new(&mut self.0).poll(context)
+        Pin::new(&mut self.task).poll(context)
     }
 }
 
 impl Drop for CanceledWithCall {
     fn drop(&mut self) {
-        self.0.abort();
+        drop(take(&self.not_started));
     }
 }
 
@@ -422,6 +453,11 @@ impl OwnArguments {
             copies.text(unsafe { text.items() })
         })?;
         let (kept, bytes) = copies.finish();
+        // Reading can take memory of Luau, for its stack.
+        // SAFETY: the call is running.
+        if bytes > unsafe { room_for_call(l) } {
+            return Err(NoRoom);
+        }
         Ok(Self {
             arguments: Arguments {
                 payloads,
