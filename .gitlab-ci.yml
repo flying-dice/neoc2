@@ -59,12 +59,15 @@ test:
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
-    - cargo test --workspace
+    # Valgrind runs while the other tests do, and tells what it found after them.
     - |
-      check() { cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
-      check child:: native:: & half=$!
-      check --skip child:: --skip native:: || failed=$?
-      wait $half || failed=$?
+      check() { cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
+      check child:: native:: > target/valgrind-1.txt 2>&1 & first=$!
+      check --skip child:: --skip native:: > target/valgrind-2.txt 2>&1 & second=$!
+      cargo test --workspace || failed=$?
+      wait $first || failed=$?
+      wait $second || failed=$?
+      cat target/valgrind-1.txt target/valgrind-2.txt
       exit ${failed:-0}
 
 # Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.
