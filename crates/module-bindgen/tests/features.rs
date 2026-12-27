@@ -7,7 +7,8 @@ mod common;
 
 use std::{
     collections::HashMap,
-    env, fs,
+    env,
+    fs::{self, File},
     path::PathBuf,
     process::{Command, Output},
     sync::LazyLock,
@@ -621,6 +622,9 @@ fn remove_results_of_earlier_runs() {
 }
 
 fn main() {
+    fs::create_dir_all(RESULTS).unwrap();
+    let in_use = File::create(concat!(env!("CARGO_TARGET_TMPDIR"), "/results/in-use")).unwrap();
+    in_use.lock().unwrap(); // until the end, since another run would remove what this one still needs
     remove_results_of_earlier_runs();
     let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
     // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
