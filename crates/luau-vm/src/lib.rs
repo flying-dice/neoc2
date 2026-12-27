@@ -18,7 +18,9 @@ mod hashes;
 mod integer;
 mod item;
 mod limits;
+mod loaded;
 mod loops;
+mod luau;
 mod memory;
 mod native;
 mod object;
@@ -43,6 +45,7 @@ pub use coded::Coded;
 pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;
+pub use luau::luau_functions;
 pub use memory::CountingAllocator;
 pub use native::NativeModule;
 /// [`Coded`] gives a code to an error of another crate.

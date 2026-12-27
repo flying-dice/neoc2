@@ -417,14 +417,14 @@ fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
 }
 
 #[cold]
-fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
+pub(crate) fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
     state.raise(&format!("{}: {message}", state.function_name()))
 }
 
 type Panic = Box<dyn Any + Send>;
 
 /// Runs a future to its end, or to its panic.
-async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
+pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
     let mut future = pin!(future);
     std::future::poll_fn(|context| {
         // Unwind safe: after a panic, the future is only dropped.

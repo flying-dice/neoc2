@@ -4,7 +4,8 @@ Date: 2026-12-24
 
 ## Status
 
-Accepted. It supersedes [Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
+Superseded by [Take the benchmarks out of CI](2026-12-27-take-the-benchmarks-out-of-ci.md). It superseded
+[Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
 
 ## Context
 
