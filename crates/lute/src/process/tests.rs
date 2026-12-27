@@ -85,6 +85,13 @@ fn nobody_waits_for_what_a_program_leaves_behind() {
     assert!(start.elapsed().as_secs() < 20);
 }
 
+#[cfg(unix)]
+#[test]
+fn what_a_program_leaves_behind_writes_too_late() {
+    let (_, (stdout, _)) = in_shell("(sleep 0.04; echo later) & echo now").unwrap();
+    assert_eq!(stdout, b"now\n");
+}
+
 /// A script cannot stop waiting for a program that it has started, but it can come to its end.
 #[cfg(unix)]
 #[test]

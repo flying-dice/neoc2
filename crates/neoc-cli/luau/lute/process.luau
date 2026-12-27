@@ -91,19 +91,13 @@ local function read_options(options: unknown, caller: string): NormalizedOptions
 	return { cwd = cwd, shell = shell, stdio = stdio or "default", variables = variables }
 end
 
-local function to_process_result(status: number?, signal: number?, stdout: string, stderr: string): ProcessResult
-	return {
-		ok = status == 0,
-		-- For a program that a signal has ended, Lute has 0 here.
-		exitcode = status or 0,
-		signal = if signal then tostring(signal) else nil,
-		stdout = stdout,
-		stderr = stderr,
-	}
+-- The program can write to the same place, after what this script has printed so far.
+local function flush_for(stdio: string)
+	if stdio == "inherit" then
+		program.flush_output()
+	end
 end
 
--- Lute reports what goes wrong after the start without the line of the script.
-local finish = with_text_errors(process.finish, errors.NO_LINE)
 local start = with_text_errors(process.start, 2)
 local start_in_shell = with_text_errors(process.start_in_shell, 2)
 local get_variable = with_text_errors(environment.get, 2)
@@ -160,10 +154,9 @@ return table.freeze({
 			refuse("process.run requires a non-empty command as the first argument")
 		end
 		local settings = read_options(options, "run")
-		-- The program can write to the same place, after what this script has printed so far.
-		program.flush_output()
+		flush_for(settings.stdio)
 		local number = start(name, arguments, settings.cwd, settings.variables, settings.stdio)
-		return to_process_result(finish(number))
+		return program.finish(number)
 	end,
 	system = function(...: any): ProcessResult
 		local command, options = ...
@@ -176,8 +169,8 @@ return table.freeze({
 		end
 		local settings = read_options(options, "system")
 		local shell = settings.shell or environment.shell()
-		program.flush_output()
+		flush_for(settings.stdio)
 		local number = start_in_shell(text, shell, settings.cwd, settings.variables, settings.stdio)
-		return to_process_result(finish(number))
+		return program.finish(number)
 	end :: (command: string, options: ProcessSystemOptions?) -> ProcessResult,
 })

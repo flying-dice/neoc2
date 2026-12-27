@@ -3,15 +3,15 @@
 //! The two VMs share no memory of Luau. A [`Request`] goes one way and its answer the other, with copies of the values. The other VM runs a script
 //! too, `child.luau`, which waits for requests as any script waits for something.
 //!
-//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit` or a limit of its host can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
+//! A call goes through these states. "Stops" is when the script or VM of the caller ends before the answer, which only `exit`, a panic there, a lack of memory, or a module that fails while `create` loads it can do. Closing its coroutine changes nothing, as in Lute. "Ends" is when the other VM has nothing left
 //! to do, or a panic or a limit of its host ends it.
 //!
 //! | The call is | and belongs to | If the caller stops | If the other VM ends |
 //! |---|---|---|---|
 //! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue | the queue is closed, and drops it | the queue drops it, and so the caller gets an error |
-//! | starting: taken in the same turn in which its function starts | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | dropped with it, and so an error |
-//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | as above, also if only its coroutine is collected |
+//! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until [`run_call`] has it, and Luau after that, and so the caller gets an error |
+//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | [`let_go`] drops its answer as soon as its coroutine is closed, and Luau drops all of it with a coroutine that nothing refers to, when it collects that or the VM closes. So the caller gets an error |
 //! | answered | the caller | dropped | nothing changes |
 //!
 //! And a VM through these:
@@ -47,11 +47,11 @@ use self::queue::Queue;
 use crate::{
     schedule::Finish,
     state::{
-        NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function,
-        text_argument, text_of_error,
+        NO_MEMORY, NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text,
+        set_function, text_of_error,
     },
     tags::userdata::CALL,
-    tasks::{drop_turns, finish_wait_for_call, spawn, wait_for_call, with_tasks},
+    tasks::{drop_turns, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
     vm::{Error, Offer, Vm},
 };
@@ -92,7 +92,8 @@ struct Request {
     answer: oneshot::Sender<Answer>,
 }
 
-/// The other VM, for the functions that call it. They all have this as an upvalue, and while a call waits, its function is on the stack.
+/// The other VM, for the functions that call it. They all have this as their first upvalue, which [`wait_for_call`] keeps until a call is answered, also if its coroutine is closed. So nothing
+/// releases this before.
 #[derive(Default)]
 struct Child(RefCell<Option<Running>>);
 
@@ -173,14 +174,19 @@ fn join<T>(thread: JoinHandle<T>) {
 /// The other side of [`Child`], in its VM.
 pub(crate) struct Parent {
     requests: Arc<Queue<Request>>,
-    /// Gets the names of the functions, in a table, or why there are none.
-    ready: mpsc::Sender<Result<Values, Failure>>,
+    /// Gets the names of the functions, in a table, or why there are none. Nothing once it was told.
+    ready: Cell<Option<mpsc::Sender<Result<Values, Failure>>>>,
+    /// The call that `next_call` has returned, until [`run_call`] has it. So `refuse_calls` can answer it if there is no memory for its coroutine: Luau could take long to collect it.
+    not_started: Cell<Option<Rc<AcceptedCall>>>,
 }
 
 impl Parent {
-    /// For when the script has ended: nothing takes them any more, and the VM can take a while to close.
+    /// For when the script has ended or given up: nothing takes them any more, and the VM can take a while to close. All callers whose function has not started get an error.
     pub fn refuse_calls(&self) {
         self.requests.close();
+        if let Some(call) = self.not_started.take() {
+            drop(call.answer.take());
+        }
     }
 }
 
@@ -259,7 +265,7 @@ unsafe fn add_functions(l: *mut lua_State, functions: c_int, child: c_int, names
             lua_pushvalue(l, child);
             lua_pushnumber(l, place.into());
             let name = lua_tolstring(l, -3, ptr::null_mut());
-            lua_pushcclosurek(l, Some(call), name, 2, Some(finish_wait_for_call));
+            lua_pushcclosurek(l, Some(call), name, 2, Some(all_values));
             lua_rawset(l, functions);
         }
     }
@@ -286,13 +292,14 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     let requests = Arc::new(Queue::new());
     let requests_of_thread = requests.clone();
     let (ready, names) = mpsc::channel();
-    // Only the thread keeps this, so that there is an end to wait for if it ends without a word.
+    // Both senders move to the new threads, so that `recv` below ends if the VM ends without a word.
     let ready_of_vm = ready.clone();
     let run_vm = move || {
         let ready = ready_of_vm;
         let parent = Parent {
             requests: requests_of_thread,
-            ready: ready.clone(),
+            ready: Cell::new(Some(ready.clone())),
+            not_started: Cell::new(None),
         };
         // After `create` nobody hears it, but then it was reported.
         let refuse = |error: Error| drop(ready.send(Err(error.into())));
@@ -370,18 +377,22 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
                 }
             };
             if let Some(arguments) = arguments {
-                requests.add(Request {
+                let added = requests.add(Request {
                     function: luaL_checknumber(l, PLACE) as usize,
                     arguments,
                     answer,
                 });
+                if added.is_err() {
+                    make_room_to_raise(l);
+                    raise(l, NO_MEMORY);
+                }
             }
         }
         wait_for_call(
             l,
             Box::pin(async move {
                 let result = answered.await.unwrap_or_else(|_| {
-                    // It has ended, or Luau has collected the coroutine that had it.
+                    // It has ended, or the coroutine that had this call was closed or collected.
                     Err("nothing in the other VM goes on with this call".into())
                 });
                 let finish: Finish = Box::new(move |state| {
@@ -396,6 +407,12 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
     })
 }
 
+/// Goes on after a [`call`]. As in Lute, it returns all that has come onto its stack since, also from turns that others gave to the coroutine meanwhile.
+unsafe extern "C-unwind" fn all_values(l: *mut lua_State, _: c_int) -> c_int {
+    // SAFETY: called by Luau. `wait_for_call` has left nothing there.
+    unsafe { lua_gettop(l) }
+}
+
 /// Makes the VM of the main state ready for [`set_globals`].
 ///
 /// # Safety
@@ -403,7 +420,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
 pub(crate) unsafe fn prepare(l: *mut lua_State) {
     unsafe extern "C-unwind" fn drop_call(_: *mut lua_State, call: *mut c_void) {
         // SAFETY: Luau calls this once, for what `next_call` has written.
-        abort_on_panic(|| unsafe { call.cast::<AcceptedCall>().drop_in_place() });
+        abort_on_panic(|| unsafe { call.cast::<Rc<AcceptedCall>>().drop_in_place() });
     }
     // SAFETY: as above. Nothing has this tag yet.
     unsafe { lua_setuserdatadtor(l, CALL, Some(drop_call)) };
@@ -415,13 +432,9 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
 /// `l` must be the state of that script, running a protected call. Its VM must have a [`Parent`].
 pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
     let function = |call| NativeFunction { call, resume: None };
-    let next_call = NativeFunction {
-        call: next_call,
-        resume: Some(finish_wait_for_call),
-    };
     let run_call = NativeFunction {
         call: run_call,
-        resume: Some(finish_call),
+        resume: Some(answer_when_done),
     };
     // SAFETY: as above, and there is room for a few values.
     unsafe {
@@ -430,8 +443,12 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
         for (name, function) in [
             (c"ready", function(ready)),
             (c"refuse", function(refuse)),
-            (c"next_call", next_call),
+            (c"give_up", function(give_up)),
+            (c"next_call", function(next_call)),
+            (c"copy_arguments", function(copy_arguments)),
+            (c"answer_call", function(answer_call)),
             (c"run_call", run_call),
+            (c"let_go", function(let_go)),
             (c"text_of", function(text_of)),
             (c"spawn", function(spawn)),
         ] {
@@ -465,31 +482,46 @@ unsafe extern "C-unwind" fn ready(l: *mut lua_State) -> c_int {
 unsafe extern "C-unwind" fn refuse(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
-        let problem = text_argument(l, 1);
+        let problem = text_of_error(l, 1).unwrap_or_default();
         tell_creator(l, Err(problem));
         0
     })
 }
 
-/// Tells `create` the names of the functions, or why there are none. As in Lute, what the module has started does not go on then.
+/// `give_up(problem)` raises this error of `child.luau` itself, such as for lack of memory. Nothing takes calls any more then, so nobody may wait for that while what the module has started goes on.
+unsafe extern "C-unwind" fn give_up(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        lua_settop(l, 1);
+        tell_creator(l, Err(text_of_error(l, 1).unwrap_or_default()));
+        parent_of(l).refuse_calls();
+        lua_error(l)
+    })
+}
+
+/// Tells `create` the names of the functions, or why there are none, unless it knows already. If the module could not be loaded, what it has started does not go on, as in Lute.
 ///
 /// # Safety
 /// `l` must be running a call in a VM with a [`Parent`].
 unsafe fn tell_creator(l: *mut lua_State, names: Result<Values, Failure>) {
     // SAFETY: as above.
     unsafe {
-        if names.is_err() {
-            drop_turns(l);
+        if let Some(ready) = parent_of(l).ready.take() {
+            if names.is_err() {
+                drop_turns(l);
+            }
+            // It waits for this.
+            let _ = ready.send(names);
         }
-        // `create` hears only the first one.
-        let _ = parent_of(l).ready.send(names);
     }
 }
 
-/// A call, as a userdata that only `child.luau` and the stack of [`run_call`] have. So Luau drops it if nothing goes on with the coroutine that runs it, and
-/// then the caller gets an error.
+/// A call, in a userdata that only `child.luau` and the stack of [`run_call`] have. [`Parent`] has the call too until its function starts. After that, Luau drops it if nothing goes on with the coroutine that runs it, and
+/// then the caller gets an error. It is in an `Rc` because [`answer_when_done`] still uses it when its place on the stack is gone.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
+    /// Whether its function has raised an error.
+    has_failed: Cell<bool>,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
@@ -510,8 +542,7 @@ impl AcceptedCall {
     }
 }
 
-/// `next_call()` waits until there is a call, and returns the first one for [`run_call`], and the place of its function. Returns nothing if there is none any more
-/// when it has its turn, and `false` if none can come any more.
+/// `next_call()` waits until there is a call, and returns the first one for [`run_call`], and the place of its function. Returns nothing if none can come any more.
 unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
@@ -528,15 +559,10 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
                 })
                 .await;
                 let finish: Finish = Box::new(move |state| {
-                    // Only now, because other tasks can have their turn between the two. Until then the caller can take it back.
+                    // Only now, so that until then the queue has every call that has not started.
                     let request = parent.requests.take();
-                    let is_over = request.is_none() && parent.requests.is_closed();
                     state.return_pushed(|l| match request {
                         Some(request) => push_request(l, request),
-                        None if is_over => {
-                            lua_pushboolean(l, 0);
-                            1
-                        }
                         None => 0,
                     })
                 });
@@ -551,80 +577,125 @@ unsafe extern "C-unwind" fn next_call(l: *mut lua_State) -> c_int {
 /// # Safety
 /// `l` must be running a call in a VM that is [prepared](prepare).
 unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
-    const { assert!(align_of::<AcceptedCall>() <= 8, "Luau aligns to 8 bytes") };
-    // SAFETY: as above, with room for a few values. Nothing comes between getting the memory and writing it.
+    const {
+        assert!(
+            align_of::<Rc<AcceptedCall>>() <= 8,
+            "Luau aligns to 8 bytes"
+        )
+    };
+    // SAFETY: as above, with room for a few values. Nothing of Luau comes between getting the memory and writing it.
     unsafe {
-        let memory = lua_newuserdatatagged(l, size_of::<AcceptedCall>(), CALL);
-        memory.cast::<AcceptedCall>().write(AcceptedCall {
+        let memory = lua_newuserdatatagged(l, size_of::<Rc<AcceptedCall>>(), CALL);
+        let call = Rc::new(AcceptedCall {
             arguments: Cell::new(Some(request.arguments)),
+            has_failed: Cell::new(false),
             answer: Cell::new(Some(request.answer)),
         });
+        memory.cast::<Rc<AcceptedCall>>().write(call.clone());
+        parent_of(l).not_started.set(Some(call));
         lua_pushnumber(l, request.function as f64);
     }
     2
 }
 
-/// The places on the stack of [`run_call`].
-const ACCEPTED: c_int = 1;
-const FUNCTION: c_int = 2;
+/// The places on the stack of [`run_call`], which are its arguments. The order lets it call the functions among them without making anything, because an error of `run_call` itself would leave the
+/// caller without an answer.
+const ANSWER_CALL: c_int = 1;
+const ACCEPTED: c_int = 2;
+const FUNCTION: c_int = 3;
+const COPY_ARGUMENTS: c_int = 4;
+const CALL_TO_COPY: c_int = 5;
 
-/// `run_call(call, called)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
+/// `run_call(answer_call, call, called, copy_arguments, call)` runs the function with the arguments of the call, and answers it. This is in Rust, and catches errors as Luau's `pcall` does, so that
 /// the function finds nothing of `child.luau` below it: neither `debug.traceback` nor a line in an error shows more than in Lute.
 ///
-/// The function does not run if the caller has stopped waiting. It can find this one with `debug.info`, but not the call.
+/// The function does not run if the caller has stopped waiting. The called function can get `run_call` with `debug.info`, but never a call, without which `run_call` only raises an error.
 unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
-    // SAFETY: called by Luau.
+    // SAFETY: called by Luau. What it calls is there, and an error of that is the only value that it leaves.
     abort_on_panic(|| unsafe {
-        let call = accepted_call(l);
-        lua_settop(l, FUNCTION);
-        let arguments = call.arguments.take();
-        let is_copied =
-            arguments.is_some_and(|arguments| arguments.push(l, &|| call.is_wanted()).is_ok());
+        let call = accepted_call(l, ACCEPTED);
+        parent_of(l).not_started.take();
+        lua_settop(l, CALL_TO_COPY);
+        let status = lua_pcall(l, CALL_TO_COPY - COPY_ARGUMENTS, LUA_MULTRET, 0);
         // It can have stopped during the last value.
         if !call.is_wanted() {
             return 0;
         }
-        if !is_copied {
-            call.answer(Err(CannotCopy::TEXT.into()));
-            return 0;
+        if status != LUA_OK {
+            return answer_when_done(l, status);
         }
-        // Luau always goes on in `finish_call`, also if the function does not wait.
+        // Luau always goes on in `answer_when_done`, also if the function does not wait.
         lua_pcallyieldable(l, lua_gettop(l) - FUNCTION, LUA_MULTRET, 0)
     })
 }
 
+/// `copy_arguments(call)` returns the arguments of the call.
+unsafe extern "C-unwind" fn copy_arguments(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let call = accepted_call(l, 1);
+        lua_settop(l, 1);
+        let arguments = call.arguments.take();
+        let count = arguments.map(|arguments| arguments.push(l, &|| call.is_wanted()));
+        count.map_or(0, |count| count.unwrap_or_else(|_| raise_cannot_copy(l)))
+    })
+}
+
 /// Goes on once the function has ended, and answers the call.
-unsafe extern "C-unwind" fn finish_call(l: *mut lua_State, status: c_int) -> c_int {
+unsafe extern "C-unwind" fn answer_when_done(l: *mut lua_State, status: c_int) -> c_int {
     // SAFETY: called by Luau, for `run_call`. The results are in the place of the function. An error is the last value, and others can be below it.
     abort_on_panic(|| unsafe {
-        let call = accepted_call(l);
+        let call = accepted_call(l, ACCEPTED);
+        call.has_failed.set(status != LUA_OK);
+        // What failed can have left so much below its error that there is no room for more.
+        if status != LUA_OK && lua_gettop(l) > FUNCTION {
+            lua_replace(l, FUNCTION);
+            lua_settop(l, FUNCTION);
+        }
+        // With all that is behind `answer_call`.
+        if lua_pcall(l, lua_gettop(l) - ANSWER_CALL, 0, 0) != LUA_OK {
+            call.answer(Err(text_of_error(l, 1).unwrap_or_default()));
+        }
+        0
+    })
+}
+
+/// `answer_call(call, ...)` answers with the results, or with an error that is the only one of these. If this raises an error, there is no answer yet.
+unsafe extern "C-unwind" fn answer_call(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        let call = accepted_call(l, 1);
         if !call.is_wanted() {
             return 0;
         }
-        call.answer(if status == LUA_OK {
-            let results = Values::read(l, FUNCTION, &|| call.is_wanted());
-            results.map_err(|_| CannotCopy::TEXT.into())
-        } else {
-            // What failed can have left so much below it that there is no room for its text.
-            if lua_gettop(l) > FUNCTION {
-                lua_replace(l, FUNCTION);
-                lua_settop(l, FUNCTION);
-            }
-            let text = text_of_error(l, FUNCTION);
+        call.answer(if call.has_failed.get() {
             // Lute's words.
-            Err(text.unwrap_or_else(|| "cross-VM call failed".into()))
+            Err(text_of_error(l, 2).unwrap_or_else(|| "cross-VM call failed".into()))
+        } else {
+            let results = Values::read(l, 2, &|| call.is_wanted());
+            results.map_err(|_| CannotCopy::TEXT.into())
         });
         0
     })
 }
 
+/// `let_go(call)` is for when the coroutine of a call has ended or was closed. If there is no answer yet, the caller gets an error.
+unsafe extern "C-unwind" fn let_go(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        drop(accepted_call(l, 1).answer.take());
+        0
+    })
+}
+
 /// # Safety
-/// `l` must be running [`run_call`], and the result must not be used after that.
-unsafe fn accepted_call<'call>(l: *mut lua_State) -> &'call AcceptedCall {
+/// `l` must be running a call.
+unsafe fn accepted_call(l: *mut lua_State, place: c_int) -> Rc<AcceptedCall> {
     // SAFETY: as above. Only `push_request` makes a userdata with this tag.
     unsafe {
-        let call = lua_touserdatatagged(l, ACCEPTED, CALL).cast::<AcceptedCall>();
-        call.as_ref().unwrap_or_else(|| raise(l, "a call expected"))
+        let call = lua_touserdatatagged(l, place, CALL).cast::<Rc<AcceptedCall>>();
+        let call = call.as_ref();
+        call.unwrap_or_else(|| raise(l, "a call expected")).clone()
     }
 }
 

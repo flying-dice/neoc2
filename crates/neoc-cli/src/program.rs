@@ -6,9 +6,9 @@ use std::{
     io::{self, Write},
 };
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output};
+use luau_vm::{Coded, Module, Named, Offer, Refused, TextError, flush_output};
 
-use crate::arguments::Arguments;
+use crate::{arguments::Arguments, errors};
 
 pub const MODULE: Module = Module {
     name: c"@neoc/program",
@@ -19,6 +19,7 @@ pub const MODULE: Module = Module {
             Offer::new(c"exit", exit),
             // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
             Offer::new(c"flush_output", flush_output),
+            Offer::new_async(c"finish", finish),
         ]
     },
     methods_of: None,
@@ -26,11 +27,26 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
-/// The same for `@lute/io`, which needs another permission.
-pub const OUTPUT: Module = Module {
-    functions: || vec![Offer::new(c"flush", flush_output)],
-    ..nothing_in(c"@neoc/output")
-};
+/// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
+/// of ours sees it.
+pub fn as_lute_says<T>(result: Result<T, ::lute::Error>) -> Result<T, TextError> {
+    result.map_err(|error| TextError(error.to_string()))
+}
+
+/// The values under these names.
+type ProcessResult = Named<(((bool, i32), Option<String>), (Vec<u8>, Vec<u8>))>;
+
+/// Waits for a program that `@rust/lute` has started, and gives Lute's `ProcessResult`.
+async fn finish(program: usize) -> Result<ProcessResult, TextError> {
+    let ((status, signal), output) = as_lute_says(::lute::process::finish(program).await)?;
+    // For a program that a signal has ended, Lute has 0 here.
+    let exit_code = status.unwrap_or(0);
+    let signal = signal.map(|signal| signal.to_string());
+    Ok(Named {
+        names: &[c"ok", c"exitcode", c"signal", c"stdout", c"stderr"],
+        values: (((status == Some(0), exit_code), signal), output),
+    })
+}
 
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
@@ -109,6 +125,9 @@ fn exit(status: i32) {
     // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
+    // Who reads the errors can be waiting for the end of one of these. Other files only end with the process.
+    lute::fs::close_all();
+    errors::finish_or_give_up();
     _exit(status)
 }
 

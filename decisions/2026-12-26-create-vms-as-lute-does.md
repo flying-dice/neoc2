@@ -19,7 +19,7 @@ as much code, and its reviews found no end.
 - **`vm.create` does what it does in Lute**, with its words for errors. Lute 1.0.0 is [the reference](2026-12-25-let-coroutines-wait-as-in-lute.md). Where Lute's main branch has corrected that, we follow it: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too. A `nil` at the end of arguments or results is lost, as in both.
 - **We stop where Lute crashes or hangs.** There, a function as a result, a table that contains itself, one that is very deep, or 300 arguments end the process. Here each is an error, or works. There, waiting in another VM or creating one from it,
-  and what a module starts as it loads, stand still until the next call or for ever. Here they go on. If the coroutine of a call is closed in the other VM, the caller waits for ever there. Here it gets an error once Luau has collected that coroutine.
+  and what a module starts as it loads, stand still until the next call or for ever. Here they go on. If the coroutine of a call is closed in the other VM, the caller waits for ever there. Here it gets an error at once. If nothing refers to that coroutine any more, it gets the error once Luau has collected it.
 - **A VM ends as in Lute**: once nothing can call it any more, or the run of the script has ended, it takes no more calls, and goes on until nothing that it has started is left to do.
   If its module does not load, what that has started does not go on.
   A loop without an end then keeps the program running. Closing a VM returns the threads that are still
@@ -41,7 +41,7 @@ as much code, and its reviews found no end.
 - As in Lute, a script can start as many VMs as there is memory for, `create` holds up all tasks until the module is loaded, and lines that two VMs print at the same time can mix.
 - `exit` does not wait for the other VMs. It is how a script ends although one goes on.
 - An error that nothing in another VM catches is told, and changes nothing about the status of the script.
-- As in Lute, a call runs also if its caller was closed, and the script waits for it.
+- As in Lute, a call runs also if its caller was closed, and the script waits for it. An error of that call is still told, but its values go nowhere.
 - An error of a Rust function arrives as its text, without its code, because in Lute it is a text.
 - An open file belongs to the VM that opened it. Its handle can be copied, but is closed for any other.
 - `u64`, `i64` and Rust values cannot be copied. They are not Lute's.

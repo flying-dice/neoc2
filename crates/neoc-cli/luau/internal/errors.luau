@@ -1,7 +1,7 @@
 --!strict
 -- For the files in `luau/lute`. An error of the crate `lute` is a table with a code, but one of `@lute` is a text, as in Lute.
 
--- For a function that waits for the system. As in Lute, no error of it has the line of the script in front.
+-- For what goes wrong with reading and writing itself. As in Lute, no such error has the line of the script in front.
 local NO_LINE = 0
 
 -- Luau's C API cuts an error with a line after so many bytes.

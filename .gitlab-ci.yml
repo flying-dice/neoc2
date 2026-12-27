@@ -1,15 +1,6 @@
 include:
-  - component: $CI_SERVER_FQDN/flying-dice/barricade/barricade@2.11.0
-    inputs:
-      profile: claude-codex
-      claude-model: claude-opus-5-6
-      claude-effort: high
-      codex-model: gpt-6.3-astra
-      codex-effort: high
-      # After the minor threshold of blocked rounds, both reviewers look for the cause.
-      # After the major one, they reconsider the approach, and the count starts again.
-      minor-review-threshold: 6
-      major-review-threshold: 12
+  # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
+  - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
 
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
@@ -25,13 +16,16 @@ test:
   extends: .rust
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
+    # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
     # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
-    VALGRIND: valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+    VALGRIND: >-
+      valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+      --soname-synonyms=somalloc=nouserintercepts
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     - cargo test --workspace
-    - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
+    - cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
 
 cost:
   extends: .rust

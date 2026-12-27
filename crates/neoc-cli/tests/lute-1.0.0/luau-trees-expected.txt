@@ -1,0 +1,938 @@
+f() in %s => 3 sources, 0 errors, 435e3de6af29eb81
+a.b:c(d) in %s => 3 sources, 0 errors, bc2769dbf25fe357
+local a in %s => 3 sources, 0 errors, 6ec7998fbe33a062
+local a = 1 in %s => 3 sources, 0 errors, e09d2c80877036b7
+local a, b = 1, 2 in %s => 3 sources, 0 errors, 88f7f6ff29f53ba8
+local a: b = 1 in %s => 3 sources, 0 errors, 5d9bf52ae3aeceac
+a = 1 in %s => 3 sources, 0 errors, 4beea6daf86730f4
+a, b.c = 1, 2 in %s => 3 sources, 0 errors, 090c2341b24e6145
+a += 1 in %s => 3 sources, 0 errors, fbd8e22b9328015f
+a ..= 'b' in %s => 3 sources, 0 errors, dfb3883a4c0846c6
+do end in %s => 3 sources, 0 errors, ea6e34d2786aaa04
+do f() end in %s => 3 sources, 0 errors, 15e39cb8183daa69
+while a do f() end in %s => 3 sources, 0 errors, e74f8a7b9cb7d7b6
+repeat f() until a in %s => 3 sources, 0 errors, 4a390c436e68e844
+if a then f() end in %s => 3 sources, 0 errors, 151eabec42ec8dcf
+if a then f() else g() end in %s => 3 sources, 0 errors, 0d980695107e5b15
+if a then f() elseif b then g() else h() end in %s => 3 sources, 0 errors, 22302fb89171cc94
+for a = 1, 2 do f() end in %s => 3 sources, 0 errors, 521b46673af92143
+for a = 1, 2, 3 do f() end in %s => 3 sources, 0 errors, 7da4faa74b686c9a
+for a in b do f() end in %s => 3 sources, 0 errors, 6108649868699e4f
+for a, b: c in d, e do f() end in %s => 3 sources, 0 errors, 408a5cc72d84a35a
+function f() end in %s => 3 sources, 0 errors, 5c299ac6820c402f
+function a.b.c() end in %s => 3 sources, 0 errors, 49347443906ed897
+function a:b() end in %s => 3 sources, 0 errors, c32827126e5bd216
+function f<T>(a: T, ...): T return a end in %s => 3 sources, 0 errors, d982aaa5d311d9a1
+local function f() end in %s => 3 sources, 0 errors, 551307b70666e14c
+@native function f() end in %s => 3 sources, 0 errors, 82b7d51c341fda70
+@native local function f() end in %s => 3 sources, 0 errors, 96b2fdbe099bd66d
+@[native] function f() end in %s => 3 sources, 0 errors, 211b6a818f21dfa4
+@[native] local function f() end in %s => 3 sources, 0 errors, 1f6f654f25411fe4
+@[native, checked] function f() end in %s => 3 sources, 0 errors, 7e945f98e16ec3e4
+@[native] @checked local function f() end in %s => 3 sources, 0 errors, 6246b06015c3185b
+@checked @[native] function f() end in %s => 3 sources, 0 errors, b142ced2975e6481
+@[deprecated { reason = 'a' }] function f() end in %s => 3 sources, 0 errors, 6df061608e916b3a
+@[ native ] function f() end in %s => 3 sources, 0 errors, 24f92aae9314166b
+@[native]\nfunction f() end in %s => 3 sources, 0 errors, a27223eaa55c14f7
+type a = b in %s => 3 sources, 0 errors, 92b771140a6cdbd4
+export type a = b in %s => 3 sources, 0 errors, 8a00d11524cc86b9
+type a<b, c = d> = b in %s => 3 sources, 0 errors, f61ffbf1b738416d
+type a<b...> = b in %s => 3 sources, 0 errors, a671b6064ab43027
+type function a() end in %s => 3 sources, 0 errors, dd4972f6b6cc9dac
+export type function a() end in %s => 3 sources, 0 errors, 2231147fb85d0315
+break in %s => 2 sources, 2 errors, 075b309c459aa40b
+continue in %s => 2 sources, 2 errors, 054c0ff783a78c87
+return in %s => 2 sources, 0 errors, db62ae504246bf3d
+return a in %s => 2 sources, 0 errors, 3ffe0a578906e979
+return a, b; in %s => 2 sources, 0 errors, 4f11b84095d17fad
+return @[native] function() end in %s => 2 sources, 0 errors, 8729d52784c03145
+f() in do %s end => 3 sources, 0 errors, d584616a6e8b4abb
+a.b:c(d) in do %s end => 3 sources, 0 errors, 2a41e45a8d01f2e4
+local a in do %s end => 3 sources, 0 errors, a77b64a3a79e09ea
+local a = 1 in do %s end => 3 sources, 0 errors, c279512b8c37f45b
+local a, b = 1, 2 in do %s end => 3 sources, 0 errors, f941e68e2065b455
+local a: b = 1 in do %s end => 3 sources, 0 errors, 702fa744792baea8
+a = 1 in do %s end => 3 sources, 0 errors, f15b3c8f669d83ba
+a, b.c = 1, 2 in do %s end => 3 sources, 0 errors, d210edc7519e7451
+a += 1 in do %s end => 3 sources, 0 errors, 7f887faff0dcaa6a
+a ..= 'b' in do %s end => 3 sources, 0 errors, f859d54bed744b50
+do end in do %s end => 3 sources, 0 errors, 57a6c00c1746b175
+do f() end in do %s end => 3 sources, 0 errors, 47ade21662333112
+while a do f() end in do %s end => 3 sources, 0 errors, 1f48ece85e0f2b0e
+repeat f() until a in do %s end => 3 sources, 0 errors, 940cdb40852c79b3
+if a then f() end in do %s end => 3 sources, 0 errors, 924a0c6cd3dade0e
+if a then f() else g() end in do %s end => 3 sources, 0 errors, 57e91a1411c7e3a6
+if a then f() elseif b then g() else h() end in do %s end => 3 sources, 0 errors, 03c4f9a224e67d61
+for a = 1, 2 do f() end in do %s end => 3 sources, 0 errors, f2788c680604ceaf
+for a = 1, 2, 3 do f() end in do %s end => 3 sources, 0 errors, f1bfb4f7ab984037
+for a in b do f() end in do %s end => 3 sources, 0 errors, 3436df9d62dfc673
+for a, b: c in d, e do f() end in do %s end => 3 sources, 0 errors, 3bbf5f3981a3c106
+function f() end in do %s end => 3 sources, 0 errors, 645576134c49fe38
+function a.b.c() end in do %s end => 3 sources, 0 errors, fa7d77051b7b9544
+function a:b() end in do %s end => 3 sources, 0 errors, cad5a3117bac8fcd
+function f<T>(a: T, ...): T return a end in do %s end => 3 sources, 0 errors, ef880247320d9f45
+local function f() end in do %s end => 3 sources, 0 errors, 42b7a7d3f9b55d25
+@native function f() end in do %s end => 3 sources, 0 errors, 62fba620176231dd
+@native local function f() end in do %s end => 3 sources, 0 errors, bc6c80321de382e1
+@[native] function f() end in do %s end => 3 sources, 0 errors, 46998920ccf5c882
+@[native] local function f() end in do %s end => 3 sources, 0 errors, 16a2ab30c090fdf7
+@[native, checked] function f() end in do %s end => 3 sources, 0 errors, 4b65555c69eefd23
+@[native] @checked local function f() end in do %s end => 3 sources, 0 errors, 7c5b1f9c836f5bd7
+@checked @[native] function f() end in do %s end => 3 sources, 0 errors, 2f2f66c9fdaaf3b1
+@[deprecated { reason = 'a' }] function f() end in do %s end => 3 sources, 0 errors, fcb556e2e48d847c
+@[ native ] function f() end in do %s end => 3 sources, 0 errors, 95e394f2df8f5409
+@[native]\nfunction f() end in do %s end => 3 sources, 0 errors, e37cd34c136e85c6
+type a = b in do %s end => 3 sources, 0 errors, bcd9f6dc983b342e
+export type a = b in do %s end => 3 sources, 0 errors, 9c5376851942ede0
+type a<b, c = d> = b in do %s end => 3 sources, 0 errors, 4195dc4a9fb0db6d
+type a<b...> = b in do %s end => 3 sources, 0 errors, 89e91cb929123bb0
+type function a() end in do %s end => 3 sources, 0 errors, ea130266ebbf6e6c
+export type function a() end in do %s end => 3 sources, 0 errors, 658f463dcfa580ae
+break in do %s end => 2 sources, 2 errors, 1b0580b9717d8058
+continue in do %s end => 2 sources, 2 errors, 63f3c5d74e111388
+return in do %s end => 2 sources, 0 errors, 3fdcc8808e3d62bb
+return a in do %s end => 2 sources, 0 errors, 3f6e83c39dc33b13
+return a, b; in do %s end => 2 sources, 0 errors, abedf10222466427
+return @[native] function() end in do %s end => 2 sources, 0 errors, 0e6e2c89f0d34d2c
+f() in while a do %s end => 3 sources, 0 errors, 1fa080fd756ef52d
+a.b:c(d) in while a do %s end => 3 sources, 0 errors, b01e7143324cc44f
+local a in while a do %s end => 3 sources, 0 errors, d4e170ad33e7e382
+local a = 1 in while a do %s end => 3 sources, 0 errors, 27691407d76b7807
+local a, b = 1, 2 in while a do %s end => 3 sources, 0 errors, ea566733038d5a3e
+local a: b = 1 in while a do %s end => 3 sources, 0 errors, 2b1db19544e30f39
+a = 1 in while a do %s end => 3 sources, 0 errors, 70e515b8e8e54a24
+a, b.c = 1, 2 in while a do %s end => 3 sources, 0 errors, 7a520cece1000143
+a += 1 in while a do %s end => 3 sources, 0 errors, d1d5a5d29f7d64c7
+a ..= 'b' in while a do %s end => 3 sources, 0 errors, bae620da55bf6f07
+do end in while a do %s end => 3 sources, 0 errors, e5b36d69a0065b6a
+do f() end in while a do %s end => 3 sources, 0 errors, 44c9c7d695f0166f
+while a do f() end in while a do %s end => 3 sources, 0 errors, 6ab2f42343c39af7
+repeat f() until a in while a do %s end => 3 sources, 0 errors, 7ca1302405579fb4
+if a then f() end in while a do %s end => 3 sources, 0 errors, cffe7da1b440b3c0
+if a then f() else g() end in while a do %s end => 3 sources, 0 errors, b7f6446f80be9b14
+if a then f() elseif b then g() else h() end in while a do %s end => 3 sources, 0 errors, 28c0ce3d2a70e2cb
+for a = 1, 2 do f() end in while a do %s end => 3 sources, 0 errors, 3662675e7486a221
+for a = 1, 2, 3 do f() end in while a do %s end => 3 sources, 0 errors, 54b2aed9eb0a566a
+for a in b do f() end in while a do %s end => 3 sources, 0 errors, 133829f10bc47f8e
+for a, b: c in d, e do f() end in while a do %s end => 3 sources, 0 errors, be094d6062bffb18
+function f() end in while a do %s end => 3 sources, 0 errors, 6b55d8e211bdab41
+function a.b.c() end in while a do %s end => 3 sources, 0 errors, ab54d5ccc9132973
+function a:b() end in while a do %s end => 3 sources, 0 errors, 58857c531e1b9f29
+function f<T>(a: T, ...): T return a end in while a do %s end => 3 sources, 0 errors, d107e5b7a18d08e0
+local function f() end in while a do %s end => 3 sources, 0 errors, 0871a95ad7b988ab
+@native function f() end in while a do %s end => 3 sources, 0 errors, 413d6604f74b98d2
+@native local function f() end in while a do %s end => 3 sources, 0 errors, b3b071821a55b694
+@[native] function f() end in while a do %s end => 3 sources, 0 errors, 84528fab3351c8a9
+@[native] local function f() end in while a do %s end => 3 sources, 0 errors, 6027c42e2d258949
+@[native, checked] function f() end in while a do %s end => 3 sources, 0 errors, d810ccb45ed1ea52
+@[native] @checked local function f() end in while a do %s end => 3 sources, 0 errors, 8033cd2561ed6220
+@checked @[native] function f() end in while a do %s end => 3 sources, 0 errors, 830beec86653e127
+@[deprecated { reason = 'a' }] function f() end in while a do %s end => 3 sources, 0 errors, f53ad46cb49a34be
+@[ native ] function f() end in while a do %s end => 3 sources, 0 errors, d5331ae107a6acbf
+@[native]\nfunction f() end in while a do %s end => 3 sources, 0 errors, 570381f78bc34ca0
+type a = b in while a do %s end => 3 sources, 0 errors, c5e0d133f1127391
+export type a = b in while a do %s end => 3 sources, 0 errors, 956c5d08e341e8cf
+type a<b, c = d> = b in while a do %s end => 3 sources, 0 errors, 2c7122c8f93bdaa6
+type a<b...> = b in while a do %s end => 3 sources, 0 errors, 8c75481d160b620b
+type function a() end in while a do %s end => 3 sources, 0 errors, 6d85f0663c1e0075
+export type function a() end in while a do %s end => 3 sources, 0 errors, 9679ad7681e099c5
+break in while a do %s end => 2 sources, 0 errors, f3f0e19814dd374b
+continue in while a do %s end => 2 sources, 0 errors, 0af4fb7a5e4f1dfc
+return in while a do %s end => 2 sources, 0 errors, ed37f8d3de386ade
+return a in while a do %s end => 2 sources, 0 errors, de859c84635b209c
+return a, b; in while a do %s end => 2 sources, 0 errors, e7582e3cc60cc26f
+return @[native] function() end in while a do %s end => 2 sources, 0 errors, 32dddba03de18829
+f() in repeat %s until a => 3 sources, 0 errors, 40c1424855d1423a
+a.b:c(d) in repeat %s until a => 3 sources, 0 errors, 7703fcaab4b75e3c
+local a in repeat %s until a => 3 sources, 0 errors, dd2b51591e9b2c70
+local a = 1 in repeat %s until a => 3 sources, 0 errors, 5540675842614d2c
+local a, b = 1, 2 in repeat %s until a => 3 sources, 0 errors, 3e7f57715d5fa848
+local a: b = 1 in repeat %s until a => 3 sources, 0 errors, d2d808544b0a9ec0
+a = 1 in repeat %s until a => 3 sources, 0 errors, 757fbdb8e9848f83
+a, b.c = 1, 2 in repeat %s until a => 3 sources, 0 errors, 450064de8d9a5693
+a += 1 in repeat %s until a => 3 sources, 0 errors, 8939e315db1ce6e6
+a ..= 'b' in repeat %s until a => 3 sources, 0 errors, dc073d13a57a21ed
+do end in repeat %s until a => 3 sources, 0 errors, c2e728da391bff98
+do f() end in repeat %s until a => 3 sources, 0 errors, 7b21f66b48589cc1
+while a do f() end in repeat %s until a => 3 sources, 0 errors, 960b6e78a8e3d3bb
+repeat f() until a in repeat %s until a => 3 sources, 0 errors, c7cb0f3dc7bae614
+if a then f() end in repeat %s until a => 3 sources, 0 errors, e220e5684cad3a7a
+if a then f() else g() end in repeat %s until a => 3 sources, 0 errors, ef7e016f4c323afe
+if a then f() elseif b then g() else h() end in repeat %s until a => 3 sources, 0 errors, 6bda28c990609126
+for a = 1, 2 do f() end in repeat %s until a => 3 sources, 0 errors, 40545fada06a1314
+for a = 1, 2, 3 do f() end in repeat %s until a => 3 sources, 0 errors, 7a8f3073018b8f15
+for a in b do f() end in repeat %s until a => 3 sources, 0 errors, dd73d66622d228c5
+for a, b: c in d, e do f() end in repeat %s until a => 3 sources, 0 errors, 3bdbeaa5cab1aa5a
+function f() end in repeat %s until a => 3 sources, 0 errors, 49e6c25cab75cc67
+function a.b.c() end in repeat %s until a => 3 sources, 0 errors, 76efd1023b3f3c31
+function a:b() end in repeat %s until a => 3 sources, 0 errors, fc4533276446d09f
+function f<T>(a: T, ...): T return a end in repeat %s until a => 3 sources, 0 errors, c74c4154a3f72590
+local function f() end in repeat %s until a => 3 sources, 0 errors, 6f71304752c767e0
+@native function f() end in repeat %s until a => 3 sources, 0 errors, 673fa0e727ccfb64
+@native local function f() end in repeat %s until a => 3 sources, 0 errors, 45c28278a9a9e5ea
+@[native] function f() end in repeat %s until a => 3 sources, 0 errors, 1ca273553e200806
+@[native] local function f() end in repeat %s until a => 3 sources, 0 errors, 9c1ad574b8d55e90
+@[native, checked] function f() end in repeat %s until a => 3 sources, 0 errors, 973cc2d8fae0e0ea
+@[native] @checked local function f() end in repeat %s until a => 3 sources, 0 errors, acc3af2eac49f0f5
+@checked @[native] function f() end in repeat %s until a => 3 sources, 0 errors, 3c976c24a4de440e
+@[deprecated { reason = 'a' }] function f() end in repeat %s until a => 3 sources, 0 errors, 3ae3dd71550e053d
+@[ native ] function f() end in repeat %s until a => 3 sources, 0 errors, 667d5b52a944a855
+@[native]\nfunction f() end in repeat %s until a => 3 sources, 0 errors, 3b3c7f1e373c5851
+type a = b in repeat %s until a => 3 sources, 0 errors, a5751a3b43ef975a
+export type a = b in repeat %s until a => 3 sources, 0 errors, c89b877efe0c08fc
+type a<b, c = d> = b in repeat %s until a => 3 sources, 0 errors, fdbfd2deea7f7830
+type a<b...> = b in repeat %s until a => 3 sources, 0 errors, 556ea8ceb7947e63
+type function a() end in repeat %s until a => 3 sources, 0 errors, 66cf5bd74261222b
+export type function a() end in repeat %s until a => 3 sources, 0 errors, dff5bdd6cf0fbb07
+break in repeat %s until a => 2 sources, 0 errors, d82b613a1672cd8e
+continue in repeat %s until a => 2 sources, 0 errors, 0f55f9e2f1fdc7e3
+return in repeat %s until a => 2 sources, 0 errors, 7d2502e512174806
+return a in repeat %s until a => 2 sources, 0 errors, 768678d9b458ebf1
+return a, b; in repeat %s until a => 2 sources, 0 errors, c2d019f1be812a1c
+return @[native] function() end in repeat %s until a => 2 sources, 0 errors, 1048befff5ca720e
+f() in if a then %s end => 3 sources, 0 errors, 2ca0e089b41cbd72
+a.b:c(d) in if a then %s end => 3 sources, 0 errors, 96be3f23ed66a454
+local a in if a then %s end => 3 sources, 0 errors, cbf9ec1cc6779e53
+local a = 1 in if a then %s end => 3 sources, 0 errors, 72b74de923318ffd
+local a, b = 1, 2 in if a then %s end => 3 sources, 0 errors, 0eb24bf9961b1ad3
+local a: b = 1 in if a then %s end => 3 sources, 0 errors, 036031d73c6f22e4
+a = 1 in if a then %s end => 3 sources, 0 errors, d2eab332e9084017
+a, b.c = 1, 2 in if a then %s end => 3 sources, 0 errors, 0a3c666cfe618f93
+a += 1 in if a then %s end => 3 sources, 0 errors, a536b9edb2c6f10d
+a ..= 'b' in if a then %s end => 3 sources, 0 errors, 74f1c21a4d7a13db
+do end in if a then %s end => 3 sources, 0 errors, 39faf3dce46dc44d
+do f() end in if a then %s end => 3 sources, 0 errors, 1fea7d38e17fad0c
+while a do f() end in if a then %s end => 3 sources, 0 errors, 0b1ebaf415601101
+repeat f() until a in if a then %s end => 3 sources, 0 errors, 4733183ab4dc34ad
+if a then f() end in if a then %s end => 3 sources, 0 errors, 32c1bfacef2d8c0b
+if a then f() else g() end in if a then %s end => 3 sources, 0 errors, 62016a00d3c7db49
+if a then f() elseif b then g() else h() end in if a then %s end => 3 sources, 0 errors, eae9b3efd839afe2
+for a = 1, 2 do f() end in if a then %s end => 3 sources, 0 errors, a7143f51aebb1384
+for a = 1, 2, 3 do f() end in if a then %s end => 3 sources, 0 errors, ef2a588762df8249
+for a in b do f() end in if a then %s end => 3 sources, 0 errors, 378be35086fc53b2
+for a, b: c in d, e do f() end in if a then %s end => 3 sources, 0 errors, 354ca8ebca21970d
+function f() end in if a then %s end => 3 sources, 0 errors, 428d0b91d4745b9b
+function a.b.c() end in if a then %s end => 3 sources, 0 errors, 7f08b9cd09968c7f
+function a:b() end in if a then %s end => 3 sources, 0 errors, 8e0252e95ac5046c
+function f<T>(a: T, ...): T return a end in if a then %s end => 3 sources, 0 errors, c3e6371a8dfc3635
+local function f() end in if a then %s end => 3 sources, 0 errors, 748087a9d10f1f0d
+@native function f() end in if a then %s end => 3 sources, 0 errors, 1d15c8ca4c0d50bb
+@native local function f() end in if a then %s end => 3 sources, 0 errors, ef10f6c599b1bec1
+@[native] function f() end in if a then %s end => 3 sources, 0 errors, c19888647df9db72
+@[native] local function f() end in if a then %s end => 3 sources, 0 errors, 768e7087e49945b5
+@[native, checked] function f() end in if a then %s end => 3 sources, 0 errors, b25af91d605ff747
+@[native] @checked local function f() end in if a then %s end => 3 sources, 0 errors, 95119c9e139683b8
+@checked @[native] function f() end in if a then %s end => 3 sources, 0 errors, 9f809c77c880914c
+@[deprecated { reason = 'a' }] function f() end in if a then %s end => 3 sources, 0 errors, aebcebe031a51f15
+@[ native ] function f() end in if a then %s end => 3 sources, 0 errors, b879716867fcb735
+@[native]\nfunction f() end in if a then %s end => 3 sources, 0 errors, 1df5c64fa38db45e
+type a = b in if a then %s end => 3 sources, 0 errors, 700e718a52282797
+export type a = b in if a then %s end => 3 sources, 0 errors, 28b408b77a0f0262
+type a<b, c = d> = b in if a then %s end => 3 sources, 0 errors, 393ee563c9640a1c
+type a<b...> = b in if a then %s end => 3 sources, 0 errors, 9d4af2c88546142d
+type function a() end in if a then %s end => 3 sources, 0 errors, eff95472ee8419bb
+export type function a() end in if a then %s end => 3 sources, 0 errors, 1cfc2a8fc72cf5bf
+break in if a then %s end => 2 sources, 2 errors, c5607f5fe6d5b19e
+continue in if a then %s end => 2 sources, 2 errors, 3057b98f0a38f9ed
+return in if a then %s end => 2 sources, 0 errors, 25ed17e52ce9fe85
+return a in if a then %s end => 2 sources, 0 errors, e1226c1b68cd9b7c
+return a, b; in if a then %s end => 2 sources, 0 errors, 8050e58bbcb3f828
+return @[native] function() end in if a then %s end => 2 sources, 0 errors, 4308ce68b212ab26
+f() in if a then else %s end => 3 sources, 0 errors, 8e474ca763451d13
+a.b:c(d) in if a then else %s end => 3 sources, 0 errors, c21b3bb523546547
+local a in if a then else %s end => 3 sources, 0 errors, daabf29fe4b695c7
+local a = 1 in if a then else %s end => 3 sources, 0 errors, d44c3f18a456634f
+local a, b = 1, 2 in if a then else %s end => 3 sources, 0 errors, 2e3d5df91554dd95
+local a: b = 1 in if a then else %s end => 3 sources, 0 errors, 5499919ef546becb
+a = 1 in if a then else %s end => 3 sources, 0 errors, f37b396f4752ff82
+a, b.c = 1, 2 in if a then else %s end => 3 sources, 0 errors, 1592f8e40f7f1a51
+a += 1 in if a then else %s end => 3 sources, 0 errors, d63b05809703c343
+a ..= 'b' in if a then else %s end => 3 sources, 0 errors, 88ef273510828975
+do end in if a then else %s end => 3 sources, 0 errors, 33528d28a025e7c0
+do f() end in if a then else %s end => 3 sources, 0 errors, f393db3bfc7815cc
+while a do f() end in if a then else %s end => 3 sources, 0 errors, 73fcb285005a6e02
+repeat f() until a in if a then else %s end => 3 sources, 0 errors, 7177017a10326fa3
+if a then f() end in if a then else %s end => 3 sources, 0 errors, 0b39f29fc77c0d77
+if a then f() else g() end in if a then else %s end => 3 sources, 0 errors, 50fe9ccf8dc1ecb2
+if a then f() elseif b then g() else h() end in if a then else %s end => 3 sources, 0 errors, d9f44b3c7df59a70
+for a = 1, 2 do f() end in if a then else %s end => 3 sources, 0 errors, 9e30a43ee3d472b5
+for a = 1, 2, 3 do f() end in if a then else %s end => 3 sources, 0 errors, c64220e38c9b55b8
+for a in b do f() end in if a then else %s end => 3 sources, 0 errors, 81d7207969bc49be
+for a, b: c in d, e do f() end in if a then else %s end => 3 sources, 0 errors, 2e56fad47fcac1b9
+function f() end in if a then else %s end => 3 sources, 0 errors, 869c32386b9a677e
+function a.b.c() end in if a then else %s end => 3 sources, 0 errors, d986bb80c567097b
+function a:b() end in if a then else %s end => 3 sources, 0 errors, 31bb931878e62cfb
+function f<T>(a: T, ...): T return a end in if a then else %s end => 3 sources, 0 errors, 85575b6943174f80
+local function f() end in if a then else %s end => 3 sources, 0 errors, f5ebaf8c7b0e53a4
+@native function f() end in if a then else %s end => 3 sources, 0 errors, 9e8b8986bb015858
+@native local function f() end in if a then else %s end => 3 sources, 0 errors, 06f479fbdbe66cf9
+@[native] function f() end in if a then else %s end => 3 sources, 0 errors, 0ec5c8c273ff49b5
+@[native] local function f() end in if a then else %s end => 3 sources, 0 errors, 3ca5a31e438d9815
+@[native, checked] function f() end in if a then else %s end => 3 sources, 0 errors, 299d582bdf4ca8bc
+@[native] @checked local function f() end in if a then else %s end => 3 sources, 0 errors, 16afdfdd66bf6cc6
+@checked @[native] function f() end in if a then else %s end => 3 sources, 0 errors, 2b2c3e78bdb17428
+@[deprecated { reason = 'a' }] function f() end in if a then else %s end => 3 sources, 0 errors, 00c1f5026bcc0780
+@[ native ] function f() end in if a then else %s end => 3 sources, 0 errors, 873153977000b757
+@[native]\nfunction f() end in if a then else %s end => 3 sources, 0 errors, c26a3a577bcf2c24
+type a = b in if a then else %s end => 3 sources, 0 errors, dccf928884239272
+export type a = b in if a then else %s end => 3 sources, 0 errors, c73c7b713893fc18
+type a<b, c = d> = b in if a then else %s end => 3 sources, 0 errors, 1a22b5275c5a35c7
+type a<b...> = b in if a then else %s end => 3 sources, 0 errors, 73fcc5e521654e24
+type function a() end in if a then else %s end => 3 sources, 0 errors, e0f97d00287f4a95
+export type function a() end in if a then else %s end => 3 sources, 0 errors, 13ec4974c51e7e8d
+break in if a then else %s end => 2 sources, 2 errors, e35ab122482c2d05
+continue in if a then else %s end => 2 sources, 2 errors, 563ebf1bd75328c1
+return in if a then else %s end => 2 sources, 0 errors, 91ecb468189c3805
+return a in if a then else %s end => 2 sources, 0 errors, 561cb19f3c8e6395
+return a, b; in if a then else %s end => 2 sources, 0 errors, 068f33493d2241c2
+return @[native] function() end in if a then else %s end => 2 sources, 0 errors, bbdfca9a1f2cb1c5
+f() in if a then elseif b then %s else end => 3 sources, 0 errors, c70010072bd1d740
+a.b:c(d) in if a then elseif b then %s else end => 3 sources, 0 errors, 0f6b4a7a5b0842eb
+local a in if a then elseif b then %s else end => 3 sources, 0 errors, 2c334cc9cc74e361
+local a = 1 in if a then elseif b then %s else end => 3 sources, 0 errors, a9ec6da78e3c613a
+local a, b = 1, 2 in if a then elseif b then %s else end => 3 sources, 0 errors, aefd2690c39f69ae
+local a: b = 1 in if a then elseif b then %s else end => 3 sources, 0 errors, 3ec69f46668b29b4
+a = 1 in if a then elseif b then %s else end => 3 sources, 0 errors, 864f69b036eee585
+a, b.c = 1, 2 in if a then elseif b then %s else end => 3 sources, 0 errors, c684d4b62876613f
+a += 1 in if a then elseif b then %s else end => 3 sources, 0 errors, 46f5cf7b26819d3d
+a ..= 'b' in if a then elseif b then %s else end => 3 sources, 0 errors, 4aded77cb7885ecd
+do end in if a then elseif b then %s else end => 3 sources, 0 errors, b43175ea39e32900
+do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 0db87d78dfb7fade
+while a do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 70207b36c0459262
+repeat f() until a in if a then elseif b then %s else end => 3 sources, 0 errors, 2ab1aefe4a14e934
+if a then f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 471bdb6b3dd62715
+if a then f() else g() end in if a then elseif b then %s else end => 3 sources, 0 errors, b0dad6a469668443
+if a then f() elseif b then g() else h() end in if a then elseif b then %s else end => 3 sources, 0 errors, a10026bacee61beb
+for a = 1, 2 do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 8c615f9c0da10824
+for a = 1, 2, 3 do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 1ab7b47c3ac53cf4
+for a in b do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, c076fc75d1310a1f
+for a, b: c in d, e do f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 13adf9981befebea
+function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, eac91f5bf7971f9a
+function a.b.c() end in if a then elseif b then %s else end => 3 sources, 0 errors, c926f805b8a5558c
+function a:b() end in if a then elseif b then %s else end => 3 sources, 0 errors, 1c76cbed32c570eb
+function f<T>(a: T, ...): T return a end in if a then elseif b then %s else end => 3 sources, 0 errors, 62378239f13cae8a
+local function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, e57b40712204ad84
+@native function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, ccced3397a7f6a78
+@native local function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, f011e9bd33e79cae
+@[native] function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 85b7bd805cc67bef
+@[native] local function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, b5f6027ad3a05e6f
+@[native, checked] function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, ef9bfa7fe59cc411
+@[native] @checked local function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, e8c0266b7ec394e3
+@checked @[native] function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, e5c810bebcb55af2
+@[deprecated { reason = 'a' }] function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, e5c76a65a84e1e2b
+@[ native ] function f() end in if a then elseif b then %s else end => 3 sources, 0 errors, 674365926c6742d1
+@[native]\nfunction f() end in if a then elseif b then %s else end => 3 sources, 0 errors, beb431303bf84158
+type a = b in if a then elseif b then %s else end => 3 sources, 0 errors, 9e31e75d4b263d39
+export type a = b in if a then elseif b then %s else end => 3 sources, 0 errors, d59806d6c864e20b
+type a<b, c = d> = b in if a then elseif b then %s else end => 3 sources, 0 errors, f6414d32c8bdf042
+type a<b...> = b in if a then elseif b then %s else end => 3 sources, 0 errors, c37d2ac3da4da974
+type function a() end in if a then elseif b then %s else end => 3 sources, 0 errors, 42ed6a635f44979c
+export type function a() end in if a then elseif b then %s else end => 3 sources, 0 errors, 4105fd94ee9a59f0
+break in if a then elseif b then %s else end => 2 sources, 2 errors, b47e9a04d1abde23
+continue in if a then elseif b then %s else end => 2 sources, 2 errors, b51743c5c9f78f44
+return in if a then elseif b then %s else end => 2 sources, 0 errors, 4343591dbdf4643c
+return a in if a then elseif b then %s else end => 2 sources, 0 errors, 3d432c8fc52ad269
+return a, b; in if a then elseif b then %s else end => 2 sources, 0 errors, e8829144a3197578
+return @[native] function() end in if a then elseif b then %s else end => 2 sources, 0 errors, fabf1594c2d15d56
+f() in for a = 1, 2 do %s end => 3 sources, 0 errors, a57aa1107c5e3e1b
+a.b:c(d) in for a = 1, 2 do %s end => 3 sources, 0 errors, 6f2459a42bd98739
+local a in for a = 1, 2 do %s end => 3 sources, 0 errors, 7029a277aa285b73
+local a = 1 in for a = 1, 2 do %s end => 3 sources, 0 errors, 3fa4e014fde042e5
+local a, b = 1, 2 in for a = 1, 2 do %s end => 3 sources, 0 errors, c6afbb43393baca8
+local a: b = 1 in for a = 1, 2 do %s end => 3 sources, 0 errors, 235bbd9b55250104
+a = 1 in for a = 1, 2 do %s end => 3 sources, 0 errors, 95acbe5ce8595ce8
+a, b.c = 1, 2 in for a = 1, 2 do %s end => 3 sources, 0 errors, 919e66029b4dd66b
+a += 1 in for a = 1, 2 do %s end => 3 sources, 0 errors, b177005159f23014
+a ..= 'b' in for a = 1, 2 do %s end => 3 sources, 0 errors, 2f78f64abf8fd1fe
+do end in for a = 1, 2 do %s end => 3 sources, 0 errors, da28a5cee9ade37c
+do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 5589d5fd459414b0
+while a do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, fbb098f89ba3b97f
+repeat f() until a in for a = 1, 2 do %s end => 3 sources, 0 errors, 78f68e3adde1de60
+if a then f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, a9c05b2744ec53b8
+if a then f() else g() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 1efaf7acf968128d
+if a then f() elseif b then g() else h() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 06595a598b384f1e
+for a = 1, 2 do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, a995ed15d5bc4eb8
+for a = 1, 2, 3 do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, ee2e46133c5f74bf
+for a in b do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 82be95b46701cb61
+for a, b: c in d, e do f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 50ada59380322a50
+function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, c2f988203bcc49e5
+function a.b.c() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 7285287c7c630531
+function a:b() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 3799991d313997d0
+function f<T>(a: T, ...): T return a end in for a = 1, 2 do %s end => 3 sources, 0 errors, c59795db79959ad5
+local function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 7eecc0e2cbdfd822
+@native function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, b035bb7db31919f5
+@native local function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, ee1569edaf840444
+@[native] function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, e660ee3e942e9de7
+@[native] local function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 329e87cd3ddca7e9
+@[native, checked] function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 2184a80750da25c8
+@[native] @checked local function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, b027081cb12ed87e
+@checked @[native] function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 33035c3c1fa1be08
+@[deprecated { reason = 'a' }] function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 9035f543a7efe568
+@[ native ] function f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 8b4e7e0e9bcec323
+@[native]\nfunction f() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 603da7543cd0da43
+type a = b in for a = 1, 2 do %s end => 3 sources, 0 errors, 01181485c6e7ad53
+export type a = b in for a = 1, 2 do %s end => 3 sources, 0 errors, 82c57d700585232a
+type a<b, c = d> = b in for a = 1, 2 do %s end => 3 sources, 0 errors, bd2846de8e3530a3
+type a<b...> = b in for a = 1, 2 do %s end => 3 sources, 0 errors, 91df78cc30ed538d
+type function a() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 16b2f171208d0214
+export type function a() end in for a = 1, 2 do %s end => 3 sources, 0 errors, 98c52fbd0306e15f
+break in for a = 1, 2 do %s end => 2 sources, 0 errors, 589907fe00d392b2
+continue in for a = 1, 2 do %s end => 2 sources, 0 errors, 19a91f9b55161f15
+return in for a = 1, 2 do %s end => 2 sources, 0 errors, 250eb3c894dc5163
+return a in for a = 1, 2 do %s end => 2 sources, 0 errors, 3595a01dedcdf237
+return a, b; in for a = 1, 2 do %s end => 2 sources, 0 errors, 7ba918775ab2efed
+return @[native] function() end in for a = 1, 2 do %s end => 2 sources, 0 errors, e8711d113df33936
+f() in for a in b do %s end => 3 sources, 0 errors, 2e72cb20286ac5b1
+a.b:c(d) in for a in b do %s end => 3 sources, 0 errors, dcaef583f154d987
+local a in for a in b do %s end => 3 sources, 0 errors, 37e999fbe1a5503c
+local a = 1 in for a in b do %s end => 3 sources, 0 errors, d901c285c6372907
+local a, b = 1, 2 in for a in b do %s end => 3 sources, 0 errors, ea7352b4adf49269
+local a: b = 1 in for a in b do %s end => 3 sources, 0 errors, e4393cbd51c3264f
+a = 1 in for a in b do %s end => 3 sources, 0 errors, 0914790a20279e4a
+a, b.c = 1, 2 in for a in b do %s end => 3 sources, 0 errors, 8e28857f13b0da04
+a += 1 in for a in b do %s end => 3 sources, 0 errors, 34a88fbf1bff969b
+a ..= 'b' in for a in b do %s end => 3 sources, 0 errors, 8eeedf86fa57554c
+do end in for a in b do %s end => 3 sources, 0 errors, 6efe462f168bee6a
+do f() end in for a in b do %s end => 3 sources, 0 errors, e93b51354af876fb
+while a do f() end in for a in b do %s end => 3 sources, 0 errors, a45eb5f3480d1fa3
+repeat f() until a in for a in b do %s end => 3 sources, 0 errors, 44e619d89897ba75
+if a then f() end in for a in b do %s end => 3 sources, 0 errors, 085c2601ef56cb6f
+if a then f() else g() end in for a in b do %s end => 3 sources, 0 errors, 35002d9a5d38e2c5
+if a then f() elseif b then g() else h() end in for a in b do %s end => 3 sources, 0 errors, c58cf9214e1b41d1
+for a = 1, 2 do f() end in for a in b do %s end => 3 sources, 0 errors, 0c360fc3c54f9144
+for a = 1, 2, 3 do f() end in for a in b do %s end => 3 sources, 0 errors, 63070cc1352d740f
+for a in b do f() end in for a in b do %s end => 3 sources, 0 errors, 0ba1acb2d279ecf7
+for a, b: c in d, e do f() end in for a in b do %s end => 3 sources, 0 errors, a04658cc0066cd99
+function f() end in for a in b do %s end => 3 sources, 0 errors, 43a807404a52a331
+function a.b.c() end in for a in b do %s end => 3 sources, 0 errors, 7875e98b4b8b91b7
+function a:b() end in for a in b do %s end => 3 sources, 0 errors, f1124800589524e1
+function f<T>(a: T, ...): T return a end in for a in b do %s end => 3 sources, 0 errors, 8272be3f6028f084
+local function f() end in for a in b do %s end => 3 sources, 0 errors, 210414865739af1a
+@native function f() end in for a in b do %s end => 3 sources, 0 errors, 5f8879026513121f
+@native local function f() end in for a in b do %s end => 3 sources, 0 errors, 67ccc9569c64a730
+@[native] function f() end in for a in b do %s end => 3 sources, 0 errors, 9408fe6f60673880
+@[native] local function f() end in for a in b do %s end => 3 sources, 0 errors, c85ee699cd7111de
+@[native, checked] function f() end in for a in b do %s end => 3 sources, 0 errors, f6fa5d129524dfce
+@[native] @checked local function f() end in for a in b do %s end => 3 sources, 0 errors, 62e993aaf86fa183
+@checked @[native] function f() end in for a in b do %s end => 3 sources, 0 errors, 59f9df2e4f088854
+@[deprecated { reason = 'a' }] function f() end in for a in b do %s end => 3 sources, 0 errors, 94c2efdd0305946a
+@[ native ] function f() end in for a in b do %s end => 3 sources, 0 errors, bc7954b794d7ff71
+@[native]\nfunction f() end in for a in b do %s end => 3 sources, 0 errors, 8505008eb9510f28
+type a = b in for a in b do %s end => 3 sources, 0 errors, 9b5ff1c8bcfab3ca
+export type a = b in for a in b do %s end => 3 sources, 0 errors, 988a389b4ad1dcbf
+type a<b, c = d> = b in for a in b do %s end => 3 sources, 0 errors, 5b017725f2a97ba2
+type a<b...> = b in for a in b do %s end => 3 sources, 0 errors, 7cc8ed6e8feeffdf
+type function a() end in for a in b do %s end => 3 sources, 0 errors, 5351807b5df991f7
+export type function a() end in for a in b do %s end => 3 sources, 0 errors, 27b36b0e74a47a19
+break in for a in b do %s end => 2 sources, 0 errors, a5cc19b302f3ff80
+continue in for a in b do %s end => 2 sources, 0 errors, 90306d61be593db9
+return in for a in b do %s end => 2 sources, 0 errors, 3e5289006ac577a2
+return a in for a in b do %s end => 2 sources, 0 errors, 4fcef3759e2a0279
+return a, b; in for a in b do %s end => 2 sources, 0 errors, 9cb03e57dfb949cb
+return @[native] function() end in for a in b do %s end => 2 sources, 0 errors, a82107e7edaf985b
+f() in function f() %s end => 3 sources, 0 errors, 3ed8c7128fc3cae5
+a.b:c(d) in function f() %s end => 3 sources, 0 errors, 14c9e9c7f779257d
+local a in function f() %s end => 3 sources, 0 errors, 272e8f53ac243f1b
+local a = 1 in function f() %s end => 3 sources, 0 errors, 0b8f7df32228b849
+local a, b = 1, 2 in function f() %s end => 3 sources, 0 errors, 7d37a83cf456ddc5
+local a: b = 1 in function f() %s end => 3 sources, 0 errors, c71fb45b6f0f5192
+a = 1 in function f() %s end => 3 sources, 0 errors, b6aa868f06e677ef
+a, b.c = 1, 2 in function f() %s end => 3 sources, 0 errors, 368b521a1dfe3a2d
+a += 1 in function f() %s end => 3 sources, 0 errors, b28c9e5abb79e6b9
+a ..= 'b' in function f() %s end => 3 sources, 0 errors, 064ced361ee9d3c6
+do end in function f() %s end => 3 sources, 0 errors, e2ff0ce96316f0fa
+do f() end in function f() %s end => 3 sources, 0 errors, 1009c78eaa03a7c7
+while a do f() end in function f() %s end => 3 sources, 0 errors, 3b7b8dd5c61ce10b
+repeat f() until a in function f() %s end => 3 sources, 0 errors, 836052a320ef09a1
+if a then f() end in function f() %s end => 3 sources, 0 errors, 98de6cf7d499a56e
+if a then f() else g() end in function f() %s end => 3 sources, 0 errors, 175b9adec683f5a9
+if a then f() elseif b then g() else h() end in function f() %s end => 3 sources, 0 errors, 15343797f5a08c0d
+for a = 1, 2 do f() end in function f() %s end => 3 sources, 0 errors, dce7096d8e96f89a
+for a = 1, 2, 3 do f() end in function f() %s end => 3 sources, 0 errors, 059d0b1fe1e96ec1
+for a in b do f() end in function f() %s end => 3 sources, 0 errors, a91e701d383fa307
+for a, b: c in d, e do f() end in function f() %s end => 3 sources, 0 errors, abac9e29d7b1a8b8
+function f() end in function f() %s end => 3 sources, 0 errors, 59cee8fbcee4f95b
+function a.b.c() end in function f() %s end => 3 sources, 0 errors, 9b1e67551f45ec12
+function a:b() end in function f() %s end => 3 sources, 0 errors, 0294c88872bf3d77
+function f<T>(a: T, ...): T return a end in function f() %s end => 3 sources, 0 errors, 40dcc042c840216a
+local function f() end in function f() %s end => 3 sources, 0 errors, d02e4763989d75e0
+@native function f() end in function f() %s end => 3 sources, 0 errors, 58cca351907be317
+@native local function f() end in function f() %s end => 3 sources, 0 errors, 1cdf2c062ba9abc7
+@[native] function f() end in function f() %s end => 3 sources, 0 errors, db6fbf96e19899f3
+@[native] local function f() end in function f() %s end => 3 sources, 0 errors, 094240e252f0c6dc
+@[native, checked] function f() end in function f() %s end => 3 sources, 0 errors, 29c6eb7582721c02
+@[native] @checked local function f() end in function f() %s end => 3 sources, 0 errors, cc3adce04efd5ca8
+@checked @[native] function f() end in function f() %s end => 3 sources, 0 errors, 658dcd4e573c1aec
+@[deprecated { reason = 'a' }] function f() end in function f() %s end => 3 sources, 0 errors, c5b0a47b4631625d
+@[ native ] function f() end in function f() %s end => 3 sources, 0 errors, 91ec21e672c235f3
+@[native]\nfunction f() end in function f() %s end => 3 sources, 0 errors, 825cea999df3e8c3
+type a = b in function f() %s end => 3 sources, 0 errors, 639d7ef473893b71
+export type a = b in function f() %s end => 3 sources, 0 errors, f78b188d9da48dcc
+type a<b, c = d> = b in function f() %s end => 3 sources, 0 errors, a8dd24700fcccc1d
+type a<b...> = b in function f() %s end => 3 sources, 0 errors, 89fef0b88a8c088f
+type function a() end in function f() %s end => 3 sources, 0 errors, 06186db4bbbab9fe
+export type function a() end in function f() %s end => 3 sources, 0 errors, 1a4194b7180a549b
+break in function f() %s end => 2 sources, 2 errors, 4fc30cb4276cbe4e
+continue in function f() %s end => 2 sources, 2 errors, b8493037c19cd6ca
+return in function f() %s end => 2 sources, 0 errors, 57033a874592e826
+return a in function f() %s end => 2 sources, 0 errors, d2639af382ae2883
+return a, b; in function f() %s end => 2 sources, 0 errors, 400b8181a6c9b455
+return @[native] function() end in function f() %s end => 2 sources, 0 errors, 542831bf5df8e21a
+f() in local function f() %s end => 3 sources, 0 errors, cb8a3d1350cdbd7d
+a.b:c(d) in local function f() %s end => 3 sources, 0 errors, 41a626495931aa3a
+local a in local function f() %s end => 3 sources, 0 errors, b4f914c636c41a43
+local a = 1 in local function f() %s end => 3 sources, 0 errors, 7be87e5be21acc7f
+local a, b = 1, 2 in local function f() %s end => 3 sources, 0 errors, ef0e6a82c230d665
+local a: b = 1 in local function f() %s end => 3 sources, 0 errors, 4134074fad94bf3d
+a = 1 in local function f() %s end => 3 sources, 0 errors, 2348e976129f9487
+a, b.c = 1, 2 in local function f() %s end => 3 sources, 0 errors, 73f1eee6c4f411dc
+a += 1 in local function f() %s end => 3 sources, 0 errors, bc9f0781f786037e
+a ..= 'b' in local function f() %s end => 3 sources, 0 errors, ffd0251886d662cb
+do end in local function f() %s end => 3 sources, 0 errors, 14f55857ed5fe089
+do f() end in local function f() %s end => 3 sources, 0 errors, 36abc2031bd94668
+while a do f() end in local function f() %s end => 3 sources, 0 errors, 6dc8457075630bc1
+repeat f() until a in local function f() %s end => 3 sources, 0 errors, 43655083eb204673
+if a then f() end in local function f() %s end => 3 sources, 0 errors, f47d8c525c667a04
+if a then f() else g() end in local function f() %s end => 3 sources, 0 errors, 1cbb06ea9a5154cc
+if a then f() elseif b then g() else h() end in local function f() %s end => 3 sources, 0 errors, 238ae3d5b6d89f84
+for a = 1, 2 do f() end in local function f() %s end => 3 sources, 0 errors, eb2b09c2fb2c8baf
+for a = 1, 2, 3 do f() end in local function f() %s end => 3 sources, 0 errors, fc1d863148bb30a9
+for a in b do f() end in local function f() %s end => 3 sources, 0 errors, 8cbf9ebd24adbcef
+for a, b: c in d, e do f() end in local function f() %s end => 3 sources, 0 errors, 4dbfc178a0bbd9aa
+function f() end in local function f() %s end => 3 sources, 0 errors, 8de3448644bfdbfd
+function a.b.c() end in local function f() %s end => 3 sources, 0 errors, 5b3ebf64f7bca95c
+function a:b() end in local function f() %s end => 3 sources, 0 errors, 37a95c6e97154918
+function f<T>(a: T, ...): T return a end in local function f() %s end => 3 sources, 0 errors, df6cb73fc2aa3bb2
+local function f() end in local function f() %s end => 3 sources, 0 errors, 42242ec4d1f287bd
+@native function f() end in local function f() %s end => 3 sources, 0 errors, 88512b8732e76f31
+@native local function f() end in local function f() %s end => 3 sources, 0 errors, 77f9df9ff16f0439
+@[native] function f() end in local function f() %s end => 3 sources, 0 errors, 6e233e3e06a68ea0
+@[native] local function f() end in local function f() %s end => 3 sources, 0 errors, ebec76c32613317a
+@[native, checked] function f() end in local function f() %s end => 3 sources, 0 errors, ccad77bb1e7f22da
+@[native] @checked local function f() end in local function f() %s end => 3 sources, 0 errors, 2ecf37c3553f91c3
+@checked @[native] function f() end in local function f() %s end => 3 sources, 0 errors, 78af4edd6cc68041
+@[deprecated { reason = 'a' }] function f() end in local function f() %s end => 3 sources, 0 errors, 6b5bf47f16768838
+@[ native ] function f() end in local function f() %s end => 3 sources, 0 errors, dc20e2501471a459
+@[native]\nfunction f() end in local function f() %s end => 3 sources, 0 errors, a861581c80223d06
+type a = b in local function f() %s end => 3 sources, 0 errors, 7aeee3c48343a11b
+export type a = b in local function f() %s end => 3 sources, 0 errors, 8d17d97bdbcce94f
+type a<b, c = d> = b in local function f() %s end => 3 sources, 0 errors, 74160108ee108f9d
+type a<b...> = b in local function f() %s end => 3 sources, 0 errors, eca2f07f8146a8f3
+type function a() end in local function f() %s end => 3 sources, 0 errors, 8dcdf002bd4495d3
+export type function a() end in local function f() %s end => 3 sources, 0 errors, 1c0857bd6d408727
+break in local function f() %s end => 2 sources, 2 errors, 30b02ad0e0436af3
+continue in local function f() %s end => 2 sources, 2 errors, 7a320894b7a5729f
+return in local function f() %s end => 2 sources, 0 errors, 7e6437d65af7e85b
+return a in local function f() %s end => 2 sources, 0 errors, 172687332834e0a8
+return a, b; in local function f() %s end => 2 sources, 0 errors, cdfe9d6f68e96b03
+return @[native] function() end in local function f() %s end => 2 sources, 0 errors, 721fab1c64eed0f6
+f() in local f = function() %s end => 3 sources, 0 errors, 0583714c485e605b
+a.b:c(d) in local f = function() %s end => 3 sources, 0 errors, a270c869471de639
+local a in local f = function() %s end => 3 sources, 0 errors, 36177561f291eb25
+local a = 1 in local f = function() %s end => 3 sources, 0 errors, fb29efbfff10e480
+local a, b = 1, 2 in local f = function() %s end => 3 sources, 0 errors, 5d9d4e5e9d6dc9bf
+local a: b = 1 in local f = function() %s end => 3 sources, 0 errors, 453bc54057e4cd4b
+a = 1 in local f = function() %s end => 3 sources, 0 errors, 872a46ee1cee091a
+a, b.c = 1, 2 in local f = function() %s end => 3 sources, 0 errors, ba14dc8e6e96c09e
+a += 1 in local f = function() %s end => 3 sources, 0 errors, dc598b112da95955
+a ..= 'b' in local f = function() %s end => 3 sources, 0 errors, 23ba7c421fae3798
+do end in local f = function() %s end => 3 sources, 0 errors, e3cacc62dcda5d97
+do f() end in local f = function() %s end => 3 sources, 0 errors, 9d97be2911515dd8
+while a do f() end in local f = function() %s end => 3 sources, 0 errors, af1b057086212765
+repeat f() until a in local f = function() %s end => 3 sources, 0 errors, b34a699b0a0f37c8
+if a then f() end in local f = function() %s end => 3 sources, 0 errors, bb0dced56f2cf275
+if a then f() else g() end in local f = function() %s end => 3 sources, 0 errors, 817b17dbd4498c05
+if a then f() elseif b then g() else h() end in local f = function() %s end => 3 sources, 0 errors, 99b841b83d46c234
+for a = 1, 2 do f() end in local f = function() %s end => 3 sources, 0 errors, dcfb3917c7e641d8
+for a = 1, 2, 3 do f() end in local f = function() %s end => 3 sources, 0 errors, 85dd0a9bd4fd8d66
+for a in b do f() end in local f = function() %s end => 3 sources, 0 errors, e07a0905ffc2841b
+for a, b: c in d, e do f() end in local f = function() %s end => 3 sources, 0 errors, 6a05efce720779ce
+function f() end in local f = function() %s end => 3 sources, 0 errors, 40d58655d70eb1ee
+function a.b.c() end in local f = function() %s end => 3 sources, 0 errors, d6c23fb41774e301
+function a:b() end in local f = function() %s end => 3 sources, 0 errors, 2a043ee76f8fced4
+function f<T>(a: T, ...): T return a end in local f = function() %s end => 3 sources, 0 errors, c76206e524f668a1
+local function f() end in local f = function() %s end => 3 sources, 0 errors, 863cf446aa1cc57c
+@native function f() end in local f = function() %s end => 3 sources, 0 errors, fe848d68fab66e5d
+@native local function f() end in local f = function() %s end => 3 sources, 0 errors, 76501583c98ebbbd
+@[native] function f() end in local f = function() %s end => 3 sources, 0 errors, 8de646de4f0f6129
+@[native] local function f() end in local f = function() %s end => 3 sources, 0 errors, 8af963c00b5e15df
+@[native, checked] function f() end in local f = function() %s end => 3 sources, 0 errors, ada8ab98b9370124
+@[native] @checked local function f() end in local f = function() %s end => 3 sources, 0 errors, dcde42837ba4c6e8
+@checked @[native] function f() end in local f = function() %s end => 3 sources, 0 errors, 194d9eaf65c9c9ab
+@[deprecated { reason = 'a' }] function f() end in local f = function() %s end => 3 sources, 0 errors, a080fa2e01fb688f
+@[ native ] function f() end in local f = function() %s end => 3 sources, 0 errors, 27543ba27ea5025a
+@[native]\nfunction f() end in local f = function() %s end => 3 sources, 0 errors, 12a113f49f626f42
+type a = b in local f = function() %s end => 3 sources, 0 errors, 7cd370e5485aa014
+export type a = b in local f = function() %s end => 3 sources, 0 errors, ffe0a5ce24e8f9cb
+type a<b, c = d> = b in local f = function() %s end => 3 sources, 0 errors, 053c2c2230e8c31c
+type a<b...> = b in local f = function() %s end => 3 sources, 0 errors, e0d6ff2e89891540
+type function a() end in local f = function() %s end => 3 sources, 0 errors, f54a3b66aab9d89c
+export type function a() end in local f = function() %s end => 3 sources, 0 errors, ef385d703ae76ae4
+break in local f = function() %s end => 2 sources, 2 errors, be77f378ee8d1d3a
+continue in local f = function() %s end => 2 sources, 2 errors, 71f0566e6b5ab639
+return in local f = function() %s end => 2 sources, 0 errors, e7acda672304e2a0
+return a in local f = function() %s end => 2 sources, 0 errors, 3b50a9a22fe19ce3
+return a, b; in local f = function() %s end => 2 sources, 0 errors, 0322ff8e7aca84cf
+return @[native] function() end in local f = function() %s end => 2 sources, 0 errors, c8e7cd25f34188f0
+f() in f(function() %s end) => 3 sources, 0 errors, c01499de9aaa256a
+a.b:c(d) in f(function() %s end) => 3 sources, 0 errors, 4f5861675e5e54e9
+local a in f(function() %s end) => 3 sources, 0 errors, dbe55605123148c8
+local a = 1 in f(function() %s end) => 3 sources, 0 errors, ab7c2e1220f35727
+local a, b = 1, 2 in f(function() %s end) => 3 sources, 0 errors, bfdc3a1291e6c98c
+local a: b = 1 in f(function() %s end) => 3 sources, 0 errors, ec8af915c9e50b9b
+a = 1 in f(function() %s end) => 3 sources, 0 errors, f8d22ab8f13fb4c9
+a, b.c = 1, 2 in f(function() %s end) => 3 sources, 0 errors, efefa500b9eb6147
+a += 1 in f(function() %s end) => 3 sources, 0 errors, 510cc86e85726e7d
+a ..= 'b' in f(function() %s end) => 3 sources, 0 errors, 479c02981035404e
+do end in f(function() %s end) => 3 sources, 0 errors, 17c66ae3f865bb71
+do f() end in f(function() %s end) => 3 sources, 0 errors, 5ed72845c8eda296
+while a do f() end in f(function() %s end) => 3 sources, 0 errors, c379cb17ed1dd6fc
+repeat f() until a in f(function() %s end) => 3 sources, 0 errors, 9c97828605740f4b
+if a then f() end in f(function() %s end) => 3 sources, 0 errors, 57bff6b883e9a15e
+if a then f() else g() end in f(function() %s end) => 3 sources, 0 errors, 938f50d1906cd05a
+if a then f() elseif b then g() else h() end in f(function() %s end) => 3 sources, 0 errors, 9148f98316f39fc5
+for a = 1, 2 do f() end in f(function() %s end) => 3 sources, 0 errors, 5ea19bbfb5e7fd79
+for a = 1, 2, 3 do f() end in f(function() %s end) => 3 sources, 0 errors, ced5ea3487dec5d4
+for a in b do f() end in f(function() %s end) => 3 sources, 0 errors, ddf883b1488b571b
+for a, b: c in d, e do f() end in f(function() %s end) => 3 sources, 0 errors, ccbc6ee2d5a37bc6
+function f() end in f(function() %s end) => 3 sources, 0 errors, 879dd2fcc9c17bfd
+function a.b.c() end in f(function() %s end) => 3 sources, 0 errors, b41fcd70b78756a7
+function a:b() end in f(function() %s end) => 3 sources, 0 errors, ad39f8348b01c823
+function f<T>(a: T, ...): T return a end in f(function() %s end) => 3 sources, 0 errors, 02cc88070896ffc3
+local function f() end in f(function() %s end) => 3 sources, 0 errors, 895c4b6426091bec
+@native function f() end in f(function() %s end) => 3 sources, 0 errors, 90ddf785c42f8d65
+@native local function f() end in f(function() %s end) => 3 sources, 0 errors, abe802bc926d4094
+@[native] function f() end in f(function() %s end) => 3 sources, 0 errors, 7e1f2efa7f2976e2
+@[native] local function f() end in f(function() %s end) => 3 sources, 0 errors, 882b9e15f16b6fcb
+@[native, checked] function f() end in f(function() %s end) => 3 sources, 0 errors, 8c6c3ce296b9baae
+@[native] @checked local function f() end in f(function() %s end) => 3 sources, 0 errors, c48979367b85835a
+@checked @[native] function f() end in f(function() %s end) => 3 sources, 0 errors, 5e6e3f7259e38532
+@[deprecated { reason = 'a' }] function f() end in f(function() %s end) => 3 sources, 0 errors, 59eb40772b1f7c7a
+@[ native ] function f() end in f(function() %s end) => 3 sources, 0 errors, 97b60a4ff4248c6d
+@[native]\nfunction f() end in f(function() %s end) => 3 sources, 0 errors, 226d27a4787ec5e8
+type a = b in f(function() %s end) => 3 sources, 0 errors, a09f5c5d33a01b57
+export type a = b in f(function() %s end) => 3 sources, 0 errors, 28d89a7bd5e511f2
+type a<b, c = d> = b in f(function() %s end) => 3 sources, 0 errors, 3cabf70d87c088bc
+type a<b...> = b in f(function() %s end) => 3 sources, 0 errors, e1dd24ce83b19f46
+type function a() end in f(function() %s end) => 3 sources, 0 errors, 3694eb90fa015526
+export type function a() end in f(function() %s end) => 3 sources, 0 errors, c6ca360bef708163
+break in f(function() %s end) => 2 sources, 2 errors, 4fc30cb4276cbe4e
+continue in f(function() %s end) => 2 sources, 2 errors, b8493037c19cd6ca
+return in f(function() %s end) => 2 sources, 0 errors, 3850f2de158ff86f
+return a in f(function() %s end) => 2 sources, 0 errors, 1f8ef90d28424044
+return a, b; in f(function() %s end) => 2 sources, 0 errors, 9f92f56b96fbb76e
+return @[native] function() end in f(function() %s end) => 2 sources, 0 errors, fefd99aa3b5216f2
+f() in @[native] function f() %s end => 3 sources, 0 errors, 2bb7998b2f8dbde1
+a.b:c(d) in @[native] function f() %s end => 3 sources, 0 errors, ae4fa57572f67fe8
+local a in @[native] function f() %s end => 3 sources, 0 errors, 601593a7e8c3e4be
+local a = 1 in @[native] function f() %s end => 3 sources, 0 errors, 3dbb20f8725db08e
+local a, b = 1, 2 in @[native] function f() %s end => 3 sources, 0 errors, f104df93d86298d9
+local a: b = 1 in @[native] function f() %s end => 3 sources, 0 errors, abed9b172d9a44f4
+a = 1 in @[native] function f() %s end => 3 sources, 0 errors, 615a292234beabdd
+a, b.c = 1, 2 in @[native] function f() %s end => 3 sources, 0 errors, 2ff97ba59c05ef8f
+a += 1 in @[native] function f() %s end => 3 sources, 0 errors, a19562bd128a236f
+a ..= 'b' in @[native] function f() %s end => 3 sources, 0 errors, a8a8df96124c86fc
+do end in @[native] function f() %s end => 3 sources, 0 errors, 8c7a4956d5334336
+do f() end in @[native] function f() %s end => 3 sources, 0 errors, ca5eedcbc81cb23a
+while a do f() end in @[native] function f() %s end => 3 sources, 0 errors, 8d790ef763b553d2
+repeat f() until a in @[native] function f() %s end => 3 sources, 0 errors, 6c5d6863238184a7
+if a then f() end in @[native] function f() %s end => 3 sources, 0 errors, 7a4f5981f079f796
+if a then f() else g() end in @[native] function f() %s end => 3 sources, 0 errors, c4ec70647e26f711
+if a then f() elseif b then g() else h() end in @[native] function f() %s end => 3 sources, 0 errors, 3d532d2ddb0d65d3
+for a = 1, 2 do f() end in @[native] function f() %s end => 3 sources, 0 errors, e9ef1936bb192fba
+for a = 1, 2, 3 do f() end in @[native] function f() %s end => 3 sources, 0 errors, 530ae86644ccb535
+for a in b do f() end in @[native] function f() %s end => 3 sources, 0 errors, 146fec464b15ecfb
+for a, b: c in d, e do f() end in @[native] function f() %s end => 3 sources, 0 errors, 5f838d033fadbbfb
+function f() end in @[native] function f() %s end => 3 sources, 0 errors, 1adbba7c0c7799e5
+function a.b.c() end in @[native] function f() %s end => 3 sources, 0 errors, cdd77b4a393399d6
+function a:b() end in @[native] function f() %s end => 3 sources, 0 errors, 5df291c80ace1110
+function f<T>(a: T, ...): T return a end in @[native] function f() %s end => 3 sources, 0 errors, 5ed6599f6a6cf7c4
+local function f() end in @[native] function f() %s end => 3 sources, 0 errors, 0ec8c9ee89841064
+@native function f() end in @[native] function f() %s end => 3 sources, 0 errors, 4889ae83c1448b2d
+@native local function f() end in @[native] function f() %s end => 3 sources, 0 errors, d8485af436aebdbc
+@[native] function f() end in @[native] function f() %s end => 3 sources, 0 errors, 0be9c997843919af
+@[native] local function f() end in @[native] function f() %s end => 3 sources, 0 errors, 51ff2058ac0b8069
+@[native, checked] function f() end in @[native] function f() %s end => 3 sources, 0 errors, 4d21bbdf93fe5ee3
+@[native] @checked local function f() end in @[native] function f() %s end => 3 sources, 0 errors, c67e0732d4e46faa
+@checked @[native] function f() end in @[native] function f() %s end => 3 sources, 0 errors, 293e881e439e5b0a
+@[deprecated { reason = 'a' }] function f() end in @[native] function f() %s end => 3 sources, 0 errors, a411bc06776f091f
+@[ native ] function f() end in @[native] function f() %s end => 3 sources, 0 errors, 88f4ae8ca98ce2b8
+@[native]\nfunction f() end in @[native] function f() %s end => 3 sources, 0 errors, fbc765c20d074605
+type a = b in @[native] function f() %s end => 3 sources, 0 errors, 3e42b763eef2ec75
+export type a = b in @[native] function f() %s end => 3 sources, 0 errors, 50770711c9bfc43d
+type a<b, c = d> = b in @[native] function f() %s end => 3 sources, 0 errors, 453c9d68a5f552e4
+type a<b...> = b in @[native] function f() %s end => 3 sources, 0 errors, a3c6b29f6a930ba9
+type function a() end in @[native] function f() %s end => 3 sources, 0 errors, 26858ac47bba4d13
+export type function a() end in @[native] function f() %s end => 3 sources, 0 errors, efe7ba51ef57823b
+break in @[native] function f() %s end => 2 sources, 2 errors, dd11c91224bd6199
+continue in @[native] function f() %s end => 2 sources, 2 errors, 9aa13cd33ae104ee
+return in @[native] function f() %s end => 2 sources, 0 errors, 8454e83d19e352ab
+return a in @[native] function f() %s end => 2 sources, 0 errors, 9e8ba913eecd5702
+return a, b; in @[native] function f() %s end => 2 sources, 0 errors, 76f6c687b01f3fca
+return @[native] function() end in @[native] function f() %s end => 2 sources, 0 errors, 890425ac0e6846bc
+f() in do do %s end end => 3 sources, 0 errors, 1338720191c43f73
+a.b:c(d) in do do %s end end => 3 sources, 0 errors, f3f09ab0657798e4
+local a in do do %s end end => 3 sources, 0 errors, 30b930fcad721087
+local a = 1 in do do %s end end => 3 sources, 0 errors, e7214130a557866d
+local a, b = 1, 2 in do do %s end end => 3 sources, 0 errors, 22bd5d79fba2a6c9
+local a: b = 1 in do do %s end end => 3 sources, 0 errors, a9bbda3c3c5bfbe0
+a = 1 in do do %s end end => 3 sources, 0 errors, 4d147007595df21e
+a, b.c = 1, 2 in do do %s end end => 3 sources, 0 errors, 677db99358c2f997
+a += 1 in do do %s end end => 3 sources, 0 errors, 6b6d9bd601eb015f
+a ..= 'b' in do do %s end end => 3 sources, 0 errors, b2a7c6e585b8ba18
+do end in do do %s end end => 3 sources, 0 errors, 5f37235b2e18e907
+do f() end in do do %s end end => 3 sources, 0 errors, 1835d1fee7462f1d
+while a do f() end in do do %s end end => 3 sources, 0 errors, 7987e8930a5d938e
+repeat f() until a in do do %s end end => 3 sources, 0 errors, 6d65190c29d1629f
+if a then f() end in do do %s end end => 3 sources, 0 errors, 643a5ea696420d65
+if a then f() else g() end in do do %s end end => 3 sources, 0 errors, 51ece94b98238235
+if a then f() elseif b then g() else h() end in do do %s end end => 3 sources, 0 errors, 0e277db8947e83d3
+for a = 1, 2 do f() end in do do %s end end => 3 sources, 0 errors, e1bc016b52e9cadd
+for a = 1, 2, 3 do f() end in do do %s end end => 3 sources, 0 errors, 185de10462ab9b8e
+for a in b do f() end in do do %s end end => 3 sources, 0 errors, 41b1f435b7e46ef0
+for a, b: c in d, e do f() end in do do %s end end => 3 sources, 0 errors, d609991ef7b47e09
+function f() end in do do %s end end => 3 sources, 0 errors, 58cca5e8a396306e
+function a.b.c() end in do do %s end end => 3 sources, 0 errors, 8dd461b074e6d96b
+function a:b() end in do do %s end end => 3 sources, 0 errors, e0bfc60e2565bb8b
+function f<T>(a: T, ...): T return a end in do do %s end end => 3 sources, 0 errors, dc7951ac382b0987
+local function f() end in do do %s end end => 3 sources, 0 errors, e7aaef02892ad7e2
+@native function f() end in do do %s end end => 3 sources, 0 errors, a7ff4e3863f5a271
+@native local function f() end in do do %s end end => 3 sources, 0 errors, 782f3114ccd2e589
+@[native] function f() end in do do %s end end => 3 sources, 0 errors, 216d7444671e3517
+@[native] local function f() end in do do %s end end => 3 sources, 0 errors, 0a6925bf48c2244f
+@[native, checked] function f() end in do do %s end end => 3 sources, 0 errors, 17d9261270db0af2
+@[native] @checked local function f() end in do do %s end end => 3 sources, 0 errors, 0391eba85321d5e9
+@checked @[native] function f() end in do do %s end end => 3 sources, 0 errors, 75ff682cab0e105b
+@[deprecated { reason = 'a' }] function f() end in do do %s end end => 3 sources, 0 errors, 5be678a0f0ee485f
+@[ native ] function f() end in do do %s end end => 3 sources, 0 errors, 7ab4d92d9299e7d2
+@[native]\nfunction f() end in do do %s end end => 3 sources, 0 errors, 630f82ed42e5d7ac
+type a = b in do do %s end end => 3 sources, 0 errors, 5ff530932e4aa045
+export type a = b in do do %s end end => 3 sources, 0 errors, 6092338c17f8c37b
+type a<b, c = d> = b in do do %s end end => 3 sources, 0 errors, cb5447b62936a2ad
+type a<b...> = b in do do %s end end => 3 sources, 0 errors, c981193c6c2a47af
+type function a() end in do do %s end end => 3 sources, 0 errors, 8d644a8ff32babbb
+export type function a() end in do do %s end end => 3 sources, 0 errors, fc3d2de8c2ee40c2
+break in do do %s end end => 2 sources, 2 errors, 5a9fbed34f92f26c
+continue in do do %s end end => 2 sources, 2 errors, 33aa74418bc68ca9
+return in do do %s end end => 2 sources, 0 errors, b80662256b17c781
+return a in do do %s end end => 2 sources, 0 errors, b2f0c4a023fb4886
+return a, b; in do do %s end end => 2 sources, 0 errors, 30ecb560f7794319
+return @[native] function() end in do do %s end end => 2 sources, 0 errors, fae9695bed4e612b
+f() in do\n\t%s -- a comment\nend => 3 sources, 0 errors, bf4491963d3e7a1f
+a.b:c(d) in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 77cc4ab39d3b1c4c
+local a in do\n\t%s -- a comment\nend => 3 sources, 0 errors, a9018c72502e6d77
+local a = 1 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 8b46289c455b2a7c
+local a, b = 1, 2 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 9d23f18c9db1c92b
+local a: b = 1 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, f4dc4ce90ecb6859
+a = 1 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, e3028a3be5ffa1f2
+a, b.c = 1, 2 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 03ca71a8f3c15a55
+a += 1 in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 751c4327d4287978
+a ..= 'b' in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 18bc23024794ad26
+do end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 324086c7d9b39d83
+do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 5264924a965ec42d
+while a do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 9e41c6f2487d6815
+repeat f() until a in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 242b427781015bef
+if a then f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, d2f2ff1fba5f14fa
+if a then f() else g() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 846dd2a2c51f42ec
+if a then f() elseif b then g() else h() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 88a6bfd18f9cd4c7
+for a = 1, 2 do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, c17bf8ed754e25b0
+for a = 1, 2, 3 do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 258125aff886121d
+for a in b do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, bf9e51bf6a572294
+for a, b: c in d, e do f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 171aad8d721bf909
+function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, d7937e88a03403d8
+function a.b.c() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 097aab1ae6692b60
+function a:b() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 536285c816d49dd0
+function f<T>(a: T, ...): T return a end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 5a116d9342222121
+local function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 18f886a099ebd658
+@native function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 2945e95f9939ef00
+@native local function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 1fa6f6d741fed2f3
+@[native] function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 1dee897470884141
+@[native] local function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, eb6436c7b4cd90a1
+@[native, checked] function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 97705a04f17fe7cd
+@[native] @checked local function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 6ec30ef2f799fef4
+@checked @[native] function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, e40c704a5b86d2a1
+@[deprecated { reason = 'a' }] function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 5bbf6242c6a3e02e
+@[ native ] function f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 5a82f74b2a3f075b
+@[native]\nfunction f() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, e1c3e88327a90db0
+type a = b in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 21b1ba400d3b86bb
+export type a = b in do\n\t%s -- a comment\nend => 3 sources, 0 errors, f9b4bcb3c5ed0661
+type a<b, c = d> = b in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 50bb56873677dbb1
+type a<b...> = b in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 606272d90ba9ff6e
+type function a() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 8247eac2867f27a6
+export type function a() end in do\n\t%s -- a comment\nend => 3 sources, 0 errors, 2265426f964c93b3
+break in do\n\t%s -- a comment\nend => 2 sources, 2 errors, b4869e61bd1a9f74
+continue in do\n\t%s -- a comment\nend => 2 sources, 2 errors, af733ee63d9c85f4
+return in do\n\t%s -- a comment\nend => 2 sources, 0 errors, b7f6fef3dd25f46d
+return a in do\n\t%s -- a comment\nend => 2 sources, 0 errors, 858b75c8382a0f9b
+return a, b; in do\n\t%s -- a comment\nend => 2 sources, 0 errors, d9dfcc685f278a5b
+return @[native] function() end in do\n\t%s -- a comment\nend => 2 sources, 0 errors, ef3f90665b0c9c9b
+f() in do --[[ a ]] %s; end => 3 sources, 0 errors, d1ca65290e9f516f
+a.b:c(d) in do --[[ a ]] %s; end => 3 sources, 0 errors, 89383c88df2580c2
+local a in do --[[ a ]] %s; end => 3 sources, 0 errors, 0f3f8080305f1351
+local a = 1 in do --[[ a ]] %s; end => 3 sources, 0 errors, 2cb1acc4cc89090f
+local a, b = 1, 2 in do --[[ a ]] %s; end => 3 sources, 0 errors, 3b827c2edb1c87d4
+local a: b = 1 in do --[[ a ]] %s; end => 3 sources, 0 errors, 0fb04841a9747026
+a = 1 in do --[[ a ]] %s; end => 3 sources, 0 errors, d6202dd443463e10
+a, b.c = 1, 2 in do --[[ a ]] %s; end => 3 sources, 0 errors, 263c1091f1384da8
+a += 1 in do --[[ a ]] %s; end => 3 sources, 0 errors, a45b73a4ae4830e3
+a ..= 'b' in do --[[ a ]] %s; end => 3 sources, 0 errors, 9954c8da0f7927e1
+do end in do --[[ a ]] %s; end => 3 sources, 0 errors, 1cb8a247119d2f7f
+do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, a08aedcd833abded
+while a do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 8d9b882a8db4f683
+repeat f() until a in do --[[ a ]] %s; end => 3 sources, 0 errors, 0f18d912ff13a62e
+if a then f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 60adda86fe0380cd
+if a then f() else g() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 6567ac8b07e6bec6
+if a then f() elseif b then g() else h() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 6471dbc2576377a7
+for a = 1, 2 do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 665d63c479277d30
+for a = 1, 2, 3 do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, e108e76da17bce2f
+for a in b do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 1ec145da09ca56c4
+for a, b: c in d, e do f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, c1cde47a29ababed
+function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 4183b866f94b245a
+function a.b.c() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 337adbe86e361bc9
+function a:b() end in do --[[ a ]] %s; end => 3 sources, 0 errors, e9bf26f4dbcd202a
+function f<T>(a: T, ...): T return a end in do --[[ a ]] %s; end => 3 sources, 0 errors, 02d827e8ca70a992
+local function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, bbec17bb4c7e0057
+@native function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 439f34976069061d
+@native local function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, bd2c962c14961ef8
+@[native] function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 25297bb5df90480d
+@[native] local function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, e6944235582852eb
+@[native, checked] function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 6c15bee06a303a33
+@[native] @checked local function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 3f359ba27a72cc8d
+@checked @[native] function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, be2f0624d180b885
+@[deprecated { reason = 'a' }] function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 87d45776931488fc
+@[ native ] function f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, a3df021ce7ad95de
+@[native]\nfunction f() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 80fa5b250dc0bd0e
+type a = b in do --[[ a ]] %s; end => 3 sources, 0 errors, 990486008d6a6976
+export type a = b in do --[[ a ]] %s; end => 3 sources, 0 errors, 24ae87b622694b4a
+type a<b, c = d> = b in do --[[ a ]] %s; end => 3 sources, 0 errors, 8bbf4becf19ef18d
+type a<b...> = b in do --[[ a ]] %s; end => 3 sources, 0 errors, 030aed522eeb02f6
+type function a() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 02c9759c8b8e883e
+export type function a() end in do --[[ a ]] %s; end => 3 sources, 0 errors, 42612a549fdbb062
+break in do --[[ a ]] %s; end => 2 sources, 2 errors, 4fc30cb4276cbe4e
+continue in do --[[ a ]] %s; end => 2 sources, 2 errors, b8493037c19cd6ca
+return in do --[[ a ]] %s; end => 2 sources, 0 errors, a69014de78c7c5e0
+return a in do --[[ a ]] %s; end => 2 sources, 0 errors, 44110ef03c112b53
+return a, b; in do --[[ a ]] %s; end => 2 sources, 2 errors, 9ca77926e858e8f1
+return @[native] function() end in do --[[ a ]] %s; end => 2 sources, 0 errors, e870b3b898401fe9
+nil => 1 sources, 0 errors, ac9db1ef80754dff
+nil in a statement => 10 sources, 0 errors, 6ad35d77bdb4a903
+true => 1 sources, 0 errors, 36979d87c8706435
+true in a statement => 10 sources, 0 errors, 268717b45004038b
+1 => 1 sources, 0 errors, 261993109482e6af
+1 in a statement => 10 sources, 0 errors, 2a59d0df2c3f3c38
+0x1F => 1 sources, 0 errors, e9338b59e181b4db
+0x1F in a statement => 10 sources, 0 errors, 3aa4d793ed46d98a
+1_000.5e3 => 1 sources, 0 errors, b30f76d4cce72903
+1_000.5e3 in a statement => 10 sources, 0 errors, 7286a8945755e544
+'a' => 1 sources, 0 errors, 07f847235406537a
+'a' in a statement => 10 sources, 0 errors, 17f87aaf886ee025
+"a\n" => 1 sources, 0 errors, 06309ab55a22d8d5
+"a\n" in a statement => 10 sources, 0 errors, 0fbff1ade5672c4b
+[[a]] => 1 sources, 0 errors, 12bc3b5716325d6f
+[[a]] in a statement => 10 sources, 1 errors, 66deddc51aade200
+[==[a\nb]==] => 1 sources, 0 errors, 00c7a63684f1d54a
+[==[a\nb]==] in a statement => 10 sources, 1 errors, c4e65f448091428b
+`a` => 1 sources, 0 errors, f5ef2745c03bcd86
+`a` in a statement => 10 sources, 0 errors, c57d16e23256310e
+`a{b}c{d}` => 1 sources, 0 errors, 1d02f8fddf477247
+`a{b}c{d}` in a statement => 10 sources, 0 errors, 5fcdd4821b495c25
+... => 1 sources, 0 errors, a87c789ea6e76447
+... in a statement => 10 sources, 0 errors, bbed1b86064a083e
+a => 1 sources, 0 errors, 1d2e637ec0a95f1d
+a in a statement => 10 sources, 0 errors, 314392d9db88d05d
+a.b => 1 sources, 0 errors, 6c0b6788d68fafa3
+a.b in a statement => 10 sources, 0 errors, 8de36567cd244dc2
+a.b.c => 1 sources, 0 errors, c870a9d78d3c5f68
+a.b.c in a statement => 10 sources, 0 errors, 24a00cbd2bcd7acc
+a:b() => 1 sources, 0 errors, b54b04377f3cf9e5
+a:b() in a statement => 10 sources, 0 errors, 0346dfed19a86932
+a[1] => 1 sources, 0 errors, cd0f2dbfa8005c4e
+a[1] in a statement => 10 sources, 0 errors, 1eee7ef929d0b276
+a() => 1 sources, 0 errors, dd8045f0f465acea
+a() in a statement => 10 sources, 0 errors, 9744a7a95928a7bc
+a(b, c) => 1 sources, 0 errors, 487d0d5414e1dcb2
+a(b, c) in a statement => 10 sources, 0 errors, ecbcb69f915f5aac
+a'b' => 1 sources, 0 errors, beb35b86e5b8c81f
+a'b' in a statement => 10 sources, 0 errors, 179b4e40fae0fb12
+a{b} => 1 sources, 0 errors, 60aedca8c2e1fff4
+a{b} in a statement => 10 sources, 0 errors, f8a9ae6418d5fc06
+(a) => 1 sources, 0 errors, 362abda7c36cc33b
+(a) in a statement => 10 sources, 0 errors, 09749ce3a57a90d2
+((a)) => 1 sources, 0 errors, e9513ea7724da04b
+((a)) in a statement => 10 sources, 0 errors, b4b72b1a2406082f
+-a => 1 sources, 0 errors, 5030da2a6fc35bd0
+-a in a statement => 10 sources, 0 errors, 0d853e09628c5bbd
+not a => 1 sources, 0 errors, 688c089f1d946fcb
+not a in a statement => 10 sources, 0 errors, 301057dfb3ff5994
+#a => 1 sources, 0 errors, a455ea405412824e
+#a in a statement => 10 sources, 0 errors, 2256f73089471b58
+a + b * c => 1 sources, 0 errors, dbc75e91324bc284
+a + b * c in a statement => 10 sources, 0 errors, 3d5e7a6f34f86b34
+a .. b .. c => 1 sources, 0 errors, c1b9ac14bb49171a
+a .. b .. c in a statement => 10 sources, 0 errors, cff686aeca324a3d
+a and b or c => 1 sources, 0 errors, 4126331b0c3fb365
+a and b or c in a statement => 10 sources, 0 errors, b4bb5e2a7b8e83b5
+a ~= b => 1 sources, 0 errors, 2a8d5201d02373dd
+a ~= b in a statement => 10 sources, 0 errors, c8a879c2fdc96bb3
+a // b => 1 sources, 0 errors, c1e480499c20853a
+a // b in a statement => 10 sources, 0 errors, 226c13f965ddda7c
+a :: b => 1 sources, 0 errors, 50ace3f549595942
+a :: b in a statement => 10 sources, 0 errors, f7da91480f76b1ca
+if a then b else c => 1 sources, 0 errors, 85695ec5ffbf3c43
+if a then b else c in a statement => 10 sources, 0 errors, 5a97f53053997746
+if a then b elseif c then d else e => 1 sources, 0 errors, a5d72585f654c9f6
+if a then b elseif c then d else e in a statement => 10 sources, 0 errors, aa38b2ac70eea9ed
+{} => 1 sources, 0 errors, c374a2dd093c1b40
+{} in a statement => 10 sources, 1 errors, 2047d384534875a1
+{ a } => 1 sources, 0 errors, 20b20050cc3d3238
+{ a } in a statement => 10 sources, 1 errors, 7c6ceaef200955fb
+{ a, b; c } => 1 sources, 0 errors, bf39fb9dbff40ce1
+{ a, b; c } in a statement => 10 sources, 1 errors, 43fedfc4f3c8cfa5
+{ a = b, [c] = d, e, } => 1 sources, 0 errors, 19dec523ae6d5bef
+{ a = b, [c] = d, e, } in a statement => 10 sources, 1 errors, 6ec3110d26afc29b
+function() end => 1 sources, 0 errors, d3bbaabd555302f3
+function() end in a statement => 10 sources, 0 errors, febd245be5b73661
+function(a, b: c, ...: d): e return a end => 1 sources, 0 errors, a84a31dcb165e0e4
+function(a, b: c, ...: d): e return a end in a statement => 10 sources, 0 errors, baafc2e842b1fa00
+@native function() end => 1 sources, 0 errors, 87527ba20049ba7f
+@native function() end in a statement => 10 sources, 0 errors, 43482f8b1b94bdbd
+@[native] function() end => 1 sources, 0 errors, 8d88d19b0222b06b
+@[native] function() end in a statement => 10 sources, 0 errors, f2b69a84c1c7d960
+@[native, checked] function() end => 1 sources, 0 errors, 7a7c6f13215046d6
+@[native, checked] function() end in a statement => 10 sources, 0 errors, 9d07fb24bc517b8b
+function<T>(a: T): T return a end => 1 sources, 0 errors, 11bcf307db805a14
+function<T>(a: T): T return a end in a statement => 10 sources, 0 errors, 0455995daad9a525
+the type a => 13 sources, 0 errors, e033868176449ca2
+the type a.b => 13 sources, 0 errors, a6d465b1cef29e11
+the type a<b> => 13 sources, 0 errors, b4ca7a6883201029
+the type a<b, c> => 13 sources, 0 errors, cd577b4ff57fe655
+the type a<> => 13 sources, 0 errors, 014aa16c3c196829
+the type nil => 13 sources, 0 errors, 9cf1e1bf68da855f
+the type true => 13 sources, 0 errors, 9e0e5c0553ec73d3
+the type 'a' => 13 sources, 0 errors, 960cc382ce90c775
+the type a? => 13 sources, 0 errors, 55444b79852a223f
+the type a?? => 13 sources, 0 errors, 4ae975f2e3e5f621
+the type a | b => 13 sources, 0 errors, e9aa739aeab52bff
+the type | a | b => 13 sources, 1 errors, e8074818a0f3be27
+the type a & b => 13 sources, 1 errors, 8b5f0c097c6d48dd
+the type & a & b => 13 sources, 1 errors, b50ee12f2905aac9
+the type a? | b => 13 sources, 0 errors, 80056008ad0197c8
+the type a | b? => 13 sources, 0 errors, 3d03467c236a3858
+the type (a) => 13 sources, 0 errors, edc18201c3891d87
+the type ()  -> () => 13 sources, 0 errors, 80574ef4535a50f3
+the type (a) -> b => 13 sources, 0 errors, 9196d939aae6f0a8
+the type (a, b) -> (c, d) => 13 sources, 0 errors, 2cff39051e794767
+the type (a: b, c) -> ...d => 13 sources, 0 errors, 37715eb169b0893c
+the type (...a) -> () => 13 sources, 0 errors, 7ae7b5fa4ab34d51
+the type <T>(T) -> T => 13 sources, 0 errors, 0f0d79d590726195
+the type <T...>(T...) -> T... => 13 sources, 0 errors, b9699770d7bf3ec9
+the type { a } => 13 sources, 0 errors, 86c7bac46df88fdb
+the type {} => 13 sources, 0 errors, 1abab15d00ee9dae
+the type { a: b } => 13 sources, 0 errors, d3feecc851638408
+the type { a: b, c: d; } => 13 sources, 0 errors, 160c56b3e5bd7894
+the type { [a]: b } => 13 sources, 0 errors, bb85ab39db25c2b0
+the type { read a: b, write c: d } => 13 sources, 0 errors, 5af9d5104e7851e5
+the type { ['a']: b } => 13 sources, 0 errors, 5b483c827bc26bbf
+the type typeof(a) => 13 sources, 0 errors, 0c20ea28e0426af5
+the type ((a) -> b)? => 13 sources, 0 errors, a251b6261bad3685
+the type { { a } } => 13 sources, 0 errors, 9dbf30726f00c32e

@@ -12,6 +12,7 @@ Feature: Decide what a script may reach
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
   | `@lute/process` | start any other program, read and change the environment variables, which often hold passwords, and end this one  |
   | `@lute/io`      | read what comes in on standard input, and write to the standard output                                            |
+  | `@lute/luau`    | parse, compile and run source that it has                                                                         |
   | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
@@ -109,7 +110,8 @@ Feature: Decide what a script may reach
         | print(require("@rust/lute").fs)                                      | @lute/fs      |
         | print(require("@neoc/program"))                                      | @lute/process |
         | print(require("@rust/lute").environment)                             | @lute/process |
-        | print(require("@neoc/output"))                                       | @lute/io      |
+        | print(require("@neoc/stdio"))                                        | @lute/io      |
+        | print(require("@neoc/luau"))                                         | @lute/luau    |
         | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
         | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |
 
@@ -171,6 +173,10 @@ Feature: Decide what a script may reach
     if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
     terminal with unusual settings: neoc only asks where people see what they type, Enter ends a line, and each line starts on the left. It also asks
     nothing once a script has used `vm.create`, because the other VM could print something over the question.
+
+    The question shows the line of the script that asks. A script with `@lute/luau` can load source under the name of any file, so if there is such
+    source with that name, the question says so and leaves the line out. After very many names of such sources, neoc no longer keeps
+    them, and leaves the line out every time.
 
     The last line of the question must fit on the terminal, and for a native module everything from the line with its origin on.
 

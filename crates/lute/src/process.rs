@@ -7,6 +7,7 @@ use std::{
     env,
     ffi::OsStr,
     fs, io,
+    path::PathBuf,
     process::{Command, ExitStatus, Stdio},
     sync::LazyLock,
 };
@@ -42,9 +43,23 @@ pub fn home_directory() -> Result<Vec<u8>, Error> {
     };
     let home = match environment::get(variable.as_bytes())? {
         Some(home) => Some(home).filter(|home| home.len() >= least_size),
-        None => env::home_dir().map(|home| os_text::into_bytes(home.into())),
+        None => home_of_account().map(|home| os_text::into_bytes(home.into())),
     };
     home.ok_or(Error::NoHomeDirectory)
+}
+
+/// What the system has noted for the user. `env::home_dir` first looks at a variable that a script can have removed.
+#[cfg(unix)]
+fn home_of_account() -> Option<PathBuf> {
+    use nix::unistd::{Uid, User};
+
+    let user = User::from_uid(Uid::effective()).ok().flatten()?;
+    Some(user.dir)
+}
+
+#[cfg(windows)]
+fn home_of_account() -> Option<PathBuf> {
+    known_folders::get_known_folder_path(known_folders::KnownFolder::Profile)
 }
 
 /// The file of the running program.
