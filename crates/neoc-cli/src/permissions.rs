@@ -182,6 +182,7 @@ fn check_builtin_name(name: &str, known: &[String]) -> Result<(), String> {
 fn lute_module_for(module: &str) -> Option<String> {
     match module {
         "@neoc/program" => Some("@lute/process".to_owned()),
+        "@neoc/luau" => Some("@lute/luau".to_owned()),
         "@neoc/crypto" => Some("@lute/crypto".to_owned()),
         "@neoc/task" => Some("@lute/task".to_owned()),
         "@neoc/time" => Some("@lute/time".to_owned()),

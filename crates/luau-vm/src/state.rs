@@ -284,6 +284,19 @@ impl<'call> State<'call> {
         name.to_string_lossy().into_owned()
     }
 
+    /// As Luau's `tostring` writes a light userdata without a metatable. Nothing for any other value.
+    pub(crate) fn text_of_light_userdata(&self, argument: c_int) -> Option<String> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        let address = unsafe {
+            if lua_type(self.0, argument) != LUA_TLIGHTUSERDATA {
+                return None;
+            }
+            lua_encodepointer(self.0, lua_topointer(self.0, argument).addr())
+        };
+        Some(format!("{}: 0x{address:016x}", self.type_name(argument)))
+    }
+
     #[inline]
     pub fn return_number(self, number: f64) -> Returned<'call> {
         // SAFETY: the call is running, and has room for this one value.
