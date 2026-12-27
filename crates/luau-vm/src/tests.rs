@@ -1,20 +1,26 @@
 //! Only what `requirements/features` cannot show from outside.
 
 use std::{
-    alloc::{Layout, alloc, dealloc, realloc},
     cell::Cell,
-    ffi::{CString, c_void},
+    collections::{BTreeMap, HashMap},
+    ffi::{CString, c_int},
     fmt, io,
     marker::PhantomData,
     panic::panic_any,
     ptr,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    thread,
+    time::Duration,
 };
 
-use luau_sys::lua_newstate;
+use luau_sys::{
+    LUA_GCSTEP, lua_close, lua_createtable, lua_gc, lua_pushboolean, lua_pushstring, lua_rawseti,
+    lua_setfield, lua_setmetatable,
+};
 
 use crate::{
-    Coded, Either, ErrorCode, Object, Vm,
+    Anything, Coded, Copied, Either, ErrorCode, Item, Key, Limits, Object, Vm,
+    limits::Limiter,
     state::{Returned, State},
     typed::Value,
 };
@@ -41,14 +47,9 @@ fn an_error_runs_the_destructors_of_the_rust_function() {
 }
 
 #[test]
-fn an_error_that_cannot_be_shown_is_still_an_error() {
+fn an_error_without_a_text_is_still_an_error() {
     let mut vm = Vm::new().unwrap();
-    let source = b"error(setmetatable({}, { __tostring = function() error({}) end }))";
-    assert_eq!(
-        vm.run(c"=test", source).unwrap_err(),
-        "error in error handling"
-    );
-    assert!(vm.run(c"=test", b"coroutine.yield()").is_err());
+    assert_eq!(vm.run(c"=test", b"error({})").unwrap_err(), "");
     vm.run(c"=test", b"").unwrap();
 }
 
@@ -96,8 +97,8 @@ fn text_is_any_bytes() {
 #[test]
 fn a_function_registered_after_a_hostile_script_works() {
     let hostile: [&[u8]; 2] = [
-        b"setfenv(0, {})",
-        b"error(setmetatable({}, { __tostring = function() setfenv(0, {}) return 'x' end }))",
+        b"one, pcall = 1, nil",
+        b"error(setmetatable({}, { __tostring = function() one, pcall = 1, nil return 'x' end }))",
     ];
     for source in hostile {
         let mut vm = Vm::new().unwrap();
@@ -298,7 +299,7 @@ fn an_error_has_a_code_a_message_and_a_place() {
 }
 
 /// Panics when dropped, with another of its kind.
-struct PanicsWhenDropped;
+pub(crate) struct PanicsWhenDropped;
 
 impl Drop for PanicsWhenDropped {
     fn drop(&mut self) {
@@ -631,7 +632,6 @@ fn no_script_can_break_the_integers_of_another() {
         local values = { five, i64("-1"), 5, 0/0, "x", false, {}, print, newproxy(true), coroutine.create(print), buffer.create(8) }
         for name, method in shared do
             if type(method) == "function" then
-                pcall(setfenv, method, {})
                 pcall(method)
                 for _, a in values do
                     pcall(method, a)
@@ -661,37 +661,15 @@ fn no_script_can_break_the_integers_of_another() {
 }
 
 thread_local! {
-    /// How many more times Luau gets memory. After that it is refused once.
+    /// How many more times a VM on this thread gets memory. After that it is refused once.
     pub(crate) static ALLOCATIONS_LEFT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
-pub(crate) unsafe extern "C-unwind" fn allocate(
-    _: *mut c_void,
-    memory: *mut c_void,
-    old_size: usize,
-    new_size: usize,
-) -> *mut c_void {
-    let layout = |size| Layout::from_size_align(size, 16).unwrap();
-    // Luau counts on it that memory can always be made smaller.
-    if new_size > old_size {
-        let left = ALLOCATIONS_LEFT.get();
-        ALLOCATIONS_LEFT.set(left.and_then(|left| left.checked_sub(1)));
-        if left == Some(0) {
-            return ptr::null_mut();
-        }
-    }
-    // SAFETY: Luau passes null, or what it got from here with the size it asked for.
-    unsafe {
-        match (memory.is_null(), new_size) {
-            (true, 0) => ptr::null_mut(),
-            (true, _) => alloc(layout(new_size)).cast(),
-            (false, 0) => {
-                dealloc(memory.cast(), layout(old_size));
-                ptr::null_mut()
-            }
-            (false, _) => realloc(memory.cast(), layout(old_size), new_size).cast(),
-        }
-    }
+/// For the allocator of a VM that asks for more.
+pub(crate) fn is_allocation_refused() -> bool {
+    let left = ALLOCATIONS_LEFT.get();
+    ALLOCATIONS_LEFT.set(left.and_then(|left| left.checked_sub(1)));
+    left == Some(0)
 }
 
 struct Missing(u32);
@@ -713,8 +691,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
     let mut refused = 0;
     // Luau asks for memory for many small values at once, so other ones must have to ask each time.
     for others in 0..256 {
-        // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-        let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+        let mut vm = Vm::without_native_code().unwrap();
         for other in 0..others {
             let name = CString::new(format!("other{other}")).unwrap();
             vm.offer(&name, || ()).unwrap();
@@ -735,10 +712,7 @@ fn offering_an_integer_can_be_tried_again_when_memory_ran_out() {
 /// Valgrind sees what leaks.
 #[test]
 fn running_out_of_memory_is_an_error_wherever_it_happens() {
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }
-        .and_then(Vm::with_native_code)
-        .unwrap();
+    let mut vm = Vm::new().unwrap();
     vm.offer(c"refuse_after", |allocations: u32| {
         ALLOCATIONS_LEFT.set(Some(allocations));
     })
@@ -851,6 +825,359 @@ fn an_error_keeps_its_message() {
     assert_eq!((error.code(), &*error.to_string()), ("error", "no pears"));
 }
 
+pub(crate) fn time_limit(time: Duration) -> Limits {
+    Limits {
+        time: Some(time),
+        memory: None,
+    }
+}
+
+pub(crate) fn memory_limit(memory: usize) -> Limits {
+    Limits {
+        time: None,
+        memory: Some(memory),
+    }
+}
+
+/// Stops scripts at many places. Valgrind sees what breaks.
+#[test]
+fn a_script_can_be_stopped_anywhere() {
+    let source = br#"
+        local text = string.rep("a", 30)
+        local function deeper(n)
+            local all = {}
+            for i = 1, 5 do all[i] = { i } end
+            if n > 0 then pcall(deeper, n - 1) end
+            table.sort(all, function(a, b) return a[1] > b[1] end)
+            string.gsub(text, "a", function() return "b" end)
+            for _, item in all do text = string.sub(text .. item[1], -30) end
+        end
+        while true do
+            pcall(deeper, 5)
+            local inner = coroutine.wrap(function() deeper(2) coroutine.yield() deeper(2) end)
+            inner()
+            pcall(inner)
+        end
+    "#;
+    for vm in [Vm::new(), Vm::without_native_code()] {
+        let mut vm = vm.unwrap();
+        for step in 0..60 {
+            let time = Duration::from_micros(step * 37);
+            vm.limit(time_limit(time));
+            let error = vm.run(c"=test", source).unwrap_err();
+            let reason = format!(": the script takes longer than its limit of {time:?}");
+            assert!(
+                error.starts_with("test:") && error.ends_with(&reason),
+                "{error}"
+            );
+        }
+        vm.limit(Limits::default());
+        vm.run(c"=test", b"for _ = 1, 1000 do pcall(error) end")
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_deadline_never_stops_the_next_script() {
+    let runs = || {
+        let mut vm = Vm::new().unwrap();
+        for step in 0..300 {
+            // About as long as the script takes, so that both often end together.
+            vm.limit(time_limit(Duration::from_micros(step)));
+            let _ = vm.run(c"=test", b"for _ = 1, 10000 do end");
+            vm.limit(Limits::default());
+            vm.run(c"=test", b"for _ = 1, 1000 do end").unwrap();
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(runs);
+        }
+    });
+}
+
+#[test]
+fn a_script_without_time_does_nothing() {
+    thread_local! {
+        static CALLS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"act", || CALLS.set(CALLS.get() + 1)).unwrap();
+    vm.limit(time_limit(Duration::ZERO));
+    for _ in 0..100 {
+        let error = vm.run(c"=test", b"act()").unwrap_err();
+        assert!(error.ends_with("its limit of 0ns"), "{error}");
+    }
+    assert_eq!(CALLS.get(), 0);
+}
+
+/// Without this, a host could not rely on the time of what succeeds.
+#[test]
+fn a_script_that_ends_too_late_has_not_succeeded() {
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed.
+    unsafe {
+        let main = limiter.new_state();
+        assert!(!main.is_null());
+        limiter.attach(main);
+        limiter.set_limits(time_limit(Duration::from_millis(1)));
+        let error = limiter.within(|| {
+            thread::sleep(Duration::from_millis(5));
+            limiter.end_script();
+            Ok(())
+        });
+        assert_eq!(
+            error.unwrap_err(),
+            "the script takes longer than its limit of 1ms"
+        );
+        limiter.detach();
+        lua_close(main);
+    }
+}
+
+#[test]
+fn a_script_stops_when_the_rust_function_it_waits_for_returns() {
+    thread_local! {
+        static HAS_WAITED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.register(c"wait", |state| {
+        // SAFETY: a script with a time limit calls this.
+        unsafe { state.end_time() };
+        HAS_WAITED.set(true);
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.limit(time_limit(Duration::from_secs(60)));
+    let error = vm.run(c"=test", b"\npcall(wait)\nlocal done").unwrap_err();
+    assert!(HAS_WAITED.get());
+    let place = error.strip_suffix(": the script takes longer than its limit of 60s");
+    assert!(
+        place.is_some_and(|place| place.starts_with("test:")),
+        "{error}"
+    );
+}
+
+#[test]
+fn any_memory_limit_at_any_time_is_an_error_at_worst() {
+    let source = br#"
+        local all = {}
+        for i = 1, 300 do
+            pcall(function() all[i] = string.rep("x", i * 10) end)
+            coroutine.wrap(function() all[-i] = { i } end)()
+        end
+    "#;
+    let (mut stopped, mut finished) = (0, 0);
+    // From less than the VM has from the start to more than the script needs.
+    for limit in (0..3 << 20).step_by(20_000) {
+        let mut vm = Vm::new().unwrap();
+        vm.limit(memory_limit(limit));
+        // The limit is only for scripts.
+        vm.offer(c"one", || 1_u64).unwrap();
+        match vm.run(c"=test", source) {
+            Ok(()) => finished += 1,
+            Err(error) => {
+                assert!(
+                    error.contains("needs more memory than its limit of"),
+                    "{error}"
+                );
+                stopped += 1;
+            }
+        }
+        vm.limit(Limits::default());
+        vm.run(c"=test", b"assert(one():tonumber() == 1)").unwrap();
+    }
+    assert!(stopped > 10 && finished > 10, "{stopped} {finished}");
+}
+
+#[test]
+fn a_vm_never_holds_more_than_its_limit() {
+    thread_local! {
+        static MOST_KIB: Cell<f64> = const { Cell::new(0.0) };
+    }
+
+    let limit = 16 << 20;
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"holds", |kib: f64| MOST_KIB.set(kib.max(MOST_KIB.get())))
+        .unwrap();
+    // Everything is still in use, up to the end. The last pieces are smaller than a sixteenth.
+    for piece in [100, 10_000, 500_000] {
+        vm.limit(memory_limit(limit));
+        let source = format!(
+            "local all = {{}}
+            while true do all[#all + 1] = buffer.create({piece}) holds(gcinfo()) end"
+        );
+        vm.run(c"=test", source.as_bytes()).unwrap_err();
+        let most = MOST_KIB.replace(0.0);
+        assert!((14_000.0..=16_384.0).contains(&most), "{most} KiB");
+    }
+    vm.limit(memory_limit(1 << 10));
+    let error = vm.run(c"=test", b"local one = 1").unwrap_err();
+    assert!(error.ends_with("its limit of 1 KiB"), "{error}");
+}
+
+/// Luau moves a weak table to a smaller place in a collection, and asks for that place first.
+#[test]
+fn a_collection_keeps_to_the_limit_and_stops_nothing() {
+    const ENTRIES: usize = 1 << 16;
+    const BYTES_PER_ENTRY: usize = 32;
+    const TABLE_BYTES: usize = ENTRIES * BYTES_PER_ENTRY;
+    const SMALLER_TABLE_BYTES: usize = TABLE_BYTES / 2;
+
+    let limiter = Limiter::new();
+    // SAFETY: the limiter stays here until the state is closed. `main` has room for three values.
+    unsafe {
+        let main = limiter.new_state();
+        assert!(!main.is_null());
+        limiter.attach(main);
+        lua_createtable(main, 0, ENTRIES as c_int);
+        lua_createtable(main, 0, 1);
+        lua_pushstring(main, c"vs".as_ptr());
+        lua_setfield(main, -2, c"__mode".as_ptr());
+        lua_setmetatable(main, -2);
+        for key in 1..=20_000 {
+            lua_pushboolean(main, 1);
+            lua_rawseti(main, -2, -key);
+        }
+        let before = limiter.used();
+        assert!(before > TABLE_BYTES);
+        // Far from the limit, so nothing is collected yet.
+        limiter.set_limits(memory_limit(1 << 30));
+        limiter.start_script();
+        for room in [SMALLER_TABLE_BYTES / 2, SMALLER_TABLE_BYTES * 2] {
+            limiter.set_limits(memory_limit(before + room));
+            // Steps as Luau takes them by itself, to the end of the collection that it is in, and
+            // then for a whole one.
+            for _ in 0..2 {
+                while lua_gc(main, LUA_GCSTEP, 1) == 0 {}
+            }
+            assert!(!limiter.was_stopped());
+            let fits = room > SMALLER_TABLE_BYTES;
+            assert_eq!(limiter.used() < TABLE_BYTES, fits);
+            if !fits {
+                limiter.collect(main);
+                assert!(!limiter.was_stopped());
+                assert!(limiter.used() > TABLE_BYTES);
+            }
+        }
+        limiter.end_script();
+        limiter.detach();
+        lua_close(main);
+    }
+}
+
+/// The same in a collection that comes because Rust values hold much memory.
+#[test]
+fn a_collection_for_rust_values_stops_nothing() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"make", || Object::new(vec![0_u8; 70 << 20]))
+        .unwrap();
+    vm.limit(memory_limit(3_800_000));
+    vm.run(
+        c"=test",
+        b"local weak = setmetatable({}, { __mode = 'vs' })
+        for key = 1, 33000 do weak[-key] = true end
+        for key = 20000, 33000 do weak[-key] = nil end
+        local kept = buffer.create(600000)
+        for _ = 1, 3 do make() end
+        assert(buffer.len(kept) == 600000 and weak[-1])",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_limit_is_told_as_it_was_set() {
+    let mut vm = Vm::new().unwrap();
+    for (memory, told) in [
+        (3 << 20, "3 MiB"),
+        (2500 << 10, "2500 KiB"),
+        (3_000_001, "3000001 bytes"),
+    ] {
+        vm.limit(memory_limit(memory));
+        let error = vm
+            .run(c"=test", b"local text\ntext = string.rep('x', 1e7)")
+            .unwrap_err();
+        let expected = format!("test:2: the script needs more memory than its limit of {told}");
+        assert_eq!(error, expected);
+    }
+}
+
+/// With about an eighth of the limit free, garbage is collected in time. With less than a sixteenth, it
+/// stops the script, which would otherwise do nothing but collect.
+#[test]
+fn a_script_needs_room_for_garbage() {
+    let mut vm = Vm::new().unwrap();
+    vm.limit(memory_limit(16 << 20));
+    let mut run_with = |kept: f64| {
+        let source = format!(
+            "local kept = buffer.create({kept})
+            for i = 1, 20000 do local dropped = buffer.create(1000) end"
+        );
+        vm.run(c"=test", source.as_bytes())
+    };
+    run_with(14.4e6).unwrap();
+    let error = run_with(16.0e6).unwrap_err();
+    assert!(error.ends_with("its limit of 16 MiB"), "{error}");
+}
+
+#[test]
+fn a_memory_limit_names_the_line_in_the_coroutine_that_runs() {
+    for start in [
+        "coroutine.resume(coroutine.create(fill))",
+        "coroutine.wrap(fill)()",
+        "pcall(coroutine.resume, coroutine.create(fill))",
+        "coroutine.wrap(function() coroutine.wrap(fill)() end)()",
+        // The script waits for this one, so its status is the same as of what runs.
+        "local outer = coroutine.running()
+         coroutine.wrap(function(...) fill(...) end)(outer)",
+    ] {
+        let source = format!(
+            "local function fill()
+                local all = {{}}
+                while true do
+                    table.insert(all, buffer.create(1000))
+                end
+            end
+            {start}"
+        );
+        for vm in [Vm::new(), Vm::without_native_code()] {
+            let mut vm = vm.unwrap();
+            vm.limit(memory_limit(4 << 20));
+            let error = vm.run(c"=test", source.as_bytes()).unwrap_err();
+            assert_eq!(
+                error, "test:4: the script needs more memory than its limit of 4 MiB",
+                "{start}"
+            );
+        }
+    }
+}
+
+#[test]
+fn discarded_values_are_reclaimed_within_the_limit() {
+    let limits = memory_limit(16 << 20);
+    let sources: [&[u8]; 5] = [
+        b"local a = buffer.create(9e6) a = nil local b = buffer.create(9e6)",
+        b"local a for i = 1, 50 do a = buffer.create(5e6) end",
+        b"local a for i = 1, 50 do a = string.rep('x', 5e6) end",
+        // The collection has to wait for the next piece, however long that takes.
+        b"local a for i = 1, 50 do a = buffer.create(5e6) for _ = 1, 1e5 do end end",
+        // Luau makes a table with 's' smaller when it collects.
+        b"local weak = setmetatable({}, { __mode = 'vs' })
+          for i = 1, 300000 do weak[i % 5000 .. ''] = { i } end",
+    ];
+    for vm in [Vm::new(), Vm::without_native_code()] {
+        let mut vm = vm.unwrap();
+        // Garbage from before the limit was set is collected too.
+        vm.run(c"=test", b"local a = buffer.create(4e7)").unwrap();
+        vm.limit(limits);
+        for source in sources {
+            vm.run(c"=test", source).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_script_gets_the_function_for_what_it_passes() {
     let mut vm = Vm::new().unwrap();
@@ -896,6 +1223,22 @@ fn a_script_gets_the_function_for_what_it_passes() {
         assert(taken() == 0 and taken(5) == 1 and taken(5, 5) == 2 and taken(5, 5, 5) == 0)
         local _, message = pcall(kind, {})
         assert(string.find(message, 'number expected, got table'), message)",
+    )
+    .unwrap();
+}
+
+/// What tells the functions apart must know the same types as what reads an item.
+#[test]
+fn every_item_is_one_among_several_functions_too() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"same", Either(|_: f64, _: f64| 0.0, |item: Item| item))
+        .unwrap();
+    vm.run(
+        c"=test",
+        b"for _, item in { true, 1.5, 'a', u64(1) } :: { any } do assert(same(item) == item) end
+        local _, message = pcall(same, {})
+        assert(string.find(message, 'got table'), message)",
     )
     .unwrap();
 }
@@ -989,12 +1332,13 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             Large::new(Vec::with_capacity(size as usize * MB))
         })
         .unwrap();
-        // As a map does.
         vm.offer(c"grow", |large: &mut Large, size: u32| {
             large.0 = Vec::with_capacity(size as usize * MB);
         })
         .unwrap();
         vm.offer(c"take", |_: Object<Large>| {}).unwrap();
+        vm.offer(c"drop", |_: Anything| {}).unwrap();
+        vm.offer(c"alive", || ALIVE.get() as u32).unwrap();
         vm.offer(c"received", || {
             Large::new(elsewhere(|| Vec::with_capacity(MB)))
         })
@@ -1029,7 +1373,7 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
             "for n = 1, 2000 do received() end",
         ),
         (
-            "such memory, given back before",
+            "memory that another thread asked for and this one gave back before",
             "for n = 1, 2000 do take(received()) end for n = 1, 2000 do make(1) end",
         ),
         (
@@ -1049,6 +1393,19 @@ fn large_objects_that_no_script_can_reach_do_not_pile_up() {
         MOST.set(0);
         new_vm().run(c"=test", source.as_bytes()).unwrap();
         assert!(MOST.get() < 140, "{} at once with {what}", MOST.get());
+    }
+
+    // A function that takes any object does not know whether it has something to drop, so it collects first if that is due.
+    // The 100 MB are above the 64 MB of a new VM.
+    for function in ["take", "drop"] {
+        let source = format!(
+            "local function leave(size) grow(make(0), size) end
+            local small = make(0)
+            leave(100)
+            {function}(small)
+            assert(alive() == 0, alive())"
+        );
+        new_vm().run(c"=test", source.as_bytes()).unwrap();
     }
 
     // A new VM collects for the first time once the program holds 64 MB, and not 64 MB later.
@@ -1083,12 +1440,25 @@ fn a_panic_while_an_object_is_dropped_is_no_crash() {
     vm.offer(c"take", |_: Object<Bomb>| {}).unwrap();
     vm.offer(c"take_both", |_: Object<Bomb>, _: Object<Bomb>| {})
         .unwrap();
+    vm.offer(c"drop_both", |_: Anything, _: Anything| {})
+        .unwrap();
+    // The number is too large for a script, which is an error of Luau while the other result waits.
+    vm.offer(c"get_both", || (usize::MAX, Object::new(Bomb)))
+        .unwrap();
+    vm.offer(c"get_copy_and_bomb", || (Copied(None), Object::new(Bomb)))
+        .unwrap();
     vm.run(
         c"=test",
         b"make() local _, message = pcall(take, make())
         assert(string.find(message, 'take: no'), message)
         local _, message = pcall(take_both, make(), make())
-        assert(string.find(message, 'take_both: no'), message)",
+        assert(string.find(message, 'take_both: no'), message)
+        local _, message = pcall(drop_both, make(), make())
+        assert(string.find(message, 'drop_both: no'), message)
+        local _, message = pcall(get_both)
+        assert(string.find(message, '2^53', 1, true), message)
+        local _, message = pcall(get_copy_and_bomb)
+        assert(message == 'not enough memory', message)",
     )
     .unwrap();
 }
@@ -1102,8 +1472,7 @@ fn a_panic_while_an_object_is_dropped_for_lack_of_memory_is_no_crash() {
         }
     }
 
-    // SAFETY: the allocator does what Luau asks of one, and nobody else has the new state.
-    let mut vm = unsafe { Vm::open(lua_newstate(Some(allocate), ptr::null_mut())) }.unwrap();
+    let mut vm = Vm::without_native_code().unwrap();
     vm.offer(c"make", || {
         ALLOCATIONS_LEFT.set(Some(0));
         Object::new(Bomb)
@@ -1230,4 +1599,137 @@ fn a_script_cannot_change_what_all_objects_of_a_type_have() {
         assert(not pcall(function() make().name = 1 end))",
     )
     .unwrap();
+}
+
+type Map = BTreeMap<Item, Item>;
+
+fn vm_with_maps() -> Vm {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"map", || Object::new(Map::new())).unwrap();
+    vm.offer(c"insert", |map: &mut Map, key: Key, value: Item| {
+        map.insert(key.0, value)
+    })
+    .unwrap();
+    vm.offer(c"get", |map: &Map, key: Key| map.get(&key.0).cloned())
+        .unwrap();
+    vm.offer(c"pop", |map: &mut Map| map.pop_first()).unwrap();
+    vm.offer(c"hashed", |map: &Map, key: Key| {
+        let hashed: HashMap<_, _> = map.iter().collect();
+        hashed.get(&key.0).map(|&value| value.clone())
+    })
+    .unwrap();
+    vm.offer(c"drop", |_: Anything| {}).unwrap();
+    vm.offer(c"drop_beside", |_: Anything, _: Anything| {})
+        .unwrap();
+    vm.offer(c"u64", |number: u64| number).unwrap();
+    vm.offer(c"i64", |number: i64| number).unwrap();
+    vm
+}
+
+#[test]
+fn items_have_one_order_and_come_back_as_they_were() {
+    let source = br##"
+        local all = {
+            false, true, -math.huge, i64(-9007199254740992) - i64(1), -2.5, i64(-2), -0.5, 0, 0.5, u64(1), 1.5,
+            9007199254740992, u64(9007199254740992) + u64(1), u64(0) + 18446744073709549568, 1e300, math.huge,
+            "", "\0", "a", "a\0", "b", "\xff",
+        }
+        local map = map()
+        for place = #all, 1, -1 do assert(insert(map, all[place], place) == nil) end
+        for place, item in all do
+            assert(get(map, item) == place and hashed(map, item) == place, tostring(item))
+        end
+        for place, item in all do
+            local key, value = pop(map)
+            assert(rawequal(key, item) and value == place, tostring(item))
+        end
+        assert(select("#", pop(map)) == 1 and pop(map) == nil)
+
+        for _, same in { { 5, u64(5) }, { i64(5), u64(5) }, { 0, -0 }, { -3, i64(-3) } } do
+            insert(map, same[1], "first")
+            assert(get(map, same[2]) == "first" and hashed(map, same[2]) == "first")
+            assert(insert(map, same[2], "second") == "first")
+        end
+        insert(map, "nan", 0 / 0)
+        assert(get(map, "nan") ~= get(map, "nan"))
+    "##;
+    vm_with_maps().run(c"=test", source).unwrap();
+}
+
+#[test]
+fn what_cannot_be_an_item_says_so() {
+    for (source, expected) in [
+        (
+            "insert(map(), 0 / 0, 1)",
+            "test:1: invalid argument #2 to 'insert' (NaN cannot be compared)",
+        ),
+        (
+            "insert(map(), 'a', {})",
+            "test:1: invalid argument #3 to 'insert' (boolean, number, string, u64 or i64 expected, got table)",
+        ),
+        (
+            "insert(map(), nil, 1)",
+            "test:1: invalid argument #2 to 'insert' (boolean, number, string, u64 or i64 expected, got nil)",
+        ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+#[test]
+fn anything_can_be_dropped_but_an_object_only_once() {
+    let source = b"drop(nil) drop(3) drop('a') drop({}) drop(print) drop(newproxy())";
+    vm_with_maps().run(c"=test", source).unwrap();
+    for (source, expected) in [
+        ("drop()", "test:1: missing argument #1"),
+        (
+            "local map = map() drop(map) get(map, 1)",
+            "test:1: invalid argument #1 to 'get' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop(map) drop(map)",
+            "test:1: invalid argument #1 to 'drop' (the BTreeMap is gone, 'drop' took it)",
+        ),
+        (
+            "local map = map() drop_beside(map, map)",
+            "test:1: invalid argument #2 to 'drop_beside' (this call uses the BTreeMap already)",
+        ),
+    ] {
+        let error = vm_with_maps().run(c"=test", source.as_bytes()).unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+/// Luau only has room for 20 values in a call, unless it is asked for more.
+#[test]
+fn a_call_can_have_more_results_than_luau_has_room_for() {
+    type Two<T> = (T, T);
+    type Eight<T> = Two<Two<Two<T>>>;
+    fn two<T: Clone>(value: T) -> Two<T> {
+        (value.clone(), value)
+    }
+
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"many", || -> Eight<Eight<f64>> {
+        two(two(two(two(two(two(1.0))))))
+    })
+    .unwrap();
+    vm.run(
+        c"=test",
+        b"local function deep(n)
+            if n > 0 then return deep(n - 1) + 0 end
+            return select('#', many())
+        end
+        for n = 0, 200 do assert(deep(n) == 64) end",
+    )
+    .unwrap();
+}
+
+/// `getfenv` and `setfenv` do, also those of the functions below. As in Lute, scripts have neither.
+#[test]
+fn no_script_can_reach_the_globals_of_another_function() {
+    let mut vm = Vm::new().unwrap();
+    vm.run(c"=test", b"assert(getfenv == nil and setfenv == nil)")
+        .unwrap();
 }

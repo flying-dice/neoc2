@@ -4,6 +4,12 @@ use tempfile::TempDir;
 
 use super::*;
 
+/// As a script waits for it.
+fn wait<T>(answer: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread().build();
+    runtime.unwrap().block_on(answer)
+}
+
 /// A path in this folder, as a script would pass it.
 fn within(folder: &TempDir, name: &str) -> Vec<u8> {
     folder
@@ -14,19 +20,16 @@ fn within(folder: &TempDir, name: &str) -> Vec<u8> {
 }
 
 fn put(path: &[u8], contents: &[u8]) {
-    fill(open_to_write(path, "w"), contents);
+    let file = wait(open(path, "w")).unwrap();
+    wait(write(file, contents)).unwrap();
+    wait(close(file)).unwrap();
 }
 
-fn fill(opened: Result<usize, Error>, contents: &[u8]) {
-    let file = opened.unwrap();
-    write(file, contents).unwrap();
-    close(file).unwrap();
-}
-
+#[cfg(unix)]
 fn contents(path: &[u8]) -> Vec<u8> {
-    let file = open_to_read(path).unwrap();
-    let contents = read(file).unwrap();
-    close(file).unwrap();
+    let file = wait(open(path, "r")).unwrap();
+    let contents = wait(read(file)).unwrap();
+    wait(close(file)).unwrap();
     contents
 }
 
@@ -34,113 +37,28 @@ fn kind_of_error<T>(result: Result<T, Error>) -> Option<ErrorKind> {
     result.err().map(|error| error.kind())
 }
 
-/// Closes the file if it did open.
-fn kind_of_error_to_open(opened: Result<usize, Error>) -> Option<ErrorKind> {
-    kind_of_error(opened.and_then(close))
-}
-
-type Open = fn(&[u8], &str) -> Result<usize, Error>;
-
+/// What the modes do is compared with Lute itself, in `tests/lute-1.0.0/fs.luau` of `neoc-cli`.
 #[test]
-fn a_mode_says_what_happens_to_the_file() {
+fn a_mode_with_another_letter_is_an_error() {
     let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    for (open, mode, expected) in [
-        (open_to_write as Open, "w", "new"),
-        (open_to_write, "a", "contentnew"),
-        (open_to_read_and_write, "r+", "newtent"),
-        (open_to_read_and_write, "w+", "new"),
-        (open_to_read_and_write, "a+", "contentnew"),
-    ] {
-        put(&path, b"content");
-        fill(open(&path, mode), b"new");
-        assert_eq!(contents(&path), expected.as_bytes(), "{mode}");
-    }
-}
-
-#[test]
-fn a_mode_says_whether_the_file_must_be_there() {
-    use ErrorKind::{AlreadyExists, InvalidInput, NotFound};
-
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    for (open, mode, if_there_is_none, if_there_is_one) in [
-        (open_to_write as Open, "w", None, None),
-        (open_to_write, "a", None, None),
-        (open_to_write, "x", None, Some(AlreadyExists)),
-        (open_to_write, "r", Some(InvalidInput), Some(InvalidInput)),
-        (open_to_read_and_write, "w+", None, None),
-        (open_to_read_and_write, "a+", None, None),
-        (open_to_read_and_write, "x+", None, Some(AlreadyExists)),
-        (open_to_read_and_write, "r+", Some(NotFound), None),
-        (
-            open_to_read_and_write,
-            "rb+",
-            Some(InvalidInput),
-            Some(InvalidInput),
-        ),
-    ] {
-        let _ = std::fs::remove_file(path_of(&path).unwrap());
-        assert_eq!(
-            kind_of_error_to_open(open(&path, mode)),
-            if_there_is_none,
-            "{mode}"
-        );
-        put(&path, b"");
-        assert_eq!(
-            kind_of_error_to_open(open(&path, mode)),
-            if_there_is_one,
-            "{mode}"
-        );
-    }
-    remove(&path).unwrap();
-    assert_eq!(kind_of_error_to_open(open_to_read(&path)), Some(NotFound));
-}
-
-#[test]
-fn a_file_is_only_open_for_what_it_was_opened_for() {
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    let file = open_to_write(&path, "w").unwrap();
-    assert!(read(file).is_err());
-    close(file).unwrap();
-    let file = open_to_read(&path).unwrap();
-    assert!(write(file, b"no").is_err());
-    assert!(write(file, b"").is_err());
-    close(file).unwrap();
-    let file = open_to_read_and_write(&path, "r+").unwrap();
-    write(file, b"yes").unwrap();
-    read(file).unwrap();
-    close(file).unwrap();
+    let opened = wait(open(&within(&folder, "file"), "wb"));
+    assert_eq!(kind_of_error(opened), Some(ErrorKind::InvalidInput));
+    assert!(!wait(exists(&within(&folder, "file"))).unwrap());
 }
 
 #[test]
 fn a_closed_handle_never_leads_to_another_file() {
     let folder = TempDir::new().unwrap();
     let path = within(&folder, "file");
-    let closed = open_to_write(&path, "w").unwrap();
-    close(closed).unwrap();
-    let other = open_to_write(&path, "w").unwrap();
+    let closed = wait(open(&path, "w")).unwrap();
+    wait(close(closed)).unwrap();
+    let other = wait(open(&path, "w")).unwrap();
     assert_ne!(closed, other);
-    assert_eq!(kind_of_error(read(closed)), Some(ErrorKind::InvalidInput));
-    assert_eq!(
-        kind_of_error(write(closed, b"")),
-        Some(ErrorKind::InvalidInput)
-    );
-    assert_eq!(kind_of_error(close(closed)), Some(ErrorKind::InvalidInput));
-    close(other).unwrap();
-}
-
-#[test]
-fn a_file_copied_onto_itself_stays_whole() {
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "file");
-    put(&path, b"content");
-    copy(&path, &path).unwrap();
-    let second_name = within(&folder, "second name");
-    link(&path, &second_name).unwrap();
-    copy(&path, &second_name).unwrap();
-    assert_eq!(contents(&path), b"content");
+    let is_closed = Some(ErrorKind::InvalidInput);
+    assert_eq!(kind_of_error(wait(read(closed))), is_closed);
+    assert_eq!(kind_of_error(wait(write(closed, b""))), is_closed);
+    assert_eq!(kind_of_error(wait(close(closed))), is_closed);
+    wait(close(other)).unwrap();
 }
 
 #[test]
@@ -149,205 +67,10 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
     let path = within(&folder, "file");
     put(&path, b"content");
     for (size, expected) in [(6, Some(ErrorKind::FileTooLarge)), (7, None)] {
-        let file = open_to_read(&path).unwrap();
-        assert_eq!(kind_of_error(read_all_within(file, size)), expected);
-        close(file).unwrap();
+        let file = fs::File::open(path_of(&path).unwrap()).unwrap();
+        let read = read_all_within(&file, size);
+        assert_eq!(read.err().map(|error| error.kind()), expected);
     }
-}
-
-#[cfg(unix)]
-fn make_pipe(path: &Path) {
-    let made = std::process::Command::new("mkfifo").arg(path).status();
-    assert!(made.unwrap().success());
-}
-
-/// Nobody writes to it, so opening it would wait for ever.
-#[cfg(unix)]
-#[test]
-fn a_pipe_is_not_copied() {
-    let folder = TempDir::new().unwrap();
-    let pipe = within(&folder, "pipe");
-    make_pipe(path_of(&pipe).unwrap());
-    let refused = kind_of_error(copy(&pipe, &within(&folder, "copy")));
-    assert_eq!(refused, Some(ErrorKind::InvalidInput));
-}
-
-#[test]
-fn a_copy_replaces_all_of_a_longer_file() {
-    let folder = TempDir::new().unwrap();
-    let (short, long) = (within(&folder, "short"), within(&folder, "long"));
-    put(&short, b"short");
-    put(&long, b"longer than that");
-    copy(&short, &long).unwrap();
-    assert_eq!(contents(&long), b"short");
-}
-
-#[test]
-fn a_folder_is_not_copied_not_even_onto_itself() {
-    let folder = TempDir::new().unwrap();
-    let path = within(&folder, "");
-    assert!(copy(&path, &path).is_err());
-    assert!(copy(&path, &within(&folder, "copy")).is_err());
-    assert!(!exists(&within(&folder, "copy")).unwrap());
-}
-
-#[cfg(unix)]
-fn mode_of(path: &Path) -> u32 {
-    use std::os::unix::fs::PermissionsExt;
-
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
-}
-
-#[cfg(unix)]
-fn put_with_mode(path: &Path, content: &str, mode: u32) {
-    std::fs::write(path, content).unwrap();
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
-    std::fs::set_permissions(path, mode).unwrap();
-}
-
-#[cfg(unix)]
-#[test]
-fn a_copy_does_not_run_as_its_owner() {
-    let folder = TempDir::new().unwrap();
-    put_with_mode(&folder.path().join("source"), "#!/bin/sh", 0o6755);
-    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
-    assert_eq!(mode_of(&folder.path().join("new")), 0o755);
-}
-
-#[cfg(unix)]
-#[test]
-fn a_new_copy_gets_the_permissions_of_the_source() {
-    let folder = TempDir::new().unwrap();
-    let source = folder.path().join("source");
-    put_with_mode(&source, "#!/bin/sh", 0o751);
-    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
-    assert_eq!(mode_of(&folder.path().join("new")), 0o751);
-}
-
-#[cfg(unix)]
-#[test]
-fn a_copy_makes_the_file_that_a_link_waits_for() {
-    let folder = TempDir::new().unwrap();
-    std::fs::write(folder.path().join("source"), "new").unwrap();
-    std::fs::create_dir(folder.path().join("releases")).unwrap();
-    let links = [("current", "releases/latest"), ("releases/latest", "app")];
-    for (link, target) in links {
-        std::os::unix::fs::symlink(target, folder.path().join(link)).unwrap();
-    }
-    copy(&within(&folder, "source"), &within(&folder, "current")).unwrap();
-    for (link, target) in links {
-        let target_now = std::fs::read_link(folder.path().join(link)).unwrap();
-        assert_eq!(target_now, Path::new(target));
-    }
-    assert_eq!(contents(&within(&folder, "releases/app")), b"new");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_copy_over_a_file_has_the_permissions_of_the_source() {
-    let folder = TempDir::new().unwrap();
-    let (source, old) = (folder.path().join("source"), folder.path().join("old"));
-    put_with_mode(&source, "new", 0o600);
-    put_with_mode(&old, "mine", 0o644);
-    std::os::unix::fs::symlink("old", folder.path().join("link")).unwrap();
-    copy(&within(&folder, "source"), &within(&folder, "link")).unwrap();
-    assert_eq!(
-        std::fs::read_link(folder.path().join("link")).unwrap(),
-        Path::new("old")
-    );
-    assert_eq!(
-        (contents(&within(&folder, "old")), mode_of(&old)),
-        (b"new".to_vec(), 0o600)
-    );
-}
-
-/// It cannot be opened to write to it, but whoever is allowed everything can do that anyway.
-#[test]
-fn a_file_that_is_read_only_can_be_copied_onto_itself() {
-    let folder = TempDir::new().unwrap();
-    let path = folder.path().join("file");
-    std::fs::write(&path, "content").unwrap();
-    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&path, permissions.clone()).unwrap();
-    let name = within(&folder, "file");
-    copy(&name, &name).unwrap();
-    assert_eq!(std::fs::metadata(&path).unwrap().permissions(), permissions);
-    assert_eq!(contents(&name), b"content");
-}
-
-#[cfg(windows)]
-#[test]
-fn a_new_copy_of_a_file_that_is_read_only_is_too() {
-    let folder = TempDir::new().unwrap();
-    let source = folder.path().join("source");
-    std::fs::write(&source, "content").unwrap();
-    let mut permissions = std::fs::metadata(&source).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&source, permissions).unwrap();
-    copy(&within(&folder, "source"), &within(&folder, "new")).unwrap();
-    let copied = std::fs::metadata(folder.path().join("new")).unwrap();
-    assert!(copied.permissions().readonly());
-}
-
-#[test]
-fn an_error_of_a_copy_names_both_paths() {
-    let folder = TempDir::new().unwrap();
-    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
-    let message = copy(&source, &target).unwrap_err().to_string();
-    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
-    assert!(message.starts_with(&format!(
-        "Error creating copy of {} at {}: ",
-        paths[0], paths[1]
-    )));
-}
-
-/// Nothing may open the pipe to read from it too, because that waits for whoever writes to it.
-#[cfg(unix)]
-#[test]
-fn a_file_is_copied_to_a_pipe_that_someone_reads() {
-    let folder = TempDir::new().unwrap();
-    let (source, pipe) = (folder.path().join("file"), folder.path().join("pipe"));
-    std::fs::write(&source, "content").unwrap();
-    make_pipe(&pipe);
-    let reader = std::thread::spawn({
-        let pipe = pipe.clone();
-        move || std::fs::read(pipe).unwrap()
-    });
-    copy(
-        source.as_os_str().as_encoded_bytes(),
-        pipe.as_os_str().as_encoded_bytes(),
-    )
-    .unwrap();
-    assert_eq!(reader.join().unwrap(), b"content");
-}
-
-#[test]
-fn an_error_names_both_paths() {
-    let folder = TempDir::new().unwrap();
-    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
-    let message = link(&source, &target).unwrap_err().to_string();
-    let paths = ["source", "target"].map(|name| folder.path().join(name).display().to_string());
-    assert!(message.contains(&paths[0]) && message.contains(&paths[1]));
-}
-
-#[test]
-fn a_thread_does_not_get_at_the_files_of_another() {
-    let folder = TempDir::new().unwrap();
-    let file = open_to_write(&within(&folder, "file"), "w").unwrap();
-    let there = std::thread::spawn(move || kind_of_error(write(file, b"")));
-    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
-    close(file).unwrap();
-}
-
-#[test]
-fn a_folder_lists_names_and_types_in_order() {
-    let folder = TempDir::new().unwrap();
-    put(&within(&folder, "c"), b"");
-    create_directory(&within(&folder, "b")).unwrap();
-    put(&within(&folder, "A"), b"");
-    let listed = list_directory(&within(&folder, "")).unwrap();
-    assert_eq!(listed, [&b"A"[..], b"file", b"b", b"dir", b"c", b"file"]);
 }
 
 /// On Windows, whoever runs it must be allowed to make links.
@@ -355,16 +78,11 @@ fn a_folder_lists_names_and_types_in_order() {
 fn removing_a_link_to_a_folder_keeps_the_folder() {
     let folder = TempDir::new().unwrap();
     let (target, link) = (within(&folder, "target"), within(&folder, "link"));
-    create_directory(&target).unwrap();
-    symlink(b"target", &link).unwrap();
-    let remove = if cfg!(windows) {
-        remove_directory
-    } else {
-        remove
-    };
-    remove(&link).unwrap();
-    assert!(!exists(&link).unwrap());
-    assert!(exists(&target).unwrap());
+    wait(create_directory(&target)).unwrap();
+    wait(symlink(&target, &link)).unwrap();
+    wait(remove(&link)).unwrap();
+    assert!(!wait(exists(&link)).unwrap());
+    assert!(wait(exists(&target)).unwrap());
 }
 
 #[cfg(unix)]
@@ -375,26 +93,74 @@ fn links_and_names_that_are_not_utf_8_work() {
     odd.push(0xff);
     put(&odd, b"content");
     let link = within(&folder, "link");
-    symlink(b"odd\xff", &link).unwrap();
+    wait(symlink(b"odd\xff", &link)).unwrap();
     assert_eq!(contents(&link), b"content");
-    assert_eq!(file_type(&link).unwrap(), "file");
-    let listed = list_directory(&within(&folder, "")).unwrap();
+    let listed = wait(list_directory(&within(&folder, ""))).unwrap();
     assert_eq!(listed, [&b"link"[..], b"link", b"odd\xff", b"file"]);
-    remove(&odd).unwrap();
-    assert!(!exists(&link).unwrap());
 }
 
 #[test]
-fn a_time_goes_from_1970_as_far_as_its_number() {
-    // Windows counts in steps of 100 nanoseconds.
-    let step = Duration::from_nanos(100);
-    let limit = Duration::from_nanos(i64::MAX.unsigned_abs());
-    for (time, expected) in [
-        (UNIX_EPOCH - step, 0),
-        (UNIX_EPOCH, 0),
-        (UNIX_EPOCH + step, 100),
-        (UNIX_EPOCH + limit + step, i64::MAX),
-    ] {
-        assert_eq!(nanoseconds_since_1970(time), expected);
-    }
+fn a_time_before_1970_has_a_second_below_0_and_counts_on_from_it() {
+    let before = |time: Duration| since_1970(UNIX_EPOCH - time);
+    assert_eq!(before(Duration::from_secs(2)), (-2, 0));
+    // Windows counts in 100 nanoseconds.
+    assert_eq!(before(Duration::from_nanos(100)), (-1, 999_999_900));
+    let after = UNIX_EPOCH + Duration::new(3, 500);
+    assert_eq!(since_1970(after), (3, 500));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_has_the_permissions_of_the_file() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let folder = TempDir::new().unwrap();
+    let (source, target) = (within(&folder, "source"), within(&folder, "target"));
+    put(&source, b"content");
+    put(&target, b"longer than that");
+    let file = fs::File::open(path_of(&source).unwrap()).unwrap();
+    file.set_permissions(fs::Permissions::from_mode(0o4751))
+        .unwrap();
+    let long_ago = UNIX_EPOCH - Duration::from_millis(1_500);
+    file.set_times(
+        fs::FileTimes::new()
+            .set_accessed(long_ago)
+            .set_modified(long_ago),
+    )
+    .unwrap();
+    wait(copy(&source, &target)).unwrap();
+    let about = fs::metadata(path_of(&target).unwrap()).unwrap();
+    assert_eq!(about.mode() & 0o7777, 0o4751);
+    // libuv sets both times before it writes, which changes the other one again.
+    assert_eq!(about.accessed().unwrap(), long_ago);
+    assert_eq!(contents(&target), b"content");
+}
+
+/// This opens the pipe on both ends, and each end waits for the other.
+#[cfg(unix)]
+#[test]
+fn others_go_on_while_a_file_opens() {
+    let folder = TempDir::new().unwrap();
+    let pipe = within(&folder, "pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(path_of(&pipe).unwrap())
+        .status();
+    assert!(made.unwrap().success());
+    wait(async {
+        let (reading, writing) = tokio::join!(open(&pipe, "r"), open(&pipe, "w"));
+        let (reading, writing) = (reading.unwrap(), writing.unwrap());
+        write(writing, b"content").await.unwrap();
+        close(writing).await.unwrap();
+        assert_eq!(read(reading).await.unwrap(), b"content");
+    });
+    close_all();
+}
+
+#[test]
+fn a_thread_does_not_get_at_the_files_of_another() {
+    let folder = TempDir::new().unwrap();
+    let file = wait(open(&within(&folder, "file"), "w")).unwrap();
+    let there = std::thread::spawn(move || kind_of_error(wait(write(file, b""))));
+    assert_eq!(there.join().unwrap(), Some(ErrorKind::InvalidInput));
+    wait(close(file)).unwrap();
 }

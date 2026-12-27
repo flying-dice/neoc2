@@ -1,4 +1,7 @@
-use std::{fs, path::Path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 /// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
 /// these need.
@@ -24,9 +27,9 @@ fn main() {
         .include(luau.join("VM/src"))
         // As upstream does.
         .flag_if_supported("-fno-math-errno")
-        // Every function starts at a line of the processor's cache, which has 64 bytes. Otherwise the start depends on what else
-        // is in the program, so any change can move it. The same instructions of `compute/string-join` took up to 15% more time
-        // in CI, in job 46072.
+        // Asks for a start of each function that does not depend on what else is in the program: at a multiple of 64 bytes, as
+        // much as a line of the cache in many processors. Without it, any change can move a function. The same instructions of
+        // `compute/string-join` then took up to 15% more time in CI, in job 46072.
         .flag_if_supported("-falign-functions=64");
     if build.get_compiler().is_like_msvc() {
         // Errors are C++ exceptions, and may pass through `extern "C"` functions.
@@ -36,7 +39,14 @@ fn main() {
     for part in PARTS {
         let part = luau.join(part);
         println!("cargo::rerun-if-changed={}", part.display());
-        build.include(part.join("include"));
+        if part.ends_with("VM") {
+            let headers = headers_with_atomic_interrupt(&part.join("include"));
+            // For `bench/build.rs`, as `DEP_LUAU_INCLUDE`.
+            println!("cargo::metadata=include={}", headers.display());
+            build.include(headers);
+        } else {
+            build.include(part.join("include"));
+        }
         for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
             let file = entry.unwrap().path();
             if file.extension().is_some_and(|extension| extension == "cpp") {
@@ -47,6 +57,35 @@ fn main() {
 
     println!("cargo::rerun-if-changed=src");
     build
-        .files(["src/check.cpp", "src/stdout.cpp"])
+        .files([
+            "src/check.cpp",
+            "src/continuation.cpp",
+            "src/finalizers.cpp",
+            "src/stdout.cpp",
+        ])
         .compile("luau");
+}
+
+/// A copy of the VM's headers in which `interrupt` has the type in `src/atomic_interrupt.h`.
+fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
+    let own = "atomic_interrupt.h";
+    let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
+    fs::create_dir_all(&copies).unwrap();
+    // These include `lua.h` from beside them, or are included from there.
+    for unchanged in ["luaconf.h", "lualib.h"] {
+        write_contents(&headers.join(unchanged), &copies);
+    }
+    let field = "void (*interrupt)(lua_State* L, int gc);";
+    let lua = fs::read_to_string(headers.join("lua.h")).unwrap();
+    assert_eq!(lua.matches(field).count(), 1, "`interrupt` has changed");
+    let lua = lua.replace(field, "AtomicInterrupt interrupt;");
+    fs::write(copies.join("lua.h"), format!("#include \"{own}\"\n{lua}")).unwrap();
+    write_contents(&Path::new("src").join(own), &copies);
+    copies
+}
+
+/// `fs::copy` would also copy that a file is read-only, and then the next build could not replace it.
+fn write_contents(file: &Path, folder: &Path) {
+    let copy = folder.join(file.file_name().unwrap());
+    fs::write(copy, fs::read(file).unwrap()).unwrap();
 }

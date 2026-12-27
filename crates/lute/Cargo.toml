@@ -5,22 +5,29 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-argon2 = "0.6"
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+base64ct = { version = "1.8", features = ["alloc"] }
 blake2 = "0.11"
 crypto_secretbox = "0.1.1"
 getrandom = "0.4"
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
-sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+subtle = "2.6"
+tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-rustix = { version = "1", features = ["event"] }
+rustix = { version = "1", default-features = false, features = ["fs", "std", "system", "thread", "time"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 
 [target.'cfg(windows)'.dependencies]
+core_affinity = "0.8"
 same-file = "1"
-tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "net", "rt"] }
+uptime_lib = "0.3"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"

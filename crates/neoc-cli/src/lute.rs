@@ -9,14 +9,42 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
+            name: c"Error",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"CurrentDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::CurrentDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ExecutablePath", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ExecutablePath(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"File", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::File(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"HostName", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::HostName(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"ProgramOutput", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::ProgramOutput(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Random", |a0: &_| ::luau_vm::Object::new(::lute::Error::Random(*a0))),
+                ::luau_vm::Offer::new(c"Reading", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Reading(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Spawning", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Spawning(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Stdin", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Stdin(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Stdout", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Stdout(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"SystemInformation", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::SystemInformation(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"TemporaryDirectory", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::TemporaryDirectory(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Waiting", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Waiting(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"Writing", |a0: ::luau_vm::Object<_>| ::luau_vm::Object::new(::lute::Error::Writing(a0.into_inner()))),
+                ::luau_vm::Offer::new(c"kind", |a0: &::lute::Error| ::luau_vm::Object::new(::lute::Error::kind(a0))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::Error>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "it takes `String`", names: "UnknownHash UnknownMode UnknownStdio UnknownVariable VariableName VariableValue VariableWithoutValue" },
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "CannotHashPassword CannotOpenBox CannotSealBox Closed EndOfInput HandlesExhausted NoHomeDirectory NotEnoughMemory VariablesTooLarge WrongLength" },
+            ],
+        },
+        ::luau_vm::Module {
             name: c"crypto",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"digest", |a0: &str, a1: &[u8]| ::std::result::Result::map_err(::lute::crypto::digest(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"hash_password", |a0: &[u8]| ::std::result::Result::map_err(::lute::crypto::hash_password(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"is_password", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::crypto::is_password(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"is_password", ::lute::crypto::is_password),
                 ::luau_vm::Offer::new(c"new_key", || ::std::result::Result::map_err(::lute::crypto::new_key(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"new_nonce", || ::std::result::Result::map_err(::lute::crypto::new_nonce(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"open", |a0: &[u8], a1: &[u8], a2: &[u8]| ::std::result::Result::map_err(::lute::crypto::open(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"seal", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::crypto::seal(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"seal", |a0: &[u8], a1: &[u8], a2: &[u8]| ::std::result::Result::map_err(::lute::crypto::seal(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -27,9 +55,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"environment",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"all", || ::std::result::Result::map_err(::lute::environment::all(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"all", ::lute::environment::all),
                 ::luau_vm::Offer::new(c"get", |a0: &[u8]| ::std::result::Result::map_err(::lute::environment::get(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"set", |a0: &[u8], a1: Option<&[u8]>| ::std::result::Result::map_err(::lute::environment::set(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"set", |a0: &[u8], a1: ::std::option::Option<&[u8]>| ::std::result::Result::map_err(::lute::environment::set(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"shell", || ::std::result::Result::map_err(::lute::environment::shell(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -40,35 +69,34 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"close", |a0: usize| ::std::result::Result::map_err(::lute::fs::close(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"copy", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::copy(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"create_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::create_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"exists", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::exists(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"file_type", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::file_type(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"link", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::link(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"list_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::list_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"metadata", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::metadata(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"open_to_read", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::open_to_read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"open_to_read_and_write", |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open_to_read_and_write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"open_to_write", |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open_to_write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"read", |a0: usize| ::std::result::Result::map_err(::lute::fs::read(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"remove", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"remove_directory", |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove_directory(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"symlink", |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"write", |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"close", async |a0: usize| ::std::result::Result::map_err(::lute::fs::close(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"copy", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::copy(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"create_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::create_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"exists", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::exists(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"file_type", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::file_type(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"is_open", ::lute::fs::is_open),
+                ::luau_vm::Offer::new_async(c"link", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::link(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"list_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::list_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"metadata", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::metadata(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"open", async |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"read", async |a0: usize| ::std::result::Result::map_err(::lute::fs::read(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"remove", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"remove_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"symlink", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"write", async |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "scripts only get functions", names: "Metadata" },
             ],
         },
         ::luau_vm::Module {
             name: c"io",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"read", || ::std::result::Result::map_err(::lute::io::read(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"write", |a0: Vec<&[u8]>| ::std::result::Result::map_err(::lute::io::write(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"give_way", ::lute::io::give_way),
+                ::luau_vm::Offer::new_async(c"read", async || ::std::result::Result::map_err(::lute::io::read().await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"write", |a0: &[u8]| ::std::result::Result::map_err(::lute::io::write(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -81,9 +109,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"executable_path", || ::std::result::Result::map_err(::lute::process::executable_path(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"finish", async |a0: usize| ::std::result::Result::map_err(::lute::process::finish(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"home_directory", || ::std::result::Result::map_err(::lute::process::home_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"run", |a0: &[u8], a1: Vec<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"run_in_shell", |a0: &[u8], a1: Option<&[u8]>, a2: Option<&[u8]>, a3: Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::run_in_shell(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"start", |a0: &[u8], a1: ::std::vec::Vec<&[u8]>, a2: ::std::option::Option<&[u8]>, a3: ::std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"start_in_shell", |a0: &[u8], a1: ::std::option::Option<&[u8]>, a2: ::std::option::Option<&[u8]>, a3: ::std::vec::Vec<&[u8]>, a4: &str| ::std::result::Result::map_err(::lute::process::start_in_shell(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -96,26 +125,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"system",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"architecture", ::lute::system::architecture),
+                ::luau_vm::Offer::new(c"free_memory", ::lute::system::free_memory),
                 ::luau_vm::Offer::new(c"host_name", || ::std::result::Result::map_err(::lute::system::host_name(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"memory", || ::std::result::Result::map_err(::lute::system::memory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"operating_system", ::lute::system::operating_system),
                 ::luau_vm::Offer::new(c"processors", || ::std::result::Result::map_err(::lute::system::processors(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"temporary_directory", || ::std::result::Result::map_err(::lute::system::temporary_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new(c"thread_count", ::lute::system::thread_count),
+                ::luau_vm::Offer::new(c"total_memory", ::lute::system::total_memory),
                 ::luau_vm::Offer::new(c"uptime", || ::std::result::Result::map_err(::lute::system::uptime(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-            ],
-            methods_of: ::std::option::Option::None,
-            modules: || ::std::vec![
-            ],
-            refused: || ::std::vec![
-            ],
-        },
-        ::luau_vm::Module {
-            name: c"time",
-            functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"divide", ::lute::time::divide),
-                ::luau_vm::Offer::new(c"multiply", ::lute::time::multiply),
-                ::luau_vm::Offer::new(c"now", ::lute::time::now),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -125,6 +142,5 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         },
     ],
     refused: || ::std::vec![
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Error" },
     ],
 };

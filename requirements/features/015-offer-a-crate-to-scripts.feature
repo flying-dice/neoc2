@@ -12,12 +12,35 @@ Feature: Offer a crate to scripts
       """
       pub fn label(value: impl ToString) -> String { format!("{} {}", std::any::type_name_of_val(&value), value.to_string()) }
       pub fn is_open() -> bool { true }
+      use std::fmt::Display;
+      pub fn row(
+          a: Option<impl Display>, b: Option<impl Display>, c: Option<impl Display>, d: Option<impl Display>,
+          e: Option<impl Display>, f: Option<impl Display>, g: Option<impl Display>, h: Option<impl Display>,
+      ) -> String {
+          fn cell(of: Option<impl Display>) -> String { of.map_or("-".to_owned(), |of| format!("{of} {}", std::any::type_name_of_val(&of))) }
+          [cell(a), cell(b), cell(c), cell(d), cell(e), cell(f), cell(g), cell(h)].join(", ")
+      }
       pub unsafe fn peek() {}
       pub mod sales {
           pub fn count() -> u64 { u64::MAX }
           pub fn end(text: &str) -> Result<f64, std::num::ParseFloatError> { text.parse() }
       }
       pub mod staff { pub struct Clerk; }
+      #[derive(Clone, Copy)]
+      pub struct Coin(u32);
+      impl Coin {
+          pub fn of(cents: u32) -> Self { Self(cents) }
+          pub fn cents(self) -> u32 { self.0 }
+      }
+      pub struct Basket(Vec<String>);
+      impl Basket {
+          pub fn new() -> Self { Self(Vec::new()) }
+          pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+          pub fn count(&self) -> usize { self.0.len() }
+          pub fn first(&self) -> Option<String> { self.0.first().cloned() }
+          pub fn split(self) -> (Self, Self) { let mut one = self.0; let other = one.split_off(one.len() / 2); (Self(one), Self(other)) }
+          pub fn sell(self) -> Result<Coin, std::fmt::Error> { Ok(Coin(self.0.len() as u32 * 10)) }
+      }
       """
     And a package that uses `shop` and `luau-vm`
     And the package has the bindings of `shop`, and offers them to scripts
@@ -35,6 +58,21 @@ Feature: Offer a crate to scripts
       2.5
       """
 
+  Scenario: Each of eight arguments can be a number, a text or left out
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      print(shop.row())
+      print(shop.row(1, "2", nil, 4, "5"))
+      print(shop.row("1", 2, "3", 4, "5", 6, "7", "8"))
+      """
+    Then it prints:
+      """
+      -, -, -, -, -, -, -, -
+      1 f64, 2 &str, -, 4 f64, 5 &str, -, -, -
+      1 &str, 2 f64, 3 &str, 4 f64, 5 &str, 6 f64, 7 &str, 8 &str
+      """
+
   Scenario: An error of its functions names the line of the script
     When the package runs a script `main.luau` containing:
       """
@@ -42,6 +80,60 @@ Feature: Offer a crate to scripts
       print(shop.sales["end"]("pears"))
       """
     Then it fails with "main.luau:2: invalid float literal"
+
+  Scenario: A value that a function gives has methods
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local mine = shop.Basket.new()
+      mine:put("pear")
+      shop.Basket.put(mine, "apple")
+      print(mine:count())
+      """
+    Then it prints:
+      """
+      2
+      """
+
+  Scenario: What Rust may not have is `nil`, and a pair is two results
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local mine = shop.Basket.new()
+      print(mine:first())
+      mine:put("pear")
+      mine:put("apple")
+      local one, other = mine:split()
+      print(one:first(), other:first())
+      """
+    Then it prints:
+      """
+      nil
+      pear	apple
+      """
+
+  Scenario: A value that Rust copies stays with the script
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local coin = shop.Coin.of(20)
+      print(coin:cents() + coin:cents())
+      """
+    Then it prints:
+      """
+      40
+      """
+
+  Scenario: A function that takes a value leaves the script nothing of it
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local mine = shop.Basket.new()
+      mine:sell()
+      mine:count()
+      """
+    Then it fails with "main.luau:4:"
+    And it fails with "sell"
 
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
@@ -80,5 +172,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      is_open label sales	nil
+      Basket Coin is_open label row sales	nil
       """

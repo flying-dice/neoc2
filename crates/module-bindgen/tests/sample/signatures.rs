@@ -31,6 +31,16 @@ pub mod offered {
         text
     }
 
+    pub async fn later() {}
+
+    pub async fn borrows_for_later<'a>(text: &'a str, _: &str) -> &'a str {
+        text
+    }
+
+    pub async fn never_later() -> ! {
+        std::future::pending().await
+    }
+
     /// The types only have names that Luau takes.
     pub fn parameters(end: f64, _: f64, größe: f64, r#type: f64) -> f64 {
         end + größe + r#type
@@ -51,16 +61,6 @@ pub mod offered {
 
     pub fn several_texts() -> Vec<String> {
         vec!["pears".to_owned(), "apples".to_owned()]
-    }
-
-    pub fn takes_several_texts(_: Vec<&str>, _: Vec<&[u8]>) {}
-
-    pub fn optional(value: Option<u32>) -> Option<u32> {
-        value
-    }
-
-    pub fn several_results(text: &str) -> (&str, Option<u64>) {
-        (text, None)
     }
 
     pub fn text_for_ever() -> &'static str {
@@ -133,6 +133,268 @@ pub mod offered {
     }
 }
 
+/// A script passes a value or `nil`, or a table of texts.
+pub mod optional_and_lists {
+    pub fn number(_: Option<u32>) {}
+
+    pub fn whole_number(_: Option<u64>) {}
+
+    pub fn text(text: Option<&str>) -> Option<&str> {
+        text
+    }
+
+    pub fn texts(_: Vec<&str>) {}
+
+    pub fn bytes(_: Vec<&[u8]>) {}
+
+    pub fn maybe_texts(_: Option<Vec<&str>>) {}
+
+    /// Numbers do not come in a list yet.
+    pub fn any_list<T>(_: Vec<T>) {}
+
+    pub fn any_or<T>(value: Option<T>, otherwise: T) -> T {
+        value.unwrap_or(otherwise)
+    }
+
+    pub fn is_there<T>(value: Option<T>) -> bool {
+        value.is_some()
+    }
+
+    /// For `nil`, nothing says whether it is a number or a text.
+    pub fn or_default<T: Default>(value: Option<T>) -> T {
+        value.unwrap_or_default()
+    }
+
+    /// Only rustc finds out that no text fits, and then `nil` can only be for a number.
+    pub fn or_default_of_eight_bytes<T: Default>(value: Option<T>) -> T {
+        const { assert!(size_of::<T>() == 8) }
+        value.unwrap_or_default()
+    }
+}
+
+/// A script gets what is inside, or `nil`, or several results.
+pub mod parts {
+    use std::time::Duration;
+
+    pub fn number() -> Option<u64> {
+        None
+    }
+
+    pub fn borrowed(text: &str) -> Option<&str> {
+        Some(text)
+    }
+
+    pub fn fixed() -> Option<&'static str> {
+        None
+    }
+
+    pub fn held() -> Option<Duration> {
+        None
+    }
+
+    pub fn list() -> Option<Vec<String>> {
+        None
+    }
+
+    pub fn either<T>(value: T) -> Option<T> {
+        Some(value)
+    }
+
+    pub fn two() -> (u32, bool) {
+        (0, true)
+    }
+
+    pub fn two_kinds(text: &str) -> (Duration, &str) {
+        (Duration::ZERO, text)
+    }
+
+    type Two = (u8, u8);
+    type Four = (Two, Two);
+    type Eight = (Four, Four);
+
+    pub fn eight() -> Eight {
+        loop {}
+    }
+
+    pub fn nine() -> (Eight, Option<u8>) {
+        loop {}
+    }
+
+    // The number says how often it was doubled, so the last one has more than 2^25 values.
+    type Doubled4 = Option<(Eight, Eight)>;
+    type Doubled5 = Option<(Doubled4, Doubled4)>;
+    type Doubled6 = Option<(Doubled5, Doubled5)>;
+    type Doubled7 = Option<(Doubled6, Doubled6)>;
+    type Doubled8 = Option<(Doubled7, Doubled7)>;
+    type Doubled9 = Option<(Doubled8, Doubled8)>;
+    type Doubled10 = Option<(Doubled9, Doubled9)>;
+    type Doubled11 = Option<(Doubled10, Doubled10)>;
+    type Doubled12 = Option<(Doubled11, Doubled11)>;
+    type Doubled13 = Option<(Doubled12, Doubled12)>;
+    type Doubled14 = Option<(Doubled13, Doubled13)>;
+    type Doubled15 = Option<(Doubled14, Doubled14)>;
+    type Doubled16 = Option<(Doubled15, Doubled15)>;
+    type Doubled17 = Option<(Doubled16, Doubled16)>;
+    type Doubled18 = Option<(Doubled17, Doubled17)>;
+    type Doubled19 = Option<(Doubled18, Doubled18)>;
+    type Doubled20 = Option<(Doubled19, Doubled19)>;
+    type Doubled21 = Option<(Doubled20, Doubled20)>;
+    type Doubled22 = Option<(Doubled21, Doubled21)>;
+    type Doubled23 = Option<(Doubled22, Doubled22)>;
+    type Doubled24 = Option<(Doubled23, Doubled23)>;
+    type Doubled25 = Option<(Doubled24, Doubled24)>;
+
+    /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
+    pub fn millions() -> Doubled25 {
+        None
+    }
+
+    pub fn three() -> ((u32, Duration), Option<&'static str>) {
+        ((0, Duration::ZERO), None)
+    }
+
+    pub fn two_or_none(text: &str) -> Option<(&str, Option<Duration>)> {
+        Some((text, None))
+    }
+
+    pub fn or_error() -> Result<Option<(Duration, u32)>, std::fmt::Error> {
+        Ok(None)
+    }
+}
+
+/// Scripts can hold the values of a type without parameters.
+pub mod held {
+    use std::time::Duration;
+
+    /// In Luau, the table has this name, and the type has the path in front: `held_Basket`.
+    pub struct Basket(#[expect(dead_code)] String);
+
+    impl Basket {
+        pub fn new(first: &str) -> Self {
+            Self(first.to_owned())
+        }
+
+        pub fn change(&mut self, _: f64) {}
+
+        pub fn sell(self) -> Result<Coin, super::errors::HTTPParseError> {
+            Ok(Coin)
+        }
+
+        pub fn pour(&mut self, _: &Self, _: Self) {}
+
+        /// Scripts cannot hold what lives in another value.
+        pub fn borrowed(&self) -> &Self {
+            self
+        }
+
+        pub fn boxed(self: Box<Self>) {}
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct Coin;
+
+    impl Coin {
+        pub fn worth(self) -> u32 {
+            0
+        }
+    }
+
+    /// A tuple variant hides the associated function with its name, and a variant with named fields does not.
+    pub enum Hiding {
+        Make(u32),
+        Give(u32),
+        Names { field: u32 },
+    }
+
+    #[expect(non_snake_case)]
+    impl Hiding {
+        /// With the types of the variant, so rustc would take the wrong one.
+        pub fn Make(_: u32) -> Self {
+            Self::Names { field: 0 }
+        }
+
+        /// Its type has no name that a binding could check.
+        pub fn Give(_: u32) -> private::Unnamed {
+            private::Unnamed
+        }
+
+        pub fn Names(_: u32) -> Self {
+            Self::Make(0)
+        }
+    }
+
+    /// The constructor of a tuple variant, such as `Holds`, is a function.
+    pub enum Choice {
+        Unit,
+        Holds(u32),
+        Names { field: u32 },
+    }
+
+    pub enum WithoutFunctions {
+        One,
+    }
+
+    pub fn one() -> WithoutFunctions {
+        WithoutFunctions::One
+    }
+
+    pub fn of_another_crate(of: Duration) -> Duration {
+        of
+    }
+
+    /// The paths of two types give one name in Luau, so the second one gets a `_` behind it.
+    pub mod end {
+        pub struct Of;
+        pub fn give() -> Of {
+            Of
+        }
+    }
+    pub struct end_Of;
+    pub fn give() -> end_Of {
+        end_Of
+    }
+
+    /// The name is that of a type of Luau.
+    pub struct number;
+    pub fn zero() -> number {
+        number
+    }
+
+    pub fn chosen(_: impl Into<Coin>) {}
+
+    pub struct Borrows<'a>(pub &'a str);
+    pub fn borrows(text: &str) -> Borrows<'_> {
+        Borrows(text)
+    }
+
+    pub struct WithParameter<T>(pub T);
+    pub fn with_a_number() -> WithParameter<u32> {
+        WithParameter(0)
+    }
+
+    /// No thread but the one of the script has it.
+    pub struct OfOneThread(pub std::rc::Rc<()>);
+    pub fn of_one_thread() -> OfOneThread {
+        OfOneThread(std::rc::Rc::new(()))
+    }
+
+    #[doc(hidden)]
+    pub mod secret {
+        pub struct Unseen;
+    }
+    pub fn unseen() -> secret::Unseen {
+        secret::Unseen
+    }
+
+    mod private {
+        pub struct Unnamed;
+    }
+    /// Rust outside of this crate has no name for its type.
+    pub fn unnamed() -> private::Unnamed {
+        private::Unnamed
+    }
+}
+
 /// What a script gets when a function fails.
 pub mod errors {
     /// The error depends on the type that the caller chooses.
@@ -162,6 +424,10 @@ pub mod errors {
     pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
 
     pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
+        Err(HTTPParseError)
+    }
+
+    pub async fn later(_: &str) -> Result<u32, HTTPParseError> {
         Err(HTTPParseError)
     }
 
@@ -623,11 +889,11 @@ pub mod never {
     }
 }
 
-/// `luau-vm` has no way yet to pass these.
+/// The bindgen has no way yet to offer these.
 pub mod not_yet {
     use std::path::{Path, PathBuf};
 
-    pub fn any_value<T>(_: Vec<T>) {}
+    pub fn numbers(_: Vec<u32>) {}
 
     pub fn any_value_as_result<T: std::str::FromStr>(text: &str) -> Option<T> {
         text.parse().ok()
@@ -665,11 +931,34 @@ pub mod not_yet {
 
     pub fn array(_: [u8; 4]) {}
 
-    pub fn tuple(_: (u32, u32)) {}
+    pub fn three() -> (u32, u32, u32) {
+        (0, 0, 0)
+    }
 
-    pub fn nothing_or_nothing() -> Option<()> {
+    /// For `None`, a script would get the number in the second place.
+    pub fn maybe_two_and_one() -> (Option<(u32, bool)>, u32) {
+        (None, 5)
+    }
+
+    pub fn one_maybe_two_and_one() -> ((u32, Option<(u32, bool)>), u32) {
+        ((1, None), 5)
+    }
+
+    /// In a script, two of the values would be `nil`.
+    pub fn maybe_maybe() -> Option<Option<u32>> {
         None
     }
+
+    pub fn maybe_nothing() -> Option<()> {
+        None
+    }
+
+    pub fn optional_held(_: Option<std::time::Duration>) {}
+
+    pub fn optional_borrowed(_: Option<&std::time::Duration>) {}
+
+    /// A script has one `nil` for both.
+    pub fn optional_twice(_: Option<Option<u32>>) {}
 
     pub fn nested(_: Result<u32, u32>) {}
 
@@ -702,7 +991,13 @@ pub mod not_yet {
     /// No path leads to the type.
     pub fn private_type(_: Hidden) {}
 
-    pub async fn later() {}
+    pub async fn later_with<T: ToString>(value: T) -> String {
+        value.to_string()
+    }
+
+    pub async fn later_object() -> Object {
+        std::future::pending().await
+    }
 
     #[rustfmt::skip]
     pub fn many(_: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8) {}
@@ -730,14 +1025,6 @@ pub mod not_yet {
     impl Object {
         /// Nobody can compute it, and nobody has to.
         pub const FOR_16_BITS: () = assert!(size_of::<usize>() == 2);
-
-        pub fn consumed(self) {}
-    }
-
-    pub enum Choice {
-        Unit,
-        Holds(u32),
-        Names { field: u32 },
     }
 
     pub union Overlap {

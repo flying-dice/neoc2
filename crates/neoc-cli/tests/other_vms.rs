@@ -1,0 +1,150 @@
+//! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
+
+use std::{fs, path::Path, process::Command};
+
+use tempfile::TempDir;
+
+/// Runs `main.luau` in this folder. Returns its status, and what it prints and tells of errors.
+fn run(folder: &Path) -> (Option<i32>, String) {
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]).current_dir(folder);
+    neoc.env_remove("NEOC_ALLOW");
+    let output = neoc.output().unwrap();
+    let shown = [output.stdout, output.stderr].concat();
+    let shown = String::from_utf8(shown).unwrap().replace("\r\n", "\n");
+    (output.status.code(), shown)
+}
+
+/// What C++ does at a usual end of the process would take away what these still use, mostly when they raise errors.
+#[test]
+fn a_script_can_exit_while_other_vms_are_busy() {
+    let dir = TempDir::new().unwrap();
+    let busy = "return { work = function() while true do pcall(error) end end }";
+    fs::write(dir.path().join("busy.luau"), busy).unwrap();
+    let main = "local task, vm = require('@lute/task'), require('@lute/vm')
+        for _ = 1, 4 do task.spawn(vm.create('./busy').work) end
+        print('closed')
+        require('@lute/process').exit(3)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    for _ in 0..20 {
+        assert_eq!(run(dir.path()), (Some(3), "closed\n".to_owned()));
+    }
+}
+
+/// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, one of its own, or the one that has created it, with a file
+/// of Lute or of Rust.
+#[cfg(target_os = "linux")]
+#[test]
+fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path();
+    let made = Command::new("mkfifo").arg(path.join("pipe")).status();
+    assert!(made.unwrap().success());
+    let pipe = "local fs, task = require('@lute/fs'), require('@lute/task')
+        return {
+            read_later = function() task.defer(function() fs.read(fs.open('pipe')) end) end,
+            hold = function() local pipe = fs.open('pipe', 'w') fs.write(fs.open('held', 'w'), 'yes') task.wait(0.5) fs.close(pipe) end,
+            read_from_own = function() task.spawn(require('@lute/vm').create('./pipe').hold) fs.read(fs.open('pipe')) end,
+        }";
+    fs::write(path.join("pipe.luau"), pipe).unwrap();
+    let sibling_writer = "create('./pipe').read_later() task.spawn(create('./pipe').hold)";
+    let hold = "fs.write(fs.open('held', 'w'), 'yes')";
+    let creator_with_file_of_lute =
+        format!("create('./pipe').read_later() KEPT = fs.open('pipe', 'w') {hold}");
+    let creator_with_file_of_rust = format!(
+        "create('./pipe').read_later() KEPT = require('@rust/std').fs.File.create('pipe') {hold}"
+    );
+    let own_child_writer = "task.spawn(create('./pipe').read_from_own)";
+    // As in Lute, an error is only for the status if nothing else is left to do.
+    for (start, status) in [
+        (sibling_writer, 0),
+        (own_child_writer, 0),
+        (&*creator_with_file_of_lute, 1),
+        (&*creator_with_file_of_rust, 1),
+    ] {
+        let main = format!(
+            "local fs, task = require('@lute/fs'), require('@lute/task')
+            local create = require('@lute/vm').create
+            {start}
+            while not fs.exists('held') do task.wait(0.01) end
+            task.wait(0.1)
+            fs.remove('held')
+            error('own', 0)"
+        );
+        fs::write(path.join("main.luau"), main).unwrap();
+        // Without a deadline, a mistake would hold up all tests.
+        let mut neoc = Command::new("timeout");
+        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+        neoc.env_remove("NEOC_ALLOW");
+        let output = neoc.current_dir(path).output().unwrap();
+        let shown = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            (output.status.code(), shown.lines().next()),
+            (Some(status), Some("own")),
+            "{start}"
+        );
+        // Nothing failed in another VM.
+        assert_eq!(shown.matches("stacktrace:").count(), 1, "{shown}");
+    }
+}
+
+/// `require` starts where the script has started, also in a VM that comes later.
+#[test]
+fn a_script_that_changes_its_directory_still_finds_its_modules() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("pears.luau"),
+        "return { count = function() return 3 end }",
+    )
+    .unwrap();
+    let main = "require('@rust/std').env.set_current_dir('/')
+        print(require('@lute/vm').create('./pears').count())";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
+}
+
+/// A file belongs to the VM that opened it. A handle cannot be copied. Lute 1.0.0 never ends here.
+#[test]
+fn a_file_handle_from_another_vm_is_no_other_file() {
+    let dir = TempDir::new().unwrap();
+    let writer = "local fs = require('@lute/fs')
+        local log
+        return {
+            open = function() log = fs.open('log', 'w') end,
+            write = function(file) fs.write(file, 'pears') end,
+        }";
+    fs::write(dir.path().join("writer.luau"), writer).unwrap();
+    let main = "local writer = require('@lute/vm').create('./writer')
+        writer.open()
+        print(pcall(writer.write, require('@lute/fs').open('report', 'w')))";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let (status, shown) = run(dir.path());
+    assert_eq!(status, Some(0), "{shown}");
+    assert_eq!(shown, "false\tFailed to copy arguments between VMs\n");
+    assert_eq!(fs::read(dir.path().join("log")).unwrap(), b"");
+}
+
+/// It is more than fits into the pipe of stderr, and who reads that waits first for the end of a file that the script has left open.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_error_of_a_script_comes_after_the_end_of_its_files() {
+    let dir = TempDir::new().unwrap();
+    let pipe = dir.path().join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let main = "KEPT = require('@lute/fs').open('pipe', 'w') error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    // Without a deadline, a mistake would hold up all tests.
+    let mut neoc = Command::new("timeout");
+    neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+    neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+    let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let reader = Command::new("timeout")
+        .args(["20", "cat"])
+        .arg(&pipe)
+        .output();
+    assert!(reader.unwrap().status.success());
+    let output = neoc.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.len() > 200_000);
+}

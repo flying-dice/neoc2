@@ -1,367 +1,276 @@
 //! Files and folders. A path is bytes, as in scripts: on Unix any, elsewhere UTF-8.
+//!
+//! As in Lute, each function asks the system on another thread, so that the other tasks of a script go on until it has answered, and needs tokio
+//! around it. An error says why it failed, and not for which path, which only the caller has exactly as the script wrote it.
 
 mod handles;
+#[cfg_attr(unix, path = "fs/unix.rs")]
+#[cfg_attr(windows, path = "fs/windows.rs")]
+mod platform;
 
 use std::{
-    fs::{self, FileType, OpenOptions},
+    fs,
     io::{self, Read, Write},
-    path::Path,
+    panic::resume_unwind,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{
-    MAX_TEXT_SIZE,
-    error::{Error, shown},
-    os_text,
-};
+use tokio::task::spawn_blocking;
 
-/// Opens a file that is there and gives its handle, for the functions below.
-pub fn open_to_read(path: &[u8]) -> Result<usize, Error> {
-    open(path, OpenOptions::new().read(true))
-}
+use crate::{MAX_TEXT_SIZE, error::Error, os_text, system_error};
 
-/// Opens a file to write to it, and gives its handle, for the functions below. `mode` is as in C, with `x` for a
-/// file that must not be there yet:
+/// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not
+/// quite what C does with them:
 ///
-/// - `w` empties the file, `x` makes a new one, and `a` writes to its end.
-/// - `w` and `a` make the file if there is none.
-pub fn open_to_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    let options = write_options_for_mode(mode);
-    let options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
-    open(path, &options)
-}
-
-/// As [`open_to_write`], but to read the file too, and each mode has a `+` behind it. With the mode `r+`, the file must
-/// be there, and keeps what is in it.
-pub fn open_to_read_and_write(path: &[u8], mode: &str) -> Result<usize, Error> {
-    if mode == "r+" {
-        return open(path, OpenOptions::new().read(true).write(true));
-    }
-    let options = mode.strip_suffix('+').and_then(write_options_for_mode);
-    let mut options = options.ok_or_else(|| Error::UnknownMode(shown(mode.as_bytes())))?;
-    open(path, options.read(true))
-}
-
-fn write_options_for_mode(mode: &str) -> Option<OpenOptions> {
-    let mut options = OpenOptions::new();
-    match mode {
-        "w" => options.write(true).create(true).truncate(true),
-        "x" => options.write(true).create_new(true),
-        "a" => options.append(true).create(true),
-        _ => return None,
-    };
-    Some(options)
-}
-
-fn open(path: &[u8], options: &OpenOptions) -> Result<usize, Error> {
+/// - `r` changes nothing: a file is open to read if nothing else is said.
+/// - `w` opens it to write, and empties it or makes it.
+/// - `a` opens it to write to its end. The file must be there.
+/// - `x` makes the file, which must not be there yet. Without `w`, `a` or `+`, it is only open to read.
+/// - `+` opens it to read and to write. A `w` or `a` behind it is an error on Windows, and leaves a file that can do neither elsewhere.
+pub async fn open(path: &[u8], mode: &str) -> Result<usize, Error> {
+    let mode = Mode::of(mode).ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     let path = path_of(path)?;
-    handles::open_and_keep(|| {
-        options
-            .open(path)
-            .map_err(failed("Error opening file", path))
-    })
+    let handle = handles::next_number()?;
+    let file = on_a_thread(move || platform::open(&path, mode)).await;
+    let file = file.map_err(Error::File)?;
+    handles::keep(handle, file);
+    Ok(handle)
+}
+
+/// What the letters of a mode come to.
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    writes: bool,
+    reads_and_writes: bool,
+    appends: bool,
+    creates: bool,
+    empties: bool,
+    is_new: bool,
+    /// Who may do what with a file that this makes, on Unix.
+    permissions: u32,
+}
+
+impl Mode {
+    /// `None` if there is another letter.
+    fn of(letters: &str) -> Option<Self> {
+        let mut mode = Self::default();
+        for letter in letters.chars() {
+            match letter {
+                'r' => {}
+                'w' => {
+                    (mode.writes, mode.empties, mode.creates) = (true, true, true);
+                    mode.permissions = 0o666;
+                }
+                'x' => {
+                    (mode.creates, mode.is_new) = (true, true);
+                    mode.permissions = 0o700;
+                }
+                'a' => (mode.writes, mode.appends) = (true, true),
+                '+' => {
+                    (mode.writes, mode.reads_and_writes) = (false, true);
+                    if mode.empties {
+                        mode.permissions = 0o777;
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(mode)
+    }
 }
 
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.
-pub fn read(handle: usize) -> Result<Vec<u8>, Error> {
-    read_all_within(handle, MAX_TEXT_SIZE)
+pub async fn read(handle: usize) -> Result<Vec<u8>, Error> {
+    let file = handles::get(handle)?;
+    let contents = on_a_thread(move || read_all_within(&file, MAX_TEXT_SIZE)).await;
+    contents.map_err(Error::Reading)
 }
 
-fn read_all_within(handle: usize, size: usize) -> Result<Vec<u8>, Error> {
+fn read_all_within(file: &fs::File, size: usize) -> io::Result<Vec<u8>> {
     let mut contents = Vec::new();
-    let file = handles::get(handle)?;
-    let mut up_to_one_too_many = (&*file).take(size as u64 + 1);
-    let read = up_to_one_too_many.read_to_end(&mut contents);
-    if read.map_err(Error::Reading)? > size {
-        return Err(Error::Reading(io::ErrorKind::FileTooLarge.into()));
+    let mut up_to_one_too_many = file.take(size as u64 + 1);
+    if up_to_one_too_many.read_to_end(&mut contents)? > size {
+        return Err(io::ErrorKind::FileTooLarge.into());
     }
     Ok(contents)
 }
 
-/// Writes all of it where the last call has stopped, or at the end of a file that was opened with the mode `a` or `a+`.
-pub fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
-    let mut file = &*handles::get(handle)?;
-    // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
-    if contents.is_empty() {
-        return file.write(contents).map(|_| ()).map_err(Error::Writing);
-    }
-    file.write_all(contents).map_err(Error::Writing)
+/// Writes all of it where the last call has stopped, or at the end of a file that was opened with an `a`.
+pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
+    let file = handles::get(handle)?;
+    let contents = contents.to_owned();
+    let written = on_a_thread(move || {
+        let mut file = &*file;
+        // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
+        if contents.is_empty() {
+            return file.write(&contents).map(drop);
+        }
+        file.write_all(&contents)
+    });
+    written.await.map_err(Error::Writing)
+}
+
+/// Closes what the scripts of this thread have left open. For `neoc`, and hidden so that the bindgen does not offer it to scripts.
+#[doc(hidden)]
+pub fn close_all() {
+    handles::close_all();
+}
+
+/// Whether nobody has closed the file.
+pub fn is_open(handle: usize) -> bool {
+    handles::get(handle).is_ok()
 }
 
 /// Nothing can use the handle afterwards.
-pub fn close(handle: usize) -> Result<(), Error> {
-    handles::remove(handle)
+pub async fn close(handle: usize) -> Result<(), Error> {
+    let file = handles::remove(handle)?;
+    spawn_blocking(move || drop(file))
+        .await
+        .unwrap_or_else(|error| resume_unwind(error.into_panic()));
+    Ok(())
 }
 
-/// Removes a file or a link, but no folder. On Windows, a link to a folder counts as one, so that
-/// [`remove_directory`] removes it, and leaves what is in the folder.
-pub fn remove(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
-    fs::remove_file(path).map_err(failed("Error removing file", path))
+/// Removes a file or a link, but no folder.
+pub async fn remove(path: &[u8]) -> Result<(), Error> {
+    with_path(path, platform::remove).await
 }
 
-/// Whether there is something. A link counts as what it leads to. It is an error if the system cannot say, such
+/// Whether there is something. On Unix, a link counts as what it leads to. It is an error if the system cannot say, such
 /// as inside of a folder that nobody may enter.
-pub fn exists(path: &[u8]) -> Result<bool, Error> {
-    let path = path_of(path)?;
-    path.try_exists()
-        .map_err(failed("Error checking existence of", path))
+pub async fn exists(path: &[u8]) -> Result<bool, Error> {
+    with_path(path, |path| match platform::find(path) {
+        Ok(()) => Ok(true),
+        // Windows has several codes for it.
+        Err(error) if system_error::words(&error) == system_error::NOT_FOUND => Ok(false),
+        Err(error) => Err(error),
+    })
+    .await
 }
 
 /// `file`, `dir`, `fifo`, `socket`, `char`, `block` or `unknown`, for what a link leads to.
-pub fn file_type(path: &[u8]) -> Result<String, Error> {
-    let path = path_of(path)?;
-    let found = fs::metadata(path).map_err(failed("Error getting type of file", path))?;
-    Ok(type_label(found.file_type()).to_owned())
+pub async fn file_type(path: &[u8]) -> Result<String, Error> {
+    with_path(platform::path_to_look_up(path), |path| {
+        let found = fs::metadata(path)?;
+        Ok(platform::type_label(found.file_type()).to_owned())
+    })
+    .await
 }
 
-/// What the system knows of the file or folder that a path leads to.
-pub fn metadata(path: &[u8]) -> Result<Metadata, Error> {
-    let path = path_of(path)?;
-    let found = fs::metadata(path).and_then(|found| {
-        Ok((
-            type_label(found.file_type()).to_owned(),
-            // Exact up to 9 petabytes.
-            found.len() as f64,
-            found.permissions().readonly(),
-            found.created().ok().map(nanoseconds_since_1970),
-            nanoseconds_since_1970(found.accessed()?),
-            nanoseconds_since_1970(found.modified()?),
-        ))
-    });
-    found.map_err(failed("Error getting metadata of file", path))
+/// What the system knows of the file or folder that a path leads to: its type as [`file_type`] says it, its size in bytes, whether the file system
+/// has noted that nobody may write to it, and when it was created, last read and last changed. Each of these three times is two texts
+/// with numbers: the seconds since 1970, below 0 for one before that, and the nanoseconds after that second.
+pub async fn metadata(path: &[u8]) -> Result<((String, f64), (bool, Vec<String>)), Error> {
+    with_path(platform::path_to_look_up(path), |path| {
+        let found = fs::metadata(path)?;
+        let times = [
+            platform::creation_time(&found),
+            found.accessed()?,
+            found.modified()?,
+        ];
+        let times = times.into_iter().flat_map(|time| {
+            let (seconds, nanoseconds) = since_1970(time);
+            [seconds.to_string(), nanoseconds.to_string()]
+        });
+        let label = platform::type_label(found.file_type()).to_owned();
+        // Exact up to 9 petabytes.
+        let size = found.len() as f64;
+        let is_readonly = found.permissions().readonly();
+        Ok(((label, size), (is_readonly, times.collect())))
+    })
+    .await
 }
 
-/// `(type, size, read_only, created, accessed, modified)`: the type as [`file_type`] says it, the size in bytes, and the
-/// times in nanoseconds since 1970, or for one before that or after 2262 the closest that there is. `read_only` is what
-/// the file system has noted for it, and does not say whether this program may write to it. Not every system says when it
-/// was created.
-pub type Metadata = (String, f64, bool, Option<i64>, i64, i64);
-
-/// As far as an `i64` reaches, but not below 0, because no duration in Lute is.
-fn nanoseconds_since_1970(time: SystemTime) -> i64 {
-    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
+/// The seconds, and the nanoseconds after them, which are never below 0.
+fn since_1970(time: SystemTime) -> (platform::Seconds, u32) {
+    let (seconds, nanoseconds) = match time.duration_since(UNIX_EPOCH) {
+        Ok(since) => (since.as_secs().cast_signed(), since.subsec_nanos()),
+        Err(error) => {
+            let before = error.duration();
+            let seconds = -before.as_secs().cast_signed();
+            match before.subsec_nanos() {
+                0 => (seconds, 0),
+                nanoseconds => (seconds - 1, 1_000_000_000 - nanoseconds),
+            }
+        }
+    };
+    (seconds as platform::Seconds, nanoseconds)
 }
 
 /// Makes a folder in one that is there.
-pub fn create_directory(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
-    fs::create_dir(path).map_err(failed("Error creating directory", path))
+pub async fn create_directory(path: &[u8]) -> Result<(), Error> {
+    with_path(path, |path| fs::create_dir(path)).await
 }
 
 /// Removes an empty folder.
-pub fn remove_directory(path: &[u8]) -> Result<(), Error> {
-    let path = path_of(path)?;
-    fs::remove_dir(path).map_err(failed("Error removing directory", path))
+pub async fn remove_directory(path: &[u8]) -> Result<(), Error> {
+    with_path(path, |path| fs::remove_dir(path)).await
 }
 
-/// What is in the folder, in the order of the names: each name, and behind it what [`file_type`] says, but `link`
-/// for a link. It is one flat list, because `luau-vm` gives scripts no list of pairs.
-pub fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
-    let path = path_of(path)?;
-    let entries = fs::read_dir(path).and_then(|entries| {
-        entries
-            .map(|entry| {
-                let entry = entry?;
-                Ok((entry.file_name(), entry.file_type()?))
-            })
-            .collect::<io::Result<Vec<_>>>()
-    });
-    let mut entries = entries.map_err(failed("Error listing directory", path))?;
-    entries.sort_by(|(one, _), (other, _)| one.cmp(other));
-    let mut names_and_types = Vec::with_capacity(2 * entries.len());
-    for (name, kind) in entries {
-        names_and_types.push(os_text::into_bytes(name)?);
-        names_and_types.push(type_label(kind).into());
-    }
-    Ok(names_and_types)
+/// What is in the folder: each name, and behind it what [`file_type`] says, but `link` for a link. The names are in order on Unix, and as the system
+/// gives them elsewhere. It is one flat list, because `luau-vm` gives scripts no list of pairs.
+pub async fn list_directory(path: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
+    with_path(path, |path| {
+        let mut names_and_types = Vec::new();
+        for (name, label) in platform::entries(path)? {
+            names_and_types.push(name);
+            names_and_types.push(label.into());
+        }
+        Ok(names_and_types)
+    })
+    .await
 }
 
 /// Makes `link` a second name of the file `source`.
-pub fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
-    let (source, link) = (path_of(source)?, path_of(link)?);
-    fs::hard_link(source, link).map_err(failed_between("Error creating link to", source, link))
+pub async fn link(source: &[u8], link: &[u8]) -> Result<(), Error> {
+    with_paths(source, link, |source, link| fs::hard_link(source, link)).await
 }
 
 /// Makes a symbolic link that leads to `target`, seen from the folder of `link`.
-pub fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
-    let (target, link) = (path_of(target)?, path_of(link)?);
-    make_symlink(target, link).map_err(failed_between("Error creating symlink to", target, link))
+pub async fn symlink(target: &[u8], link: &[u8]) -> Result<(), Error> {
+    with_paths(target, link, platform::symlink).await
 }
 
-#[cfg(unix)]
-fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
-    std::os::unix::fs::symlink(target, link)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn make_symlink(_: &Path, _: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
-/// Windows has two kinds, so what is there decides.
-#[cfg(windows)]
-fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
-    let seen_from_link = link.parent().unwrap_or(link).join(target);
-    let is_folder = match fs::metadata(seen_from_link) {
-        Ok(found) => found.is_dir(),
-        // A link can lead to what is not there yet.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-        Err(error) => return Err(error),
-    };
-    if is_folder {
-        std::os::windows::fs::symlink_dir(target, link)
-    } else {
-        std::os::windows::fs::symlink_file(target, link)
-    }
-}
-
-/// Copies the content of a file and its permissions, as Lute does: into the target if that is there. So whoever has that
-/// open sees the new content, and it keeps its owner, its group and its other names. As with [`std::fs::copy`], the rules
-/// beyond the permissions of Unix, such as access control lists, stay those of the target or its folder. Unlike in Lute,
-/// the copy does not get the bits to run as its owner or its group, or the sticky one.
+/// Copies what is in a file into `target`, which it makes if there is none. A file that is copied onto itself stays as it is.
 ///
-/// The source must be a regular file. The target can be another thing that takes bytes, such as a pipe. A file that is
-/// copied onto itself stays whole, whatever names it has.
-///
-/// Only for Unix and Windows. Elsewhere this is always an error.
-pub fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
-    let (source, target) = (path_of(source)?, path_of(target)?);
-    copy_file(source, target).map_err(failed_between("Error creating copy of", source, target))
+/// On Unix, the target also gets the owner, if this program may give it away, all permissions and the time of the last reading. If
+/// anything fails once the target is open, it is removed.
+pub async fn copy(source: &[u8], target: &[u8]) -> Result<(), Error> {
+    with_paths(source, target, platform::copy).await
 }
 
-/// Everything is asked of the open files, so it does not matter if the paths lead to others in between. Only a target
-/// that does not open is found by its path again.
-#[cfg(unix)]
-fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-
-    // Opening a pipe waits for whoever writes to it, but not with this. It means nothing for a regular file.
-    let mut source = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(source)?;
-    let about_source = source.metadata()?;
-    if !about_source.is_file() {
-        return Err(not_regular());
-    }
-    // A program that runs as its owner would run as the owner of the copy, which may be another one.
-    let mode = about_source.permissions().mode() & 0o777;
-    let file_identity = |about: &fs::Metadata| (about.dev(), about.ino());
-    let is_source = |about: &fs::Metadata| file_identity(about) == file_identity(&about_source);
-    let opened = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(mode)
-        .open(target);
-    let mut target = match opened {
-        // It may be read-only.
-        Err(_) if fs::metadata(target).is_ok_and(|about| is_source(&about)) => return Ok(()),
-        opened => opened?,
-    };
-    let about_target = target.metadata()?;
-    if is_source(&about_target) {
-        return Ok(());
-    }
-    if !about_target.is_file() {
-        return io::copy(&mut source, &mut target).map(drop);
-    }
-    // Until all is copied, the target has only the permissions that both files have.
-    let mode_of_both = about_target.permissions().mode() & mode;
-    target.set_permissions(fs::Permissions::from_mode(mode_of_both))?;
-    target.set_len(0)?;
-    io::copy(&mut source, &mut target)?;
-    target.set_permissions(fs::Permissions::from_mode(mode))
+async fn with_path<T: Send + 'static>(
+    path: &[u8],
+    ask: impl FnOnce(&Path) -> io::Result<T> + Send + 'static,
+) -> Result<T, Error> {
+    let path = path_of(path)?;
+    on_a_thread(move || ask(&path)).await.map_err(Error::File)
 }
 
-#[cfg(windows)]
-fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
-    if !fs::metadata(source)?.is_file() {
-        return Err(not_regular());
-    }
-    match same_file::is_same_file(source, target) {
-        Ok(true) => return Ok(()),
-        // There is no target yet.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Ok(false) => {}
-        Err(error) => return Err(error),
-    }
-    fs::copy(source, target).map(drop)
+async fn with_paths(
+    path: &[u8],
+    other: &[u8],
+    ask: impl FnOnce(&Path, &Path) -> io::Result<()> + Send + 'static,
+) -> Result<(), Error> {
+    let (path, other) = (path_of(path)?, path_of(other)?);
+    on_a_thread(move || ask(&path, &other))
+        .await
+        .map_err(Error::File)
 }
 
-/// Nothing there tells whether the target is the source.
-#[cfg(not(any(unix, windows)))]
-fn copy_file(_: &Path, _: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
+async fn on_a_thread<T: Send + 'static>(
+    ask: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    // Nothing cancels it once it has begun, and nobody waits here if the runtime ends before.
+    let answer = spawn_blocking(ask).await;
+    answer.unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
-#[cfg(any(unix, windows))]
-fn not_regular() -> io::Error {
-    let problem = "the source is not a regular file";
-    io::Error::new(io::ErrorKind::InvalidInput, problem)
+fn path_of(bytes: &[u8]) -> Result<PathBuf, Error> {
+    let path = os_text::from_bytes(bytes).map(|path| PathBuf::from(path.into_owned()));
+    path.ok_or_else(|| Error::File(io::ErrorKind::InvalidInput.into()))
 }
 
-fn failed(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Error {
-    move |error| Error::Path {
-        action,
-        path: path.to_owned(),
-        error,
-    }
-}
-
-fn failed_between(
-    action: &'static str,
-    path: &Path,
-    other: &Path,
-) -> impl FnOnce(io::Error) -> Error {
-    move |error| Error::Paths {
-        action,
-        path: path.to_owned(),
-        other: other.to_owned(),
-        error,
-    }
-}
-
-fn path_of(bytes: &[u8]) -> Result<&Path, Error> {
-    os_text::from_bytes(bytes).map(Path::new)
-}
-
-fn type_label(kind: FileType) -> &'static str {
-    if kind.is_file() {
-        "file"
-    } else if kind.is_dir() {
-        "dir"
-    } else if kind.is_symlink() {
-        "link"
-    } else {
-        special_type_label(kind)
-    }
-}
-
-#[cfg(unix)]
-fn special_type_label(kind: FileType) -> &'static str {
-    use std::os::unix::fs::FileTypeExt;
-
-    if kind.is_fifo() {
-        "fifo"
-    } else if kind.is_socket() {
-        "socket"
-    } else if kind.is_char_device() {
-        "char"
-    } else if kind.is_block_device() {
-        "block"
-    } else {
-        "unknown"
-    }
-}
-
-#[cfg(not(unix))]
-fn special_type_label(_: FileType) -> &'static str {
-    "unknown"
-}
-
-#[cfg(all(test, any(unix, windows)))]
+#[cfg(test)]
 mod tests;

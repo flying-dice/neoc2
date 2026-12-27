@@ -1,0 +1,79 @@
+//! Compares what scripts print on neoc with what they printed on the real Lute 1.0.0. `tests/lute-1.0.0` has the scripts, and Lute's
+//! output next to them. Nothing here can write that output: it only comes from Lute.
+
+use std::{collections::HashMap, env, fs, path::Path, process::Command};
+
+const DIR: &str = "tests/lute-1.0.0";
+
+#[test]
+fn time_gives_what_it_gives_in_lute() {
+    compare("time");
+}
+
+#[test]
+fn crypto_gives_what_it_gives_in_lute() {
+    compare("crypto");
+}
+
+/// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn errors_of_fs_are_those_of_lute() {
+    compare("fs-errors");
+}
+
+/// With programs of Linux that change the times and permissions of a file.
+#[cfg(target_os = "linux")]
+#[test]
+fn fs_does_what_it_does_in_lute() {
+    compare("fs");
+}
+
+/// A shell runs most of the programs, and some of the reasons are those of the system.
+#[cfg(target_os = "linux")]
+#[test]
+fn programs_run_as_in_lute() {
+    compare("process");
+}
+
+/// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
+fn compare(name: &str) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", &format!("{name}.luau")]).current_dir(&dir);
+    let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let printed = String::from_utf8(output.stdout).unwrap();
+
+    let read = |file: String| fs::read_to_string(dir.join(file)).unwrap();
+    let (in_lute, differences) = (
+        read(format!("{name}-expected.txt")),
+        read(format!("{name}-differences.txt")),
+    );
+    let mut differences: HashMap<_, _> = (differences.lines())
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| (expression(line), line))
+        .collect();
+
+    let mut wrong = vec![];
+    for (line, in_lute) in printed.lines().zip(in_lute.lines()) {
+        match differences.remove(expression(in_lute)) {
+            Some(_) if line == in_lute => {
+                wrong.push(format!("As in Lute now, so no difference: {line}"));
+            }
+            Some(expected) if line != expected => {
+                wrong.push(format!("Difference: {expected}\nneoc: {line}"));
+            }
+            None if line != in_lute => wrong.push(format!("Lute: {in_lute}\nneoc: {line}")),
+            _ => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    assert_eq!(printed.lines().count(), in_lute.lines().count());
+    assert!(differences.is_empty(), "not printed: {differences:?}");
+}
+
+fn expression(line: &str) -> &str {
+    line.split(" => ").next().unwrap_or(line)
+}

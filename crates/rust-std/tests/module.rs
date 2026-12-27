@@ -129,12 +129,8 @@ fn the_module_has_the_functions_of_the_report_and_a_reason_for_every_other_name(
     let script =
         format!("local offered = {{ {offered} }}\nlocal refused = {{ {refused} }}\n{COMPARE}");
     let mut vm = Vm::new().unwrap();
-    vm.add_require(
-        NoFiles,
-        &[rust_std::MODULE],
-        luau_vm::Permissions::everything(),
-    )
-    .unwrap();
+    vm.add_require(NoFiles, &[rust_std::MODULE], luau_vm::Everything)
+        .unwrap();
     vm.run(c"@main.luau", script.as_bytes()).unwrap();
 }
 
@@ -145,8 +141,37 @@ fn the_types_have_as_many_functions_as_the_report() {
         .lines()
         .filter(|line| line.contains("`: offered as `"));
     let paths: BTreeSet<_> = lines.filter_map(|line| line.split('`').nth(1)).collect();
-    let is_function = |line: &&str| !line.starts_with("---") && line.contains(") -> ");
-    let (_, types) = TYPES.split_once("\nreturn ").unwrap();
-    let functions = types.lines().map(str::trim).filter(is_function).count();
-    assert_eq!(functions, paths.len());
+    let (before, returned) = TYPES.split_once("\nreturn ").unwrap();
+    let counts = function_counts_by_table(before);
+    let functions = returned.lines().map(|line| {
+        let of_type = line
+            .split_once(": ")
+            .map(|(_, of)| of.trim_end_matches(','));
+        match of_type.and_then(|of| counts.get(of)) {
+            Some(functions) => *functions,
+            None => usize::from(is_function(line)),
+        }
+    });
+    assert_eq!(functions.sum::<usize>(), paths.len());
+}
+
+/// The functions of a type that scripts hold are in a table before the others. This has how many, by the name of the table, such as
+/// `time_DurationFunctions`.
+fn function_counts_by_table(types: &str) -> BTreeMap<&str, usize> {
+    let mut lines = types.lines();
+    let mut functions = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        let name = line
+            .strip_prefix("type ")
+            .and_then(|line| line.strip_suffix(" = {"));
+        if let Some(name) = name {
+            let inside = lines.by_ref().take_while(|line| *line != "}");
+            functions.insert(name, inside.filter(|line| is_function(line)).count());
+        }
+    }
+    functions
+}
+
+fn is_function(line: &str) -> bool {
+    !line.trim_start().starts_with("---") && line.contains(") -> ")
 }

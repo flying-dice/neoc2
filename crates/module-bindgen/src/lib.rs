@@ -37,7 +37,7 @@ mod tests;
 mod tree;
 mod types;
 
-use std::error::Error;
+use std::{collections::BTreeSet, error::Error};
 
 use rustc_data_structures::fx::FxIndexSet;
 use rustc_hir::{
@@ -91,6 +91,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     items.sort_by(|one, other| one.names().cmp(other.names()));
     Ok(Plan {
         crate_name: crate_name.to_owned(),
+        crate_ids: BTreeSet::from([unbuilt.crate_id]),
         systems,
         items,
     })
@@ -109,12 +110,27 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
         Some(message) if accepted.is_empty() => {
             Answer::NotAvailable(format!("rustc refuses it: {message}"))
         }
+        _ if has_ambiguous_result(&accepted) => Answer::NotAvailable(
+            "what a script passes, such as nil, does not always say the type of the result"
+                .to_owned(),
+        ),
         _ => Answer::Offered(Offer::Function(accepted)),
     }
 }
 
+/// Whether two of these can get the same arguments, but have results of different types. A script would get the result of the first one,
+/// whatever its own types say. Only what rustc accepts counts, since a script never calls the others.
+fn has_ambiguous_result(bindings: &[Binding]) -> bool {
+    bindings.iter().enumerate().any(|(place, one)| {
+        bindings[..place]
+            .iter()
+            .any(|other| one.result.luau != other.result.luau && one.shares_a_call_with(other))
+    })
+}
+
 /// What rustc knows of the crate, before it has built anything.
 struct Unbuilt {
+    crate_id: u64,
     system: System,
     items: Vec<UnbuiltItem>,
     calls: Vec<Alternatives>,
@@ -151,17 +167,27 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
 
 fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
-    let calls = Calls::new(tcx, find_crate(tcx, LUAU_VM)?)?;
+    let krate = find_crate(tcx, crate_name)?;
+    let public_items = names::public_items(tcx, krate, crate_name);
+    let paths_of_types = names::paths_of_types(tcx, &public_items);
     let target = &tcx.sess.target;
+    let system = System {
+        os: target.os.desc_symbol().to_string(),
+        arch: target.arch.desc_symbol().to_string(),
+    };
+    let calls = Calls::new(
+        tcx,
+        find_crate(tcx, LUAU_VM)?,
+        paths_of_types,
+        system.clone(),
+    )?;
     let mut unbuilt = Unbuilt {
-        system: System {
-            os: target.os.desc_symbol().to_string(),
-            arch: target.arch.desc_symbol().to_string(),
-        },
+        crate_id: tcx.stable_crate_id(krate).as_u64(),
+        system,
         items: Vec::new(),
         calls: Vec::new(),
     };
-    for named in names::public_items(tcx, find_crate(tcx, crate_name)?, crate_name) {
+    for named in public_items {
         let (kind, documentation) = match named.target {
             Target::Defined(id) => (tcx.def_descr(id), documentation(tcx, id)),
             Target::Primitive(_) => ("primitive type", String::new()),

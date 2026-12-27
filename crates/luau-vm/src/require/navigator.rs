@@ -12,8 +12,8 @@ use luau_sys::{
     NAVIGATE_AMBIGUOUS, NAVIGATE_NOT_FOUND, NAVIGATE_SUCCESS, NavigateResult,
 };
 
-use super::{Files, Module};
-use crate::permissions::Permissions;
+use super::{Files, Module, NativeLibrary};
+use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -26,9 +26,11 @@ const LUAU_CONFIGURATION: &str = ".config.luau";
 pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
-    permissions: Rc<Permissions>,
+    permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
+    /// Configurations outside of this folder are not for the script that the way started at.
+    outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
     /// How many aliases the running `require` has followed.
@@ -68,7 +70,10 @@ enum Found {
 /// What a module is made from.
 pub(super) enum ModuleSource {
     /// All modules with this name. Each changes those before it.
-    Rust(Vec<&'static Module>, Rc<Permissions>),
+    Rust {
+        name: &'static CStr,
+        layers: Vec<&'static Module>,
+    },
     File(Vec<u8>),
 }
 
@@ -76,13 +81,14 @@ impl Navigator {
     pub(crate) fn new(
         files: Box<dyn Files>,
         modules: &'static [Module],
-        permissions: Permissions,
+        permissions: Rc<dyn Permissions>,
     ) -> Self {
         Self {
             files,
             modules,
-            permissions: Rc::new(permissions),
+            permissions,
             path: PathBuf::new(),
+            outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
             followed_aliases: 0,
@@ -94,6 +100,7 @@ impl Navigator {
         let Some(file) = self.locate(name) else {
             return NAVIGATE_NOT_FOUND;
         };
+        self.outermost_configuration_folder = self.files.outermost_configuration_folder(&file);
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
         let module = self.module_path(&file).unwrap_or(file);
@@ -331,24 +338,63 @@ impl Navigator {
     /// What to load for the module that was found, or why it cannot be loaded.
     pub(super) fn source(&self) -> Result<ModuleSource, String> {
         match &self.found {
-            Found::Rust(found) => {
-                let same = self.modules.iter().filter(|other| other.name == found.name);
-                Ok(ModuleSource::Rust(
-                    same.collect(),
-                    Rc::clone(&self.permissions),
-                ))
-            }
+            Found::Rust(found) => Ok(ModuleSource::Rust {
+                name: found.name,
+                layers: self.modules_named(found.name),
+            }),
             Found::File(File { path, real_path }) => {
-                let source = self.files.read(real_path).map(ModuleSource::File);
-                source.map_err(|error| format!("could not read '{}': {error}", path.display()))
+                let source = self.files.read(real_path);
+                let source = source
+                    .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
+                self.files.note_source(&self.files.name(path), &source);
+                Ok(ModuleSource::File(source))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
+        }
+    }
+
+    /// The library that takes the place of the file that was found.
+    pub(super) fn native_library(&self) -> Result<Option<NativeLibrary>, String> {
+        let Found::File(file) = &self.found else {
+            return Ok(None);
+        };
+        let library = self.files.native_library(&file.real_path);
+        library.map_err(|error| {
+            let name = self.files.name(&file.path);
+            could_not_load(&name, &error)
+        })
+    }
+
+    /// Only for a library that scripts are allowed to load.
+    pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
+        let module = self.files.load_native(&library.path);
+        module.map_err(|error| could_not_load(&self.files.name(&library.path), &error))
+    }
+
+    fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
+        let modules = self.modules.iter();
+        modules.filter(|module| module.name == name).collect()
+    }
+
+    pub(super) fn permissions(&self) -> Rc<dyn Permissions> {
+        Rc::clone(&self.permissions)
+    }
+
+    /// The module that scripts must be allowed before they get the file that was found.
+    pub(super) fn module_to_allow(&self) -> Option<String> {
+        match &self.found {
+            Found::File(file) => self.files.module_to_allow(&file.real_path),
+            _ => None,
         }
     }
 
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
+        let outermost = self.outermost_configuration_folder.as_deref();
+        if outermost.is_some_and(|outermost| !self.path.starts_with(outermost)) {
+            return CONFIG_ABSENT;
+        }
         let file = |name: &str| self.file_at(self.path.join(name));
         let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
@@ -368,6 +414,13 @@ impl Navigator {
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
     }
+}
+
+fn could_not_load(native: &Path, error: &str) -> String {
+    format!(
+        "could not load the native module '{}': {error}",
+        native.display()
+    )
 }
 
 /// A path from [`Files::locate`] or [`Files::alias`] in the only form that names can be added to and taken away

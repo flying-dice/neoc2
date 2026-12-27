@@ -22,16 +22,31 @@ Feature: Run a script
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:2: no data"
+    And stderr contains:
+      """
+      main.luau:2: no data
+      stacktrace:
+      [C] function error
+      main.luau:2 function read
+      main.luau:4
+      """
 
-  Scenario: An error can be an object with its own text
+  Scenario: Only the lines are shown of an error that is a table, as in Lute
     Given a file `main.luau` containing:
       """
-      error(setmetatable({ code = 7 }, { __tostring = function() return "out of stock" end }))
+      local problem = setmetatable({ code = 7 }, { __tostring = function() return "out of stock" end })
+      print(select(2, pcall(error, problem)))
+      error(problem)
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "out of stock"
+    And stdout is "out of stock"
+    And stderr contains:
+      """
+      stacktrace:
+      [C] function error
+      main.luau:3
+      """
 
   Scenario: A script that is not valid Luau does not run
     Given a file `main.luau` containing:
@@ -60,7 +75,6 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains "main.luau:1:"
 
-  @next
   Scenario: What a script leaves for its end still runs
     Given a file `main.luau` containing:
       """

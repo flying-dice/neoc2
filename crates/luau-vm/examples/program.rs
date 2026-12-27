@@ -1,14 +1,18 @@
-//! A program with functions for scripts: `program low-level|ordinary FILE...` runs the files, one
-//! after the other in one VM.
+//! A program with functions for scripts:
+//! `program [--time MS] [--memory MIB] low-level|typed FILE...` runs the files, one after the
+//! other in one VM.
 
-use std::{env, error::Error, ffi::CString, fmt, fs, process::ExitCode, thread};
+use std::{
+    env, error::Error, ffi::CString, fmt, fs, iter::Peekable, process::ExitCode, thread,
+    time::Duration,
+};
 
-use luau_vm::{CountingAllocator, ErrorCode, Object, Vm};
+use luau_vm::{CountingAllocator, ErrorCode, Limits, Object, Vm};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-type Outcome = Result<ExitCode, Box<dyn Error + Send + Sync>>;
+type Outcome<T = ExitCode> = Result<T, Box<dyn Error + Send + Sync>>;
 
 fn main() -> Outcome {
     let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
@@ -17,11 +21,14 @@ fn main() -> Outcome {
 
 fn run() -> Outcome {
     let mut vm = Vm::new()?;
-    let mut arguments = env::args().skip(1);
+    let mut arguments = env::args().skip(1).peekable();
+    vm.limit(limits_from(&mut arguments)?);
     match arguments.next().as_deref() {
         Some("low-level") => register_low_level(&mut vm)?,
-        Some("ordinary") => offer_ordinary(&mut vm)?,
-        _ => return Err("usage: program low-level|ordinary FILE...".into()),
+        Some("typed") => offer_typed(&mut vm)?,
+        _ => {
+            return Err("usage: program [--time MS] [--memory MIB] low-level|typed FILE...".into());
+        }
     }
 
     let mut status = ExitCode::SUCCESS;
@@ -35,7 +42,24 @@ fn run() -> Outcome {
     Ok(status)
 }
 
-fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
+/// Takes the flags at the start of the arguments.
+fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcome<Limits> {
+    let mut limits = Limits::default();
+    while let Some(flag) = arguments.next_if(|argument| argument.starts_with("--")) {
+        let value = arguments.next().ok_or("a limit needs a value")?;
+        match &*flag {
+            "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
+            "--memory" => {
+                let bytes = value.parse::<usize>()?.checked_mul(1 << 20);
+                limits.memory = Some(bytes.ok_or("the limit is more than memory can be")?);
+            }
+            _ => return Err(format!("no limit {flag}").into()),
+        }
+    }
+    Ok(limits)
+}
+
+fn offer_typed(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
     vm.offer(c"broken", broken)?;
@@ -43,7 +67,6 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
     vm.offer(c"reversed", reversed)?;
     vm.offer(c"words", words)?;
     vm.offer(c"joined", joined)?;
-    vm.offer(c"first_word", first_word)?;
     vm.offer(c"largest", || u64::MAX)?;
     vm.offer(c"smallest", || i64::MIN)?;
     vm.offer(c"half", |count: u64| count / 2)?;
@@ -61,7 +84,16 @@ fn offer_ordinary(vm: &mut Vm) -> Result<(), luau_vm::Error> {
         basket.into_inner().0.len() * price as usize
     })?;
     // Beyond 2^53, so a script that calls it gets an error.
-    vm.offer(c"last_position", || usize::MAX)
+    vm.offer(c"last_position", || usize::MAX)?;
+    vm.offer_async(c"fetch", fetch)
+}
+
+async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError> {
+    tokio::time::sleep(Duration::from_millis(milliseconds.into())).await;
+    if name == "figs" {
+        return Err(LoadError(name.to_owned()));
+    }
+    Ok(format!("fresh {name}"))
 }
 
 /// With the names of fruits.
@@ -86,10 +118,10 @@ fn words(text: &str) -> Vec<String> {
 }
 
 fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
-    let separator = separator.unwrap_or(" ");
     /// Luau's own limit for a text, `MAXSSIZE`.
     const MAX_SIZE: usize = 1 << 30;
 
+    let separator = separator.unwrap_or(" ");
     // A script can name one long text many times. As with any panic, it gets an error.
     let separators = separator.len().checked_mul(words.len().saturating_sub(1));
     let mut sizes = words.iter().map(|word| word.len());
@@ -107,13 +139,6 @@ fn joined(words: Vec<&str>, separator: Option<&str>) -> String {
         text += word;
     }
     text
-}
-
-fn first_word(text: &str) -> (&str, Option<&str>) {
-    match text.split_once(' ') {
-        Some((first, rest)) => (first, Some(rest)),
-        None => (text, None),
-    }
 }
 
 fn load(name: &str) -> Result<String, LoadError> {

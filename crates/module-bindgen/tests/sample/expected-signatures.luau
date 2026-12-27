@@ -41,6 +41,95 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type errors_KindAsNumberFunctions = {
+    kind: (self: errors_KindAsNumber) -> number,
+}
+export type errors_KindAsNumber = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindAsNumber", __index: errors_KindAsNumberFunctions }))
+
+type errors_KindAsTextFunctions = {
+    kind: (self: errors_KindAsText) -> string,
+}
+export type errors_KindAsText = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindAsText", __index: errors_KindAsTextFunctions }))
+
+type errors_KindOfMoreFunctions = {
+    kind: (self: errors_KindOfMore, number) -> string,
+}
+export type errors_KindOfMore = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOfMore", __index: errors_KindOfMoreFunctions }))
+
+type errors_KindOrNoneFunctions = {
+    kind: (self: errors_KindOrNone) -> string?,
+}
+export type errors_KindOrNone = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindOrNone", __index: errors_KindOrNoneFunctions }))
+
+type errors_KindThatChangesFunctions = {
+    kind: (self: errors_KindThatChanges) -> string,
+}
+export type errors_KindThatChanges = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindThatChanges", __index: errors_KindThatChangesFunctions }))
+
+type errors_KindWithWordsFunctions = {
+    kind: (self: errors_KindWithWords) -> errors_Words,
+}
+export type errors_KindWithWords = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindWithWords", __index: errors_KindWithWordsFunctions }))
+
+type errors_KindWithoutDebugFunctions = {
+    kind: (self: errors_KindWithoutDebug) -> errors_Unprintable,
+}
+export type errors_KindWithoutDebug = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::KindWithoutDebug", __index: errors_KindWithoutDebugFunctions }))
+
+export type errors_Unprintable = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::Unprintable" }))
+
+export type errors_Words = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::errors::Words" }))
+
+type held_BasketFunctions = {
+    change: (self: held_Basket, number) -> (),
+    new: (first: string) -> held_Basket,
+    pour: (self: held_Basket, held_Basket, held_Basket) -> (),
+    --- If it fails, the `code` of the error is `http_parse_error`.
+    sell: (self: held_Basket) -> held_Coin,
+}
+export type held_Basket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Basket", __index: held_BasketFunctions }))
+
+type held_ChoiceFunctions = {
+    Holds: (number) -> held_Choice,
+}
+export type held_Choice = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Choice", __index: held_ChoiceFunctions }))
+
+type held_CoinFunctions = {
+    worth: (self: held_Coin) -> number,
+}
+export type held_Coin = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Coin", __index: held_CoinFunctions }))
+
+type held_HidingFunctions = {
+    Give: (number) -> held_Hiding,
+    Make: (number) -> held_Hiding,
+    Names: (number) -> held_Hiding,
+}
+export type held_Hiding = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::Hiding", __index: held_HidingFunctions }))
+
+export type held_OfOneThread = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::OfOneThread" }))
+
+export type held_WithoutFunctions_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::WithoutFunctions" }))
+
+export type held_end_Of = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::end::Of" }))
+
+export type held_end_Of_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::end_Of" }))
+
+export type held_number_ = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::number" }))
+
+export type held_private_Unnamed = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::private::Unnamed" }))
+
+export type held_secret_Unseen = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::secret::Unseen" }))
+
+export type not_yet_Object = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::not_yet::Object" }))
+
+type offered_WithFunctionFunctions = {
+    count: () -> number,
+    method: (self: offered_WithFunction) -> (),
+}
+export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
+
+export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
+
 --- What a script gets for a signature.
 return (nil :: any) :: {
     --- Rust lets the caller choose a type. A script has numbers and texts.
@@ -70,6 +159,13 @@ return (nil :: any) :: {
     },
     --- What a script gets when a function fails.
     errors: {
+        KindAsNumber: errors_KindAsNumberFunctions,
+        KindAsText: errors_KindAsTextFunctions,
+        KindOfMore: errors_KindOfMoreFunctions,
+        KindOrNone: errors_KindOrNoneFunctions,
+        KindThatChanges: errors_KindThatChangesFunctions,
+        KindWithWords: errors_KindWithWordsFunctions,
+        KindWithoutDebug: errors_KindWithoutDebugFunctions,
         --- If it fails, the `code` of the error is `http_parse_error`.
         borrowed: () -> (),
         --- If it fails, the `code` of the error is `http_parse_error`.
@@ -108,6 +204,8 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is the name of its kind, or else `kind_with_words`.
         kind_with_words_of_its_own: () -> (),
         --- If it fails, the `code` of the error is `http_parse_error`.
+        later: (string) -> number,
+        --- If it fails, the `code` of the error is `http_parse_error`.
         name_of_the_type: (string) -> number,
         --- If it fails, the `code` of the error is `http_error`.
         name_with_a_line: () -> (),
@@ -127,10 +225,36 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is `error`.
         some_error: () -> (),
     },
+    --- Scripts can hold the values of a type without parameters.
+    held: {
+        --- In Luau, the table has this name, and the type has the path in front: `held_Basket`.
+        Basket: held_BasketFunctions,
+        --- The constructor of a tuple variant, such as `Holds`, is a function.
+        Choice: held_ChoiceFunctions,
+        Coin: held_CoinFunctions,
+        --- A tuple variant hides the associated function with its name, and a variant with named fields does not.
+        Hiding: held_HidingFunctions,
+        --- The paths of two types give one name in Luau, so the second one gets a `_` behind it.
+        ["end"]: {
+            give: () -> held_end_Of,
+        },
+        give: () -> held_end_Of_,
+        of_another_crate: (of: std_time_Duration) -> std_time_Duration,
+        of_one_thread: () -> held_OfOneThread,
+        one: () -> held_WithoutFunctions_,
+        --- Rust outside of this crate has no name for its type.
+        unnamed: () -> held_private_Unnamed,
+        unseen: () -> held_secret_Unseen,
+        zero: () -> held_number_,
+    },
     --- What a script passes lives for the call.
     kept: {
         --- A number has no lifetime.
         value: (number) -> (),
+    },
+    --- The bindgen has no way yet to offer these.
+    not_yet: {
+        later_object: () -> not_yet_Object,
     },
     offered: {
         EnumWithFunction: {
@@ -148,16 +272,16 @@ return (nil :: any) :: {
             count: () -> number,
         },
         --- Offered for its function.
-        WithFunction: {
-            count: () -> number,
-        },
+        WithFunction: offered_WithFunctionFunctions,
         borrows: (text: string, string) -> string,
+        borrows_for_later: (text: string, string) -> string,
         bytes: (text: string) -> string,
         ends: () -> (),
         --- Luau ends a comment here, not_a_name: string,
         --- two spaces are a line break,  
         --- and here, not_a_name: string,
         ends_of_comments: () -> (),
+        later: () -> (),
         like_c: (number: number) -> number,
         --- Names that Rust or Luau only takes with something around them.
         names: {
@@ -168,16 +292,45 @@ return (nil :: any) :: {
                 plain: () -> (),
             },
         },
+        never_later: () -> (),
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
-        optional: (value: number?) -> number?,
         --- The types only have names that Luau takes.
         parameters: (number, number, number, type: number) -> number,
-        several_results: (text: string) -> (string, u64?),
         several_texts: () -> {string},
-        takes_several_texts: ({string}, {string}) -> (),
         text_for_ever: () -> string,
         text_through_an_alias: (text: string) -> string,
         yes_or_no: (answer: boolean) -> boolean,
+    },
+    --- A script passes a value or `nil`, or a table of texts.
+    optional_and_lists: {
+        --- Numbers do not come in a list yet.
+        any_list: ({string}) -> (),
+        any_or: ((value: number?, otherwise: number) -> number) & ((value: string?, otherwise: string) -> string),
+        bytes: ({string}) -> (),
+        is_there: ((value: number?) -> boolean) & ((value: string?) -> boolean),
+        maybe_texts: ({string}?) -> (),
+        number: (number?) -> (),
+        --- Only rustc finds out that no text fits, and then `nil` can only be for a number.
+        or_default_of_eight_bytes: (value: number?) -> number,
+        text: (text: string?) -> string?,
+        texts: ({string}) -> (),
+        whole_number: ((number | u64)?) -> (),
+    },
+    --- A script gets what is inside, or `nil`, or several results.
+    parts: {
+        borrowed: (text: string) -> string?,
+        eight: () -> (number, number, number, number, number, number, number, number),
+        either: ((value: number) -> number?) & ((value: string) -> string?),
+        fixed: () -> string?,
+        held: () -> std_time_Duration?,
+        list: () -> {string}?,
+        number: () -> u64?,
+        --- If it fails, the `code` of the error is `error`.
+        or_error: () -> (std_time_Duration?, number?),
+        three: () -> (number, std_time_Duration, string?),
+        two: () -> (number, boolean),
+        two_kinds: (text: string) -> (std_time_Duration, string),
+        two_or_none: (text: string) -> (string?, std_time_Duration?),
     },
 }

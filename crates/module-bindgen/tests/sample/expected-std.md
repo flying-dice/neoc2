@@ -1,32 +1,277 @@
+- method `std::alloc::Layout::align`: offered as `(&Layout) -> usize`
+- method `std::alloc::Layout::align_to`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
+- method `std::alloc::Layout::extend`: offered as `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`
+- method `std::alloc::Layout::extend_packed`: offered as `(&Layout, Layout) -> Layout, or the error 'layout_error'`
+- associated function `std::alloc::Layout::for_value`: offered as `(&str) -> Layout`
+- associated function `std::alloc::Layout::from_size_align`: offered as `(usize, usize) -> Layout, or the error 'layout_error'`
+- method `std::alloc::Layout::pad_to_align`: offered as `(&Layout) -> Layout`
+- method `std::alloc::Layout::repeat`: offered as `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`, which a script writes as `["repeat"]`
+- method `std::alloc::Layout::repeat_packed`: offered as `(&Layout, usize) -> Layout, or the error 'layout_error'`
+- method `std::alloc::Layout::size`: offered as `(&Layout) -> usize`
 - function `std::any::type_name_of_val`: offered as `(&str) -> &str`
+- function `std::ascii::escape_default`: offered as `(u8) -> std::ascii::EscapeDefault`
+- associated function `std::backtrace::Backtrace::capture`: offered as `() -> Backtrace`
+- associated function `std::backtrace::Backtrace::disabled`: offered as `() -> Backtrace`
+- associated function `std::backtrace::Backtrace::force_capture`: offered as `() -> Backtrace`
+- method `std::backtrace::Backtrace::status`: offered as `(&Backtrace) -> BacktraceStatus`
+- method `std::char::DecodeUtf16Error::unpaired_surrogate`: offered as `(&DecodeUtf16Error) -> u16`
+- method `std::cmp::Ordering::is_eq`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_ge`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_gt`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_le`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_lt`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::is_ne`: offered as `(std::cmp::Ordering) -> bool`
+- method `std::cmp::Ordering::reverse`: offered as `(std::cmp::Ordering) -> std::cmp::Ordering`
+- method `std::cmp::Ordering::then`: offered as `(std::cmp::Ordering, std::cmp::Ordering) -> std::cmp::Ordering`, which a script writes as `["then"]`
 - function `std::cmp::max`: offered as `(&str, &str) -> &str`
 - function `std::cmp::min`: offered as `(&str, &str) -> &str`
 - function `std::convert::identity`: offered as `(f64) -> f64` or `(&str) -> &str`
+- variant `std::env::VarError::NotUnicode`: offered as `(OsString) -> VarError`
+- function `std::env::args`: offered as `() -> Args`
+- function `std::env::args_os`: offered as `() -> ArgsOs`
+- function `std::env::current_dir`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
+- function `std::env::current_exe`: offered as `() -> PathBuf, or an error by its kind, else 'error'`
+- function `std::env::home_dir`: offered as `() -> Option<PathBuf>`
 - function `std::env::set_current_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
+- function `std::env::temp_dir`: offered as `() -> PathBuf`
 - function `std::env::var`: offered as `(&str) -> String, or the error 'var_error'`
+- function `std::env::var_os`: offered as `(&str) -> Option<OsString>`
+- function `std::env::vars`: offered as `() -> Vars`
+- function `std::env::vars_os`: offered as `() -> VarsOs`
+- method `std::ffi::CString::as_bytes`: offered as `(&CString) -> &[u8]`
+- method `std::ffi::CString::as_bytes_with_nul`: offered as `(&CString) -> &[u8]`
+- method `std::ffi::CString::into_bytes`: offered as `(CString) -> Vec<u8>`
+- method `std::ffi::CString::into_bytes_with_nul`: offered as `(CString) -> Vec<u8>`
+- method `std::ffi::CString::into_string`: offered as `(CString) -> String, or the error 'into_string_error'`
+- associated function `std::ffi::CString::new`: offered as `(&str) -> CString, or the error 'nul_error'`
+- method `std::ffi::FromVecWithNulError::as_bytes`: offered as `(&FromVecWithNulError) -> &[u8]`
+- method `std::ffi::FromVecWithNulError::into_bytes`: offered as `(FromVecWithNulError) -> Vec<u8>`
+- method `std::ffi::IntoStringError::into_cstring`: offered as `(IntoStringError) -> CString`
+- method `std::ffi::IntoStringError::utf8_error`: offered as `(&IntoStringError) -> Utf8Error`
+- method `std::ffi::NulError::into_vec`: offered as `(NulError) -> Vec<u8>`
+- method `std::ffi::NulError::nul_position`: offered as `(&NulError) -> usize`
+- method `std::ffi::OsString::capacity`: offered as `(&OsString) -> usize`
+- method `std::ffi::OsString::clear`: offered as `(&mut OsString) -> ()`
+- method `std::ffi::OsString::into_encoded_bytes`: offered as `(OsString) -> Vec<u8>`
+- associated function `std::ffi::OsString::new`: offered as `() -> OsString`
+- method `std::ffi::OsString::push`: offered as `(&mut OsString, &str) -> ()`
+- method `std::ffi::OsString::shrink_to`: offered as `(&mut OsString, usize) -> ()`
+- method `std::ffi::OsString::shrink_to_fit`: offered as `(&mut OsString) -> ()`
+- method `std::ffi::OsString::try_reserve`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- method `std::ffi::OsString::try_reserve_exact`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- method `std::fs::DirBuilder::create`: offered as `(&DirBuilder, &str) -> (), or an error by its kind, else 'error'`
+- associated function `std::fs::DirBuilder::new`: offered as `() -> DirBuilder`
+- method `std::fs::DirEntry::file_name`: offered as `(&DirEntry) -> OsString`
+- method `std::fs::DirEntry::file_type`: offered as `(&DirEntry) -> FileType, or an error by its kind, else 'error'`
+- method `std::fs::DirEntry::metadata`: offered as `(&DirEntry) -> Metadata, or an error by its kind, else 'error'`
+- method `std::fs::DirEntry::path`: offered as `(&DirEntry) -> PathBuf`
+- associated function `std::fs::File::create`: offered as `(&str) -> File, or an error by its kind, else 'error'`
+- associated function `std::fs::File::create_new`: offered as `(&str) -> File, or an error by its kind, else 'error'`
+- method `std::fs::File::lock`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::lock_shared`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::metadata`: offered as `(&File) -> Metadata, or an error by its kind, else 'error'`
+- associated function `std::fs::File::open`: offered as `(&str) -> File, or an error by its kind, else 'error'`
+- associated function `std::fs::File::options`: offered as `() -> OpenOptions`
+- method `std::fs::File::set_len`: offered as `(&File, u64) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_modified`: offered as `(&File, SystemTime) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_permissions`: offered as `(&File, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::set_times`: offered as `(&File, FileTimes) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::sync_all`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::sync_data`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- method `std::fs::File::try_clone`: offered as `(&File) -> File, or an error by its kind, else 'error'`
+- method `std::fs::File::try_lock`: offered as `(&File) -> (), or the error 'try_lock_error'`
+- method `std::fs::File::try_lock_shared`: offered as `(&File) -> (), or the error 'try_lock_error'`
+- method `std::fs::File::unlock`: offered as `(&File) -> (), or an error by its kind, else 'error'`
+- associated function `std::fs::FileTimes::new`: offered as `() -> FileTimes`
+- method `std::fs::FileTimes::set_accessed`: offered as `(FileTimes, SystemTime) -> FileTimes`
+- method `std::fs::FileTimes::set_modified`: offered as `(FileTimes, SystemTime) -> FileTimes`
+- method `std::fs::FileType::is_dir`: offered as `(&FileType) -> bool`
+- method `std::fs::FileType::is_file`: offered as `(&FileType) -> bool`
+- method `std::fs::FileType::is_symlink`: offered as `(&FileType) -> bool`
+- method `std::fs::Metadata::accessed`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::created`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::file_type`: offered as `(&Metadata) -> FileType`
+- method `std::fs::Metadata::is_dir`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::is_file`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::is_symlink`: offered as `(&Metadata) -> bool`
+- method `std::fs::Metadata::len`: offered as `(&Metadata) -> u64`
+- method `std::fs::Metadata::modified`: offered as `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`
+- method `std::fs::Metadata::permissions`: offered as `(&Metadata) -> std::fs::Permissions`
+- associated function `std::fs::OpenOptions::new`: offered as `() -> OpenOptions`
+- method `std::fs::OpenOptions::open`: offered as `(&OpenOptions, &str) -> File, or an error by its kind, else 'error'`
+- method `std::fs::Permissions::readonly`: offered as `(&std::fs::Permissions) -> bool`
+- method `std::fs::Permissions::set_readonly`: offered as `(&mut std::fs::Permissions, bool) -> ()`
+- variant `std::fs::TryLockError::Error`: offered as `(std::io::Error) -> std::fs::TryLockError`
+- function `std::fs::canonicalize`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::fs::copy`: offered as `(&str, &str) -> u64, or an error by its kind, else 'error'`
 - function `std::fs::create_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::create_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::exists`: offered as `(&str) -> bool, or an error by its kind, else 'error'`
 - function `std::fs::hard_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::metadata`: offered as `(&str) -> Metadata, or an error by its kind, else 'error'`
 - function `std::fs::read`: offered as `(&str) -> Vec<u8>, or an error by its kind, else 'error'`
+- function `std::fs::read_dir`: offered as `(&str) -> ReadDir, or an error by its kind, else 'error'`
+- function `std::fs::read_link`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
 - function `std::fs::read_to_string`: offered as `(&str) -> String, or an error by its kind, else 'error'`
 - function `std::fs::remove_dir`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_dir_all`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::remove_file`: offered as `(&str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::rename`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::set_permissions`: offered as `(&str, std::fs::Permissions) -> (), or an error by its kind, else 'error'`
+- function `std::fs::set_times`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
+- function `std::fs::set_times_nofollow`: offered as `(&str, FileTimes) -> (), or an error by its kind, else 'error'`
 - function `std::fs::soft_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- function `std::fs::symlink_metadata`: offered as `(&str) -> Metadata, or an error by its kind, else 'error'`
 - function `std::fs::write`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- associated function `std::hash::DefaultHasher::new`: offered as `() -> DefaultHasher`
+- associated function `std::hash::RandomState::new`: offered as `() -> RandomState`
+- associated function `std::hash::SipHasher::new`: offered as `() -> SipHasher`
+- associated function `std::hash::SipHasher::new_with_keys`: offered as `(u64, u64) -> SipHasher`
 - function `std::hint::black_box`: offered as `(f64) -> f64` or `(&str) -> &str`
 - function `std::hint::cold_path`: offered as `() -> ()`
 - function `std::hint::select_unpredictable`: offered as `(bool, f64, f64) -> f64` or `(bool, &str, &str) -> &str`
 - function `std::hint::spin_loop`: offered as `() -> ()`
+- associated function `std::io::Error::from_raw_os_error`: offered as `(i32) -> std::io::Error`
+- method `std::io::Error::kind`: offered as `(&std::io::Error) -> ErrorKind`
+- associated function `std::io::Error::last_os_error`: offered as `() -> std::io::Error`
+- associated function `std::io::Error::new`: offered as `(ErrorKind, &str) -> std::io::Error`
+- associated function `std::io::Error::other`: offered as `(&str) -> std::io::Error`
+- method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
+- method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
+- method `std::io::PipeWriter::try_clone`: offered as `(&PipeWriter) -> PipeWriter, or an error by its kind, else 'error'`
+- variant `std::io::SeekFrom::Current`: offered as `(i64) -> SeekFrom`
+- variant `std::io::SeekFrom::End`: offered as `(i64) -> SeekFrom`
+- variant `std::io::SeekFrom::Start`: offered as `(u64) -> SeekFrom`
+- method `std::io::WriterPanicked::into_inner`: offered as `(WriterPanicked) -> Vec<u8>`
+- function `std::io::empty`: offered as `() -> std::io::Empty`
+- function `std::io::pipe`: offered as `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`
+- function `std::io::repeat`: offered as `(u8) -> std::io::Repeat`, which a script writes as `["repeat"]`
+- function `std::io::sink`: offered as `() -> Sink`
+- function `std::io::stderr`: offered as `() -> Stderr`
+- function `std::io::stdin`: offered as `() -> Stdin`
+- function `std::io::stdout`: offered as `() -> Stdout`
 - function `std::mem::align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::size_of_val`: offered as `(&str) -> usize`
+- variant `std::net::IpAddr::V4`: offered as `(Ipv4Addr) -> IpAddr`
+- variant `std::net::IpAddr::V6`: offered as `(Ipv6Addr) -> IpAddr`
+- method `std::net::IpAddr::is_ipv4`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_ipv6`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_loopback`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_multicast`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::is_unspecified`: offered as `(&IpAddr) -> bool`
+- method `std::net::IpAddr::to_canonical`: offered as `(&IpAddr) -> IpAddr`
+- associated function `std::net::Ipv4Addr::from_bits`: offered as `(u32) -> Ipv4Addr`
+- method `std::net::Ipv4Addr::is_broadcast`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_documentation`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_link_local`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_loopback`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_multicast`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_private`: offered as `(&Ipv4Addr) -> bool`
+- method `std::net::Ipv4Addr::is_unspecified`: offered as `(&Ipv4Addr) -> bool`
+- associated function `std::net::Ipv4Addr::new`: offered as `(u8, u8, u8, u8) -> Ipv4Addr`
+- method `std::net::Ipv4Addr::to_bits`: offered as `(Ipv4Addr) -> u32`
+- method `std::net::Ipv4Addr::to_ipv6_compatible`: offered as `(&Ipv4Addr) -> Ipv6Addr`
+- method `std::net::Ipv4Addr::to_ipv6_mapped`: offered as `(&Ipv4Addr) -> Ipv6Addr`
+- method `std::net::Ipv6Addr::is_loopback`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_multicast`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_unicast_link_local`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_unique_local`: offered as `(&Ipv6Addr) -> bool`
+- method `std::net::Ipv6Addr::is_unspecified`: offered as `(&Ipv6Addr) -> bool`
+- associated function `std::net::Ipv6Addr::new`: offered as `(u16, u16, u16, u16, u16, u16, u16, u16) -> Ipv6Addr`
+- method `std::net::Ipv6Addr::to_canonical`: offered as `(&Ipv6Addr) -> IpAddr`
+- method `std::net::Ipv6Addr::to_ipv4`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
+- method `std::net::Ipv6Addr::to_ipv4_mapped`: offered as `(&Ipv6Addr) -> Option<Ipv4Addr>`
+- variant `std::net::SocketAddr::V4`: offered as `(SocketAddrV4) -> std::net::SocketAddr`
+- variant `std::net::SocketAddr::V6`: offered as `(SocketAddrV6) -> std::net::SocketAddr`
+- method `std::net::SocketAddr::ip`: offered as `(&std::net::SocketAddr) -> IpAddr`
+- method `std::net::SocketAddr::is_ipv4`: offered as `(&std::net::SocketAddr) -> bool`
+- method `std::net::SocketAddr::is_ipv6`: offered as `(&std::net::SocketAddr) -> bool`
+- associated function `std::net::SocketAddr::new`: offered as `(IpAddr, u16) -> std::net::SocketAddr`
+- method `std::net::SocketAddr::port`: offered as `(&std::net::SocketAddr) -> u16`
+- method `std::net::SocketAddr::set_ip`: offered as `(&mut std::net::SocketAddr, IpAddr) -> ()`
+- method `std::net::SocketAddr::set_port`: offered as `(&mut std::net::SocketAddr, u16) -> ()`
+- associated function `std::net::SocketAddrV4::new`: offered as `(Ipv4Addr, u16) -> SocketAddrV4`
+- method `std::net::SocketAddrV4::port`: offered as `(&SocketAddrV4) -> u16`
+- method `std::net::SocketAddrV4::set_ip`: offered as `(&mut SocketAddrV4, Ipv4Addr) -> ()`
+- method `std::net::SocketAddrV4::set_port`: offered as `(&mut SocketAddrV4, u16) -> ()`
+- method `std::net::SocketAddrV6::flowinfo`: offered as `(&SocketAddrV6) -> u32`
+- associated function `std::net::SocketAddrV6::new`: offered as `(Ipv6Addr, u16, u32, u32) -> SocketAddrV6`
+- method `std::net::SocketAddrV6::port`: offered as `(&SocketAddrV6) -> u16`
+- method `std::net::SocketAddrV6::scope_id`: offered as `(&SocketAddrV6) -> u32`
+- method `std::net::SocketAddrV6::set_flowinfo`: offered as `(&mut SocketAddrV6, u32) -> ()`
+- method `std::net::SocketAddrV6::set_ip`: offered as `(&mut SocketAddrV6, Ipv6Addr) -> ()`
+- method `std::net::SocketAddrV6::set_port`: offered as `(&mut SocketAddrV6, u16) -> ()`
+- method `std::net::SocketAddrV6::set_scope_id`: offered as `(&mut SocketAddrV6, u32) -> ()`
+- method `std::net::TcpListener::accept`: offered as `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`
+- associated function `std::net::TcpListener::bind`: offered as `(&str) -> TcpListener, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::local_addr`: offered as `(&TcpListener) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::only_v6`: offered as `(&TcpListener) -> bool, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_nonblocking`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_only_v6`: offered as `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::set_ttl`: offered as `(&TcpListener, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpListener::take_error`: offered as `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::try_clone`: offered as `(&TcpListener) -> TcpListener, or an error by its kind, else 'error'`
+- method `std::net::TcpListener::ttl`: offered as `(&TcpListener) -> u32, or an error by its kind, else 'error'`
+- associated function `std::net::TcpStream::connect`: offered as `(&str) -> TcpStream, or an error by its kind, else 'error'`
+- associated function `std::net::TcpStream::connect_timeout`: offered as `(&std::net::SocketAddr, Duration) -> TcpStream, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::local_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::nodelay`: offered as `(&TcpStream) -> bool, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::peer_addr`: offered as `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::read_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_nodelay`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_nonblocking`: offered as `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::set_ttl`: offered as `(&TcpStream, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::shutdown`: offered as `(&TcpStream, Shutdown) -> (), or an error by its kind, else 'error'`
+- method `std::net::TcpStream::take_error`: offered as `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::try_clone`: offered as `(&TcpStream) -> TcpStream, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::ttl`: offered as `(&TcpStream) -> u32, or an error by its kind, else 'error'`
+- method `std::net::TcpStream::write_timeout`: offered as `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`
+- associated function `std::net::UdpSocket::bind`: offered as `(&str) -> UdpSocket, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::broadcast`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::connect`: offered as `(&UdpSocket, &str) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::join_multicast_v4`: offered as `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::join_multicast_v6`: offered as `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::leave_multicast_v4`: offered as `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::leave_multicast_v6`: offered as `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::local_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_loop_v4`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_loop_v6`: offered as `(&UdpSocket) -> bool, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::multicast_ttl_v4`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::peer_addr`: offered as `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::read_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::send`: offered as `(&UdpSocket, &[u8]) -> usize, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::send_to`: offered as `(&UdpSocket, &[u8], &str) -> usize, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_broadcast`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_loop_v4`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_loop_v6`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_multicast_ttl_v4`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_nonblocking`: offered as `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::set_ttl`: offered as `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::take_error`: offered as `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
+- method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
+- variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
+- method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `std::panic::panic_any`: offered as `(f64) -> ()`
+- method `std::path::PathBuf::add_extension`: offered as `(&mut PathBuf, &str) -> bool`
+- method `std::path::PathBuf::capacity`: offered as `(&PathBuf) -> usize`
+- method `std::path::PathBuf::clear`: offered as `(&mut PathBuf) -> ()`
+- method `std::path::PathBuf::into_os_string`: offered as `(PathBuf) -> OsString`
+- associated function `std::path::PathBuf::new`: offered as `() -> PathBuf`
+- method `std::path::PathBuf::pop`: offered as `(&mut PathBuf) -> bool`
+- method `std::path::PathBuf::push`: offered as `(&mut PathBuf, &str) -> ()`
+- method `std::path::PathBuf::set_extension`: offered as `(&mut PathBuf, &str) -> bool`
+- method `std::path::PathBuf::set_file_name`: offered as `(&mut PathBuf, &str) -> ()`
+- method `std::path::PathBuf::shrink_to`: offered as `(&mut PathBuf, usize) -> ()`
+- method `std::path::PathBuf::shrink_to_fit`: offered as `(&mut PathBuf) -> ()`
+- method `std::path::PathBuf::try_reserve`: offered as `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`
+- method `std::path::PathBuf::try_reserve_exact`: offered as `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`
+- function `std::path::absolute`: offered as `(&str) -> PathBuf, or an error by its kind, else 'error'`
+- method `std::primitive::bool::then_some`: offered as `(bool, f64) -> Option<f64>` or `(bool, &str) -> Option<&str>`
 - method `std::primitive::f64::abs`: offered as `(f64) -> f64`
 - method `std::primitive::f64::abs_sub`: offered as `(f64, f64) -> f64`
 - method `std::primitive::f64::acos`: offered as `(f64) -> f64`
@@ -44,6 +289,7 @@
 - method `std::primitive::f64::cbrt`: offered as `(f64) -> f64`
 - method `std::primitive::f64::ceil`: offered as `(f64) -> f64`
 - method `std::primitive::f64::clamp`: offered as `(f64, f64, f64) -> f64`
+- method `std::primitive::f64::classify`: offered as `(f64) -> FpCategory`
 - method `std::primitive::f64::copysign`: offered as `(f64, f64) -> f64`
 - method `std::primitive::f64::cos`: offered as `(f64) -> f64`
 - method `std::primitive::f64::cosh`: offered as `(f64) -> f64`
@@ -81,6 +327,7 @@
 - method `std::primitive::f64::round_ties_even`: offered as `(f64) -> f64`
 - method `std::primitive::f64::signum`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sin`: offered as `(f64) -> f64`
+- method `std::primitive::f64::sin_cos`: offered as `(f64) -> (f64, f64)`
 - method `std::primitive::f64::sinh`: offered as `(f64) -> f64`
 - method `std::primitive::f64::sqrt`: offered as `(f64) -> f64`
 - method `std::primitive::f64::tan`: offered as `(f64) -> f64`
@@ -92,12 +339,31 @@
 - method `std::primitive::i16::abs`: offered as `(i16) -> i16`
 - method `std::primitive::i16::abs_diff`: offered as `(i16, i16) -> u16`
 - method `std::primitive::i16::cast_unsigned`: offered as `(i16) -> u16`
+- method `std::primitive::i16::checked_abs`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_add_unsigned`: offered as `(i16, u16) -> Option<i16>`
+- method `std::primitive::i16::checked_div`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_div_euclid`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_ilog`: offered as `(i16, i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog10`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_ilog2`: offered as `(i16) -> Option<u32>`
+- method `std::primitive::i16::checked_isqrt`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_mul`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_neg`: offered as `(i16) -> Option<i16>`
+- method `std::primitive::i16::checked_pow`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_rem`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_rem_euclid`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_shl`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_shr`: offered as `(i16, u32) -> Option<i16>`
+- method `std::primitive::i16::checked_sub`: offered as `(i16, i16) -> Option<i16>`
+- method `std::primitive::i16::checked_sub_unsigned`: offered as `(i16, u16) -> Option<i16>`
 - method `std::primitive::i16::count_ones`: offered as `(i16) -> u32`
 - method `std::primitive::i16::count_zeros`: offered as `(i16) -> u32`
 - method `std::primitive::i16::div_euclid`: offered as `(i16, i16) -> i16`
 - associated function `std::primitive::i16::from_be`: offered as `(i16) -> i16`
 - associated function `std::primitive::i16::from_le`: offered as `(i16) -> i16`
 - associated function `std::primitive::i16::from_str_radix`: offered as `(&str, u32) -> i16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i16::highest_one`: offered as `(i16) -> Option<u32>`
 - method `std::primitive::i16::ilog`: offered as `(i16, i16) -> u32`
 - method `std::primitive::i16::ilog10`: offered as `(i16) -> u32`
 - method `std::primitive::i16::ilog2`: offered as `(i16) -> u32`
@@ -108,9 +374,24 @@
 - method `std::primitive::i16::isqrt`: offered as `(i16) -> i16`
 - method `std::primitive::i16::leading_ones`: offered as `(i16) -> u32`
 - method `std::primitive::i16::leading_zeros`: offered as `(i16) -> u32`
+- method `std::primitive::i16::lowest_one`: offered as `(i16) -> Option<u32>`
 - associated function `std::primitive::i16::max_value`: offered as `() -> i16`
 - method `std::primitive::i16::midpoint`: offered as `(i16, i16) -> i16`
 - associated function `std::primitive::i16::min_value`: offered as `() -> i16`
+- method `std::primitive::i16::overflowing_abs`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_add_unsigned`: offered as `(i16, u16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_div_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_mul`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_neg`: offered as `(i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_pow`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_rem_euclid`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shl`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_shr`: offered as `(i16, u32) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub`: offered as `(i16, i16) -> (i16, bool)`
+- method `std::primitive::i16::overflowing_sub_unsigned`: offered as `(i16, u16) -> (i16, bool)`
 - method `std::primitive::i16::pow`: offered as `(i16, u32) -> i16`
 - method `std::primitive::i16::rem_euclid`: offered as `(i16, i16) -> i16`
 - method `std::primitive::i16::reverse_bits`: offered as `(i16) -> i16`
@@ -165,12 +446,31 @@
 - method `std::primitive::i32::abs`: offered as `(i32) -> i32`
 - method `std::primitive::i32::abs_diff`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::cast_unsigned`: offered as `(i32) -> u32`
+- method `std::primitive::i32::checked_abs`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_add_unsigned`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_div`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_div_euclid`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_ilog`: offered as `(i32, i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog10`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_ilog2`: offered as `(i32) -> Option<u32>`
+- method `std::primitive::i32::checked_isqrt`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_mul`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_neg`: offered as `(i32) -> Option<i32>`
+- method `std::primitive::i32::checked_pow`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_rem_euclid`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_shl`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_shr`: offered as `(i32, u32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub`: offered as `(i32, i32) -> Option<i32>`
+- method `std::primitive::i32::checked_sub_unsigned`: offered as `(i32, u32) -> Option<i32>`
 - method `std::primitive::i32::count_ones`: offered as `(i32) -> u32`
 - method `std::primitive::i32::count_zeros`: offered as `(i32) -> u32`
 - method `std::primitive::i32::div_euclid`: offered as `(i32, i32) -> i32`
 - associated function `std::primitive::i32::from_be`: offered as `(i32) -> i32`
 - associated function `std::primitive::i32::from_le`: offered as `(i32) -> i32`
 - associated function `std::primitive::i32::from_str_radix`: offered as `(&str, u32) -> i32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i32::highest_one`: offered as `(i32) -> Option<u32>`
 - method `std::primitive::i32::ilog`: offered as `(i32, i32) -> u32`
 - method `std::primitive::i32::ilog10`: offered as `(i32) -> u32`
 - method `std::primitive::i32::ilog2`: offered as `(i32) -> u32`
@@ -181,9 +481,24 @@
 - method `std::primitive::i32::isqrt`: offered as `(i32) -> i32`
 - method `std::primitive::i32::leading_ones`: offered as `(i32) -> u32`
 - method `std::primitive::i32::leading_zeros`: offered as `(i32) -> u32`
+- method `std::primitive::i32::lowest_one`: offered as `(i32) -> Option<u32>`
 - associated function `std::primitive::i32::max_value`: offered as `() -> i32`
 - method `std::primitive::i32::midpoint`: offered as `(i32, i32) -> i32`
 - associated function `std::primitive::i32::min_value`: offered as `() -> i32`
+- method `std::primitive::i32::overflowing_abs`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_add_unsigned`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_div_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_mul`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_neg`: offered as `(i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_pow`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_rem_euclid`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shl`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_shr`: offered as `(i32, u32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub`: offered as `(i32, i32) -> (i32, bool)`
+- method `std::primitive::i32::overflowing_sub_unsigned`: offered as `(i32, u32) -> (i32, bool)`
 - method `std::primitive::i32::pow`: offered as `(i32, u32) -> i32`
 - method `std::primitive::i32::rem_euclid`: offered as `(i32, i32) -> i32`
 - method `std::primitive::i32::reverse_bits`: offered as `(i32) -> i32`
@@ -238,12 +553,31 @@
 - method `std::primitive::i64::abs`: offered as `(i64) -> i64`
 - method `std::primitive::i64::abs_diff`: offered as `(i64, i64) -> u64`
 - method `std::primitive::i64::cast_unsigned`: offered as `(i64) -> u64`
+- method `std::primitive::i64::checked_abs`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_add_unsigned`: offered as `(i64, u64) -> Option<i64>`
+- method `std::primitive::i64::checked_div`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_div_euclid`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_ilog`: offered as `(i64, i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog10`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_ilog2`: offered as `(i64) -> Option<u32>`
+- method `std::primitive::i64::checked_isqrt`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_mul`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_neg`: offered as `(i64) -> Option<i64>`
+- method `std::primitive::i64::checked_pow`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_rem`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_rem_euclid`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_shl`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_shr`: offered as `(i64, u32) -> Option<i64>`
+- method `std::primitive::i64::checked_sub`: offered as `(i64, i64) -> Option<i64>`
+- method `std::primitive::i64::checked_sub_unsigned`: offered as `(i64, u64) -> Option<i64>`
 - method `std::primitive::i64::count_ones`: offered as `(i64) -> u32`
 - method `std::primitive::i64::count_zeros`: offered as `(i64) -> u32`
 - method `std::primitive::i64::div_euclid`: offered as `(i64, i64) -> i64`
 - associated function `std::primitive::i64::from_be`: offered as `(i64) -> i64`
 - associated function `std::primitive::i64::from_le`: offered as `(i64) -> i64`
 - associated function `std::primitive::i64::from_str_radix`: offered as `(&str, u32) -> i64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i64::highest_one`: offered as `(i64) -> Option<u32>`
 - method `std::primitive::i64::ilog`: offered as `(i64, i64) -> u32`
 - method `std::primitive::i64::ilog10`: offered as `(i64) -> u32`
 - method `std::primitive::i64::ilog2`: offered as `(i64) -> u32`
@@ -254,9 +588,24 @@
 - method `std::primitive::i64::isqrt`: offered as `(i64) -> i64`
 - method `std::primitive::i64::leading_ones`: offered as `(i64) -> u32`
 - method `std::primitive::i64::leading_zeros`: offered as `(i64) -> u32`
+- method `std::primitive::i64::lowest_one`: offered as `(i64) -> Option<u32>`
 - associated function `std::primitive::i64::max_value`: offered as `() -> i64`
 - method `std::primitive::i64::midpoint`: offered as `(i64, i64) -> i64`
 - associated function `std::primitive::i64::min_value`: offered as `() -> i64`
+- method `std::primitive::i64::overflowing_abs`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_add_unsigned`: offered as `(i64, u64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_div_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_mul`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_neg`: offered as `(i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_pow`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_rem_euclid`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shl`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_shr`: offered as `(i64, u32) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub`: offered as `(i64, i64) -> (i64, bool)`
+- method `std::primitive::i64::overflowing_sub_unsigned`: offered as `(i64, u64) -> (i64, bool)`
 - method `std::primitive::i64::pow`: offered as `(i64, u32) -> i64`
 - method `std::primitive::i64::rem_euclid`: offered as `(i64, i64) -> i64`
 - method `std::primitive::i64::reverse_bits`: offered as `(i64) -> i64`
@@ -311,12 +660,31 @@
 - method `std::primitive::i8::abs`: offered as `(i8) -> i8`
 - method `std::primitive::i8::abs_diff`: offered as `(i8, i8) -> u8`
 - method `std::primitive::i8::cast_unsigned`: offered as `(i8) -> u8`
+- method `std::primitive::i8::checked_abs`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_add_unsigned`: offered as `(i8, u8) -> Option<i8>`
+- method `std::primitive::i8::checked_div`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_div_euclid`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_ilog`: offered as `(i8, i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog10`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_ilog2`: offered as `(i8) -> Option<u32>`
+- method `std::primitive::i8::checked_isqrt`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_mul`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_neg`: offered as `(i8) -> Option<i8>`
+- method `std::primitive::i8::checked_pow`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_rem`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_rem_euclid`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_shl`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_shr`: offered as `(i8, u32) -> Option<i8>`
+- method `std::primitive::i8::checked_sub`: offered as `(i8, i8) -> Option<i8>`
+- method `std::primitive::i8::checked_sub_unsigned`: offered as `(i8, u8) -> Option<i8>`
 - method `std::primitive::i8::count_ones`: offered as `(i8) -> u32`
 - method `std::primitive::i8::count_zeros`: offered as `(i8) -> u32`
 - method `std::primitive::i8::div_euclid`: offered as `(i8, i8) -> i8`
 - associated function `std::primitive::i8::from_be`: offered as `(i8) -> i8`
 - associated function `std::primitive::i8::from_le`: offered as `(i8) -> i8`
 - associated function `std::primitive::i8::from_str_radix`: offered as `(&str, u32) -> i8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::i8::highest_one`: offered as `(i8) -> Option<u32>`
 - method `std::primitive::i8::ilog`: offered as `(i8, i8) -> u32`
 - method `std::primitive::i8::ilog10`: offered as `(i8) -> u32`
 - method `std::primitive::i8::ilog2`: offered as `(i8) -> u32`
@@ -327,9 +695,24 @@
 - method `std::primitive::i8::isqrt`: offered as `(i8) -> i8`
 - method `std::primitive::i8::leading_ones`: offered as `(i8) -> u32`
 - method `std::primitive::i8::leading_zeros`: offered as `(i8) -> u32`
+- method `std::primitive::i8::lowest_one`: offered as `(i8) -> Option<u32>`
 - associated function `std::primitive::i8::max_value`: offered as `() -> i8`
 - method `std::primitive::i8::midpoint`: offered as `(i8, i8) -> i8`
 - associated function `std::primitive::i8::min_value`: offered as `() -> i8`
+- method `std::primitive::i8::overflowing_abs`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_add_unsigned`: offered as `(i8, u8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_div_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_mul`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_neg`: offered as `(i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_pow`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_rem_euclid`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shl`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_shr`: offered as `(i8, u32) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub`: offered as `(i8, i8) -> (i8, bool)`
+- method `std::primitive::i8::overflowing_sub_unsigned`: offered as `(i8, u8) -> (i8, bool)`
 - method `std::primitive::i8::pow`: offered as `(i8, u32) -> i8`
 - method `std::primitive::i8::rem_euclid`: offered as `(i8, i8) -> i8`
 - method `std::primitive::i8::reverse_bits`: offered as `(i8) -> i8`
@@ -384,12 +767,31 @@
 - method `std::primitive::isize::abs`: offered as `(isize) -> isize`
 - method `std::primitive::isize::abs_diff`: offered as `(isize, isize) -> usize`
 - method `std::primitive::isize::cast_unsigned`: offered as `(isize) -> usize`
+- method `std::primitive::isize::checked_abs`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_add_unsigned`: offered as `(isize, usize) -> Option<isize>`
+- method `std::primitive::isize::checked_div`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_div_euclid`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_ilog`: offered as `(isize, isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog10`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_ilog2`: offered as `(isize) -> Option<u32>`
+- method `std::primitive::isize::checked_isqrt`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_mul`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_neg`: offered as `(isize) -> Option<isize>`
+- method `std::primitive::isize::checked_pow`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_rem`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_rem_euclid`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_shl`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_shr`: offered as `(isize, u32) -> Option<isize>`
+- method `std::primitive::isize::checked_sub`: offered as `(isize, isize) -> Option<isize>`
+- method `std::primitive::isize::checked_sub_unsigned`: offered as `(isize, usize) -> Option<isize>`
 - method `std::primitive::isize::count_ones`: offered as `(isize) -> u32`
 - method `std::primitive::isize::count_zeros`: offered as `(isize) -> u32`
 - method `std::primitive::isize::div_euclid`: offered as `(isize, isize) -> isize`
 - associated function `std::primitive::isize::from_be`: offered as `(isize) -> isize`
 - associated function `std::primitive::isize::from_le`: offered as `(isize) -> isize`
 - associated function `std::primitive::isize::from_str_radix`: offered as `(&str, u32) -> isize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::isize::highest_one`: offered as `(isize) -> Option<u32>`
 - method `std::primitive::isize::ilog`: offered as `(isize, isize) -> u32`
 - method `std::primitive::isize::ilog10`: offered as `(isize) -> u32`
 - method `std::primitive::isize::ilog2`: offered as `(isize) -> u32`
@@ -400,9 +802,24 @@
 - method `std::primitive::isize::isqrt`: offered as `(isize) -> isize`
 - method `std::primitive::isize::leading_ones`: offered as `(isize) -> u32`
 - method `std::primitive::isize::leading_zeros`: offered as `(isize) -> u32`
+- method `std::primitive::isize::lowest_one`: offered as `(isize) -> Option<u32>`
 - associated function `std::primitive::isize::max_value`: offered as `() -> isize`
 - method `std::primitive::isize::midpoint`: offered as `(isize, isize) -> isize`
 - associated function `std::primitive::isize::min_value`: offered as `() -> isize`
+- method `std::primitive::isize::overflowing_abs`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_add_unsigned`: offered as `(isize, usize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_div_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_mul`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_neg`: offered as `(isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_pow`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_rem_euclid`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shl`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_shr`: offered as `(isize, u32) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub`: offered as `(isize, isize) -> (isize, bool)`
+- method `std::primitive::isize::overflowing_sub_unsigned`: offered as `(isize, usize) -> (isize, bool)`
 - method `std::primitive::isize::pow`: offered as `(isize, u32) -> isize`
 - method `std::primitive::isize::rem_euclid`: offered as `(isize, isize) -> isize`
 - method `std::primitive::isize::reverse_bits`: offered as `(isize) -> isize`
@@ -459,6 +876,7 @@
 - method `std::primitive::str::contains`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::ends_with`: offered as `(&str, &str) -> bool`
 - method `std::primitive::str::eq_ignore_ascii_case`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::find`: offered as `(&str, &str) -> Option<usize>`
 - method `std::primitive::str::floor_char_boundary`: offered as `(&str, usize) -> usize`
 - associated function `std::primitive::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
 - method `std::primitive::str::is_ascii`: offered as `(&str) -> bool`
@@ -468,7 +886,15 @@
 - method `std::primitive::str::repeat`: offered as `(&str, usize) -> String`, which a script writes as `["repeat"]`
 - method `std::primitive::str::replace`: offered as `(&str, &str, &str) -> String`
 - method `std::primitive::str::replacen`: offered as `(&str, &str, &str, usize) -> String`
+- method `std::primitive::str::rfind`: offered as `(&str, &str) -> Option<usize>`
+- method `std::primitive::str::rsplit_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
+- method `std::primitive::str::split_at`: offered as `(&str, usize) -> (&str, &str)`
+- method `std::primitive::str::split_at_checked`: offered as `(&str, usize) -> Option<(&str, &str)>`
+- method `std::primitive::str::split_once`: offered as `(&str, &str) -> Option<(&str, &str)>`
 - method `std::primitive::str::starts_with`: offered as `(&str, &str) -> bool`
+- method `std::primitive::str::strip_circumfix`: offered as `(&str, &str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_prefix`: offered as `(&str, &str) -> Option<&str>`
+- method `std::primitive::str::strip_suffix`: offered as `(&str, &str) -> Option<&str>`
 - method `std::primitive::str::to_ascii_lowercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_ascii_uppercase`: offered as `(&str) -> String`
 - method `std::primitive::str::to_lowercase`: offered as `(&str) -> String`
@@ -489,7 +915,30 @@
 - method `std::primitive::str::trim_suffix`: offered as `(&str, &str) -> &str`
 - method `std::primitive::u16::abs_diff`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::bit_width`: offered as `(u16) -> u32`
+- method `std::primitive::u16::borrowing_sub`: offered as `(u16, u16, bool) -> (u16, bool)`
+- method `std::primitive::u16::carrying_add`: offered as `(u16, u16, bool) -> (u16, bool)`
+- method `std::primitive::u16::carrying_mul`: offered as `(u16, u16, u16) -> (u16, u16)`
+- method `std::primitive::u16::carrying_mul_add`: offered as `(u16, u16, u16, u16) -> (u16, u16)`
 - method `std::primitive::u16::cast_signed`: offered as `(u16) -> i16`
+- method `std::primitive::u16::checked_add`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_add_signed`: offered as `(u16, i16) -> Option<u16>`
+- method `std::primitive::u16::checked_div`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_div_euclid`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_ilog`: offered as `(u16, u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog10`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_ilog2`: offered as `(u16) -> Option<u32>`
+- method `std::primitive::u16::checked_mul`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_neg`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_multiple_of`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_next_power_of_two`: offered as `(u16) -> Option<u16>`
+- method `std::primitive::u16::checked_pow`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_rem`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_rem_euclid`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_shl`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_shr`: offered as `(u16, u32) -> Option<u16>`
+- method `std::primitive::u16::checked_signed_diff`: offered as `(u16, u16) -> Option<i16>`
+- method `std::primitive::u16::checked_sub`: offered as `(u16, u16) -> Option<u16>`
+- method `std::primitive::u16::checked_sub_signed`: offered as `(u16, i16) -> Option<u16>`
 - method `std::primitive::u16::count_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::count_zeros`: offered as `(u16) -> u32`
 - method `std::primitive::u16::div_ceil`: offered as `(u16, u16) -> u16`
@@ -497,6 +946,7 @@
 - associated function `std::primitive::u16::from_be`: offered as `(u16) -> u16`
 - associated function `std::primitive::u16::from_le`: offered as `(u16) -> u16`
 - associated function `std::primitive::u16::from_str_radix`: offered as `(&str, u32) -> u16, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u16::highest_one`: offered as `(u16) -> Option<u32>`
 - method `std::primitive::u16::ilog`: offered as `(u16, u16) -> u32`
 - method `std::primitive::u16::ilog10`: offered as `(u16) -> u32`
 - method `std::primitive::u16::ilog2`: offered as `(u16) -> u32`
@@ -507,11 +957,25 @@
 - method `std::primitive::u16::isqrt`: offered as `(u16) -> u16`
 - method `std::primitive::u16::leading_ones`: offered as `(u16) -> u32`
 - method `std::primitive::u16::leading_zeros`: offered as `(u16) -> u32`
+- method `std::primitive::u16::lowest_one`: offered as `(u16) -> Option<u32>`
 - associated function `std::primitive::u16::max_value`: offered as `() -> u16`
 - method `std::primitive::u16::midpoint`: offered as `(u16, u16) -> u16`
 - associated function `std::primitive::u16::min_value`: offered as `() -> u16`
 - method `std::primitive::u16::next_multiple_of`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::next_power_of_two`: offered as `(u16) -> u16`
+- method `std::primitive::u16::overflowing_add`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_add_signed`: offered as `(u16, i16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_div_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_mul`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_neg`: offered as `(u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_pow`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_rem_euclid`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shl`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_shr`: offered as `(u16, u32) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub`: offered as `(u16, u16) -> (u16, bool)`
+- method `std::primitive::u16::overflowing_sub_signed`: offered as `(u16, i16) -> (u16, bool)`
 - method `std::primitive::u16::pow`: offered as `(u16, u32) -> u16`
 - method `std::primitive::u16::rem_euclid`: offered as `(u16, u16) -> u16`
 - method `std::primitive::u16::reverse_bits`: offered as `(u16) -> u16`
@@ -559,7 +1023,30 @@
 - method `std::primitive::u16::wrapping_sub_signed`: offered as `(u16, i16) -> u16`
 - method `std::primitive::u32::abs_diff`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::bit_width`: offered as `(u32) -> u32`
+- method `std::primitive::u32::borrowing_sub`: offered as `(u32, u32, bool) -> (u32, bool)`
+- method `std::primitive::u32::carrying_add`: offered as `(u32, u32, bool) -> (u32, bool)`
+- method `std::primitive::u32::carrying_mul`: offered as `(u32, u32, u32) -> (u32, u32)`
+- method `std::primitive::u32::carrying_mul_add`: offered as `(u32, u32, u32, u32) -> (u32, u32)`
 - method `std::primitive::u32::cast_signed`: offered as `(u32) -> i32`
+- method `std::primitive::u32::checked_add`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_add_signed`: offered as `(u32, i32) -> Option<u32>`
+- method `std::primitive::u32::checked_div`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_div_euclid`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog10`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_ilog2`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_mul`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_neg`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_multiple_of`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_next_power_of_two`: offered as `(u32) -> Option<u32>`
+- method `std::primitive::u32::checked_pow`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_rem_euclid`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shl`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_shr`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_signed_diff`: offered as `(u32, u32) -> Option<i32>`
+- method `std::primitive::u32::checked_sub`: offered as `(u32, u32) -> Option<u32>`
+- method `std::primitive::u32::checked_sub_signed`: offered as `(u32, i32) -> Option<u32>`
 - method `std::primitive::u32::count_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::count_zeros`: offered as `(u32) -> u32`
 - method `std::primitive::u32::div_ceil`: offered as `(u32, u32) -> u32`
@@ -567,6 +1054,7 @@
 - associated function `std::primitive::u32::from_be`: offered as `(u32) -> u32`
 - associated function `std::primitive::u32::from_le`: offered as `(u32) -> u32`
 - associated function `std::primitive::u32::from_str_radix`: offered as `(&str, u32) -> u32, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u32::highest_one`: offered as `(u32) -> Option<u32>`
 - method `std::primitive::u32::ilog`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::ilog10`: offered as `(u32) -> u32`
 - method `std::primitive::u32::ilog2`: offered as `(u32) -> u32`
@@ -577,11 +1065,25 @@
 - method `std::primitive::u32::isqrt`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_ones`: offered as `(u32) -> u32`
 - method `std::primitive::u32::leading_zeros`: offered as `(u32) -> u32`
+- method `std::primitive::u32::lowest_one`: offered as `(u32) -> Option<u32>`
 - associated function `std::primitive::u32::max_value`: offered as `() -> u32`
 - method `std::primitive::u32::midpoint`: offered as `(u32, u32) -> u32`
 - associated function `std::primitive::u32::min_value`: offered as `() -> u32`
 - method `std::primitive::u32::next_multiple_of`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::next_power_of_two`: offered as `(u32) -> u32`
+- method `std::primitive::u32::overflowing_add`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_add_signed`: offered as `(u32, i32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_div_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_mul`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_neg`: offered as `(u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_pow`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_rem_euclid`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shl`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_shr`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub`: offered as `(u32, u32) -> (u32, bool)`
+- method `std::primitive::u32::overflowing_sub_signed`: offered as `(u32, i32) -> (u32, bool)`
 - method `std::primitive::u32::pow`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::rem_euclid`: offered as `(u32, u32) -> u32`
 - method `std::primitive::u32::reverse_bits`: offered as `(u32) -> u32`
@@ -629,7 +1131,30 @@
 - method `std::primitive::u32::wrapping_sub_signed`: offered as `(u32, i32) -> u32`
 - method `std::primitive::u64::abs_diff`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::bit_width`: offered as `(u64) -> u32`
+- method `std::primitive::u64::borrowing_sub`: offered as `(u64, u64, bool) -> (u64, bool)`
+- method `std::primitive::u64::carrying_add`: offered as `(u64, u64, bool) -> (u64, bool)`
+- method `std::primitive::u64::carrying_mul`: offered as `(u64, u64, u64) -> (u64, u64)`
+- method `std::primitive::u64::carrying_mul_add`: offered as `(u64, u64, u64, u64) -> (u64, u64)`
 - method `std::primitive::u64::cast_signed`: offered as `(u64) -> i64`
+- method `std::primitive::u64::checked_add`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_add_signed`: offered as `(u64, i64) -> Option<u64>`
+- method `std::primitive::u64::checked_div`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_div_euclid`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_ilog`: offered as `(u64, u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog10`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_ilog2`: offered as `(u64) -> Option<u32>`
+- method `std::primitive::u64::checked_mul`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_neg`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_multiple_of`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_next_power_of_two`: offered as `(u64) -> Option<u64>`
+- method `std::primitive::u64::checked_pow`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_rem`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_rem_euclid`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_shl`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_shr`: offered as `(u64, u32) -> Option<u64>`
+- method `std::primitive::u64::checked_signed_diff`: offered as `(u64, u64) -> Option<i64>`
+- method `std::primitive::u64::checked_sub`: offered as `(u64, u64) -> Option<u64>`
+- method `std::primitive::u64::checked_sub_signed`: offered as `(u64, i64) -> Option<u64>`
 - method `std::primitive::u64::count_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::count_zeros`: offered as `(u64) -> u32`
 - method `std::primitive::u64::div_ceil`: offered as `(u64, u64) -> u64`
@@ -637,6 +1162,7 @@
 - associated function `std::primitive::u64::from_be`: offered as `(u64) -> u64`
 - associated function `std::primitive::u64::from_le`: offered as `(u64) -> u64`
 - associated function `std::primitive::u64::from_str_radix`: offered as `(&str, u32) -> u64, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u64::highest_one`: offered as `(u64) -> Option<u32>`
 - method `std::primitive::u64::ilog`: offered as `(u64, u64) -> u32`
 - method `std::primitive::u64::ilog10`: offered as `(u64) -> u32`
 - method `std::primitive::u64::ilog2`: offered as `(u64) -> u32`
@@ -647,11 +1173,25 @@
 - method `std::primitive::u64::isqrt`: offered as `(u64) -> u64`
 - method `std::primitive::u64::leading_ones`: offered as `(u64) -> u32`
 - method `std::primitive::u64::leading_zeros`: offered as `(u64) -> u32`
+- method `std::primitive::u64::lowest_one`: offered as `(u64) -> Option<u32>`
 - associated function `std::primitive::u64::max_value`: offered as `() -> u64`
 - method `std::primitive::u64::midpoint`: offered as `(u64, u64) -> u64`
 - associated function `std::primitive::u64::min_value`: offered as `() -> u64`
 - method `std::primitive::u64::next_multiple_of`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::next_power_of_two`: offered as `(u64) -> u64`
+- method `std::primitive::u64::overflowing_add`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_add_signed`: offered as `(u64, i64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_div_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_mul`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_neg`: offered as `(u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_pow`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_rem_euclid`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shl`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_shr`: offered as `(u64, u32) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub`: offered as `(u64, u64) -> (u64, bool)`
+- method `std::primitive::u64::overflowing_sub_signed`: offered as `(u64, i64) -> (u64, bool)`
 - method `std::primitive::u64::pow`: offered as `(u64, u32) -> u64`
 - method `std::primitive::u64::rem_euclid`: offered as `(u64, u64) -> u64`
 - method `std::primitive::u64::reverse_bits`: offered as `(u64) -> u64`
@@ -699,14 +1239,39 @@
 - method `std::primitive::u64::wrapping_sub_signed`: offered as `(u64, i64) -> u64`
 - method `std::primitive::u8::abs_diff`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::bit_width`: offered as `(u8) -> u32`
+- method `std::primitive::u8::borrowing_sub`: offered as `(u8, u8, bool) -> (u8, bool)`
+- method `std::primitive::u8::carrying_add`: offered as `(u8, u8, bool) -> (u8, bool)`
+- method `std::primitive::u8::carrying_mul`: offered as `(u8, u8, u8) -> (u8, u8)`
+- method `std::primitive::u8::carrying_mul_add`: offered as `(u8, u8, u8, u8) -> (u8, u8)`
 - method `std::primitive::u8::cast_signed`: offered as `(u8) -> i8`
+- method `std::primitive::u8::checked_add`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_add_signed`: offered as `(u8, i8) -> Option<u8>`
+- method `std::primitive::u8::checked_div`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_div_euclid`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_ilog`: offered as `(u8, u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog10`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_ilog2`: offered as `(u8) -> Option<u32>`
+- method `std::primitive::u8::checked_mul`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_neg`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_multiple_of`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_next_power_of_two`: offered as `(u8) -> Option<u8>`
+- method `std::primitive::u8::checked_pow`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_rem`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_rem_euclid`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_shl`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_shr`: offered as `(u8, u32) -> Option<u8>`
+- method `std::primitive::u8::checked_signed_diff`: offered as `(u8, u8) -> Option<i8>`
+- method `std::primitive::u8::checked_sub`: offered as `(u8, u8) -> Option<u8>`
+- method `std::primitive::u8::checked_sub_signed`: offered as `(u8, i8) -> Option<u8>`
 - method `std::primitive::u8::count_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::count_zeros`: offered as `(u8) -> u32`
 - method `std::primitive::u8::div_ceil`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::div_euclid`: offered as `(u8, u8) -> u8`
+- method `std::primitive::u8::escape_ascii`: offered as `(u8) -> std::ascii::EscapeDefault`
 - associated function `std::primitive::u8::from_be`: offered as `(u8) -> u8`
 - associated function `std::primitive::u8::from_le`: offered as `(u8) -> u8`
 - associated function `std::primitive::u8::from_str_radix`: offered as `(&str, u32) -> u8, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::u8::highest_one`: offered as `(u8) -> Option<u32>`
 - method `std::primitive::u8::ilog`: offered as `(u8, u8) -> u32`
 - method `std::primitive::u8::ilog10`: offered as `(u8) -> u32`
 - method `std::primitive::u8::ilog2`: offered as `(u8) -> u32`
@@ -717,11 +1282,25 @@
 - method `std::primitive::u8::isqrt`: offered as `(u8) -> u8`
 - method `std::primitive::u8::leading_ones`: offered as `(u8) -> u32`
 - method `std::primitive::u8::leading_zeros`: offered as `(u8) -> u32`
+- method `std::primitive::u8::lowest_one`: offered as `(u8) -> Option<u32>`
 - associated function `std::primitive::u8::max_value`: offered as `() -> u8`
 - method `std::primitive::u8::midpoint`: offered as `(u8, u8) -> u8`
 - associated function `std::primitive::u8::min_value`: offered as `() -> u8`
 - method `std::primitive::u8::next_multiple_of`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::next_power_of_two`: offered as `(u8) -> u8`
+- method `std::primitive::u8::overflowing_add`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_add_signed`: offered as `(u8, i8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_div_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_mul`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_neg`: offered as `(u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_pow`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_rem_euclid`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shl`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_shr`: offered as `(u8, u32) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub`: offered as `(u8, u8) -> (u8, bool)`
+- method `std::primitive::u8::overflowing_sub_signed`: offered as `(u8, i8) -> (u8, bool)`
 - method `std::primitive::u8::pow`: offered as `(u8, u32) -> u8`
 - method `std::primitive::u8::rem_euclid`: offered as `(u8, u8) -> u8`
 - method `std::primitive::u8::reverse_bits`: offered as `(u8) -> u8`
@@ -769,7 +1348,30 @@
 - method `std::primitive::u8::wrapping_sub_signed`: offered as `(u8, i8) -> u8`
 - method `std::primitive::usize::abs_diff`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::bit_width`: offered as `(usize) -> u32`
+- method `std::primitive::usize::borrowing_sub`: offered as `(usize, usize, bool) -> (usize, bool)`
+- method `std::primitive::usize::carrying_add`: offered as `(usize, usize, bool) -> (usize, bool)`
+- method `std::primitive::usize::carrying_mul`: offered as `(usize, usize, usize) -> (usize, usize)`
+- method `std::primitive::usize::carrying_mul_add`: offered as `(usize, usize, usize, usize) -> (usize, usize)`
 - method `std::primitive::usize::cast_signed`: offered as `(usize) -> isize`
+- method `std::primitive::usize::checked_add`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_add_signed`: offered as `(usize, isize) -> Option<usize>`
+- method `std::primitive::usize::checked_div`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_div_euclid`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_ilog`: offered as `(usize, usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog10`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_ilog2`: offered as `(usize) -> Option<u32>`
+- method `std::primitive::usize::checked_mul`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_neg`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_multiple_of`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_next_power_of_two`: offered as `(usize) -> Option<usize>`
+- method `std::primitive::usize::checked_pow`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_rem`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_rem_euclid`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_shl`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_shr`: offered as `(usize, u32) -> Option<usize>`
+- method `std::primitive::usize::checked_signed_diff`: offered as `(usize, usize) -> Option<isize>`
+- method `std::primitive::usize::checked_sub`: offered as `(usize, usize) -> Option<usize>`
+- method `std::primitive::usize::checked_sub_signed`: offered as `(usize, isize) -> Option<usize>`
 - method `std::primitive::usize::count_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::count_zeros`: offered as `(usize) -> u32`
 - method `std::primitive::usize::div_ceil`: offered as `(usize, usize) -> usize`
@@ -777,6 +1379,7 @@
 - associated function `std::primitive::usize::from_be`: offered as `(usize) -> usize`
 - associated function `std::primitive::usize::from_le`: offered as `(usize) -> usize`
 - associated function `std::primitive::usize::from_str_radix`: offered as `(&str, u32) -> usize, or an error by its kind, else 'parse_int_error'`
+- method `std::primitive::usize::highest_one`: offered as `(usize) -> Option<u32>`
 - method `std::primitive::usize::ilog`: offered as `(usize, usize) -> u32`
 - method `std::primitive::usize::ilog10`: offered as `(usize) -> u32`
 - method `std::primitive::usize::ilog2`: offered as `(usize) -> u32`
@@ -787,11 +1390,25 @@
 - method `std::primitive::usize::isqrt`: offered as `(usize) -> usize`
 - method `std::primitive::usize::leading_ones`: offered as `(usize) -> u32`
 - method `std::primitive::usize::leading_zeros`: offered as `(usize) -> u32`
+- method `std::primitive::usize::lowest_one`: offered as `(usize) -> Option<u32>`
 - associated function `std::primitive::usize::max_value`: offered as `() -> usize`
 - method `std::primitive::usize::midpoint`: offered as `(usize, usize) -> usize`
 - associated function `std::primitive::usize::min_value`: offered as `() -> usize`
 - method `std::primitive::usize::next_multiple_of`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::next_power_of_two`: offered as `(usize) -> usize`
+- method `std::primitive::usize::overflowing_add`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_add_signed`: offered as `(usize, isize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_div_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_mul`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_neg`: offered as `(usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_pow`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_rem_euclid`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shl`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_shr`: offered as `(usize, u32) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub`: offered as `(usize, usize) -> (usize, bool)`
+- method `std::primitive::usize::overflowing_sub_signed`: offered as `(usize, isize) -> (usize, bool)`
 - method `std::primitive::usize::pow`: offered as `(usize, u32) -> usize`
 - method `std::primitive::usize::rem_euclid`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::reverse_bits`: offered as `(usize) -> usize`
@@ -837,19 +1454,101 @@
 - method `std::primitive::usize::wrapping_shr`: offered as `(usize, u32) -> usize`
 - method `std::primitive::usize::wrapping_sub`: offered as `(usize, usize) -> usize`
 - method `std::primitive::usize::wrapping_sub_signed`: offered as `(usize, isize) -> usize`
-- function `std::process::abort`: offered as `() -> ()`
+- method `std::process::Child::id`: offered as `(&Child) -> u32`
+- method `std::process::Child::kill`: offered as `(&mut Child) -> (), or an error by its kind, else 'error'`
+- method `std::process::Child::try_wait`: offered as `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`
+- method `std::process::Child::wait`: offered as `(&mut Child) -> ExitStatus, or an error by its kind, else 'error'`
+- method `std::process::Child::wait_with_output`: offered as `(Child) -> Output, or an error by its kind, else 'error'`
+- associated function `std::process::Command::new`: offered as `(&str) -> Command`
+- method `std::process::Command::output`: offered as `(&mut Command) -> Output, or an error by its kind, else 'error'`
+- method `std::process::Command::spawn`: offered as `(&mut Command) -> Child, or an error by its kind, else 'error'`
+- method `std::process::Command::status`: offered as `(&mut Command) -> ExitStatus, or an error by its kind, else 'error'`
+- method `std::process::ExitStatus::code`: offered as `(&ExitStatus) -> Option<i32>`
+- method `std::process::ExitStatus::success`: offered as `(&ExitStatus) -> bool`
+- associated function `std::process::Stdio::inherit`: offered as `() -> Stdio`
+- associated function `std::process::Stdio::null`: offered as `() -> Stdio`
+- associated function `std::process::Stdio::piped`: offered as `() -> Stdio`
 - function `std::process::exit`: offered as `(i32) -> ()`
 - function `std::process::id`: offered as `() -> u32`
+- method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`
+- method `std::str::Utf8Error::valid_up_to`: offered as `(&Utf8Error) -> usize`
 - function `std::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
+- method `std::string::FromUtf8Error::as_bytes`: offered as `(&FromUtf8Error) -> &[u8]`
+- method `std::string::FromUtf8Error::into_bytes`: offered as `(FromUtf8Error) -> Vec<u8>`
+- method `std::string::FromUtf8Error::into_utf8_lossy`: offered as `(FromUtf8Error) -> String`
+- method `std::string::FromUtf8Error::utf8_error`: offered as `(&FromUtf8Error) -> Utf8Error`
 - associated function `std::string::String::from_utf16be`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
 - associated function `std::string::String::from_utf16be_lossy`: offered as `(&[u8]) -> String`
 - associated function `std::string::String::from_utf16le`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
 - associated function `std::string::String::from_utf16le_lossy`: offered as `(&[u8]) -> String`
 - associated function `std::string::String::new`: offered as `() -> String`
-- associated function `std::string::String::with_capacity`: offered as `(usize) -> String`
+- associated function `std::sync::Barrier::new`: offered as `(usize) -> Barrier`
+- method `std::sync::Barrier::wait`: offered as `(&Barrier) -> BarrierWaitResult`
+- method `std::sync::BarrierWaitResult::is_leader`: offered as `(&BarrierWaitResult) -> bool`
+- associated function `std::sync::Condvar::new`: offered as `() -> std::sync::Condvar`
+- method `std::sync::Condvar::notify_all`: offered as `(&std::sync::Condvar) -> ()`
+- method `std::sync::Condvar::notify_one`: offered as `(&std::sync::Condvar) -> ()`
+- method `std::sync::Once::is_completed`: offered as `(&std::sync::Once) -> bool`
+- associated function `std::sync::Once::new`: offered as `() -> std::sync::Once`
+- method `std::sync::Once::wait`: offered as `(&std::sync::Once) -> ()`
+- method `std::sync::Once::wait_force`: offered as `(&std::sync::Once) -> ()`
+- method `std::sync::OnceState::is_poisoned`: offered as `(&OnceState) -> bool`
+- method `std::sync::WaitTimeoutResult::timed_out`: offered as `(&WaitTimeoutResult) -> bool`
+- function `std::sync::atomic::compiler_fence`: offered as `(std::sync::atomic::Ordering) -> ()`
+- function `std::sync::atomic::fence`: offered as `(std::sync::atomic::Ordering) -> ()`
 - function `std::sync::atomic::spin_loop_hint`: offered as `() -> ()`
+- method `std::task::Waker::wake`: offered as `(Waker) -> ()`
+- method `std::task::Waker::wake_by_ref`: offered as `(&Waker) -> ()`
+- method `std::task::Waker::will_wake`: offered as `(&Waker, &Waker) -> bool`
+- associated function `std::thread::Builder::new`: offered as `() -> Builder`
+- method `std::thread::Builder::stack_size`: offered as `(Builder, usize) -> Builder`
+- method `std::thread::Thread::id`: offered as `(&Thread) -> ThreadId`
+- method `std::thread::Thread::name`: offered as `(&Thread) -> Option<&str>`
+- method `std::thread::Thread::unpark`: offered as `(&Thread) -> ()`
+- function `std::thread::current`: offered as `() -> Thread`
 - function `std::thread::panicking`: offered as `() -> bool`
 - function `std::thread::park`: offered as `() -> ()`
+- function `std::thread::park_timeout`: offered as `(Duration) -> ()`
 - function `std::thread::park_timeout_ms`: offered as `(u32) -> ()`
+- function `std::thread::sleep`: offered as `(Duration) -> ()`
 - function `std::thread::sleep_ms`: offered as `(u32) -> ()`
 - function `std::thread::yield_now`: offered as `() -> ()`
+- method `std::time::Duration::abs_diff`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::as_secs`: offered as `(&Duration) -> u64`
+- method `std::time::Duration::as_secs_f64`: offered as `(&Duration) -> f64`
+- method `std::time::Duration::checked_add`: offered as `(Duration, Duration) -> Option<Duration>`
+- method `std::time::Duration::checked_div`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_mul`: offered as `(Duration, u32) -> Option<Duration>`
+- method `std::time::Duration::checked_sub`: offered as `(Duration, Duration) -> Option<Duration>`
+- method `std::time::Duration::div_duration_f64`: offered as `(Duration, Duration) -> f64`
+- method `std::time::Duration::div_f64`: offered as `(Duration, f64) -> Duration`
+- associated function `std::time::Duration::from_hours`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_micros`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_millis`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_mins`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_nanos`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_secs`: offered as `(u64) -> Duration`
+- associated function `std::time::Duration::from_secs_f64`: offered as `(f64) -> Duration`
+- method `std::time::Duration::is_zero`: offered as `(&Duration) -> bool`
+- method `std::time::Duration::mul_f64`: offered as `(Duration, f64) -> Duration`
+- associated function `std::time::Duration::new`: offered as `(u64, u32) -> Duration`
+- method `std::time::Duration::saturating_add`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::saturating_mul`: offered as `(Duration, u32) -> Duration`
+- method `std::time::Duration::saturating_sub`: offered as `(Duration, Duration) -> Duration`
+- method `std::time::Duration::subsec_micros`: offered as `(&Duration) -> u32`
+- method `std::time::Duration::subsec_millis`: offered as `(&Duration) -> u32`
+- method `std::time::Duration::subsec_nanos`: offered as `(&Duration) -> u32`
+- associated function `std::time::Duration::try_from_secs_f64`: offered as `(f64) -> Duration, or the error 'try_from_float_secs_error'`
+- method `std::time::Instant::checked_add`: offered as `(&Instant, Duration) -> Option<Instant>`
+- method `std::time::Instant::checked_duration_since`: offered as `(&Instant, Instant) -> Option<Duration>`
+- method `std::time::Instant::checked_sub`: offered as `(&Instant, Duration) -> Option<Instant>`
+- method `std::time::Instant::duration_since`: offered as `(&Instant, Instant) -> Duration`
+- method `std::time::Instant::elapsed`: offered as `(&Instant) -> Duration`
+- associated function `std::time::Instant::now`: offered as `() -> Instant`
+- method `std::time::Instant::saturating_duration_since`: offered as `(&Instant, Instant) -> Duration`
+- method `std::time::SystemTime::checked_add`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
+- method `std::time::SystemTime::checked_sub`: offered as `(&SystemTime, Duration) -> Option<SystemTime>`
+- method `std::time::SystemTime::duration_since`: offered as `(&SystemTime, SystemTime) -> Duration, or the error 'system_time_error'`
+- method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
+- associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`
+- method `std::time::SystemTimeError::duration`: offered as `(&SystemTimeError) -> Duration`

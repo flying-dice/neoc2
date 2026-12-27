@@ -1,83 +1,141 @@
+//! The program that runs, and others that it starts.
+
 use std::{
+    borrow::Cow,
+    cell::RefCell,
+    collections::BTreeMap,
     env,
     ffi::OsStr,
+    fs, io,
     process::{Command, ExitStatus, Stdio},
+    sync::LazyLock,
 };
 
-use output::{Outputs, run_outside_tokio};
+use output::output_of;
+use tokio::{
+    process::Child,
+    runtime::{Builder, Runtime},
+};
 
 use crate::{
     MAX_TEXT_SIZE, environment,
-    error::{Error, shown, utf8_path},
-    os_text,
+    error::{Error, shown},
+    handles, os_text,
 };
 
 mod output;
+#[cfg(windows)]
+mod search;
 
-/// The folder that the program runs in. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn current_directory() -> Result<String, Error> {
-    utf8_path(&env::current_dir().map_err(Error::CurrentDirectory)?)
+/// The folder that the program runs in.
+pub fn current_directory() -> Result<Vec<u8>, Error> {
+    let directory = env::current_dir().map_err(Error::CurrentDirectory)?;
+    Ok(os_text::into_bytes(directory.into()))
 }
 
-/// The home folder of the user. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn home_directory() -> Result<String, Error> {
-    utf8_path(&env::home_dir().ok_or(Error::NoHomeDirectory)?)
+/// The home folder of the user: what the variables say, or else the system.
+pub fn home_directory() -> Result<Vec<u8>, Error> {
+    let (variable, least_size) = if cfg!(windows) {
+        ("USERPROFILE", 3)
+    } else {
+        ("HOME", 0)
+    };
+    let home = match environment::get(variable.as_bytes())? {
+        Some(home) => Some(home).filter(|home| home.len() >= least_size),
+        None => env::home_dir().map(|home| os_text::into_bytes(home.into())),
+    };
+    home.ok_or(Error::NoHomeDirectory)
 }
 
-/// The file of the running program. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn executable_path() -> Result<String, Error> {
-    utf8_path(&env::current_exe().map_err(Error::ExecutablePath)?)
+/// The file of the running program.
+pub fn executable_path() -> Result<Vec<u8>, Error> {
+    let mut path = env::current_exe();
+    if cfg!(target_os = "macos") {
+        // There it can be a link. Linux has followed it, and Lute does not on Windows.
+        path = path.and_then(fs::canonicalize);
+    }
+    Ok(os_text::into_bytes(
+        path.map_err(Error::ExecutablePath)?.into(),
+    ))
 }
 
 /// How a program ended: its status, or the signal that ended it, then what it wrote to stdout and to stderr.
-pub type Finished = (Option<i32>, Option<i32>, Vec<u8>, Vec<u8>);
+pub type Finished = ((Option<i32>, Option<i32>), (Vec<u8>, Vec<u8>));
 
-/// Runs a program and waits until it has ended.
+/// Starts a program, and gives a number for [`finish`]. As in Lute, it runs from here on, whatever the script does next.
 ///
-/// It runs in `directory`, or else where this program does. `extra_variables` has names of variables, each with its
-/// value behind it. Later ones win: those of this program, then what a script has changed with
-/// [`environment::set`], and then these.
+/// It runs in `directory`, or else where this program does. Its environment is the one of [`crate::environment`] with `variables` on top:
+/// the name of each, and its value behind it. Of two with one name, the later one counts.
 ///
-/// `stdio` is as in Lute: with `default` this gives what the program writes, with `\r\n` as `\n`.
-/// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` it has none.
-pub fn run(
+/// `stdio` is as in Lute: with `default`, [`finish`] gives what the program writes, with `\r\n` as `\n`,
+/// and its stdin is empty.
+/// With `inherit` the program has the stdin, stdout and stderr of this one, and with `none` all three
+/// lead nowhere.
+pub fn start(
     program: &[u8],
     arguments: Vec<&[u8]>,
     directory: Option<&[u8]>,
-    extra_variables: Vec<&[u8]>,
+    variables: Vec<&[u8]>,
     stdio: &str,
-) -> Result<Finished, Error> {
-    refuse_too_long(&[
-        &[program],
-        &*arguments,
-        directory.as_slice(),
-        &extra_variables,
-    ])?;
-    let mut command = Command::new(os_text::from_bytes(program)?);
-    for argument in arguments {
-        command.arg(os_text::from_bytes(argument)?);
-    }
-    finish(command, directory, &extra_variables, stdio)
+) -> Result<usize, Error> {
+    refuse_too_long(&[&[program], &*arguments, directory.as_slice(), &variables])?;
+    let arguments: Vec<_> =
+        (arguments.into_iter().map(text_for_program)).collect::<Result<_, _>>()?;
+    let program = path_for_program(program)?;
+    start_with(&program, &arguments, directory, &variables, stdio)
 }
 
-/// As [`run`], but has a shell run the command: `shell`, or else the one that the environment names.
-pub fn run_in_shell(
+/// As [`start`], but has a shell run the command: `shell`, or else the one that every such system has.
+pub fn start_in_shell(
     command: &[u8],
     shell: Option<&[u8]>,
     directory: Option<&[u8]>,
-    extra_variables: Vec<&[u8]>,
+    variables: Vec<&[u8]>,
     stdio: &str,
-) -> Result<Finished, Error> {
+) -> Result<usize, Error> {
     refuse_too_long(&[
         shell.as_slice(),
         &[command],
         directory.as_slice(),
-        &extra_variables,
+        &variables,
     ])?;
-    let shell = shell.map(os_text::from_bytes).transpose()?;
-    let command = with_shell(os_text::from_bytes(command)?, shell);
-    finish(command, directory, &extra_variables, stdio)
+    let (default_shell, option) = if cfg!(windows) {
+        ("cmd.exe", "/c")
+    } else {
+        ("/bin/sh", "-c")
+    };
+    let shell = path_for_program(shell.unwrap_or(default_shell.as_bytes()))?;
+    let arguments = [OsStr::new(option).into(), text_for_program(command)?];
+    start_with(&shell, &arguments, directory, &variables, stdio)
 }
+
+/// Waits until the program has ended. Others that it has started can go on. It can be waited for once, and only on the thread that has started it.
+///
+/// If this is dropped before, the program is ended too. A script cannot do that, but the end of its VM does.
+pub async fn finish(program: usize) -> Result<Finished, Error> {
+    let started = STARTED.with_borrow_mut(|started| started.remove(&program));
+    let mut started = started.ok_or(Error::Closed)?;
+    let (status, [stdout, stderr]) = if started.stdout.is_some() {
+        output_of(started, MAX_TEXT_SIZE).await?
+    } else {
+        let status = started.wait().await.map_err(Error::Waiting)?;
+        (status, [Vec::new(), Vec::new()])
+    };
+    let [stdout, stderr] = [stdout, stderr].map(with_unix_lines);
+    Ok(((status.code(), signal(status)), (stdout, stderr)))
+}
+
+thread_local! {
+    /// Those that [`finish`] was not called for yet.
+    static STARTED: RefCell<BTreeMap<usize, Child>> = RefCell::default();
+}
+
+/// Tokio only starts a program where a runtime is around, but a script starts one before it waits for anything. So there is one beside it, which
+/// notices the ends of programs and what they write.
+static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
+    let mut builder = Builder::new_multi_thread();
+    builder.worker_threads(1).enable_io().enable_time().build()
+});
 
 /// More than any system gives a program: Linux up to 6 MiB, macOS 1 MiB and Windows 64 KiB.
 const MAX_SIZE_OF_COMMAND: usize = 8 << 20;
@@ -94,84 +152,109 @@ fn refuse_too_long(texts: &[&[&[u8]]]) -> Result<(), Error> {
         size.checked_add(more)
             .filter(|&size| size <= MAX_SIZE_OF_COMMAND)
     });
-    size.map(|_| ()).ok_or(Error::TooLongCommand)
+    size.map(|_| ())
+        .ok_or_else(|| Error::Spawning(io::ErrorKind::ArgumentListTooLong.into()))
 }
 
+/// The name of a program or a folder.
+fn path_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
+    os_text::from_bytes(bytes).ok_or_else(|| Error::Spawning(io::ErrorKind::InvalidInput.into()))
+}
+
+/// An argument or a variable. On Windows, what is not UTF-8 has these words in Lute, because libuv has none for it.
+fn text_for_program(bytes: &[u8]) -> Result<Cow<'_, OsStr>, Error> {
+    os_text::from_bytes(bytes)
+        .ok_or_else(|| Error::Spawning(io::Error::other("Unknown system error -1")))
+}
+
+fn start_with(
+    program: &OsStr,
+    arguments: &[Cow<'_, OsStr>],
+    directory: Option<&[u8]>,
+    variables: &[&[u8]],
+    stdio: &str,
+) -> Result<usize, Error> {
+    let [stdin, stdout, stderr] = match stdio {
+        "default" => [Stdio::null(), Stdio::piped(), Stdio::piped()],
+        "inherit" => [(); 3].map(|()| Stdio::inherit()),
+        "none" => [(); 3].map(|()| Stdio::null()),
+        _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
+    };
+    let directory = directory.map(path_for_program).transpose()?;
+    let mut command = new_command(program, directory.as_deref(), &read_variables(variables)?)?;
+    command.args(arguments);
+    if let Some(directory) = directory {
+        command.current_dir(&*directory);
+    }
+    command.stdin(stdin).stdout(stdout).stderr(stderr);
+    let mut command = tokio::process::Command::from(command);
+    command.kill_on_drop(true);
+    let runtime = RUNTIME.as_ref();
+    let _entered = runtime
+        .map_err(|error| Error::Spawning(error.kind().into()))?
+        .enter();
+    let number = handles::next_number()?;
+    let program = command.spawn().map_err(Error::Spawning)?;
+    STARTED.with_borrow_mut(|started| started.insert(number, program));
+    Ok(number)
+}
+
+/// The name and the value of a variable.
+type Variable<'a> = (Cow<'a, OsStr>, Cow<'a, OsStr>);
+
+fn read_variables<'a>(variables: &[&'a [u8]]) -> Result<Vec<Variable<'a>>, Error> {
+    let (variables, rest) = variables.as_chunks();
+    if let [name] = rest {
+        return Err(Error::VariableWithoutValue(shown(name)));
+    }
+    // As in Lute, any name goes to the program as it is.
+    let variables = variables
+        .iter()
+        .map(|[name, value]| Ok((text_for_program(name)?, text_for_program(value)?)));
+    variables.collect()
+}
+
+/// Rust looks for the program as Lute does: in the `PATH` that the program will have.
 #[cfg(not(windows))]
-fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    let of_user = environment::value(OsStr::new("SHELL"));
-    let shell = shell.or(of_user.as_deref());
-    let mut shell_command = Command::new(shell.unwrap_or(OsStr::new("/bin/sh")));
-    shell_command.arg("-c").arg(command);
-    shell_command
+fn new_command(
+    program: &OsStr,
+    _: Option<&OsStr>,
+    variables: &[Variable],
+) -> Result<Command, Error> {
+    let mut command = Command::new(program);
+    // Otherwise the program has them in the order in which this one has them.
+    if let Some(all) = environment::changed_with(variables) {
+        command.env_clear().envs(all);
+    }
+    Ok(command)
 }
 
 #[cfg(windows)]
-fn with_shell(command: &OsStr, shell: Option<&OsStr>) -> Command {
-    use std::{os::windows::process::CommandExt, path::Path};
-
-    let of_system = environment::value(OsStr::new("COMSPEC"));
-    let shell = shell.or(of_system.as_deref());
-    let shell = shell.unwrap_or(OsStr::new("cmd.exe"));
-    let mut shell_command = Command::new(shell);
-    let name = Path::new(shell).file_stem().unwrap_or_default();
-    if name.eq_ignore_ascii_case("cmd") {
-        // With `/s` it takes away the outer quotes, and reads what is inside as it is.
-        let quote = OsStr::new("\"");
-        shell_command.args(["/d", "/s", "/c"]);
-        shell_command.raw_arg([quote, command, quote].join(OsStr::new("")));
-    } else {
-        shell_command.arg("-c").arg(command);
+fn new_command(
+    program: &OsStr,
+    directory: Option<&OsStr>,
+    variables: &[Variable],
+) -> Result<Command, Error> {
+    let directory = match directory {
+        Some(directory) => directory.into(),
+        None => env::current_dir().map_err(Error::Spawning)?,
+    };
+    let changed = environment::changed_with(variables);
+    let path = match &changed {
+        Some(all) => {
+            let mut paths =
+                (all.iter().rev()).filter(|(name, _)| name.eq_ignore_ascii_case("PATH"));
+            paths.next().map(|(_, path)| path.clone())
+        }
+        None => env::var_os("PATH"),
+    };
+    let program = search::find(program, &directory, &path.unwrap_or_default());
+    let program = program.ok_or_else(|| Error::Spawning(io::ErrorKind::NotFound.into()))?;
+    let mut command = Command::new(program);
+    if let Some(all) = changed {
+        command.env_clear().envs(all);
     }
-    shell_command
-}
-
-fn finish(
-    mut command: Command,
-    directory: Option<&[u8]>,
-    extra_variables: &[&[u8]],
-    stdio: &str,
-) -> Result<Finished, Error> {
-    if let Some(directory) = directory {
-        command.current_dir(os_text::from_bytes(directory)?);
-    }
-    environment::give_to(&mut command, extra_variables)?;
-    match stdio {
-        "default" => run_outside_tokio(|| finish_with_output(command)).map_err(Error::Spawning)?,
-        "inherit" => finish_without_output(command, Stdio::inherit),
-        "none" => finish_without_output(command, Stdio::null),
-        _ => Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
-    }
-}
-
-fn finish_without_output(
-    mut command: Command,
-    kind_of_stdio: fn() -> Stdio,
-) -> Result<Finished, Error> {
-    command
-        .stdin(kind_of_stdio())
-        .stdout(kind_of_stdio())
-        .stderr(kind_of_stdio());
-    let mut program = command.spawn().map_err(Error::Spawning)?;
-    let status = program.wait().map_err(Error::Waiting)?;
-    Ok((status.code(), signal(status), Vec::new(), Vec::new()))
-}
-
-/// The program finds nothing in its stdin.
-fn finish_with_output(mut command: Command) -> Result<Finished, Error> {
-    command.stdin(Stdio::null());
-    let outputs = Outputs::of(&mut command).map_err(Error::Spawning)?;
-    let mut program = command.spawn().map_err(Error::Spawning)?;
-    // It would keep the pipes open.
-    drop(command);
-    let output = outputs.read(MAX_TEXT_SIZE, &mut program);
-    if output.is_err() {
-        // If it has ended already, that is just as good.
-        let _ = program.kill();
-    }
-    let status = program.wait().map_err(Error::Waiting)?;
-    let [stdout, stderr] = output.map_err(Error::ProgramOutput)?.map(with_unix_lines);
-    Ok((status.code(), signal(status), stdout, stderr))
+    Ok(command)
 }
 
 /// In place, because the text can be most of the memory that there is.

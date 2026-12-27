@@ -1,6 +1,7 @@
 --!strict
 -- `@lute/system`.
 local system = require("@rust/lute").system
+local with_text_errors = require("@internal/errors").with_text_errors
 
 local BYTES_PER_MEBIBYTE = 2 ^ 20
 -- `system.processors` gives them in this order: model, speed, user, nice, system, idle and irq.
@@ -12,39 +13,35 @@ export type CpuInfo = {
 	times: { sys: number, idle: number, irq: number, nice: number, user: number },
 }
 
+local processors = with_text_errors(system.processors, 2)
+
 return table.freeze({
 	os = system.operating_system(),
 	arch = system.architecture(),
 	threadCount = system.thread_count,
-	tmpdir = system.temporary_directory,
-	hostName = system.host_name,
-	uptime = system.uptime,
+	tmpdir = with_text_errors(system.temporary_directory, 1),
+	hostName = with_text_errors(system.host_name, 1),
+	uptime = with_text_errors(system.uptime, 1),
 	-- In units of 2^20 bytes. Lute's documentation says bytes, but its code gives these.
 	totalMemory = function(): number
-		local total = system.memory()
-		return total / BYTES_PER_MEBIBYTE
+		return system.total_memory() / BYTES_PER_MEBIBYTE
 	end,
-	-- What programs can still get, also where the system now keeps parts of files.
 	freeMemory = function(): number
-		local _, available = system.memory()
-		return available / BYTES_PER_MEBIBYTE
+		return system.free_memory() / BYTES_PER_MEBIBYTE
 	end,
-	-- Only on Linux. On any other system it is an error, because there Rust needs unsafe code for this.
+	-- Only on Linux. Elsewhere it is an error.
 	cpus = function(): { CpuInfo }
 		local cpus = {}
-		local texts = system.processors()
+		local texts = processors()
 		for place = 1, #texts, TEXTS_PER_PROCESSOR do
 			local model, speed, user, nice, sys, idle, irq = table.unpack(texts, place, place + TEXTS_PER_PROCESSOR - 1)
+			local function number(text: string): number
+				return tonumber(text) :: number
+			end
 			table.insert(cpus, {
 				model = model,
-				speed = tonumber(speed) or 0,
-				times = {
-					user = tonumber(user) or 0,
-					nice = tonumber(nice) or 0,
-					sys = tonumber(sys) or 0,
-					idle = tonumber(idle) or 0,
-					irq = tonumber(irq) or 0,
-				},
+				speed = number(speed),
+				times = { user = number(user), nice = number(nice), sys = number(sys), idle = number(idle), irq = number(irq) },
 			})
 		end
 		return cpus

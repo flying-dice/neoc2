@@ -1,9 +1,14 @@
 --!strict
 -- `@lute/fs`. Lute's `watch` is not built yet.
+--
+-- As in Lute, a coroutine that calls one of these functions waits until the system has answered, and the others go on.
 local fs = require("@rust/lute").fs
+local native_time = require("@neoc/time")
 local time = require("@lute/time")
+local text_at = require("@internal/arguments").text_at
 
-export type FileHandle = { read fd: number, read err: number }
+-- Lute has nothing in it that a script can read. The definitions of Lute say that these two are there.
+export type FileHandle = { fd: number, err: number }
 export type HandleMode = "r" | "w" | "x" | "a" | "r+" | "w+" | "x+" | "a+"
 export type FileType = "file" | "dir" | "link" | "fifo" | "socket" | "char" | "block" | "unknown"
 export type FileMetadata = {
@@ -16,61 +21,172 @@ export type FileMetadata = {
 }
 export type DirectoryEntry = { name: string, type: FileType }
 
--- The functions are apart, so that a script can be allowed to read and not to write.
-local function open_descriptor(path: string, mode: string): number
-	if mode == "r" then
-		return fs.open_to_read(path)
-	elseif string.sub(mode, -1) == "+" then
-		return fs.open_to_read_and_write(path, mode)
+-- For what `pcall` gives of a function of Rust that waits: such an error has no line of the script in front, as in Lute. `before` and `after` are what Lute has around
+-- what the system says.
+local function checked<R...>(before: string, after: string, ok: boolean, ...: R...): R...
+	if ok then
+		return ...
 	end
-	return fs.open_to_write(path, mode)
+	local problem: any = ...
+	-- It is a text if there is no memory, or after a panic in the crate.
+	error(if type(problem) == "table" then before .. problem.message .. after else problem, 0)
 end
 
--- An `i64` counts exactly, and becomes a number where that is exact too.
-local function duration_since_1970(nanoseconds: any): time.Duration
-	local per_second = 1_000_000_000
-	return time.duration.create((nanoseconds // per_second):tonumber(), (nanoseconds % per_second):tonumber())
+-- A path or mode as Lute reads it: a text ends at its first zero byte in C.
+local function until_zero(text: string): string
+	return string.match(text, "^%Z*") :: string
 end
 
+-- These are for a function that a script calls: an error is at the line of the script, and says what Lute says.
+
+-- Lute's texts for this and for a wrong mode end with a line break.
+local function check_count(is_right: boolean, problem: string)
+	if not is_right then
+		error(`{problem}\n`, 3)
+	end
+end
+
+local function check_mode(mode: string)
+	if string.find(mode, "[^rwxa+]") then
+		error(`Error decoding mode: {mode}\n`, 3)
+	end
+end
+
+-- The handles that `open` gave, with their numbers in Rust. Lute takes nothing else for a handle.
+local numbers_of_handles: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- `close` says that a file is closed in other words.
+local function check_handle(handle: any, if_closed: string): number
+	local fd = numbers_of_handles[handle]
+	if fd == nil then
+		error("Error: expected file handle", 3)
+	elseif not fs.is_open(fd) then
+		error(if_closed, 3)
+	end
+	return fd
+end
+
+local function since_1970(seconds: string, nanoseconds: string): time.Duration
+	return native_time.since_1970(tonumber(seconds), tonumber(nanoseconds))
+end
+
+-- Named as in Lute, which `debug.info` tells a script. A function takes `...` where Lute counts the arguments or has another error for a
+-- missing one than for `nil`.
+local library = {}
+
+function library.open(...: any): FileHandle
+	check_count(select("#", ...) >= 1, "Error: no file supplied")
+	local path = until_zero(text_at(1, "open", ...))
+	local mode = if select(2, ...) == nil then "r" else until_zero(text_at(2, "open", ...))
+	check_mode(mode)
+	local number = checked(`Error opening file {path}: `, "", pcall(fs.open, path, mode))
+	local handle = newproxy() :: any
+	numbers_of_handles[handle] = number
+	return handle
+end
+
+function library.read(handle: FileHandle): string
+	return checked("", "", pcall(fs.read, check_handle(handle, "File handle is closed")))
+end
+
+function library.write(...: any)
+	local fd = check_handle((...), "File handle is closed")
+	checked("", "", pcall(fs.write, fd, text_at(2, "write", ...)))
+end
+
+function library.close(handle: FileHandle)
+	checked("", "", pcall(fs.close, check_handle(handle, "File handle is already closed")))
+end
+
+function library.stat(...: any): FileMetadata
+	local path = until_zero(text_at(1, "stat", ...))
+	local kind, size, is_readonly, times =
+		checked(`Error getting metadata of file {path}: `, "", pcall(fs.metadata, path))
+	return {
+		type = kind :: FileType,
+		permissions = { readonly = is_readonly },
+		size = size,
+		created = since_1970(times[1], times[2]),
+		accessed = since_1970(times[3], times[4]),
+		modified = since_1970(times[5], times[6]),
+	}
+end
+
+function library.remove(...: any)
+	check_count(select("#", ...) >= 1, "Error: no file supplied")
+	check_count(select("#", ...) == 1, "Error: too many arguments supplied")
+	local path = until_zero(text_at(1, "remove", ...))
+	checked(`Error removing file {path}: `, "", pcall(fs.remove, path))
+end
+
+function library.type(...: any): FileType
+	local path = until_zero(text_at(1, "type", ...))
+	return checked(`Error getting type of file {path}: `, "", pcall(fs.file_type, path)) :: FileType
+end
+
+function library.mkdir(...: any)
+	check_count(select("#", ...) == 1, "Error: expected 1 argument")
+	local path = until_zero(text_at(1, "mkdir", ...))
+	checked(`Error creating directory {path}: `, "", pcall(fs.create_directory, path))
+end
+
+function library.link(...: any)
+	check_count(select("#", ...) <= 2, "link: too many arguments supplied")
+	local source, target = until_zero(text_at(1, "link", ...)), until_zero(text_at(2, "link", ...))
+	checked(`link: Error creating link from {source} to {target}: `, "", pcall(fs.link, source, target))
+end
+
+function library.symlink(...: any)
+	check_count(select("#", ...) <= 2, "symlink: too many arguments supplied")
+	local source, target = until_zero(text_at(1, "symlink", ...)), until_zero(text_at(2, "symlink", ...))
+	checked(`symlink: Error creating symlink from {source} to {target}: `, "", pcall(fs.symlink, source, target))
+end
+
+function library.exists(...: any): boolean
+	check_count(select("#", ...) <= 1, "exists: too many arguments supplied")
+	local path = until_zero(text_at(1, "exists", ...))
+	return checked(`exists: Error checking existence of {path}: `, "", pcall(fs.exists, path))
+end
+
+function library.copy(...: any)
+	check_count(select("#", ...) <= 2, "copy: too many arguments supplied")
+	local source, target = until_zero(text_at(1, "copy", ...)), until_zero(text_at(2, "copy", ...))
+	checked(`copy: Error copying file from {source} to {target}: `, "", pcall(fs.copy, source, target))
+end
+
+function library.listdir(...: any): { DirectoryEntry }
+	check_count(select("#", ...) <= 1, "listdir: too many arguments supplied")
+	local path = until_zero(text_at(1, "listdir", ...))
+	local names_and_types =
+		checked(`listdir: Error listing directory {path} (`, ")", pcall(fs.list_directory, path))
+	local entries = table.create(#names_and_types // 2)
+	for place = 1, #names_and_types, 2 do
+		table.insert(entries, { name = names_and_types[place], type = names_and_types[place + 1] })
+	end
+	return entries
+end
+
+function library.rmdir(...: any)
+	check_count(select("#", ...) >= 1, "rmdir: no path supplied")
+	check_count(select("#", ...) == 1, "rmdir: too many arguments supplied")
+	local path = until_zero(text_at(1, "rmdir", ...))
+	checked(`Error removing directory {path}: `, "", pcall(fs.remove_directory, path))
+end
+
+-- The types are those of Lute's `definitions/fs.luau`.
 return table.freeze({
-	open = function(path: string, mode: HandleMode?): FileHandle
-		return table.freeze({ fd = open_descriptor(path, mode or "r"), err = 0 })
-	end,
-	read = function(handle: FileHandle): string
-		return fs.read(handle.fd)
-	end,
-	write = function(handle: FileHandle, contents: string)
-		fs.write(handle.fd, contents)
-	end,
-	close = function(handle: FileHandle)
-		fs.close(handle.fd)
-	end,
-	stat = function(path: string): FileMetadata
-		local kind, size, is_readonly, created, accessed, modified = fs.metadata(path)
-		return {
-			type = kind :: FileType,
-			permissions = { readonly = is_readonly },
-			size = size,
-			-- As in Lute, 0 on a system that does not say it.
-			created = if created == nil then time.duration.seconds(0) else duration_since_1970(created),
-			accessed = duration_since_1970(accessed),
-			modified = duration_since_1970(modified),
-		}
-	end,
-	remove = fs.remove,
-	type = fs.file_type,
-	mkdir = fs.create_directory,
-	link = fs.link,
-	symlink = fs.symlink,
-	exists = fs.exists,
-	copy = fs.copy,
-	listdir = function(path: string): { DirectoryEntry }
-		local names_and_types = fs.list_directory(path)
-		local entries = table.create(#names_and_types // 2)
-		for place = 1, #names_and_types, 2 do
-			table.insert(entries, { name = names_and_types[place], type = names_and_types[place + 1] })
-		end
-		return entries
-	end,
-	rmdir = fs.remove_directory,
+	open = library.open :: (path: string, mode: HandleMode?) -> FileHandle,
+	read = library.read,
+	write = library.write :: (handle: FileHandle, contents: string) -> (),
+	close = library.close,
+	stat = library.stat :: (path: string) -> FileMetadata,
+	remove = library.remove :: (path: string) -> (),
+	type = library.type :: (path: string) -> FileType,
+	mkdir = library.mkdir :: (path: string) -> (),
+	link = library.link :: (src: string, dest: string) -> (),
+	symlink = library.symlink :: (src: string, dest: string) -> (),
+	exists = library.exists :: (path: string) -> boolean,
+	copy = library.copy :: (src: string, dest: string) -> (),
+	listdir = library.listdir :: (path: string) -> { DirectoryEntry },
+	rmdir = library.rmdir :: (path: string) -> (),
 })

@@ -3,8 +3,9 @@ Feature: Use Rust's standard library
   I want Rust's standard library as a Luau module
   So that I get fast, proven building blocks without writing any Rust
 
-  The module is generated from Rust itself, with nothing written by hand, and keeps Rust's names.
-  Objects, such as a `BTreeMap`, are still to come.
+  The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
+  refuses the few functions that would only do harm in a script.
+  Values of types with parameters, such as a `BTreeMap`, are still to come.
 
   @next
   Scenario: Keep items in order
@@ -35,7 +36,7 @@ Feature: Use Rust's standard library
       local std = require("@rust/std")
       print(std.fs.read_to_string("pears.txt"))
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @rust/std/fs main.luau`
     Then it prints a line containing "3 pears"
 
   Scenario: A failure in Rust is an error that says why
@@ -46,7 +47,7 @@ Feature: Use Rust's standard library
       print("it says", problem.code)
       std.fs.read_to_string("missing.txt")
       """
-    When I run `neoc --allow=read main.luau`
+    When I run `neoc --allow @rust/std/fs main.luau`
     Then it prints a line containing "not_found"
     And it exits with status 1
     And stderr contains "main.luau:4: "
@@ -131,7 +132,7 @@ Feature: Use Rust's standard library
         if type(message) == "string" then print(message) end
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/os main.luau`
     Then it prints a line containing " is not available: scripts only get it on "
 
   Scenario: A script that ends itself loses nothing that it has printed
@@ -140,7 +141,7 @@ Feature: Use Rust's standard library
       print("before")
       require("@rust/std").process.exit(3)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/process main.luau`
     Then it exits with status 3
     And stdout is "before"
 
@@ -149,14 +150,30 @@ Feature: Use Rust's standard library
       """
       require("@rust/std").<module>.<name>()
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std main.luau`
     Then it exits with status 1
     And stderr contains "<name> is not available: <reason>"
 
     Examples:
-      | module  | name  | reason                                        |
-      | process | abort | it would lose what the script has printed     |
-      | thread  | park  | nothing could wake the script again           |
+      | module       | name       | reason                                    |
+      | process      | abort      | it would lose what the script has printed |
+      | sync.Barrier | wait       | nothing could wake the script again       |
+      | sync.Once    | wait       | nothing could wake the script again       |
+      | sync.Once    | wait_force | nothing could wake the script again       |
+      | thread       | park       | nothing could wake the script again       |
+
+  Scenario: What Rust gives a script can have methods
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local pause = std.time.Duration.from_millis(1500)
+      print(pause:as_secs(), pause:subsec_millis())
+      """
+    When I run `neoc --allow @rust/std/time main.luau`
+    Then stdout is:
+      """
+      1	500
+      """
 
   @next
   Scenario: A mistake is found before the script runs

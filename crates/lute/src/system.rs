@@ -1,79 +1,87 @@
-mod processors;
+#[cfg(windows)]
+use std::env;
+use std::path;
 
-use std::{
-    env,
-    path::{self, Path},
-    thread,
-};
+#[cfg(windows)]
+use crate::os_text;
+use crate::{environment, error::Error};
 
-use sysinfo::System;
+#[cfg(target_os = "linux")]
+use linux as computer;
+#[cfg(not(target_os = "linux"))]
+use not_linux as computer;
 
-use crate::error::{Error, utf8_path};
+pub use computer::{free_memory, host_name, processors, thread_count, total_memory, uptime};
 
-pub use processors::processors;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(not(target_os = "linux"))]
+mod not_linux;
 
-/// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
-/// Rust's name for any other.
-pub fn operating_system() -> String {
-    let name = match env::consts::OS {
-        "linux" => "Linux",
-        "macos" => "Darwin",
-        "windows" => "Windows_NT",
-        other => other,
+/// The system's name for itself: what `uname` gives on Unix, and `Windows_NT` on Windows.
+pub fn operating_system() -> Vec<u8> {
+    #[cfg(unix)]
+    return rustix::system::uname().sysname().to_bytes().to_owned();
+    #[cfg(not(unix))]
+    return b"Windows_NT".to_vec();
+}
+
+/// What the system calls its processor: what `uname` gives on Unix. On Windows these are the names of libuv, which has none for ARM64.
+pub fn architecture() -> Vec<u8> {
+    #[cfg(unix)]
+    return rustix::system::uname().machine().to_bytes().to_owned();
+    #[cfg(not(unix))]
+    return match env::consts::ARCH {
+        "x86" => b"i686".to_vec(),
+        "x86_64" => b"x86_64".to_vec(),
+        _ => b"unknown".to_vec(),
     };
-    name.to_owned()
 }
 
-/// The processor that this program was built for, by Rust's name for it, but `arm64` on a Mac with Apple's own.
-/// The system can have another one, if it emulates this.
-pub fn architecture() -> String {
-    let name = match (env::consts::OS, env::consts::ARCH) {
-        ("macos", "aarch64") => "arm64",
-        (_, other) => other,
-    };
-    name.to_owned()
-}
-
-/// About how many threads can run at once, as the system estimates it, or 1 if it does not say.
-pub fn thread_count() -> u32 {
-    let count = thread::available_parallelism().map_or(1, usize::from);
-    count.try_into().unwrap_or(u32::MAX)
-}
-
-/// The system's folder for temporary files, without a separator at its end unless it is a root, such as
-/// `/` or `C:\`. [`Error::NotUtf8`] if its path is not UTF-8.
-pub fn temporary_directory() -> Result<String, Error> {
-    utf8_path(&env::temp_dir()).map(without_trailing_separators)
-}
-
-/// The name of this computer in its network.
-pub fn host_name() -> Result<String, Error> {
-    System::host_name().map_err(no_information("its name"))
-}
-
-/// How many seconds ago the system has started.
-pub fn uptime() -> Result<f64, Error> {
-    let seconds = System::uptime().map_err(no_information("when it has started"))?;
-    Ok(seconds as f64)
-}
-
-/// The bytes of memory that this computer has, and those that programs can still get.
-pub fn memory() -> Result<(f64, f64), Error> {
-    let mut system = System::new().map_err(no_information("how much memory it has"))?;
-    system.refresh_memory();
-    Ok((
-        system.total_memory() as f64,
-        system.available_memory() as f64,
+/// The folder for temporary files: what the variables say, or else the system. It is without a separator at its end unless it is a root, such as
+/// `/` or `C:\`.
+#[cfg(not(windows))]
+pub fn temporary_directory() -> Result<Vec<u8>, Error> {
+    let folder = first_variable(&["TMPDIR", "TMP", "TEMP", "TEMPDIR"])?;
+    Ok(without_trailing_separator(
+        folder.unwrap_or_else(|| b"/tmp".to_vec()),
     ))
 }
 
-fn no_information(what: &'static str) -> impl FnOnce(sysinfo::Error) -> Error {
-    move |error| Error::SystemInformation { what, error }
+/// The same. By the rules of the system for `GetTempPathW`, but with what a script has changed.
+#[cfg(windows)]
+pub fn temporary_directory() -> Result<Vec<u8>, Error> {
+    let folder = first_variable(&["TMP", "TEMP", "USERPROFILE", "SystemRoot"])?;
+    let folder = folder.as_deref().and_then(os_text::from_bytes);
+    let folder = folder.map_or_else(env::temp_dir, |folder| folder.into_owned().into());
+    let folder = path::absolute(folder).map_err(Error::TemporaryDirectory)?;
+    Ok(without_trailing_separator(os_text::into_bytes(
+        folder.into(),
+    )))
 }
 
-fn without_trailing_separators(mut folder: String) -> String {
-    let is_root = Path::new(&folder).parent().is_none();
-    while !is_root && folder.ends_with(path::is_separator) {
+/// The value of the first of these that is there. An empty one counts on Unix only.
+fn first_variable(names: &[&str]) -> Result<Option<Vec<u8>>, Error> {
+    for name in names {
+        let value = environment::get(name.as_bytes())?;
+        if value
+            .as_ref()
+            .is_some_and(|value| cfg!(unix) || !value.is_empty())
+        {
+            return Ok(value);
+        }
+    }
+    Ok(None)
+}
+
+/// As in Lute, only without the last one.
+fn without_trailing_separator(mut folder: Vec<u8>) -> Vec<u8> {
+    let is_root = matches!(folder[..], [_]) || cfg!(windows) && matches!(folder[..], [_, b':', _]);
+    if !is_root
+        && folder
+            .last()
+            .is_some_and(|&byte| path::is_separator(byte.into()))
+    {
         folder.pop();
     }
     folder
@@ -85,13 +93,21 @@ mod tests {
 
     #[test]
     fn only_a_root_keeps_its_separator() {
-        assert_eq!(without_trailing_separators("/shop/".into()), "/shop");
-        assert_eq!(without_trailing_separators("/shop//".into()), "/shop");
-        assert_eq!(without_trailing_separators("/shop".into()), "/shop");
-        assert_eq!(without_trailing_separators("/".into()), "/");
+        let without = |folder: &str| {
+            let folder = without_trailing_separator(folder.into());
+            String::from_utf8(folder).unwrap()
+        };
+        for (folder, expected) in [
+            ("/shop/", "/shop"),
+            ("/shop//", "/shop/"),
+            ("/shop", "/shop"),
+            ("/", "/"),
+        ] {
+            assert_eq!(without(folder), expected);
+        }
         if cfg!(windows) {
-            assert_eq!(without_trailing_separators(r"C:\shop\".into()), r"C:\shop");
-            assert_eq!(without_trailing_separators(r"C:\".into()), r"C:\");
+            assert_eq!(without(r"C:\shop\"), r"C:\shop");
+            assert_eq!(without(r"C:\"), r"C:\");
         }
     }
 }

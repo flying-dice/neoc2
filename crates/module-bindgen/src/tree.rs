@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    plan::{Answer, Binding, Offer, Plan},
+    plan::{Answer, Binding, HeldType, Offer, Plan, names_in},
     systems::{Systems, restriction},
 };
 
@@ -14,10 +14,14 @@ const NOTHING_INSIDE: &str = "scripts can use nothing in it";
 /// What scripts find under a name: a function or a table. It can be one on some systems and the other elsewhere.
 #[derive(Default)]
 pub struct Entry<'a> {
-    pub documentation: &'a str,
+    /// Of a function or a table, with the systems where that is there.
+    documentation: Vec<(Systems, &'a str)>,
     /// Systems can have different bindings.
-    pub functions: Vec<(&'a Systems, &'a [Binding])>,
+    pub functions: Vec<(Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
+    /// The type that this table belongs to, if scripts can hold values of it, with the systems where
+    /// a function has them. Elsewhere it can be a module.
+    pub held_type: Option<(&'a HeldType, Systems)>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -30,22 +34,31 @@ pub struct Entry<'a> {
 impl Plan {
     /// The table of the crate.
     pub(crate) fn root(&self) -> Entry<'_> {
+        self.root_with(&self.held_types())
+    }
+
+    /// The table of the crate, in which that of each held type knows its type. `held_types` must be all of [`Plan::held_types`], which
+    /// this does not find again.
+    pub(crate) fn root_with<'a>(
+        &'a self,
+        held_types: &BTreeMap<&'a HeldType, Systems>,
+    ) -> Entry<'a> {
         let mut root = Entry::default();
         for item in &self.items {
-            let mut names = item.names();
             // Of a type without a name, a script cannot even ask for what is inside.
-            if names.next() != Some(&self.crate_name) {
+            let Some(names) = names_inside(&self.crate_name, &item.path) else {
                 continue;
-            }
+            };
             let entry = names.fold(&mut root, |entry, name| {
                 entry.members.entry(name).or_default()
             });
             entry.exists_on.extend(item.systems.iter().cloned());
             match &item.answer {
                 Answer::Offered(offer) => {
-                    entry.documentation = &item.documentation;
+                    let documentation = (item.systems.clone(), &*item.documentation);
+                    entry.documentation.push(documentation);
                     if let Offer::Function(bindings) = offer {
-                        entry.functions.push((&item.systems, bindings));
+                        entry.functions.push((item.systems.clone(), bindings));
                     }
                 }
                 Answer::NotAvailable(reason) => entry.not_available.push((&item.systems, reason)),
@@ -55,18 +68,64 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
+        for (of, systems) in held_types {
+            let public_on = of.public_on(systems);
+            if !public_on.is_empty()
+                && let Some(mut names) = names_inside(&self.crate_name, &of.path)
+                && let Some(entry) =
+                    names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
+            {
+                entry.held_type = Some((of, public_on));
+            }
+        }
         root
     }
 }
 
+/// Those of a path after the name of the crate, if it leads into this one.
+fn names_inside<'a>(crate_name: &str, path: &'a str) -> Option<impl Iterator<Item = &'a str>> {
+    let mut names = names_in(path);
+    (names.next() == Some(crate_name)).then_some(names)
+}
+
 impl<'a> Entry<'a> {
+    /// The entry of a path. `self` must be the table of the crate.
+    pub fn find(&self, crate_name: &str, path: &str) -> Option<&Self> {
+        names_inside(crate_name, path)?.try_fold(self, |entry, name| entry.members.get(name))
+    }
+
     fn find_where_offered(&mut self) {
         for entry in self.members.values_mut() {
             entry.find_where_offered();
             self.table_on.extend(entry.offered_on.iter().cloned());
         }
-        let of_functions = self.functions.iter().flat_map(|(systems, _)| *systems);
+        let of_functions = self.functions.iter().flat_map(|(systems, _)| systems);
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
+    }
+
+    /// If a function and a table share the name on different systems, that of the last one.
+    pub fn documentation(&self) -> &'a str {
+        self.documentation.last().map_or("", |(_, text)| text)
+    }
+
+    /// What scripts find there on these systems. It does not know why something is not available.
+    pub fn only_on(&self, on: &Systems) -> Self {
+        let only = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
+        let members = self.members.iter();
+        let members = members.filter(|(_, one)| !one.offered_on.is_disjoint(on));
+        let held_type = self.held_type.as_ref();
+        Self {
+            documentation: those_on(on, &self.documentation),
+            functions: those_on(on, &self.functions),
+            members: members
+                .map(|(name, one)| (*name, one.only_on(on)))
+                .collect(),
+            held_type: held_type.map(|(of, systems)| (*of, only(systems))),
+            table_on: only(&self.table_on),
+            offered_on: only(&self.offered_on),
+            exists_on: only(&self.exists_on),
+            not_available: Vec::new(),
+        }
     }
 
     pub fn is_table(&self) -> bool {
@@ -110,4 +169,12 @@ impl<'a> Entry<'a> {
         }
         refusals
     }
+}
+
+/// Those that are left on these systems.
+fn those_on<T: Copy>(on: &Systems, all: &[(Systems, T)]) -> Vec<(Systems, T)> {
+    let all = all.iter();
+    let all = all.map(|(systems, one)| (systems.intersection(on).cloned().collect(), *one));
+    all.filter(|(systems, _): &(Systems, T)| !systems.is_empty())
+        .collect()
 }

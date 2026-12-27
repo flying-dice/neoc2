@@ -1,0 +1,249 @@
+//! Reads files as seen from the directory in which neoc has started, whatever a script changes later.
+
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+#[cfg(unix)]
+use {self::unix::Opened, std::sync::Arc};
+
+/// The directory in which neoc has started.
+///
+/// The system takes no path that is too long, such as over 4,095 bytes on Linux, and none through a folder that the user may not search. But
+/// neoc can start inside of such a folder. So where a full path does not work, this goes from the directory that it has kept open. The current
+/// directory of the process would not do: scripts can change it at any time, also from another thread.
+///
+/// On Windows, Rust's library already makes the system take long paths.
+#[derive(Clone)]
+pub struct StartDirectory {
+    /// Empty if the system does not say, such as when it was deleted.
+    path: PathBuf,
+    /// `None` if the system does not open it.
+    #[cfg(unix)]
+    opened: Option<Arc<Opened>>,
+}
+
+/// Every path that these get must be absolute.
+impl StartDirectory {
+    /// Must come before the first script.
+    pub fn of_process() -> Self {
+        Self {
+            path: env::current_dir().unwrap_or_default(),
+            #[cfg(unix)]
+            opened: Opened::current().ok().map(Arc::new),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn is_file(&self, path: &Path) -> bool {
+        self.kind(path).is_ok_and(|kind| kind.is_file())
+    }
+
+    /// Whether there is a file, or a link to one. An error means that the system does not say, such as for a folder that the user may not
+    /// search. [`Self::is_file`] takes that for a no.
+    pub fn try_is_file(&self, path: &Path) -> io::Result<bool> {
+        match self.kind(path) {
+            Ok(kind) => Ok(kind.is_file()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn is_directory(&self, path: &Path) -> bool {
+        self.kind(path).is_ok_and(|kind| kind.is_dir())
+    }
+
+    /// Where this is, without links. It is an error if the system does not say, such as for a path that is too long.
+    pub fn real_path(&self, path: &Path) -> io::Result<PathBuf> {
+        let found = fs::canonicalize(path);
+        #[cfg(unix)]
+        let found = self.or_from_here(found, path, Opened::real_path);
+        found
+    }
+
+    pub fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        let found = fs::read(file);
+        #[cfg(unix)]
+        let found = self.or_from_here(found, file, Opened::read);
+        found
+    }
+
+    #[cfg(not(unix))]
+    fn kind(&self, path: &Path) -> io::Result<fs::FileType> {
+        fs::metadata(path).map(|found| found.file_type())
+    }
+
+    #[cfg(unix)]
+    fn kind(&self, path: &Path) -> io::Result<rustix::fs::FileType> {
+        let found = self.look_up(path)?;
+        Ok(rustix::fs::FileType::from_raw_mode(found.st_mode))
+    }
+
+    #[cfg(not(unix))]
+    pub fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
+        one == other
+    }
+
+    #[cfg(unix)]
+    pub fn are_one_folder(&self, one: &Path, other: &Path) -> bool {
+        let identity = |folder| {
+            let found = self.look_up(folder).ok()?;
+            Some((found.st_dev, found.st_ino))
+        };
+        identity(one).is_some_and(|one| identity(other) == Some(one))
+    }
+
+    #[cfg(unix)]
+    fn look_up(&self, path: &Path) -> io::Result<rustix::fs::Stat> {
+        let found = rustix::fs::stat(path).map_err(io::Error::from);
+        self.or_from_here(found, path, Opened::look_up)
+    }
+
+    /// Asks again by the way from this directory if the system could not say anything about the path.
+    #[cfg(unix)]
+    fn or_from_here<T>(
+        &self,
+        found: io::Result<T>,
+        path: &Path,
+        ask: impl FnOnce(&Opened, &Path) -> io::Result<T>,
+    ) -> io::Result<T> {
+        found.or_else(|error| match &self.opened {
+            // The other way leads to nothing either.
+            Some(opened) if error.kind() != io::ErrorKind::NotFound => {
+                ask(opened, &self.way_to(path))
+            }
+            _ => Err(error),
+        })
+    }
+
+    #[cfg(unix)]
+    fn way_to(&self, path: &Path) -> PathBuf {
+        use std::path::Component;
+
+        let both = self.path.components().zip(path.components());
+        let shared = both.take_while(|(ours, its)| ours == its).count();
+        let up = self.path.components().skip(shared);
+        let up = up.map(|_| Component::ParentDir);
+        let down = path.components().skip(shared);
+        // The dot is for this directory itself.
+        [Component::CurDir]
+            .into_iter()
+            .chain(up)
+            .chain(down)
+            .collect()
+    }
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::{
+        fs::File,
+        io::{self, Read},
+        os::fd::OwnedFd,
+        path::{Path, PathBuf},
+    };
+
+    use rustix::fs::{AtFlags, CWD, Mode, OFlags, Stat, openat, statat};
+
+    /// For a folder that is only on the way. The user must be allowed to search it, but not to list it.
+    #[cfg(target_os = "linux")]
+    const ON_THE_WAY: OFlags = OFlags::PATH.union(OFlags::DIRECTORY);
+    /// Apple's `O_SEARCH`, which `rustix` does not have.
+    #[cfg(target_vendor = "apple")]
+    const ON_THE_WAY: OFlags = OFlags::from_bits_retain(0x4000_0000).union(OFlags::DIRECTORY);
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    const ON_THE_WAY: OFlags = OFlags::DIRECTORY;
+
+    /// What the system takes at once is 4,096 bytes on Linux and 1,024 on macOS, with a zero at the end. This leaves room for that and for a `/`.
+    const LONGEST_PIECE: usize = if cfg!(target_os = "linux") {
+        4000
+    } else {
+        1000
+    };
+
+    /// A directory that stays the same one, wherever the process is. The paths go from it, and can have any length.
+    pub struct Opened(OwnedFd);
+
+    impl Opened {
+        pub fn current() -> io::Result<Self> {
+            open(CWD, Path::new("."), ON_THE_WAY).map(Self)
+        }
+
+        pub fn look_up(&self, path: &Path) -> io::Result<Stat> {
+            self.at_end_of(path, |folder, path| {
+                Ok(statat(folder, path, AtFlags::empty())?)
+            })
+        }
+
+        pub fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+            let file = self.at_end_of(path, |folder, path| open(folder, path, OFlags::RDONLY))?;
+            let mut bytes = Vec::new();
+            File::from(file).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        }
+
+        #[cfg(target_os = "linux")]
+        pub fn real_path(&self, path: &Path) -> io::Result<PathBuf> {
+            use std::{fs, os::fd::AsRawFd};
+
+            let file = self.at_end_of(path, |folder, path| open(folder, path, OFlags::PATH))?;
+            fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
+        }
+
+        #[cfg(target_vendor = "apple")]
+        pub fn real_path(&self, path: &Path) -> io::Result<PathBuf> {
+            use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+            // It does not wait for the other end of a pipe.
+            let flags = OFlags::RDONLY | OFlags::NONBLOCK;
+            let file = self.at_end_of(path, |folder, path| open(folder, path, flags))?;
+            let path = rustix::fs::getpath(file)?;
+            Ok(OsString::from_vec(path.into_bytes()).into())
+        }
+
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+        pub fn real_path(&self, _: &Path) -> io::Result<PathBuf> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
+        /// If the path is too long for the system, opens a folder on the way after each piece that is not.
+        fn at_end_of<T>(
+            &self,
+            path: &Path,
+            ask: impl Fn(&OwnedFd, &Path) -> io::Result<T>,
+        ) -> io::Result<T> {
+            let found = ask(&self.0, path);
+            let Err(io::ErrorKind::InvalidFilename) = found.as_ref().map_err(io::Error::kind)
+            else {
+                return found;
+            };
+            let mut folder = None;
+            let mut piece = PathBuf::new();
+            for part in path {
+                if piece.as_os_str().len() + part.len() > LONGEST_PIECE {
+                    folder = Some(open(
+                        folder.as_ref().unwrap_or(&self.0),
+                        &piece,
+                        ON_THE_WAY,
+                    )?);
+                    piece.clear();
+                }
+                piece.push(part);
+            }
+            ask(folder.as_ref().unwrap_or(&self.0), &piece)
+        }
+    }
+
+    fn open(folder: impl std::os::fd::AsFd, path: &Path, flags: OFlags) -> io::Result<OwnedFd> {
+        Ok(openat(
+            folder,
+            path,
+            flags | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?)
+    }
+}

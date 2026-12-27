@@ -3,39 +3,33 @@
 //! They belong to a thread, because `neoc` gives each VM a thread of its own, which ends with it. So no script gets at the
 //! files of another VM, and nothing stays open after one.
 
-use std::{cell::RefCell, collections::BTreeMap, fs::File, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, fs::File, sync::Arc};
 
 use crate::error::Error;
-
-#[derive(Default)]
-struct OpenFiles {
-    files: BTreeMap<usize, Rc<File>>,
-    /// No number is used twice, so a script that keeps the one of a closed file never gets another file.
-    last_handle: usize,
-}
+pub use crate::handles::next_number;
 
 thread_local! {
-    static OPEN_FILES: RefCell<OpenFiles> = RefCell::default();
+    static OPEN_FILES: RefCell<BTreeMap<usize, Arc<File>>> = RefCell::default();
 }
 
-/// Keeps the file that `open` opens, which it does not do if there is no number left for it.
-pub fn open_and_keep(open: impl FnOnce() -> Result<File, Error>) -> Result<usize, Error> {
-    OPEN_FILES.with_borrow_mut(|open_files| {
-        let handle = open_files.last_handle.checked_add(1);
-        let handle = handle.ok_or(Error::HandlesExhausted)?;
-        open_files.files.insert(handle, Rc::new(open()?));
-        open_files.last_handle = handle;
-        Ok(handle)
-    })
+pub fn keep(handle: usize, file: File) {
+    OPEN_FILES.with_borrow_mut(|open_files| open_files.insert(handle, file.into()));
 }
 
 /// It stays open while somebody uses it, also if a script closes it.
-pub fn get(handle: usize) -> Result<Rc<File>, Error> {
-    let file = OPEN_FILES.with_borrow(|open_files| open_files.files.get(&handle).cloned());
+pub fn get(handle: usize) -> Result<Arc<File>, Error> {
+    let file = OPEN_FILES.with_borrow(|open_files| open_files.get(&handle).cloned());
     file.ok_or(Error::Closed)
 }
 
-pub fn remove(handle: usize) -> Result<(), Error> {
-    let file = OPEN_FILES.with_borrow_mut(|open_files| open_files.files.remove(&handle));
-    file.map(drop).ok_or(Error::Closed)
+/// For when a script has ended. The end of the first thread is too late: before that, `neoc` waits for other VMs, and one of them can be reading from a pipe that is open
+/// here. The threads of other VMs need no such call.
+pub fn close_all() {
+    drop(OPEN_FILES.take());
+}
+
+/// The file is closed once the last one who has it drops it.
+pub fn remove(handle: usize) -> Result<Arc<File>, Error> {
+    let file = OPEN_FILES.with_borrow_mut(|open_files| open_files.remove(&handle));
+    file.ok_or(Error::Closed)
 }
