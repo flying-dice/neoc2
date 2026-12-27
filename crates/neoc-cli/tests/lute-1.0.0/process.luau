@@ -34,15 +34,19 @@ end
 
 -- A shell runs a script without a first line that names one. This is before anything changes the environment, because Rust starts programs in
 -- another way then.
-local folder = string.gsub(process.run({ "mktemp", "-d" }).stdout, "\n", "")
+local made = process.run({ "mktemp", "-d" })
+assert(made.ok, made.stderr)
+local folder = string.gsub(made.stdout, "\n$", "")
 local path = `{folder}:{process.env.PATH}`
-sh(`echo 'echo "$1"; exit 7' >{folder}/script && chmod +x {folder}/script && echo pears >{folder}/no_script`)
+local in_folder = { cwd = folder }
+assert(sh([[echo 'echo "$1"; exit 7' >script && chmod +x script && echo pears >no_script]], in_folder).ok)
 show("script", process.run, { `{folder}/script`, "pears" })
 show("script with a variable", process.run, { `{folder}/script`, "pears" }, { env = { NAME = "value" } })
-show("script in a folder", process.run, { "./script", "pears" }, { cwd = folder })
+show("script in a folder", process.run, { "./script", "pears" }, in_folder)
 show("script in the PATH", process.run, { "script", "pears" }, { env = { PATH = path } })
 show("no script", process.run, { `{folder}/no_script` })
-sh(`rm -r {folder}`)
+process.run({ "rm", `{folder}/script`, `{folder}/no_script` })
+process.run({ "rmdir", folder })
 
 process.env.SHELL = "/bin/sh"
 

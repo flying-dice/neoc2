@@ -22,6 +22,8 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 const MOST_TIMED_RUNS: usize = 100;
+/// No run starts after that, so that a program that has become very slow does not hold up all tests.
+const TIME_FOR_TIMED_RUNS: Duration = Duration::from_secs(20);
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -147,6 +149,18 @@ fn a_long_file(world: &mut World, file: String, count: usize) {
 fn a_native_module(world: &mut World, folder: String) {
     world.write(&format!("{folder}/native.luau"), "return nil");
     world.copy_library("pears", &format!("{folder}/native"));
+}
+
+/// The example `pears` of `neoc-module` has them too.
+#[given("these functions of the module can take long:")]
+fn functions_on_threads(_: &mut World) {}
+
+#[given(
+    regex = "^the folder `(.+)` has the example `(.+)`, whose `find` searches a folder on several threads$"
+)]
+fn an_example_module(world: &mut World, folder: String, example: String) {
+    world.write(&format!("{folder}/native.luau"), "return nil");
+    world.copy_library(&example, &format!("{folder}/native"));
 }
 
 #[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
@@ -385,7 +399,9 @@ fn finishes_within(world: &mut World, limit: u64) {
     };
     let limit = Duration::from_millis(limit);
     let mut fastest = Duration::MAX;
-    let is_within = (0..MOST_TIMED_RUNS).map(run).any(|time| {
+    let start = Instant::now();
+    let runs = (0..MOST_TIMED_RUNS).take_while(|_| start.elapsed() < TIME_FOR_TIMED_RUNS);
+    let is_within = runs.map(run).any(|time| {
         fastest = fastest.min(time);
         time <= limit
     });
@@ -399,6 +415,7 @@ fn build_programs() {
         .args(["--package", "neoc-cli", "--bin", "neoc"])
         .args(["--package", "luau-vm", "--example", "program"])
         .args(["--package", "neoc-module", "--example", "pears"])
+        .args(["--package", "neoc-module", "--example", "glob"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
