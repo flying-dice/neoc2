@@ -13,14 +13,14 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
-  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute, and `resolveModule` finds what it finds there. The bytecode of `compile` is that of a newer Luau. Some
+  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute, and `resolveModule` finds what it finds there. `typeofModule` gives the types that it gives there, without running a module. The bytecode of `compile` is that of a newer Luau. Some
   sources are errors only here: one that is nested too deeply, because Lute crashes on it, and one with a whole number of 64 bits such as `1i`,
   because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences, but for those of `resolveModule`, which are in
-  [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt).
+  [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt), and of `typeofModule`, at the top of [`types.cpp`](../../crates/luau-sys/src/types.cpp).
   An error of `@lute` is a text, with the words of Lute wherever Lute has an error too, but for a few that
   [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
-  Tests compare `@lute/time`, `@lute/crypto`, the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
+  Tests compare `@lute/time`, `@lute/crypto`, the trees, `resolveModule`, `typeofModule`, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them, and `resolveModule` with links only on Unix.
   The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
@@ -69,11 +69,7 @@ Feature: Run my Lute project
       | std/syntax/printer.test.luau |
       | std/syntax/query.test.luau   |
       | std/syntax/utils.test.luau   |
-
-    @next
-    Examples: `@lute/luau`, where three cases need `typeofModule`, for which Luau's type checker is missing
-      | file               |
-      | std/luau.test.luau |
+      | std/luau.test.luau           |
 
     @next
     Examples: `@lute/net`, `@lute/vm` and watching files
@@ -290,7 +286,7 @@ Feature: Run my Lute project
       local numbers = query.findAllFromRoot(file, utils.isExprConstantNumber)
       print(printer.printFile(file, numbers:replace(function() return "4" end)))
       """
-    When I run `neoc --allow @lute/luau main.luau`
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
     Then stdout is:
       """
       -- today
@@ -325,6 +321,110 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
     Then stdout is "/fruit/pears.luau"
+
+  Scenario: A script finds out the type of what another one returns
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      for name, property in luau.typeofModule("shop/pears.luau").head[1].properties do
+        print(name, property.read.tag)
+      end
+      print(luau.typeofModule("shop/plums.luau"))
+      """
+    And a file `shop/pears.luau` containing:
+      """
+      --!strict
+      return { price = require("./price") }
+      """
+    And a file `shop/price.luau` containing:
+      """
+      error("nobody runs this")
+      return 3
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is:
+      """
+      price	number
+      nil
+      """
+
+  Scenario: A module that a script requires is not there when its type is asked for
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      print(luau.typeofModule("pears.luau").head[1].tag)
+      """
+    And a file `pears.luau` containing:
+      """
+      --!strict
+      return require("./plums")
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "any"
+    And stderr contains "Failed to resolve require: could not resolve child component "plums""
+
+  Scenario: The type of a module follows the configuration of its folder
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      for _, folder in { "any", "json", "luau" } do
+        print(folder, luau.typeofModule(`{folder}/pears.luau`).head[1].tag)
+      end
+      """
+    And a file `any/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `json/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    # The aliases must not keep the language mode from counting.
+    And a file `json/.luaurc` containing:
+      """
+      { "aliases": { "shop": "../shop" }, "languageMode": "strict" }
+      """
+    And a file `luau/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `luau/.config.luau` containing:
+      """
+      return { luau = { aliases = { shop = "../shop" }, languagemode = "strict" } }
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is:
+      """
+      any	any
+      json	number
+      luau	number
+      """
+
+  Scenario: The configuration of the folder where I run a script counts for a relative path too
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      print(luau.typeofModule("pears.luau").head[1].tag, luau.typeofModule("shop/pears.luau").head[1].tag)
+      """
+    And a file `.luaurc` containing:
+      """
+      { "languageMode": "strict" }
+      """
+    And a file `pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    And a file `shop/pears.luau` containing:
+      """
+      local price = 3
+      return price
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "number	number"
 
   Scenario: A script finds a file from a folder that is named like Lute's library
     Given a file `main.luau` containing:

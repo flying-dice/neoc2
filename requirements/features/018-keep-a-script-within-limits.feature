@@ -6,11 +6,11 @@ Feature: Keep a script within limits
   There is no limit unless the program sets one, but for Luau's parser and compiler, see below. The `neoc` command line sets none.
 
   Time is what a clock on the wall shows, for one run of a script, also while the script waits. Memory is what the VM holds while a
-  script runs, with what scripts have made and Luau's own libraries. What Luau's parser and compiler take for a script that calls them with
+  script runs, with what scripts have made and Luau's own libraries. What Luau's parser, compiler and type checker take for a script that calls them with
   `@lute/luau` counts too, until they are done. What a script no longer uses counts until it is collected, so a limit needs
   room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
 
-  Luau's parser and compiler get at most 1 GiB for the scripts of one thread, also without a limit. More is the error `not enough memory`, which
+  Luau's parser, compiler and type checker get at most 1 GiB for the scripts of one thread, also without a limit. More is the error `not enough memory`, which
   a script can catch. If the program has set a smaller limit for the memory of the script, that one comes first and stops the script for good.
 
   A script that goes over a limit that the program has set stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that

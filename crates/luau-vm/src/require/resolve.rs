@@ -1,13 +1,17 @@
 //! Lute's `resolveModule`: finds the file of a module and does not load it. It goes by Lute's rules, which are not those
-//! of `require` here, see `module_path.rs`.
+//! of `require` here, see `module_path.rs`. And the same for Lute's `typeofModule`, which finds and reads what a module requires.
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::{
+    borrow::Cow,
+    ffi::{CStr, c_char, c_int, c_void},
+    path::Path,
+};
 
 use luau_sys::*;
 
 use super::{
-    Navigator, configure, count_alias, go_to_named_script, module_path::ModulePath, path_of,
-    with_navigator, write_name,
+    Navigator, configuration, configure, count_alias, go_to_named_script, module_path::ModulePath,
+    path_of, with_navigator, write_name,
 };
 use crate::{state::raise, tags::light::NAVIGATOR_KEY};
 
@@ -33,13 +37,39 @@ pub(crate) unsafe fn keep_navigator(l: *mut lua_State, navigator: *mut Navigator
 pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_int {
     // SAFETY: called by a script, so there is room for the few values pushed here. The navigator lives as long as the VM.
     unsafe {
+        let navigator = kept_navigator(l);
+        lute_resolve_module(l, configure_to_resolve, navigator)
+    }
+}
+
+/// For scripts to call with the path of a file. Returns the types of what that module returns.
+pub(crate) unsafe fn type_of_module(l: *mut lua_State, memory: lute_NativeMemory) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let files = lute_ModuleFiles {
+            init: configure_to_find_types,
+            context: kept_navigator(l),
+            push_found,
+            push_file,
+            is_file,
+            prepare_configuration: configuration::limit_and_prepare,
+        };
+        lute_type_of_module(l, files, memory)
+    }
+}
+
+/// # Safety
+/// `l` must be running a call.
+unsafe fn kept_navigator(l: *mut lua_State) -> *mut c_void {
+    // SAFETY: as above, so there is room for one value.
+    unsafe {
         lua_rawgetptagged(l, LUA_REGISTRYINDEX, key(), NAVIGATOR_KEY);
         let navigator = lua_touserdata(l, -1);
         if navigator.is_null() {
             raise(l, "there is no `require` here");
         }
         lua_settop(l, -2);
-        lute_resolve_module(l, configure_to_resolve, navigator)
+        navigator
     }
 }
 
@@ -56,6 +86,88 @@ unsafe extern "C-unwind" fn configure_to_resolve(configuration: *mut luarequire_
         (*configuration).to_child = Some(to_child);
         (*configuration).get_chunkname = Some(get_path);
         (*configuration).get_config_status = Some(get_config_status);
+    }
+}
+
+/// # Safety
+/// As for [`configure`].
+unsafe extern "C-unwind" fn configure_to_find_types(configuration: *mut luarequire_Configuration) {
+    // SAFETY: as above, and `configure_to_resolve` has filled it in.
+    unsafe {
+        configure_to_resolve(configuration);
+        (*configuration).reset = Some(reset_to_find_types);
+        (*configuration).to_alias_override = Some(to_library_alias);
+    }
+}
+
+unsafe extern "C-unwind" fn reset_to_find_types(
+    _: *mut lua_State,
+    context: *mut c_void,
+    script: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe { go_to_named_script(context, script, Navigator::start_to_find_types) }
+}
+
+unsafe extern "C-unwind" fn to_library_alias(
+    l: *mut lua_State,
+    context: *mut c_void,
+    name: *const c_char,
+) -> NavigateResult {
+    // SAFETY: called by Luau's library.
+    unsafe {
+        count_alias(l, context, MAX_ALIASES);
+        let Ok(name) = CStr::from_ptr(name).to_str() else {
+            return NAVIGATE_NOT_FOUND;
+        };
+        with_navigator(context, |navigator| navigator.go_to_alias_with_types(name))
+    }
+}
+
+unsafe extern "C-unwind" fn push_found(l: *mut lua_State, context: *mut c_void) {
+    // SAFETY: called by the type checker, in a call of a script.
+    unsafe {
+        let source = with_navigator(context, |navigator| navigator.resolved_source());
+        push_or_nil(l, source.as_deref());
+    }
+}
+
+unsafe extern "C-unwind" fn push_file(
+    l: *mut lua_State,
+    context: *mut c_void,
+    path: *const c_char,
+) {
+    // SAFETY: called by the type checker, in a call of a script.
+    unsafe {
+        let path = path_of(CStr::from_ptr(path));
+        let read =
+            |path: Cow<Path>| with_navigator(context, |navigator| navigator.read_as_written(&path));
+        push_or_nil(l, path.and_then(read).as_deref());
+    }
+}
+
+/// Until the VM has the text, it is in the memory of the host, as what every Rust function returns. That does not count for the
+/// limit of a script: reading a file in a script does the same.
+///
+/// # Safety
+/// `l` must be running a call, with room for one value.
+unsafe fn push_or_nil(l: *mut lua_State, text: Option<&[u8]>) {
+    // SAFETY: as above.
+    unsafe {
+        match text {
+            Some(text) => lua_pushlstring(l, text.as_ptr().cast(), text.len()),
+            None => lua_pushnil(l),
+        }
+    }
+}
+
+unsafe extern "C-unwind" fn is_file(context: *mut c_void, path: *const c_char) -> bool {
+    // SAFETY: called by the type checker.
+    unsafe {
+        let path = path_of(CStr::from_ptr(path));
+        path.is_some_and(|path| {
+            with_navigator(context, |navigator| navigator.is_file_as_written(&path))
+        })
     }
 }
 

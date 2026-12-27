@@ -22,7 +22,7 @@ use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
 use navigator::{ModuleSource, path_from_bytes, path_of};
-pub(crate) use resolve::{keep_navigator, resolve_module};
+pub(crate) use resolve::{keep_navigator, resolve_module, type_of_module};
 
 use crate::{
     integer::add_types,
@@ -104,6 +104,12 @@ pub trait Files {
     /// Without one, which is the default, every script gets the file.
     fn module_to_allow(&self, _file: &Path) -> Option<String> {
         None
+    }
+
+    /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
+    /// [`luau_functions`](crate::luau_functions). A module that is not written in Luau has a source with its types.
+    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
     }
 
     /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
@@ -428,8 +434,7 @@ unsafe fn write_name(
 /// making that VM and running it, so this also prepares it.
 unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
     // SAFETY: called by Luau's library, right before it runs the configuration.
-    abort_on_panic(|| unsafe { configuration::prepare(l) });
-    configuration::TIMEOUT
+    unsafe { configuration::limit_and_prepare(l) }
 }
 
 unsafe extern "C-unwind" fn get_config_status(

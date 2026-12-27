@@ -10,7 +10,7 @@
 //   what Lute does then.
 // - A source where Lute repeats the same spaces again and again, because of a `\r` alone, is an error, see `kMostRepeats`.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`.
-// - `typeofModule` is not here, and `resolveModule` is in `resolve.cpp`.
+// - `typeofModule` is in `types.cpp`, and `resolveModule` in `resolve.cpp`.
 // - The functions need no setup: each metatable is made when it is first used.
 // - Where a `,` is missing in a table, the error of our Luau says so. Lute's says that it expected a `}`, unless the next item
 //   starts in the same column as the last one. That is in the middle of the parser, so it takes a parser of our own to have it as in Lute.

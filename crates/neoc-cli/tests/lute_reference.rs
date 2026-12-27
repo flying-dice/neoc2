@@ -39,6 +39,11 @@ fn modules_behind_links_are_missing_as_in_lute() {
     compare("luau-resolve-links");
 }
 
+#[test]
+fn modules_have_the_types_that_they_have_in_lute() {
+    compare("luau-types");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]

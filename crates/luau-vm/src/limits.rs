@@ -21,14 +21,13 @@ pub struct Limits {
     /// So does a call of a Rust function or of one of Luau's own: the script stops once it returns.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
-    /// What Luau's parser and compiler hold for a script that calls them counts too, until they are done.
+    /// What Luau's parser, compiler and type checker hold for a script that calls them counts too, until they are done.
     /// What Rust functions hold themselves, compiling the script itself, native code and the VM of a `.config.luau`
     /// do not count.
     ///
     /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
-    /// piece that is larger than half of what is free can be refused before that, and all that Luau's parser or
-    /// compiler takes in one call is such a piece. With less than an eighth
-    /// of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
+    /// piece that is larger than half of what is free can be refused before that, and all that one of these
+    /// takes in one call is such a piece. With less than an eighth of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
     /// script would do nothing but collect. So choose a limit well above what a script keeps.
     pub memory: Option<usize>,
 }

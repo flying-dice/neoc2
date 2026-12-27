@@ -4,10 +4,26 @@ use std::ffi::c_int;
 
 use luau_sys::*;
 
-use crate::vm::load_source;
+use crate::{state::abort_on_panic, vm::load_source};
 
 /// The most milliseconds that a configuration can run, before its result is read. It is what the library has as its default.
-pub(super) const TIMEOUT: c_int = 2000;
+const TIMEOUT: c_int = 2000;
+
+/// The most bytes that the VM of a configuration can take, because the limits of the calling VM do not count in it.
+const MAX_MEMORY: usize = 64 << 20;
+
+/// As [`prepare`], and holds the VM to [`MAX_MEMORY`]. Returns the most milliseconds that the configuration can run.
+///
+/// # Safety
+/// As for [`prepare`], and `luaL_newstate` must have made the VM.
+pub(super) unsafe extern "C-unwind" fn limit_and_prepare(l: *mut lua_State) -> c_int {
+    // SAFETY: as above.
+    abort_on_panic(|| unsafe {
+        limit_vm_memory(l, MAX_MEMORY);
+        prepare(l);
+    });
+    TIMEOUT
+}
 
 /// Prepares the VM that the library has made for a configuration. Without enough memory it leaves a text to
 /// run, which is an error for the script.

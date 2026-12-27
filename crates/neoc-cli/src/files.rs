@@ -1,6 +1,7 @@
 use std::{
     env, io,
     path::{self, Component, Path, PathBuf},
+    sync::LazyLock,
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
@@ -13,6 +14,16 @@ use crate::{
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
+
+/// What Luau's type checker reads instead of our own `@lute`.
+const DEFINITIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/definitions.rs"));
+
+static LIBRARY_WITH_TYPES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    let is_same =
+        |(file, _): &&(&str, _)| !file.starts_with("@lute/") && !file.starts_with("@internal/");
+    let same = LIBRARY.iter().filter(is_same);
+    same.chain(DEFINITIONS).copied().collect()
+});
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
@@ -194,6 +205,10 @@ impl Files for FilesAndLibrary {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
+    }
+
+    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
+        &LIBRARY_WITH_TYPES
     }
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,

@@ -21,6 +21,8 @@ use crate::{native::NativeModule, permissions::Permissions};
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
 const INIT: &str = "init";
+/// Those of Lute's library.
+const LIBRARY_ALIASES: [&str; 3] = ["std", "lute", "batteries"];
 /// The two kinds of file with the aliases of a folder.
 const JSON_CONFIGURATION: &str = ".luaurc";
 const LUAU_CONFIGURATION: &str = ".config.luau";
@@ -36,10 +38,10 @@ pub(crate) struct Navigator {
     outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
-    /// The module that `resolveModule` is at, which of the fields above only uses `files` and
+    /// The module that `resolveModule` or `typeofModule` is at, which of the fields above only uses `files` and
     /// `outermost_configuration_folder`.
     resolved: Option<ModulePath>,
-    /// How many aliases the running `require` or `resolveModule` has followed.
+    /// How many aliases the running `require` or `resolveModule`, or one `require` for `typeofModule`, has followed.
     followed_aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
@@ -129,6 +131,79 @@ impl Navigator {
         }
     }
 
+    /// As [`Self::start_to_resolve`], for Lute's `typeofModule`, which also knows the modules of Lute's library. As in Lute, a script
+    /// `standard.luau` is taken for one of those, and is not there.
+    pub(super) fn start_to_find_types(&mut self, name: &Path) -> NavigateResult {
+        self.followed_aliases = 0;
+        let bytes = name.as_os_str().as_encoded_bytes();
+        for alias in LIBRARY_ALIASES {
+            let Some(rest) = bytes.strip_prefix(alias.as_bytes()) else {
+                continue;
+            };
+            // Only behind `@std` can there be any other byte.
+            let is_known = rest.is_empty() || alias == "std" || rest[0] == b'/';
+            let path = rest.get(1..).unwrap_or_default();
+            return self.go_to_library(alias, is_known.then_some(path));
+        }
+        let with_slashes = bytes.iter().map(|&byte| match byte {
+            b'\\' => b'/',
+            byte => byte,
+        });
+        let name = with_slashes.collect::<Vec<_>>();
+        path_from_bytes(&name).map_or(NAVIGATE_NOT_FOUND, |name| self.start_to_resolve(&name))
+    }
+
+    /// Of all aliases, only these come before what a configuration says. The library alone has the batteries.
+    pub(super) fn go_to_alias_with_types(&mut self, name: &str) -> NavigateResult {
+        let is_in_library = self
+            .resolved
+            .as_ref()
+            .is_some_and(ModulePath::is_in_library);
+        if !LIBRARY_ALIASES.contains(&name) || name == "batteries" && !is_in_library {
+            return NAVIGATE_NOT_FOUND;
+        }
+        self.go_to_library(name, Some(b""))
+    }
+
+    fn go_to_library(&mut self, alias: &str, path: Option<&[u8]>) -> NavigateResult {
+        let module =
+            path.and_then(|path| ModulePath::in_library(&*self.files, &format!("@{alias}"), path));
+        if module.is_none() {
+            return NAVIGATE_NOT_FOUND;
+        }
+        self.resolved = module;
+        NAVIGATE_SUCCESS
+    }
+
+    /// The source of the module that `typeofModule` has found.
+    pub(super) fn resolved_source(&self) -> Option<Cow<'static, [u8]>> {
+        let module = self.resolved.as_ref()?;
+        if module.is_in_library() {
+            return Some(module.library_source(&*self.files)?.as_bytes().into());
+        }
+        let file = module.file(&*self.files);
+        self.read_as_written(&path_from_bytes(&file)?)
+            .map(Cow::from)
+    }
+
+    /// The file with this path from a script, which can be of anything. Unlike [`Self::locate`], this knows no home folder and no library, and leaves
+    /// each `..` to the system.
+    pub(super) fn read_as_written(&self, path: &Path) -> Option<Vec<u8>> {
+        self.files.read(&self.as_written(path)?).ok()
+    }
+
+    /// A link is none.
+    pub(super) fn is_file_as_written(&self, path: &Path) -> bool {
+        self.as_written(path)
+            .is_some_and(|path| self.files.real_path(&path).is_some() && !self.files.is_link(&path))
+    }
+
+    fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        // Joined with nothing, a folder would only get a `/` behind it.
+        let is_path = !path.as_os_str().is_empty();
+        is_path.then(|| Some(self.files.locate(Path::new("."))?.join(path)))?
+    }
+
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
     pub(super) fn go_to_configured_to_resolve(&mut self, path: &Path) -> NavigateResult {
         let bytes = path.as_os_str().as_encoded_bytes();
@@ -202,6 +277,9 @@ impl Navigator {
         let Some(module) = &self.resolved else {
             return CONFIG_ABSENT;
         };
+        if module.is_in_library() {
+            return CONFIG_ABSENT;
+        }
         let mut folder = module.configuration_folder(&*self.files);
         // An empty one is where the relative paths of the host start.
         if !folder.is_empty() || module.has_root() {

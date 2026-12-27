@@ -1,7 +1,6 @@
 --!strict
--- `@lute/luau`. `typeofModule` is not here yet, because it needs Luau's type checker. The other
--- differences from Lute 1.0.0 are at the top of `crates/luau-sys/src/syntax.cpp`, and those of `resolveModule` in
--- `crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt`.
+-- `@lute/luau`. The differences from Lute 1.0.0 are at the top of `crates/luau-sys/src/syntax.cpp` and `types.cpp`, and those of
+-- `resolveModule` in `crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt`.
 local luau = require("@neoc/luau")
 
 return table.freeze({
@@ -11,4 +10,5 @@ return table.freeze({
 	compile = luau.compile,
 	load = luau.load,
 	resolveModule = luau.resolveModule,
+	typeofModule = luau.typeofModule,
 })

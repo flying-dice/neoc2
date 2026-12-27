@@ -34,8 +34,8 @@ and goes on. Three things differ:
   scripts, and the operating system can limit a program.
 - **Time** is elapsed time, for one run with all its tasks. Time on the processor would let a script wait for ever. A script that ends by itself, but too late, has
   failed too, so a host can rely on the time of what succeeds.
-- **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. What Luau's parser and compiler
-  hold for a script that calls them counts with it, until they are done. The program itself is not limited.
+- **Memory** is what Luau's allocator holds for one VM, never more than the limit while a script runs. What Luau's parser,
+  compiler and type checker hold for a script that calls them counts with it, until they are done. The program itself is not limited.
 - **One thread for the whole process** watches the time. It sets `interrupt` when a deadline has passed, and never after the run has ended.
   So a script can go on for as long as the operating system takes to wake that thread. A callback that is
   always set, and only looks at a flag, would make a loop take 2.4 times as long, if it makes nothing.
@@ -68,7 +68,7 @@ and goes on. Three things differ:
 - Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
 - The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
   Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
-- The memory limit counts only what these hold: Luau's allocator, and the parser and compiler for a script. [The feature](../requirements/features/018-keep-a-script-within-limits.feature) lists
+- The memory limit counts only what these hold: Luau's allocator, and the parser, compiler and type checker for a script. [The feature](../requirements/features/018-keep-a-script-within-limits.feature) lists
   what that leaves out.
 - One of Luau's own functions runs to its end too. To find a text of 0.5 MB in one of 1 MB took 5 seconds, since `string.find` without patterns
   compares again at each place and never looks at `interrupt`. To close that gap needs a change in Luau, or a `string.find` of our own.

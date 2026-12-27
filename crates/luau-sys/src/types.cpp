@@ -1,0 +1,283 @@
+// Lute's `typeofModule`, from `lute/luau/src` at version 1.0.0: `luau.cpp`, `tcmoduleresolver.cpp`, `configresolver.cpp` and `resolvemodule.cpp`. They are
+// under the MIT license, see `vendor/lute/LICENSE`. Lute's own `type.cpp` makes the tables from the types. This differs from Lute in these points:
+//
+// - What Luau's checker takes counts for the memory of the script, see `native_memory.h`.
+// - Syntax that is nested too deeply is an error, see `syntax_depth.h`. Lute crashes.
+// - A `.config.luau` that does not end, or takes too much memory, is left out. Lute goes on for ever.
+// - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
+
+#include <chrono>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "Luau/Ast.h"
+#include "Luau/BuiltinDefinitions.h"
+#include "Luau/BytecodeBuilder.h"
+#include "Luau/Compiler.h"
+#include "Luau/Config.h"
+#include "Luau/ConfigResolver.h"
+#include "Luau/FileResolver.h"
+#include "Luau/FileUtils.h"
+#include "Luau/Frontend.h"
+#include "Luau/LuauConfig.h"
+#include "Luau/Parser.h"
+#include "Luau/Type.h"
+
+#include "lua.h"
+#include "lualib.h"
+
+#include "lute/type.h"
+
+#include "lute.h"
+#include "native_memory.h"
+#include "resolve.h"
+#include "syntax_depth.h"
+
+namespace
+{
+
+using Clock = std::chrono::steady_clock;
+
+// Takes the text of a file, or nil, from the top of the stack. As in Lute, without a first line for Unix, such as `#!/usr/bin/env lute`.
+static std::optional<std::string> popSource(lua_State* L)
+{
+    std::optional<std::string> result;
+    size_t size = 0;
+    if (const char* text = lua_tolstring(L, -1, &size))
+        result.emplace(text, size);
+    if (result && size > 2 && (*result)[0] == '#' && (*result)[1] == '!')
+        result->erase(0, result->find('\n'));
+    lua_pop(L, 1);
+    return result;
+}
+
+static std::optional<std::string> readFile(lua_State* L, const lute_ModuleFiles& files, const std::string& path)
+{
+    files.push_file(L, files.context, path.c_str());
+    return popSource(L);
+}
+
+// Nothing for a source that is wrong, nested too deeply, or too large for the VM of a configuration.
+static std::optional<std::string> compileConfiguration(const std::string& source)
+{
+    // The limit of that VM only counts once it has the bytecode. Loaded, small constants take about 16 times as much.
+    constexpr size_t kMostBytecode = size_t(4) << 20;
+
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator);
+    if (!result.errors.empty() || findTooDeep(result.root))
+        return std::nullopt;
+    try
+    {
+        Luau::BytecodeBuilder bytecode;
+        Luau::compileOrThrow(bytecode, result, names, Luau::CompileOptions{});
+        if (bytecode.getBytecode().size() > kMostBytecode)
+            return std::nullopt;
+        return bytecode.getBytecode();
+    }
+    catch (const Luau::CompileError&)
+    {
+        return std::nullopt;
+    }
+}
+
+// As `require` does it.
+static void runConfiguration(
+    const lute_ModuleFiles& files,
+    const std::string& source,
+    Luau::Config& result,
+    const Luau::ConfigOptions::AliasOptions& aliases
+)
+{
+    std::optional<std::string> bytecode = compileConfiguration(source);
+    if (!bytecode)
+        return;
+
+    Clock::time_point end;
+    Luau::InterruptCallbacks callbacks;
+    callbacks.initCallback = [&](lua_State* configuration)
+    {
+        end = Clock::now() + std::chrono::milliseconds(files.prepare_configuration(configuration));
+        // `prepare_configuration` has made sure that each coroutine gets the same.
+        lua_setthreaddata(configuration, &end);
+    };
+    callbacks.interruptCallback = [](lua_State* configuration, int collection)
+    {
+        // A garbage collection must not be left with an error.
+        if (collection >= 0)
+            return;
+        if (Clock::now() >= *static_cast<Clock::time_point*>(lua_getthreaddata(configuration)))
+            luaL_errorL(configuration, "configuration execution timed out");
+    };
+    Luau::extractLuauConfigFromBytecode(*bytecode, result, aliases, callbacks);
+}
+
+// Lute's `LuteTypeCheckModuleResolver`.
+struct ModuleFinder : Luau::FileResolver
+{
+    ModuleFinder(lua_State* L, const lute_ModuleFiles& files)
+        : L(L)
+        , files(files)
+    {
+    }
+
+    std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& name) override
+    {
+        bool isStdin = name == "-";
+        std::optional<std::string> source;
+        auto found = sources.find(name);
+        if (isStdin)
+            source = readStdin();
+        else if (found != sources.end())
+            source = found->second;
+        else
+            source = readFile(L, files, name);
+        if (!source)
+            return std::nullopt;
+        // The frontend goes through the tree as soon as it has one, so this needs one of its own.
+        Luau::Allocator allocator;
+        Luau::AstNameTable names(allocator);
+        Luau::ParseResult result = Luau::Parser::parse(source->data(), source->size(), names, allocator);
+        // After some errors the parser gives up, and gives no tree. The frontend knows that.
+        if (result.root)
+            checkDepth(L, result.root);
+        return Luau::SourceCode{std::move(*source), isStdin ? Luau::SourceCode::Script : Luau::SourceCode::Module};
+    }
+
+    std::optional<Luau::ModuleInfo> resolveModule(
+        const Luau::ModuleInfo* script,
+        Luau::AstExpr* required,
+        const Luau::TypeCheckLimits&
+    ) override
+    {
+        const Luau::AstExprConstantString* path = required->as<Luau::AstExprConstantString>();
+        if (!path)
+            return std::nullopt;
+        std::string chunkname = script->name;
+        if (chunkname.empty() || chunkname[0] != '@')
+            chunkname = "@" + chunkname;
+
+        std::string error;
+        std::string requirePath(path->value.data, path->value.size);
+        std::optional<std::string> name = findModule(L, files.init, files.context, std::move(requirePath), std::move(chunkname), error);
+        if (name)
+        {
+            files.push_found(L, files.context);
+            if (std::optional<std::string> source = popSource(L))
+            {
+                sources[*name] = std::move(*source);
+                return Luau::ModuleInfo{std::move(*name)};
+            }
+            error = "failed to read source for '" + *name + "'";
+        }
+        fprintf(stderr, "Failed to resolve require: %s\n\n", error.c_str());
+        return std::nullopt;
+    }
+
+private:
+    lua_State* L;
+    const lute_ModuleFiles& files;
+    std::unordered_map<std::string, std::string> sources;
+};
+
+// Lute's `LuteConfigResolver`. The configurations of the folders around a module, each on top of the one around it. They can ask for
+// strict types.
+struct ConfigurationFiles : Luau::ConfigResolver
+{
+    ConfigurationFiles(lua_State* L, const lute_ModuleFiles& files)
+        : L(L)
+        , files(files)
+    {
+        // Without a configuration, what a module returns has a type only as far as Luau can tell that without checking it.
+        byDefault.mode = Luau::Mode::NoCheck;
+    }
+
+    const Luau::Config& getConfig(const Luau::ModuleName& name, const Luau::TypeCheckLimits&) const override
+    {
+        // From the outermost to the closest. These are parts of a text, such as nothing around `shop/pears.luau` but `shop` and an empty one.
+        std::vector<std::string> folders;
+        for (std::optional<std::string> folder = getParentPath(name); folder; folder = getParentPath(*folder))
+            folders.push_back(*folder);
+
+        const Luau::Config* around = &byDefault;
+        for (auto folder = folders.rbegin(); folder != folders.rend(); ++folder)
+        {
+            auto found = configurations.find(*folder);
+            if (found == configurations.end())
+                found = configurations.emplace(*folder, read(*folder, *around)).first;
+            around = &found->second;
+        }
+        return *around;
+    }
+
+private:
+    Luau::Config read(const std::string& folder, Luau::Config result) const
+    {
+        std::string json = joinPaths(folder, Luau::kConfigName);
+        std::string luau = joinPaths(folder, Luau::kLuauConfigName);
+        bool isJson = files.is_file(files.context, json.c_str());
+        bool isLuau = files.is_file(files.context, luau.c_str());
+        // With both, neither counts.
+        if (isJson == isLuau)
+            return result;
+        const std::string& path = isJson ? json : luau;
+        std::optional<std::string> contents = readFile(L, files, path);
+        if (!contents)
+            return result;
+        // What comes before an error counts.
+        Luau::ConfigOptions::AliasOptions aliases{path, true};
+        if (isJson)
+            Luau::parseConfig(*contents, result, Luau::ConfigOptions{false, aliases});
+        else
+            runConfiguration(files, *contents, result, aliases);
+        return result;
+    }
+
+    lua_State* L;
+    const lute_ModuleFiles& files;
+    Luau::Config byDefault;
+    // It does not move what is in it.
+    mutable std::unordered_map<std::string, Luau::Config> configurations;
+};
+
+static int typeOfModule(lua_State* L, const lute_ModuleFiles& files)
+{
+    std::string path = luaL_checkstring(L, 1);
+
+    ModuleFinder moduleFinder(L, files);
+    ConfigurationFiles configurationFiles(L, files);
+    Luau::FrontendOptions options;
+    options.retainFullTypeGraphs = true;
+    // The types that Lute 1.0.0 returns are those of the old solver.
+    Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFinder, &configurationFiles, options);
+    Luau::registerBuiltinGlobals(frontend, frontend.globals);
+    Luau::freeze(frontend.globals.globalTypes);
+
+    frontend.check(path);
+
+    if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
+        Luau::serializeTypePack(L, module->returnType);
+    else
+        lua_pushnil(L);
+    return 1;
+}
+
+} // namespace
+
+// For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
+extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles files, lute_NativeMemory memory)
+{
+    return withNativeMemory(
+        L,
+        memory,
+        [&files](lua_State* L)
+        {
+            return typeOfModule(L, files);
+        }
+    );
+}

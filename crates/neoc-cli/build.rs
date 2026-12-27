@@ -15,6 +15,9 @@ const LIBRARY_FOLDERS: [(&str, &str); 4] = [
     ("@std", "../../vendor/lute/lute/std/libs"),
 ];
 
+/// What the modules of `@lute` look like to Luau's type checker, by Lute itself. Ours do not say all of it.
+const DEFINITIONS: &str = "../../vendor/lute/definitions";
+
 /// As much as Linux gives. It must be at least `Vm::STACK_SIZE`, and Windows only gives a program 1 MB by itself.
 const WINDOWS_STACK_SIZE: usize = 8 << 20;
 
@@ -25,13 +28,14 @@ fn main() {
         let option = if is_msvc { "/STACK:" } else { "-Wl,--stack," };
         println!("cargo::rustc-link-arg={option}{WINDOWS_STACK_SIZE}");
     }
-    list_library();
+    write_list("library.rs", &LIBRARY_FOLDERS);
+    write_list("definitions.rs", &[("@lute", DEFINITIONS)]);
 }
 
-/// Writes the list of Lute's library that `src/files.rs` includes.
-fn list_library() {
+/// Writes a list of modules and their sources, which `src/files.rs` includes.
+fn write_list(name: &str, folders: &[(&str, &str)]) {
     let mut files = Vec::new();
-    for (alias, place) in LIBRARY_FOLDERS {
+    for (alias, place) in folders {
         println!("cargo::rerun-if-changed={place}");
         let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
         add_files(alias, &folder, &mut files);
@@ -44,7 +48,7 @@ fn list_library() {
         format!("({name:?}, include_str!({path:?})),\n")
     });
     let list = format!("&[\n{}]", entries.collect::<String>());
-    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("library.rs");
+    let out = Path::new(&env::var("OUT_DIR").unwrap()).join(name);
     fs::write(out, list).unwrap();
 }
 
