@@ -337,3 +337,60 @@ fn nobody_is_asked_once_there_is_another_vm() {
         "{shown}"
     );
 }
+
+/// Its read would get the answer.
+#[test]
+fn nobody_is_asked_while_the_script_reads() {
+    let dir = shop(
+        "local io, task = require('@lute/io'), require('@lute/task')
+        task.spawn(function() print('got', io.read()) end)
+        task.wait(0.1)
+        require('@lute/process')",
+    );
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["--allow", "@lute/io", "main.luau"]);
+    let mut has_typed = false;
+    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+        let is_denied = String::from_utf8_lossy(shown).contains("permission denied");
+        if is_denied && !has_typed {
+            controller.write_all(b"pears\n").unwrap();
+            has_typed = true;
+        }
+    });
+    assert!(!shown.contains("A script wants"), "{shown}");
+    assert!(shown.contains("got\tpears"), "{shown}");
+}
+
+#[test]
+fn a_terminal_that_shows_nothing_holds_up_only_who_writes() {
+    let dir = shop(
+        "local io, task = require('@lute/io'), require('@lute/task')
+        task.spawn(io.write, string.rep('hello world\\n', 90000))
+        error('told', 0)",
+    );
+    let (mut controller, path) = open_terminal();
+    let terminal = File::options()
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
+        .open(path.to_str().unwrap())
+        .unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]);
+    neoc.current_dir(dir.path().join("shop"));
+    let neoc = neoc.stdout(terminal).stderr(std::process::Stdio::piped());
+    let mut child = neoc.spawn().unwrap();
+    // It holds the terminal open.
+    neoc.stdout(std::process::Stdio::null());
+    let mut told = [0; 4];
+    let errors = child.stderr.as_mut().unwrap();
+    errors.read_exact(&mut told).unwrap();
+    assert_eq!(&told, b"told");
+    let mut shown = 0;
+    let mut part = [0; 1 << 16];
+    while let Ok(size @ 1..) = controller.read(&mut part) {
+        shown += size;
+    }
+    // With a carriage return in each line.
+    assert_eq!(shown, 90_000 * 13);
+    child.wait().unwrap();
+}

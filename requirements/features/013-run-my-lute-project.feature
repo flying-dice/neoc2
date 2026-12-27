@@ -128,6 +128,48 @@ Feature: Run my Lute project
       closed
       """
 
+  Scenario: What a waiting coroutine gets early does not change the result that comes later
+    Given a file `main.luau` containing:
+      """
+      local process, io = require("@lute/process"), require("@lute/io")
+      local waiting = coroutine.create(function()
+        print(process.system("echo pears", { system = "/bin/sh" }))
+        local result = coroutine.yield()
+        print(result.stdout, result.ok)
+        io.write("plums\n")
+        print(coroutine.yield())
+      end)
+      coroutine.resume(waiting)
+      coroutine.resume(waiting, "early")
+      require("@lute/task").wait(0.5)
+      coroutine.resume(waiting, "early too")
+      """
+    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    Then stdout is:
+      """
+      early
+      pears
+      	true
+      plums
+      early too
+      """
+
+  Scenario: A script that has removed its home folder gets the one of its user
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print(process.homedir())
+      process.env.HOME = nil
+      print(process.homedir() == "/nowhere")
+      """
+    And the environment variable `HOME` is "/nowhere"
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      /nowhere
+      false
+      """
+
   Scenario: A script that writes `nil` behind a text writes nothing
     Given a file `main.luau` containing:
       """

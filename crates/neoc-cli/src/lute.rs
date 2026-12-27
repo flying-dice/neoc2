@@ -89,19 +89,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
-            name: c"io",
-            functions: || ::std::vec![
-                ::luau_vm::Offer::new_async(c"give_way", ::lute::io::give_way),
-                ::luau_vm::Offer::new_async(c"read", async || ::std::result::Result::map_err(::lute::io::read().await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new(c"write", |a0: &[u8]| ::std::result::Result::map_err(::lute::io::write(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-            ],
-            methods_of: ::std::option::Option::None,
-            modules: || ::std::vec![
-            ],
-            refused: || ::std::vec![
-            ],
-        },
-        ::luau_vm::Module {
             name: c"process",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"current_directory", || ::std::result::Result::map_err(::lute::process::current_directory(), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),

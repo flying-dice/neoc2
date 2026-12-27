@@ -59,8 +59,8 @@ fn main() {
     build
         .files([
             "src/check.cpp",
-            "src/continuation.cpp",
             "src/finalizers.cpp",
+            "src/stacks.cpp",
             "src/stdout.cpp",
         ])
         .compile("luau");

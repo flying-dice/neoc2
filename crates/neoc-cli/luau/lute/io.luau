@@ -1,11 +1,6 @@
 --!strict
 -- `@lute/io`.
-local io = require("@rust/lute").io
-local errors = require("@internal/errors")
-local output = require("@neoc/output")
-
-local read = errors.with_text_errors(io.read, errors.NO_LINE)
-local write = errors.with_text_errors(io.write, errors.NO_LINE)
+local stdio = require("@neoc/stdio")
 
 return table.freeze({
 	write = function(...: string)
@@ -22,13 +17,10 @@ return table.freeze({
 		if text == "" then
 			return
 		end
-		-- `print` has a buffer of its own, which goes first to keep the order.
-		output.flush()
-		write(text)
-		io.give_way()
+		return stdio.written(stdio.start_to_write(text))
 	end,
 	read = function(): string
-		output.flush()
-		return read()
+		stdio.start_to_flush()
+		return stdio.read()
 	end,
 })

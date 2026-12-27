@@ -80,6 +80,10 @@ pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 
+/// For [`resume_other`]. `stacks.cpp` has both too.
+pub const RESUME_WITH_ERROR: c_int = -1;
+pub const RESUME_WITHOUT_MEMORY: c_int = -2;
+
 mod require;
 pub use require::*;
 
@@ -91,6 +95,19 @@ unsafe extern "C-unwind" {
     /// # Safety
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
+    /// From `stacks.cpp`: gives `other` room for as many more values, even if it has as many as a script may have. Raises an error on `l` if there is no memory for that.
+    ///
+    /// # Safety
+    /// `l` must be running a protected call. `other` must be alive, and of the same VM.
+    pub fn make_room_on_other(l: *mut lua_State, other: *mut lua_State, size: c_int);
+
+    /// From `stacks.cpp`: resumes `other` as `lua_resume` does, or as `lua_resumeerror` for [`RESUME_WITH_ERROR`]. Returns [`RESUME_WITHOUT_MEMORY`] if there is none
+    /// to tell that it cannot be resumed, where those would raise an error that belongs to `other`.
+    ///
+    /// # Safety
+    /// Both must be alive and of the same VM, and `from` must be running a call, which waits meanwhile. `other` must have as many values as `arguments` on top of its stack,
+    /// or its error for [`RESUME_WITH_ERROR`]. It need not be suspended: then it does not run, and gets a text on top that says so.
+    pub fn resume_other(other: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
@@ -180,7 +197,6 @@ unsafe extern "C-unwind" {
     pub fn lua_replace(l: *mut lua_State, index: c_int);
     pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
-    pub fn lua_resumeerror(l: *mut lua_State, from: *mut lua_State) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;
@@ -190,7 +206,6 @@ unsafe extern "C-unwind" {
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_stackdepth(l: *mut lua_State) -> c_int;
-    pub fn lua_status(l: *mut lua_State) -> c_int;
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
@@ -243,11 +258,6 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
-    ///
-    /// # Safety
-    /// `l` must be alive, and the index one that it allows.
-    pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;

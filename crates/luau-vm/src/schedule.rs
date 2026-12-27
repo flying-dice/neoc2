@@ -6,11 +6,11 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, VecDeque},
+    cmp::{Ordering, Reverse},
+    collections::{BinaryHeap, HashMap, TryReserveError, VecDeque, binary_heap::PeekMut},
     ffi::c_int,
     future::poll_fn,
-    io, mem,
-    num::NonZeroUsize,
+    io,
     pin::Pin,
     rc::Rc,
     task::Poll,
@@ -35,39 +35,55 @@ pub(crate) type Finish = Box<dyn for<'call> FnOnce(State<'call>) -> Returned<'ca
 /// A call of an async Rust function. It never panics: a script would wait for it for ever. `typed.rs` catches what the function does.
 pub(crate) type Call = Pin<Box<dyn Future<Output = Finish>>>;
 
-/// A [`Turn`] keeps it valid.
+/// The `reference` beside it keeps it valid.
 pub(crate) type Coroutine = *mut lua_State;
-
-/// Tells calls apart. No two calls of a script have the same.
-pub(crate) type CallId = NonZeroUsize;
 
 #[must_use = "Luau keeps what `reference` refers to until it is released"]
 pub(crate) struct Turn {
     pub coroutine: Coroutine,
-    /// In Luau's registry: the coroutine, or a table with it and what the call borrows.
+    /// In Luau's registry: the coroutine.
     pub reference: c_int,
     pub resume_with: ResumeWith,
 }
 
-/// What a coroutine gets when it is resumed.
+/// What is on top of the stack of a coroutine for its turn.
 pub(crate) enum ResumeWith {
-    /// So many values, which are on top of its stack already.
+    /// So many values.
     Values(c_int),
-    /// How many seconds it has waited.
+    Error,
+}
+
+/// What a coroutine gets when its wait ends, and then a [`Turn`]. [`Schedule::take_ended_waits`] gives those that have ended.
+#[must_use = "Luau keeps what `reference` refers to until it is released"]
+pub(crate) struct EndedWait {
+    pub coroutine: Coroutine,
+    /// In Luau's registry: the coroutine, or a table with it and what the call needs.
+    pub reference: c_int,
+    pub result: WaitResult,
+}
+
+pub(crate) enum WaitResult {
+    /// Its time is up, and so many values are on top of its stack already.
+    Values(c_int),
+    /// Its time is up. It gets how many seconds that took.
     SecondsSince(Instant),
     /// What this call has returned.
-    ResultOf(CallId, Finish),
+    ResultOf(Finish),
+}
+
+impl EndedWait {
+    /// For one that nobody takes. What a call has returned can panic when it is dropped.
+    pub fn into_reference(self) -> c_int {
+        drop_quietly(self.result);
+        self.reference
+    }
 }
 
 struct WaitingCall {
     coroutine: Coroutine,
     reference: c_int,
-    state: CallState,
-}
-
-enum CallState {
-    New(Call),
-    Started(StartedCall),
+    /// Nothing until the call starts.
+    started: Option<StartedCall>,
 }
 
 /// The task of the runtime and the schedule share the call. The runtime drops what is aborted only when the script waits, but at the end of a script the schedule can take
@@ -78,7 +94,7 @@ struct StartedCall {
 }
 
 impl StartedCall {
-    fn start(call: Call, id: CallId, background: &Background) -> Self {
+    fn start(call: Call, id: usize, background: &Background) -> Self {
         let call = Rc::new(RefCell::new(Some(call)));
         let sender = background.sender.clone();
         let running = call.clone();
@@ -108,15 +124,51 @@ impl StartedCall {
     }
 }
 
-#[derive(Default)]
+/// Of two for the same moment, the one that was scheduled first comes first.
+type Moment = (Instant, usize);
+
+struct Timer {
+    moment: Reverse<Moment>,
+    waited: EndedWait,
+}
+
+impl Timer {
+    fn time(&self) -> Instant {
+        self.moment.0.0
+    }
+}
+
+/// A [`BinaryHeap`] gives the greatest first, which is the earliest here.
+impl Ord for Timer {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.moment.cmp(&other.moment)
+    }
+}
+
+impl PartialOrd for Timer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Timer {
+    fn eq(&self, other: &Self) -> bool {
+        self.moment == other.moment
+    }
+}
+
+impl Eq for Timer {}
+
+/// A script can make each of these lists as long as it likes, with one coroutine. So they only grow after a `reserve` function has asked for memory.
 pub(crate) struct Schedule {
+    /// The time when the current turn started. All of a turn counts from it, as in Lute, however long the turn takes.
+    now: Instant,
     turns: VecDeque<Turn>,
-    /// Of two for the same moment, the one that was scheduled first comes first.
-    timers: BTreeMap<(Instant, usize), Turn>,
-    calls: BTreeMap<CallId, WaitingCall>,
-    /// Those that have not started.
-    new_calls: Vec<CallId>,
-    /// The last number that a timer or call got.
+    timers: BinaryHeap<Timer>,
+    calls: HashMap<usize, WaitingCall>,
+    /// Those of `calls` that have not started.
+    new_calls: Vec<(usize, Call)>,
+    /// The last number that a timer or call got in this schedule.
     last_number: usize,
     /// Made when a script first needs it, and gone at its end.
     background: Option<Background>,
@@ -125,13 +177,47 @@ pub(crate) struct Schedule {
 /// What waits beside the script: for times, and for the calls that have started. Those that have finished come out of the channel.
 struct Background {
     runtime: LocalRuntime,
-    sender: UnboundedSender<(CallId, Finish)>,
-    receiver: UnboundedReceiver<(CallId, Finish)>,
+    sender: UnboundedSender<(usize, Finish)>,
+    receiver: UnboundedReceiver<(usize, Finish)>,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            now: Instant::now(),
+            turns: VecDeque::new(),
+            timers: BinaryHeap::new(),
+            calls: HashMap::new(),
+            new_calls: Vec::new(),
+            last_number: 0,
+            background: None,
+        }
+    }
 }
 
 impl Schedule {
+    pub fn now(&self) -> Instant {
+        self.now
+    }
+
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.timers.is_empty() && self.calls.is_empty()
+    }
+
+    /// Before each [`Self::add`].
+    pub fn reserve_turn(&mut self) -> Result<(), TryReserveError> {
+        self.turns.try_reserve(1)
+    }
+
+    /// Before each [`Self::add_at`].
+    pub fn reserve_timer(&mut self) -> Result<(), TryReserveError> {
+        self.timers.try_reserve(1)
+    }
+
+    /// Before each [`Self::add_after`].
+    pub fn reserve_call(&mut self) -> Result<(), TryReserveError> {
+        self.calls.try_reserve(1)?;
+        self.new_calls.try_reserve(1)
     }
 
     /// Resumes it after those that already have their turn.
@@ -140,61 +226,52 @@ impl Schedule {
     }
 
     /// Resumes it at this time, or as soon after as it can.
-    pub fn add_at(&mut self, time: Instant, turn: Turn) {
-        let number = self.next_number();
-        self.timers.insert((time, number.get()), turn);
+    pub fn add_at(&mut self, time: Instant, waited: EndedWait) {
+        let moment = Reverse((time, self.next_number()));
+        self.timers.push(Timer { moment, waited });
     }
 
-    /// Resumes it once the call has finished. The call starts in the next [`Self::wait_for_turns`].
-    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) -> CallId {
+    /// Resumes it once the call has finished. The call starts in the next [`Self::take_ended_waits`].
+    pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) {
         let id = self.next_number();
-        self.new_calls.push(id);
-        let call = WaitingCall {
+        self.new_calls.push((id, call));
+        let waiting = WaitingCall {
             coroutine,
             reference,
-            state: CallState::New(call),
+            started: None,
         };
-        self.calls.insert(id, call);
-        id
+        self.calls.insert(id, waiting);
     }
 
-    fn next_number(&mut self) -> NonZeroUsize {
+    fn next_number(&mut self) -> usize {
         self.last_number += 1;
-        NonZeroUsize::new(self.last_number).expect("nobody counts that far")
+        self.last_number
     }
 
     fn start_new_calls(&mut self) -> io::Result<()> {
         if self.new_calls.is_empty() {
             return Ok(());
         }
-        self.background_or_start()?;
-        for id in mem::take(&mut self.new_calls) {
-            if let (Some(background), Some(mut waiting)) =
-                (&self.background, self.calls.remove(&id))
-            {
-                if let CallState::New(call) = waiting.state {
-                    waiting.state = CallState::Started(StartedCall::start(call, id, background));
-                }
-                self.calls.insert(id, waiting);
-            }
+        let background = background_or_start(&mut self.background)?;
+        for (id, call) in self.new_calls.drain(..) {
+            let started = StartedCall::start(call, id, background);
+            let waiting = self.calls.get_mut(&id);
+            waiting.expect("each new call waits").started = Some(started);
         }
         Ok(())
-    }
-
-    /// How many have their turn now. What comes up later is for the next round, so that calls go on in between.
-    pub fn round(&self) -> usize {
-        self.turns.len()
     }
 
     pub fn next(&mut self) -> Option<Turn> {
         self.turns.pop_front()
     }
 
-    /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished, for [`Self::add`]. If nothing has its turn, this waits for
-    /// the next of them, but not after `end`.
-    pub fn wait_for_turns(&mut self, end: Option<Instant>) -> io::Result<Vec<Turn>> {
+    /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
+    /// the next of them, but not after `end`. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
+    pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
+        self.now = Instant::now();
         self.start_new_calls()?;
-        let mut ready = self.take_due();
+        let mut ready = Vec::new();
+        self.take_due(&mut ready)?;
         if !self.turns.is_empty() || !ready.is_empty() {
             if let Some(background) = &mut self.background
                 && background.runtime.metrics().num_alive_tasks() > 0
@@ -202,94 +279,105 @@ impl Schedule {
                 background.runtime.block_on(tokio::task::yield_now());
             }
         } else if !self.is_empty() {
-            let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
+            // For the one that ends this wait.
+            ready.try_reserve(1)?;
+            let next_time = self.timers.peek().map(Timer::time);
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Background {
                 runtime, receiver, ..
-            } = self.background_or_start()?;
+            } = background_or_start(&mut self.background)?;
             let finished = runtime.block_on(async {
                 match deadline {
                     Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
                     None => receiver.recv().await,
                 }
             });
+            self.now = Instant::now();
             match finished {
-                Some(finished) => ready.extend(self.accept(finished)),
-                None => ready = self.take_due(),
+                Some(finished) => ready.push(self.accept(finished)),
+                None => self.take_due(&mut ready)?,
             }
         }
         while let Some(background) = &mut self.background
+            && ready.try_reserve(1).is_ok()
             && let Ok(finished) = background.receiver.try_recv()
         {
-            ready.extend(self.accept(finished));
+            ready.push(self.accept(finished));
         }
         Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (CallId, Finish)) -> Option<Turn> {
-        let waiting = self.calls.remove(&id)?;
-        Some(Turn {
+    fn accept(&mut self, (id, finish): (usize, Finish)) -> EndedWait {
+        let waiting = self.calls.remove(&id);
+        let waiting = waiting.expect("each call waits until it has finished");
+        EndedWait {
             coroutine: waiting.coroutine,
             reference: waiting.reference,
-            resume_with: ResumeWith::ResultOf(id, finish),
-        })
+            result: WaitResult::ResultOf(finish),
+        }
     }
 
-    fn take_due(&mut self) -> Vec<Turn> {
-        let mut due = Vec::new();
+    fn take_due(&mut self, due: &mut Vec<EndedWait>) -> io::Result<()> {
         if self.timers.is_empty() {
-            return due;
+            return Ok(());
         }
-        let now = Instant::now();
-        while let Some(timer) = self.timers.first_entry()
-            && timer.key().0 <= now
+        while let Some(timer) = self.timers.peek_mut()
+            && timer.time() <= self.now
         {
-            due.push(timer.remove());
-        }
-        due
-    }
-
-    /// Makes the runtime when it is first needed. That fails on a thread of tokio.
-    fn background_or_start(&mut self) -> io::Result<&mut Background> {
-        if self.background.is_none() {
-            // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
-            // around, so this also refuses the threads of `spawn_blocking`.
-            if Handle::try_current().is_ok() {
-                return Err(io::Error::other(
-                    "the program runs this script inside async code; give it a thread of its own",
-                ));
+            match due.try_reserve(1) {
+                Ok(()) => due.push(PeekMut::pop(timer).waited),
+                Err(error) if due.is_empty() => return Err(error.into()),
+                Err(_) => break,
             }
-            let runtime = Builder::new_current_thread()
-                .enable_all()
-                .build_local(LocalOptions::default())?;
-            let (sender, receiver) = unbounded_channel();
-            self.background = Some(Background {
-                runtime,
-                sender,
-                receiver,
-            });
         }
-        Ok(self.background.as_mut().expect("it was just made"))
+        Ok(())
     }
 
-    /// Drops everything, and gives the references. Work that a call has given to another thread goes on there, because
+    /// Drops everything, and gives each reference to `release`. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
-    pub fn end(&mut self) -> Vec<c_int> {
-        let ended = mem::take(self);
-        let turns = ended.turns.into_iter().chain(ended.timers.into_values());
-        let mut references: Vec<_> = turns.map(|turn| turn.reference).collect();
-        for waiting in ended.calls.into_values() {
-            match waiting.state {
-                CallState::New(call) => drop_quietly(call),
-                CallState::Started(call) => call.cancel(ended.background.as_ref()),
-            }
-            references.push(waiting.reference);
+    pub fn end(self, mut release: impl FnMut(c_int)) {
+        for turn in self.turns {
+            release(turn.reference);
         }
-        if let Some(background) = ended.background {
+        for timer in self.timers {
+            release(timer.waited.into_reference());
+        }
+        for (_, call) in self.new_calls {
+            drop_quietly(call);
+        }
+        for waiting in self.calls.into_values() {
+            if let Some(call) = waiting.started {
+                call.cancel(self.background.as_ref());
+            }
+            release(waiting.reference);
+        }
+        if let Some(background) = self.background {
             background.runtime.shutdown_background();
         }
-        references
     }
+}
+
+/// Makes the runtime when it is first needed. That fails on a thread of tokio.
+fn background_or_start(background: &mut Option<Background>) -> io::Result<&mut Background> {
+    if background.is_none() {
+        // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
+        // around, so this also refuses the threads of `spawn_blocking`.
+        if Handle::try_current().is_ok() {
+            return Err(io::Error::other(
+                "the program runs this script inside async code; give it a thread of its own",
+            ));
+        }
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build_local(LocalOptions::default())?;
+        let (sender, receiver) = unbounded_channel();
+        *background = Some(Background {
+            runtime,
+            sender,
+            receiver,
+        });
+    }
+    Ok(background.as_mut().expect("it was just made"))
 }
 
 #[cfg(test)]
@@ -306,6 +394,14 @@ mod tests {
         }
     }
 
+    fn waited(reference: c_int) -> EndedWait {
+        EndedWait {
+            coroutine: ptr::null_mut(),
+            reference,
+            result: WaitResult::Values(0),
+        }
+    }
+
     #[test]
     fn times_come_in_order() {
         let mut schedule = Schedule::default();
@@ -314,19 +410,19 @@ mod tests {
             .unwrap();
         for (reference, milliseconds) in [(1, 3), (2, 2), (3, 2), (4, 1)] {
             let time = start + Duration::from_millis(milliseconds);
-            schedule.add_at(time, turn(reference));
+            schedule.add_at(time, waited(reference));
         }
-        let ready = schedule.wait_for_turns(None).unwrap();
-        let order: Vec<_> = ready.iter().map(|turn| turn.reference).collect();
+        let ready = schedule.take_ended_waits(None).unwrap();
+        let order: Vec<_> = ready.iter().map(|waited| waited.reference).collect();
         assert_eq!(order, [4, 2, 3, 1]);
         assert!(schedule.is_empty());
     }
 
     #[test]
-    fn who_waits_for_a_time_has_a_turn_then() {
+    fn a_wait_for_a_time_ends_then() {
         let mut schedule = Schedule::default();
-        schedule.add_at(Instant::now() + Duration::from_millis(5), turn(1));
-        assert_eq!(schedule.wait_for_turns(None).unwrap().len(), 1);
+        schedule.add_at(Instant::now() + Duration::from_millis(5), waited(1));
+        assert_eq!(schedule.take_ended_waits(None).unwrap().len(), 1);
     }
 
     #[test]
@@ -334,14 +430,15 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.add(turn(1));
         schedule.add(turn(2));
-        schedule.add_at(Instant::now() + Duration::from_secs(60), turn(3));
+        schedule.add_at(Instant::now() + Duration::from_secs(60), waited(3));
         for reference in [4, 5] {
-            let _ =
-                schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
-            assert!(schedule.wait_for_turns(None).unwrap().is_empty());
+            schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
+            assert!(schedule.take_ended_waits(None).unwrap().is_empty());
         }
-        let _ = schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
-        assert_eq!(schedule.end(), [1, 2, 3, 4, 5, 6]);
-        assert!(schedule.is_empty());
+        schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
+        let mut references = Vec::new();
+        schedule.end(|reference| references.push(reference));
+        references.sort_unstable();
+        assert_eq!(references, [1, 2, 3, 4, 5, 6]);
     }
 }

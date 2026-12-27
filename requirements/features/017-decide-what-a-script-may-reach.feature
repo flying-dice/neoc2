@@ -109,7 +109,7 @@ Feature: Decide what a script may reach
         | print(require("@rust/lute").fs)                                      | @lute/fs      |
         | print(require("@neoc/program"))                                      | @lute/process |
         | print(require("@rust/lute").environment)                             | @lute/process |
-        | print(require("@neoc/output"))                                       | @lute/io      |
+        | print(require("@neoc/stdio"))                                        | @lute/io      |
         | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
         | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |
 
