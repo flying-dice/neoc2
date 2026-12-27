@@ -7,8 +7,6 @@ local io = require("@lute/io")
 local process = require("@lute/process")
 local task = require("@lute/task")
 
-process.env.SHELL = "/bin/sh"
-
 local function shown(value: unknown): string
 	if type(value) == "table" then
 		local fields = {}
@@ -33,6 +31,20 @@ end
 local function sh(command: string, options: any?): any
 	return process.run({ "/bin/sh", "-c", command }, options)
 end
+
+-- A shell runs a script without a first line that names one. This is before anything changes the environment, because Rust starts programs in
+-- another way then.
+local folder = string.gsub(process.run({ "mktemp", "-d" }).stdout, "\n", "")
+local path = `{folder}:{process.env.PATH}`
+sh(`echo 'echo "$1"; exit 7' >{folder}/script && chmod +x {folder}/script && echo pears >{folder}/no_script`)
+show("script", process.run, { `{folder}/script`, "pears" })
+show("script with a variable", process.run, { `{folder}/script`, "pears" }, { env = { NAME = "value" } })
+show("script in a folder", process.run, { "./script", "pears" }, { cwd = folder })
+show("script in the PATH", process.run, { "script", "pears" }, { env = { PATH = path } })
+show("no script", process.run, { `{folder}/no_script` })
+sh(`rm -r {folder}`)
+
+process.env.SHELL = "/bin/sh"
 
 for _, command in {
 	"true",
