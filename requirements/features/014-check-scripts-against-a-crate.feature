@@ -220,16 +220,21 @@ Feature: Check scripts against a crate
         | mine:pour(shop.age(mine))  |
         | print(mine["@type"])       |
 
-  Rule: A container has `any` for what is inside
+  Rule: The types know what is in a container
 
     Background:
       Given a Rust crate `shop` containing:
         """
-        pub struct Stock<K, V>(std::collections::BTreeMap<K, V>);
-        impl<K: Ord, V> Stock<K, V> {
-            pub fn new() -> Self { Self(Default::default()) }
-            pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
-            pub fn len(&self) -> usize { self.0.len() }
+        use std::{borrow::Borrow, collections::BTreeMap};
+        pub struct Stock<K, V>(BTreeMap<K, V>);
+        impl<Name: Ord, Count> Stock<Name, Count> {
+            /// An empty one.
+            pub fn new() -> Self { Self(BTreeMap::new()) }
+            /// Gives what was there before.
+            pub fn put(&mut self, name: Name, count: Count) -> Option<Count> { self.0.insert(name, count) }
+            pub fn count<Q: Ord + ?Sized>(&self, name: &Q) -> Option<&Count> where Name: Borrow<Q> { self.0.get(name) }
+            pub fn first(&self) -> Option<(&Name, &Count)> { self.0.first_key_value() }
+            pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
         }
         impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
             type Item = (&'a K, &'a V);
@@ -243,6 +248,7 @@ Feature: Check scripts against a crate
             type IntoIter = std::slice::Iter<'a, u32>;
             fn into_iter(self) -> Self::IntoIter { self.0.iter() }
         }
+        pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
         """
       And the Luau types of `shop` are in my project
 
@@ -251,11 +257,18 @@ Feature: Check scripts against a crate
         """
         --!strict
         local shop = require("@rust/shop")
-        local function fill(stock: shop.Stock): number?
-          return stock:put("pears", 3)
+        local function fill(stock: shop.Stock<string, number>)
+          stock:put("pears", 3)
         end
-        print(fill(shop.Stock.new()))
-        for fruit, many in shop.Stock.new() do print(fruit, many) end
+        local mine: shop.Stock<string, number> = shop.Stock.new()
+        fill(mine)
+        mine:pour(shop.Stock.new())
+        local before = mine:put("apples", 5)
+        local count = mine:count("pears")
+        if before and count then print(before + count) end
+        local name, first = mine:first()
+        if name and first then print(name:upper(), first + 1) end
+        for fruit, many in mine do print(fruit:upper(), many + 1) end
         for day in shop.Days.new() do print(day + 1) end
         """
       When I check `main.luau` with Luau's type checker
@@ -266,7 +279,7 @@ Feature: Check scripts against a crate
         """
         --!strict
         local shop = require("@rust/shop")
-        local mine = shop.Stock.new()
+        local mine = shop.pears("pears", 3)
         <mistake>
         """
       When I check `main.luau` with Luau's type checker
@@ -274,9 +287,13 @@ Feature: Check scripts against a crate
 
       Examples:
         | mistake                                                   |
+        | mine:put(5, 5)                                            |
+        | mine:put("pears", "three")                                |
+        | mine:count(5)                                             |
         | mine:push("pears", 3)                                     |
-        | shop.Stock.put(3, mine, mine)                             |
-        | print(mine:len() .. mine)                                 |
+        | mine:pour(shop.pears(3, 3))                               |
+        | for name in mine do print(name + 1) end                   |
+        | for _, count in mine do print(count:upper()) end          |
         | print(mine) for day in shop.Days.new() do day:upper() end |
 
   Rule: A type of another crate is the same one in the types of both

@@ -826,9 +826,14 @@ pub mod containers {
     pub struct Pairs<K, V>(BTreeMap<K, V>);
 
     impl<K: Ord, V> Pairs<K, V> {
-        /// Nothing says what is in it, so the binding has to.
+        /// Nothing says what is in it, so the binding has to, and its Luau type has `any` for both.
         pub fn new() -> Self {
             Self(BTreeMap::new())
+        }
+
+        /// The order of the parameters makes no difference.
+        pub fn from_value(value: V, key: K) -> Self {
+            Self(BTreeMap::from([(key, value)]))
         }
 
         pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
@@ -847,10 +852,6 @@ pub mod containers {
             other
         }
 
-        pub fn put(&mut self, key: K, value: V) -> Option<V> {
-            self.0.insert(key, value)
-        }
-
         /// NaN is an error here too.
         pub fn put_if_some(&mut self, key: Option<K>, value: V) {
             key.map(|key| self.0.insert(key, value));
@@ -866,9 +867,22 @@ pub mod containers {
             value.is_some()
         }
 
-        pub fn turned(self) -> Pairs<V, K> {
+    }
+
+    impl<Name: Ord, Count> Pairs<Name, Count> {
+        /// In the type, these have the names from there.
+        pub fn put(&mut self, name: Name, count: Count) -> Option<Count> {
+            self.0.insert(name, count)
+        }
+
+        /// Luau refuses a type in itself with others for its parameters.
+        pub fn turned(self) -> Pairs<Count, Name> {
             Pairs(BTreeMap::new())
         }
+    }
+
+    impl<T: Ord> Pairs<T, T> {
+        pub fn swap(&mut self) {}
     }
 
     impl Pairs<u32, u32> {
@@ -1034,6 +1048,11 @@ pub mod containers {
         pub fn new(value: T) -> Self {
             Self(value)
         }
+    }
+
+    /// Luau has no name for the type parameter of the container, but it is the same one for the key.
+    pub fn is_in<Q: Ord + ?Sized>(all: &BTreeSet<impl Borrow<Q> + Ord>, key: &Q) -> bool {
+        all.contains(key)
     }
 
     /// Scripts have no functions of it here, because this crate does not pass it on.

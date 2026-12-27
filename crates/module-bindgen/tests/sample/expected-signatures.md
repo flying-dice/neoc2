@@ -2,16 +2,16 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 205 | 130 |
+| all | 207 | 131 |
 | associated constant | 0 | 2 |
-| associated function | 15 | 9 |
+| associated function | 15 | 10 |
 | associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 83 | 63 |
-| method | 31 | 9 |
+| function | 84 | 63 |
+| method | 32 | 9 |
 | module | 15 | 0 |
 | static | 0 | 3 |
 | struct | 48 | 0 |
@@ -88,14 +88,16 @@
 - struct `signatures::containers::Pairs`: a table
 - method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
 - method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- associated function `signatures::containers::Pairs::from_value`: offered as `(V, K) -> Pairs<K, V>`
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
 - method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<K, V>, Option<&K>) -> Option<&V>`
 - method `signatures::containers::Pairs::has_value`: offered as `(&Pairs<K, V>, Option<&V>) -> bool`
 - associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
-- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<K, V>, K, V) -> Option<V>`
+- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
 - method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<K, V>, Option<K>, V) -> ()`
 - method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
-- method `signatures::containers::Pairs::turned`: offered as `(Pairs<K, V>) -> Pairs<V, K>`
+- method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
+- method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
 - trait `signatures::containers::Parts`: not available: scripts only get functions
 - associated type `signatures::containers::Parts::Key`: not available: scripts only get functions
 - associated type `signatures::containers::Parts::Value`: not available: scripts only get functions
@@ -108,11 +110,12 @@
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
 - struct `signatures::containers::WithMeta`: a table
-- associated function `signatures::containers::WithMeta::new`: offered as `(T) -> WithMeta<T, u8>`
+- associated function `signatures::containers::WithMeta::new`: not available: `T: Sized` does not hold
 - struct `signatures::containers::WithText`: a table
 - method `signatures::containers::WithText::get`: offered as `(&WithText<T, &str>) -> &T`
 - associated function `signatures::containers::WithText::new`: offered as `(T) -> WithText<T, &str>`
 - function `signatures::containers::change_list`: offered as `(&mut Vec<T>, BTreeSet<T>) -> ()`
+- function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - function `signatures::containers::turned`: offered as `(Vec<T>) -> Vec<T>`
 - function `signatures::containers::wrap`: not available: it gives `containers::hidden::Wrapper<T>`

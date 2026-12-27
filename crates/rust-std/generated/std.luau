@@ -248,405 +248,360 @@ export type backtrace_Backtrace = typeof(setmetatable({} :: {}, {} :: { ["@type"
 
 export type backtrace_BacktraceStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::BacktraceStatus" }))
 
-type boxed_BoxFunctions = {
-    --- Returns a reference to the underlying allocator.
-    ---
-    --- Note: this is an associated function, which means that you have
-    --- to call it as `Box::allocator(&b)` instead of `b.allocator()`. This
-    --- is so that there is no conflict with a method on the inner type.
-    allocator: (b: boxed_Box) -> alloc_Global,
-    --- Consumes the `Box`, returning a wrapped `NonNull` pointer.
-    ---
-    --- The pointer will be properly aligned.
-    ---
-    --- After calling this function, the caller is responsible for the
-    --- memory previously managed by the `Box`. In particular, the
-    --- caller should properly destroy `T` and release the memory, taking
-    --- into account the [memory layout] used by `Box`. The easiest way to
-    --- do this is to convert the `NonNull` pointer back into a `Box` with the
-    --- [`Box::from_non_null`] function, allowing the `Box` destructor to
-    --- perform the cleanup.
-    ---
-    --- While manually deallocating the pointer through [`deallocate`]
-    --- is possible, you must only do this if the pointee's size, as reported by
-    --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
-    --- otherwise). See the [memory layout] section for more details.
-    ---
-    --- Note: this is an associated function, which means that you have
-    --- to call it as `Box::into_non_null(b)` instead of `b.into_non_null()`.
-    --- This is so that there is no conflict with a method on the inner type.
-    ---
-    --- # Examples
-    --- Converting the `NonNull` pointer back into a `Box` with [`Box::from_non_null`]
-    --- for automatic cleanup:
-    --- ```
-    --- let x = Box::new(String::from("Hello"));
-    --- let non_null = Box::into_non_null(x);
-    --- let x = unsafe { Box::from_non_null(non_null) };
-    --- ```
-    --- Manual cleanup by explicitly running the destructor and deallocating
-    --- the memory:
-    --- ```
-    --- use std::alloc::{dealloc, Layout};
-    ---
-    --- let x = Box::new(String::from("Hello"));
-    --- let non_null = Box::into_non_null(x);
-    --- unsafe {
-    ---     non_null.drop_in_place();
-    ---     dealloc(non_null.as_ptr().cast::<u8>(), Layout::new::<String>());
-    --- }
-    --- ```
-    --- Note: This is equivalent to the following:
-    --- ```
-    --- let x = Box::new(String::from("Hello"));
-    --- let non_null = Box::into_non_null(x);
-    --- unsafe {
-    ---     drop(Box::from_non_null(non_null));
-    --- }
-    --- ```
-    ---
-    --- [memory layout]: self#memory-layout
-    --- [`deallocate`]: Allocator::deallocate
-    into_non_null: (b: boxed_Box) -> ptr_NonNull,
-    --- Consumes the `Box`, returning a wrapped `NonNull` pointer and the allocator.
-    ---
-    --- The pointer will be properly aligned.
-    ---
-    --- After calling this function, the caller is responsible for the
-    --- memory previously managed by the `Box`. In particular, the
-    --- caller should properly destroy `T` and release the memory, taking
-    --- into account the [memory layout] used by `Box`. The easiest way to
-    --- do this is to convert the `NonNull` pointer back into a `Box` with the
-    --- [`Box::from_non_null_in`] function, allowing the `Box` destructor to
-    --- perform the cleanup.
-    ---
-    --- While manually deallocating the pointer through [`deallocate`]
-    --- is possible, you must only do this if the pointee's size, as reported by
-    --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
-    --- otherwise). See the [memory layout] section for more details.
-    ---
-    --- Note: this is an associated function, which means that you have
-    --- to call it as `Box::into_non_null_with_allocator(b)` instead of
-    --- `b.into_non_null_with_allocator()`. This is so that there is no
-    --- conflict with a method on the inner type.
-    ---
-    --- # Examples
-    --- Converting the `NonNull` pointer back into a `Box` with
-    --- [`Box::from_non_null_in`] for automatic cleanup:
-    --- ```
-    --- use std::alloc::System;
-    ---
-    --- let x = Box::new_in(String::from("Hello"), System);
-    --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
-    --- let x = unsafe { Box::from_non_null_in(non_null, alloc) };
-    --- ```
-    --- Manual cleanup by explicitly running the destructor and deallocating
-    --- the memory:
-    --- ```
-    --- use std::alloc::{Allocator, Layout, System};
-    ---
-    --- let x = Box::new_in(String::from("Hello"), System);
-    --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
-    --- unsafe {
-    ---     non_null.drop_in_place();
-    ---     alloc.deallocate(non_null.cast::<u8>(), Layout::new::<String>());
-    --- }
-    --- ```
-    ---
-    --- [memory layout]: self#memory-layout
-    --- [`deallocate`]: Allocator::deallocate
-    into_non_null_with_allocator: (b: boxed_Box) -> (ptr_NonNull, alloc_Global),
-    --- Allocates memory on the heap and then places `x` into it.
-    ---
-    --- This doesn't actually allocate if `T` is zero-sized.
-    --- See the [memory layout] section for more details.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let five = Box::new(5);
-    --- ```
-    ---
-    --- [memory layout]: self#memory-layout
-    new: (x: any) -> boxed_Box,
-    --- Allocates memory in the given allocator then places `x` into it.
-    ---
-    --- This doesn't actually allocate if `T` is zero-sized.
-    --- See the [memory layout] section for more details.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::alloc::System;
-    ---
-    --- let five = Box::new_in(5, System);
-    --- ```
-    ---
-    --- [memory layout]: self#memory-layout
-    new_in: (x: any, alloc: alloc_Global) -> boxed_Box,
-}
-export type boxed_Box = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::boxed::Box", __index: boxed_BoxFunctions }))
+export type boxed_Box<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::boxed::Box",
+    ["@T"]: T,
+    __index: {
+        --- Returns a reference to the underlying allocator.
+        ---
+        --- Note: this is an associated function, which means that you have
+        --- to call it as `Box::allocator(&b)` instead of `b.allocator()`. This
+        --- is so that there is no conflict with a method on the inner type.
+        allocator: (b: boxed_Box<T>) -> alloc_Global,
+        --- Consumes the `Box`, returning a wrapped `NonNull` pointer.
+        ---
+        --- The pointer will be properly aligned.
+        ---
+        --- After calling this function, the caller is responsible for the
+        --- memory previously managed by the `Box`. In particular, the
+        --- caller should properly destroy `T` and release the memory, taking
+        --- into account the [memory layout] used by `Box`. The easiest way to
+        --- do this is to convert the `NonNull` pointer back into a `Box` with the
+        --- [`Box::from_non_null`] function, allowing the `Box` destructor to
+        --- perform the cleanup.
+        ---
+        --- While manually deallocating the pointer through [`deallocate`]
+        --- is possible, you must only do this if the pointee's size, as reported by
+        --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+        --- otherwise). See the [memory layout] section for more details.
+        ---
+        --- Note: this is an associated function, which means that you have
+        --- to call it as `Box::into_non_null(b)` instead of `b.into_non_null()`.
+        --- This is so that there is no conflict with a method on the inner type.
+        ---
+        --- # Examples
+        --- Converting the `NonNull` pointer back into a `Box` with [`Box::from_non_null`]
+        --- for automatic cleanup:
+        --- ```
+        --- let x = Box::new(String::from("Hello"));
+        --- let non_null = Box::into_non_null(x);
+        --- let x = unsafe { Box::from_non_null(non_null) };
+        --- ```
+        --- Manual cleanup by explicitly running the destructor and deallocating
+        --- the memory:
+        --- ```
+        --- use std::alloc::{dealloc, Layout};
+        ---
+        --- let x = Box::new(String::from("Hello"));
+        --- let non_null = Box::into_non_null(x);
+        --- unsafe {
+        ---     non_null.drop_in_place();
+        ---     dealloc(non_null.as_ptr().cast::<u8>(), Layout::new::<String>());
+        --- }
+        --- ```
+        --- Note: This is equivalent to the following:
+        --- ```
+        --- let x = Box::new(String::from("Hello"));
+        --- let non_null = Box::into_non_null(x);
+        --- unsafe {
+        ---     drop(Box::from_non_null(non_null));
+        --- }
+        --- ```
+        ---
+        --- [memory layout]: self#memory-layout
+        --- [`deallocate`]: Allocator::deallocate
+        into_non_null: (b: boxed_Box<T>) -> ptr_NonNull<T>,
+        --- Consumes the `Box`, returning a wrapped `NonNull` pointer and the allocator.
+        ---
+        --- The pointer will be properly aligned.
+        ---
+        --- After calling this function, the caller is responsible for the
+        --- memory previously managed by the `Box`. In particular, the
+        --- caller should properly destroy `T` and release the memory, taking
+        --- into account the [memory layout] used by `Box`. The easiest way to
+        --- do this is to convert the `NonNull` pointer back into a `Box` with the
+        --- [`Box::from_non_null_in`] function, allowing the `Box` destructor to
+        --- perform the cleanup.
+        ---
+        --- While manually deallocating the pointer through [`deallocate`]
+        --- is possible, you must only do this if the pointee's size, as reported by
+        --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+        --- otherwise). See the [memory layout] section for more details.
+        ---
+        --- Note: this is an associated function, which means that you have
+        --- to call it as `Box::into_non_null_with_allocator(b)` instead of
+        --- `b.into_non_null_with_allocator()`. This is so that there is no
+        --- conflict with a method on the inner type.
+        ---
+        --- # Examples
+        --- Converting the `NonNull` pointer back into a `Box` with
+        --- [`Box::from_non_null_in`] for automatic cleanup:
+        --- ```
+        --- use std::alloc::System;
+        ---
+        --- let x = Box::new_in(String::from("Hello"), System);
+        --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+        --- let x = unsafe { Box::from_non_null_in(non_null, alloc) };
+        --- ```
+        --- Manual cleanup by explicitly running the destructor and deallocating
+        --- the memory:
+        --- ```
+        --- use std::alloc::{Allocator, Layout, System};
+        ---
+        --- let x = Box::new_in(String::from("Hello"), System);
+        --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+        --- unsafe {
+        ---     non_null.drop_in_place();
+        ---     alloc.deallocate(non_null.cast::<u8>(), Layout::new::<String>());
+        --- }
+        --- ```
+        ---
+        --- [memory layout]: self#memory-layout
+        --- [`deallocate`]: Allocator::deallocate
+        into_non_null_with_allocator: (b: boxed_Box<T>) -> (ptr_NonNull<T>, alloc_Global),
+    },
+}))
 
-type cell_CellFunctions = {
-    --- Unwraps the value, consuming the cell.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::Cell;
-    ---
-    --- let c = Cell::new(5);
-    --- let five = c.into_inner();
-    ---
-    --- assert_eq!(five, 5);
-    --- ```
-    into_inner: (self: cell_Cell) -> any,
-    --- Creates a new `Cell` containing the given value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::Cell;
-    ---
-    --- let c = Cell::new(5);
-    --- ```
-    new: (value: any) -> cell_Cell,
-    --- Replaces the contained value with `val`, and returns the old contained value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::Cell;
-    ---
-    --- let cell = Cell::new(5);
-    --- assert_eq!(cell.get(), 5);
-    --- assert_eq!(cell.replace(10), 5);
-    --- assert_eq!(cell.get(), 10);
-    --- ```
-    replace: (self: cell_Cell, val: any) -> any,
-    --- Sets the contained value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::Cell;
-    ---
-    --- let c = Cell::new(5);
-    ---
-    --- c.set(10);
-    --- ```
-    set: (self: cell_Cell, val: any) -> (),
-    --- Swaps the values of two `Cell`s.
-    ---
-    --- The difference with `std::mem::swap` is that this function doesn't
-    --- require a `&mut` reference.
-    ---
-    --- # Panics
-    ---
-    --- This function will panic if `self` and `other` are different `Cell`s that partially overlap.
-    --- (Using just standard library methods, it is impossible to create such partially overlapping `Cell`s.
-    --- However, unsafe code is allowed to e.g. create two `&Cell<[i32; 2]>` that partially overlap.)
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::Cell;
-    ---
-    --- let c1 = Cell::new(5i32);
-    --- let c2 = Cell::new(10i32);
-    --- c1.swap(&c2);
-    --- assert_eq!(10, c1.get());
-    --- assert_eq!(5, c2.get());
-    --- ```
-    swap: (self: cell_Cell, other: cell_Cell) -> (),
-}
-export type cell_Cell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::Cell", __index: cell_CellFunctions }))
+export type cell_Cell<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::cell::Cell",
+    ["@T"]: T,
+    __index: {
+        --- Unwraps the value, consuming the cell.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::Cell;
+        ---
+        --- let c = Cell::new(5);
+        --- let five = c.into_inner();
+        ---
+        --- assert_eq!(five, 5);
+        --- ```
+        into_inner: (self: cell_Cell<T>) -> T,
+        --- Replaces the contained value with `val`, and returns the old contained value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::Cell;
+        ---
+        --- let cell = Cell::new(5);
+        --- assert_eq!(cell.get(), 5);
+        --- assert_eq!(cell.replace(10), 5);
+        --- assert_eq!(cell.get(), 10);
+        --- ```
+        replace: (self: cell_Cell<T>, val: T) -> T,
+        --- Sets the contained value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::Cell;
+        ---
+        --- let c = Cell::new(5);
+        ---
+        --- c.set(10);
+        --- ```
+        set: (self: cell_Cell<T>, val: T) -> (),
+        --- Swaps the values of two `Cell`s.
+        ---
+        --- The difference with `std::mem::swap` is that this function doesn't
+        --- require a `&mut` reference.
+        ---
+        --- # Panics
+        ---
+        --- This function will panic if `self` and `other` are different `Cell`s that partially overlap.
+        --- (Using just standard library methods, it is impossible to create such partially overlapping `Cell`s.
+        --- However, unsafe code is allowed to e.g. create two `&Cell<[i32; 2]>` that partially overlap.)
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::Cell;
+        ---
+        --- let c1 = Cell::new(5i32);
+        --- let c2 = Cell::new(10i32);
+        --- c1.swap(&c2);
+        --- assert_eq!(10, c1.get());
+        --- assert_eq!(5, c2.get());
+        --- ```
+        swap: (self: cell_Cell<T>, other: cell_Cell<T>) -> (),
+    },
+}))
 
-type cell_LazyCellFunctions = {
-    --- Forces the evaluation of this lazy value and returns a reference to
-    --- the result.
-    ---
-    --- This is equivalent to the `Deref` impl, but is explicit.
-    ---
-    --- # Panics
-    ---
-    --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
-    --- panic is propagated to the caller, and the cell becomes poisoned. This will cause all future
-    --- accesses of the cell (via [`force()`] or a dereference) to panic.
-    ---
-    --- [`new()`]: LazyCell::new
-    --- [`force()`]: LazyCell::force
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::LazyCell;
-    ---
-    --- let lazy = LazyCell::new(|| 92);
-    ---
-    --- assert_eq!(LazyCell::force(&lazy), &92);
-    --- assert_eq!(&*lazy, &92);
-    --- ```
-    force: (this: cell_LazyCell) -> any,
-    --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
-    --- returns `None`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::LazyCell;
-    ---
-    --- let lazy = LazyCell::new(|| 92);
-    ---
-    --- assert_eq!(LazyCell::get(&lazy), None);
-    --- let _ = LazyCell::force(&lazy);
-    --- assert_eq!(LazyCell::get(&lazy), Some(&92));
-    --- ```
-    get: (this: cell_LazyCell) -> any?,
-}
-export type cell_LazyCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::lazy::LazyCell", __index: cell_LazyCellFunctions }))
+export type cell_LazyCell<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::cell::lazy::LazyCell",
+    ["@T"]: T,
+    __index: {
+        --- Forces the evaluation of this lazy value and returns a reference to
+        --- the result.
+        ---
+        --- This is equivalent to the `Deref` impl, but is explicit.
+        ---
+        --- # Panics
+        ---
+        --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+        --- panic is propagated to the caller, and the cell becomes poisoned. This will cause all future
+        --- accesses of the cell (via [`force()`] or a dereference) to panic.
+        ---
+        --- [`new()`]: LazyCell::new
+        --- [`force()`]: LazyCell::force
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::LazyCell;
+        ---
+        --- let lazy = LazyCell::new(|| 92);
+        ---
+        --- assert_eq!(LazyCell::force(&lazy), &92);
+        --- assert_eq!(&*lazy, &92);
+        --- ```
+        force: (this: cell_LazyCell<T>) -> T,
+        --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+        --- returns `None`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::LazyCell;
+        ---
+        --- let lazy = LazyCell::new(|| 92);
+        ---
+        --- assert_eq!(LazyCell::get(&lazy), None);
+        --- let _ = LazyCell::force(&lazy);
+        --- assert_eq!(LazyCell::get(&lazy), Some(&92));
+        --- ```
+        get: (this: cell_LazyCell<T>) -> T?,
+    },
+}))
 
-type cell_OnceCellFunctions = {
-    --- Gets the reference to the underlying value.
-    ---
-    --- Returns `None` if the cell is uninitialized.
-    get: (self: cell_OnceCell) -> any?,
-    --- Consumes the cell, returning the wrapped value.
-    ---
-    --- Returns `None` if the cell was uninitialized.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::OnceCell;
-    ---
-    --- let cell: OnceCell<String> = OnceCell::new();
-    --- assert_eq!(cell.into_inner(), None);
-    ---
-    --- let cell = OnceCell::new();
-    --- let _ = cell.set("hello".to_owned());
-    --- assert_eq!(cell.into_inner(), Some("hello".to_owned()));
-    --- ```
-    into_inner: (self: cell_OnceCell) -> any?,
-    --- Creates a new uninitialized cell.
-    new: () -> cell_OnceCell,
-    --- Takes the value out of this `OnceCell`, moving it back to an uninitialized state.
-    ---
-    --- Has no effect and returns `None` if the `OnceCell` is uninitialized.
-    ---
-    --- Safety is guaranteed by requiring a mutable reference.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::OnceCell;
-    ---
-    --- let mut cell: OnceCell<String> = OnceCell::new();
-    --- assert_eq!(cell.take(), None);
-    ---
-    --- let mut cell = OnceCell::new();
-    --- let _ = cell.set("hello".to_owned());
-    --- assert_eq!(cell.take(), Some("hello".to_owned()));
-    --- assert_eq!(cell.get(), None);
-    --- ```
-    take: (self: cell_OnceCell) -> any?,
-}
-export type cell_OnceCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::once::OnceCell", __index: cell_OnceCellFunctions }))
+export type cell_OnceCell<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::cell::once::OnceCell",
+    ["@T"]: T,
+    __index: {
+        --- Gets the reference to the underlying value.
+        ---
+        --- Returns `None` if the cell is uninitialized.
+        get: (self: cell_OnceCell<T>) -> T?,
+        --- Consumes the cell, returning the wrapped value.
+        ---
+        --- Returns `None` if the cell was uninitialized.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::OnceCell;
+        ---
+        --- let cell: OnceCell<String> = OnceCell::new();
+        --- assert_eq!(cell.into_inner(), None);
+        ---
+        --- let cell = OnceCell::new();
+        --- let _ = cell.set("hello".to_owned());
+        --- assert_eq!(cell.into_inner(), Some("hello".to_owned()));
+        --- ```
+        into_inner: (self: cell_OnceCell<T>) -> T?,
+        --- Takes the value out of this `OnceCell`, moving it back to an uninitialized state.
+        ---
+        --- Has no effect and returns `None` if the `OnceCell` is uninitialized.
+        ---
+        --- Safety is guaranteed by requiring a mutable reference.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::OnceCell;
+        ---
+        --- let mut cell: OnceCell<String> = OnceCell::new();
+        --- assert_eq!(cell.take(), None);
+        ---
+        --- let mut cell = OnceCell::new();
+        --- let _ = cell.set("hello".to_owned());
+        --- assert_eq!(cell.take(), Some("hello".to_owned()));
+        --- assert_eq!(cell.get(), None);
+        --- ```
+        take: (self: cell_OnceCell<T>) -> T?,
+    },
+}))
 
-type cell_RefCellFunctions = {
-    --- Consumes the `RefCell`, returning the wrapped value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::RefCell;
-    ---
-    --- let c = RefCell::new(5);
-    ---
-    --- let five = c.into_inner();
-    --- ```
-    into_inner: (self: cell_RefCell) -> any,
-    --- Creates a new `RefCell` containing `value`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::RefCell;
-    ---
-    --- let c = RefCell::new(5);
-    --- ```
-    new: (value: any) -> cell_RefCell,
-    --- Replaces the wrapped value with a new one, returning the old value,
-    --- without deinitializing either one.
-    ---
-    --- This function corresponds to [`std::mem::replace`](../mem/fn.replace.html).
-    ---
-    --- # Panics
-    ---
-    --- Panics if the value is currently borrowed.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::RefCell;
-    --- let cell = RefCell::new(5);
-    --- let old_value = cell.replace(6);
-    --- assert_eq!(old_value, 5);
-    --- assert_eq!(cell, RefCell::new(6));
-    --- ```
-    replace: (self: cell_RefCell, t: any) -> any,
-    --- Swaps the wrapped value of `self` with the wrapped value of `other`,
-    --- without deinitializing either one.
-    ---
-    --- This function corresponds to [`std::mem::swap`](../mem/fn.swap.html).
-    ---
-    --- # Panics
-    ---
-    --- Panics if the value in either `RefCell` is currently borrowed, or
-    --- if `self` and `other` point to the same `RefCell`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::RefCell;
-    --- let c = RefCell::new(5);
-    --- let d = RefCell::new(6);
-    --- c.swap(&d);
-    --- assert_eq!(c, RefCell::new(6));
-    --- assert_eq!(d, RefCell::new(5));
-    --- ```
-    swap: (self: cell_RefCell, other: cell_RefCell) -> (),
-}
-export type cell_RefCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::RefCell", __index: cell_RefCellFunctions }))
+export type cell_RefCell<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::cell::RefCell",
+    ["@T"]: T,
+    __index: {
+        --- Consumes the `RefCell`, returning the wrapped value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::RefCell;
+        ---
+        --- let c = RefCell::new(5);
+        ---
+        --- let five = c.into_inner();
+        --- ```
+        into_inner: (self: cell_RefCell<T>) -> T,
+        --- Replaces the wrapped value with a new one, returning the old value,
+        --- without deinitializing either one.
+        ---
+        --- This function corresponds to [`std::mem::replace`](../mem/fn.replace.html).
+        ---
+        --- # Panics
+        ---
+        --- Panics if the value is currently borrowed.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::RefCell;
+        --- let cell = RefCell::new(5);
+        --- let old_value = cell.replace(6);
+        --- assert_eq!(old_value, 5);
+        --- assert_eq!(cell, RefCell::new(6));
+        --- ```
+        replace: (self: cell_RefCell<T>, t: T) -> T,
+        --- Swaps the wrapped value of `self` with the wrapped value of `other`,
+        --- without deinitializing either one.
+        ---
+        --- This function corresponds to [`std::mem::swap`](../mem/fn.swap.html).
+        ---
+        --- # Panics
+        ---
+        --- Panics if the value in either `RefCell` is currently borrowed, or
+        --- if `self` and `other` point to the same `RefCell`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::RefCell;
+        --- let c = RefCell::new(5);
+        --- let d = RefCell::new(6);
+        --- c.swap(&d);
+        --- assert_eq!(c, RefCell::new(6));
+        --- assert_eq!(d, RefCell::new(5));
+        --- ```
+        swap: (self: cell_RefCell<T>, other: cell_RefCell<T>) -> (),
+    },
+}))
 
-type cell_UnsafeCellFunctions = {
-    --- Unwraps the value, consuming the cell.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::UnsafeCell;
-    ---
-    --- let uc = UnsafeCell::new(5);
-    ---
-    --- let five = uc.into_inner();
-    --- ```
-    into_inner: (self: cell_UnsafeCell) -> any,
-    --- Constructs a new instance of `UnsafeCell` which will wrap the specified
-    --- value.
-    ---
-    --- All access to the inner value through `&UnsafeCell<T>` requires `unsafe` code.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cell::UnsafeCell;
-    ---
-    --- let uc = UnsafeCell::new(5);
-    --- ```
-    new: (value: any) -> cell_UnsafeCell,
-}
-export type cell_UnsafeCell = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cell::UnsafeCell", __index: cell_UnsafeCellFunctions }))
+export type cell_UnsafeCell<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::cell::UnsafeCell",
+    ["@T"]: T,
+    __index: {
+        --- Unwraps the value, consuming the cell.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cell::UnsafeCell;
+        ---
+        --- let uc = UnsafeCell::new(5);
+        ---
+        --- let five = uc.into_inner();
+        --- ```
+        into_inner: (self: cell_UnsafeCell<T>) -> T,
+    },
+}))
 
 type char_DecodeUtf16ErrorFunctions = {
     --- Returns the unpaired surrogate which caused this error.
@@ -788,2544 +743,2458 @@ type cmp_OrderingFunctions = {
 }
 export type cmp_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cmp::Ordering", __index: cmp_OrderingFunctions }))
 
-type collections_BTreeMapFunctions = {
-    --- Moves all elements from `other` into `self`, leaving `other` empty.
-    ---
-    --- If a key from `other` is already present in `self`, the respective
-    --- value from `self` will be overwritten with the respective value from `other`.
-    --- Similar to [`insert`], though, the key is not overwritten,
-    --- which matters for types that can be `==` without being identical.
-    ---
-    --- [`insert`]: BTreeMap::insert
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- a.insert(1, "a");
-    --- a.insert(2, "b");
-    --- a.insert(3, "c"); // Note: Key (3) also present in b.
-    ---
-    --- let mut b = BTreeMap::new();
-    --- b.insert(3, "d"); // Note: Key (3) also present in a.
-    --- b.insert(4, "e");
-    --- b.insert(5, "f");
-    ---
-    --- a.append(&mut b);
-    ---
-    --- assert_eq!(a.len(), 5);
-    --- assert_eq!(b.len(), 0);
-    ---
-    --- assert_eq!(a[&1], "a");
-    --- assert_eq!(a[&2], "b");
-    --- assert_eq!(a[&3], "d"); // Note: "c" has been overwritten.
-    --- assert_eq!(a[&4], "e");
-    --- assert_eq!(a[&5], "f");
-    --- ```
-    append: (self: collections_BTreeMap, other: collections_BTreeMap) -> (),
-    --- Clears the map, removing all elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- a.insert(1, "a");
-    --- a.clear();
-    --- assert!(a.is_empty());
-    --- ```
-    clear: (self: collections_BTreeMap) -> (),
-    --- Returns `true` if the map contains a value for the specified key.
-    ---
-    --- The key may be any borrowed form of the map's key type, but the ordering
-    --- on the borrowed form *must* match the ordering on the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.contains_key(&1), true);
-    --- assert_eq!(map.contains_key(&2), false);
-    --- ```
-    contains_key: (self: collections_BTreeMap, key: any) -> boolean,
-    --- Returns the first key-value pair in the map.
-    --- The key in this pair is the minimum key in the map.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- assert_eq!(map.first_key_value(), None);
-    --- map.insert(1, "b");
-    --- map.insert(2, "a");
-    --- assert_eq!(map.first_key_value(), Some((&1, &"b")));
-    --- ```
-    first_key_value: (self: collections_BTreeMap) -> (any?, any?),
-    --- Returns a reference to the value corresponding to the key.
-    ---
-    --- The key may be any borrowed form of the map's key type, but the ordering
-    --- on the borrowed form *must* match the ordering on the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.get(&1), Some(&"a"));
-    --- assert_eq!(map.get(&2), None);
-    --- ```
-    get: (self: collections_BTreeMap, key: any) -> any?,
-    --- Returns the key-value pair corresponding to the supplied key. This is
-    --- potentially useful:
-    --- - for key types where non-identical keys can be considered equal;
-    --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
-    --- - for getting a reference to a key with the same lifetime as the collection.
-    ---
-    --- The supplied key may be any borrowed form of the map's key type, but the ordering
-    --- on the borrowed form *must* match the ordering on the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::cmp::Ordering;
-    --- use std::collections::BTreeMap;
-    ---
-    --- #[derive(Clone, Copy, Debug)]
-    --- struct S {
-    ---     id: u32,
-    --- #   #[allow(unused)] // prevents a "field `name` is never read" error
-    ---     name: &'static str, // ignored by equality and ordering operations
-    --- }
-    ---
-    --- impl PartialEq for S {
-    ---     fn eq(&self, other: &S) -> bool {
-    ---         self.id == other.id
-    ---     }
-    --- }
-    ---
-    --- impl Eq for S {}
-    ---
-    --- impl PartialOrd for S {
-    ---     fn partial_cmp(&self, other: &S) -> Option<Ordering> {
-    ---         self.id.partial_cmp(&other.id)
-    ---     }
-    --- }
-    ---
-    --- impl Ord for S {
-    ---     fn cmp(&self, other: &S) -> Ordering {
-    ---         self.id.cmp(&other.id)
-    ---     }
-    --- }
-    ---
-    --- let j_a = S { id: 1, name: "Jessica" };
-    --- let j_b = S { id: 1, name: "Jess" };
-    --- let p = S { id: 2, name: "Paul" };
-    --- assert_eq!(j_a, j_b);
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(j_a, "Paris");
-    --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
-    --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
-    --- assert_eq!(map.get_key_value(&p), None);
-    --- ```
-    get_key_value: (self: collections_BTreeMap, k: any) -> (any?, any?),
-    --- Inserts a key-value pair into the map.
-    ---
-    --- If the map did not have this key present, `None` is returned.
-    ---
-    --- If the map did have this key present, the value is updated, and the old
-    --- value is returned. The key is not updated, though; this matters for
-    --- types that can be `==` without being identical. See the [module-level
-    --- documentation] for more.
-    ---
-    --- [module-level documentation]: index.html#insert-and-complex-keys
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- assert_eq!(map.insert(37, "a"), None);
-    --- assert_eq!(map.is_empty(), false);
-    ---
-    --- map.insert(37, "b");
-    --- assert_eq!(map.insert(37, "c"), Some("b"));
-    --- assert_eq!(map[&37], "c");
-    --- ```
-    insert: (self: collections_BTreeMap, key: any, value: any) -> any?,
-    --- Creates a consuming iterator visiting all the keys, in sorted order.
-    --- The map cannot be used after calling this.
-    --- The iterator element type is `K`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- a.insert(2, "b");
-    --- a.insert(1, "a");
-    ---
-    --- let keys: Vec<i32> = a.into_keys().collect();
-    --- assert_eq!(keys, [1, 2]);
-    --- ```
-    into_keys: (self: collections_BTreeMap) -> collections_btree_map_IntoKeys,
-    --- Creates a consuming iterator visiting all the values, in order by key.
-    --- The map cannot be used after calling this.
-    --- The iterator element type is `V`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- a.insert(1, "hello");
-    --- a.insert(2, "goodbye");
-    ---
-    --- let values: Vec<&str> = a.into_values().collect();
-    --- assert_eq!(values, ["hello", "goodbye"]);
-    --- ```
-    into_values: (self: collections_BTreeMap) -> collections_btree_map_IntoValues,
-    --- Returns `true` if the map contains no elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- assert!(a.is_empty());
-    --- a.insert(1, "a");
-    --- assert!(!a.is_empty());
-    --- ```
-    is_empty: (self: collections_BTreeMap) -> boolean,
-    --- Returns the last key-value pair in the map.
-    --- The key in this pair is the maximum key in the map.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "b");
-    --- map.insert(2, "a");
-    --- assert_eq!(map.last_key_value(), Some((&2, &"a")));
-    --- ```
-    last_key_value: (self: collections_BTreeMap) -> (any?, any?),
-    --- Returns the number of elements in the map.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- assert_eq!(a.len(), 0);
-    --- a.insert(1, "a");
-    --- assert_eq!(a.len(), 1);
-    --- ```
-    len: (self: collections_BTreeMap) -> number,
-    --- Makes a new, empty `BTreeMap`.
-    ---
-    --- Does not allocate anything on its own.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    ---
-    --- // entries can now be inserted into the empty map
-    --- map.insert(1, "a");
-    --- ```
-    new: () -> collections_BTreeMap,
-    --- Removes and returns the first element in the map.
-    --- The key of this element is the minimum key that was in the map.
-    ---
-    --- # Examples
-    ---
-    --- Draining elements in ascending order, while keeping a usable map each iteration.
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- map.insert(2, "b");
-    --- while let Some((key, _val)) = map.pop_first() {
-    ---     assert!(map.iter().all(|(k, _v)| *k > key));
-    --- }
-    --- assert!(map.is_empty());
-    --- ```
-    pop_first: (self: collections_BTreeMap) -> (any?, any?),
-    --- Removes and returns the last element in the map.
-    --- The key of this element is the maximum key that was in the map.
-    ---
-    --- # Examples
-    ---
-    --- Draining elements in descending order, while keeping a usable map each iteration.
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- map.insert(2, "b");
-    --- while let Some((key, _val)) = map.pop_last() {
-    ---     assert!(map.iter().all(|(k, _v)| *k < key));
-    --- }
-    --- assert!(map.is_empty());
-    --- ```
-    pop_last: (self: collections_BTreeMap) -> (any?, any?),
-    --- Removes a key from the map, returning the value at the key if the key
-    --- was previously in the map.
-    ---
-    --- The key may be any borrowed form of the map's key type, but the ordering
-    --- on the borrowed form *must* match the ordering on the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.remove(&1), Some("a"));
-    --- assert_eq!(map.remove(&1), None);
-    --- ```
-    remove: (self: collections_BTreeMap, key: any) -> any?,
-    --- Removes a key from the map, returning the stored key and value if the key
-    --- was previously in the map.
-    ---
-    --- The key may be any borrowed form of the map's key type, but the ordering
-    --- on the borrowed form *must* match the ordering on the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut map = BTreeMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
-    --- assert_eq!(map.remove_entry(&1), None);
-    --- ```
-    remove_entry: (self: collections_BTreeMap, key: any) -> (any?, any?),
-    --- Splits the collection into two at the given key. Returns everything after the given key,
-    --- including the key. If the key is not present, the split will occur at the nearest
-    --- greater key, or return an empty map if no such key exists.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeMap;
-    ---
-    --- let mut a = BTreeMap::new();
-    --- a.insert(1, "a");
-    --- a.insert(2, "b");
-    --- a.insert(3, "c");
-    --- a.insert(17, "d");
-    --- a.insert(41, "e");
-    ---
-    --- let b = a.split_off(&3);
-    ---
-    --- assert_eq!(a.len(), 2);
-    --- assert_eq!(b.len(), 3);
-    ---
-    --- assert_eq!(a[&1], "a");
-    --- assert_eq!(a[&2], "b");
-    ---
-    --- assert_eq!(b[&3], "c");
-    --- assert_eq!(b[&17], "d");
-    --- assert_eq!(b[&41], "e");
-    --- ```
-    split_off: (self: collections_BTreeMap, key: any) -> collections_BTreeMap,
-}
-export type collections_BTreeMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::BTreeMap", __index: collections_BTreeMapFunctions, __iter: (collections_BTreeMap) -> () -> (any?, any) }))
+export type collections_BTreeMap<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::map::BTreeMap",
+    ["@K"]: K,
+    ["@V"]: V,
+    __iter: (collections_BTreeMap<K, V>) -> () -> (K?, V),
+    __index: {
+        --- Moves all elements from `other` into `self`, leaving `other` empty.
+        ---
+        --- If a key from `other` is already present in `self`, the respective
+        --- value from `self` will be overwritten with the respective value from `other`.
+        --- Similar to [`insert`], though, the key is not overwritten,
+        --- which matters for types that can be `==` without being identical.
+        ---
+        --- [`insert`]: BTreeMap::insert
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- a.insert(1, "a");
+        --- a.insert(2, "b");
+        --- a.insert(3, "c"); // Note: Key (3) also present in b.
+        ---
+        --- let mut b = BTreeMap::new();
+        --- b.insert(3, "d"); // Note: Key (3) also present in a.
+        --- b.insert(4, "e");
+        --- b.insert(5, "f");
+        ---
+        --- a.append(&mut b);
+        ---
+        --- assert_eq!(a.len(), 5);
+        --- assert_eq!(b.len(), 0);
+        ---
+        --- assert_eq!(a[&1], "a");
+        --- assert_eq!(a[&2], "b");
+        --- assert_eq!(a[&3], "d"); // Note: "c" has been overwritten.
+        --- assert_eq!(a[&4], "e");
+        --- assert_eq!(a[&5], "f");
+        --- ```
+        append: (self: collections_BTreeMap<K, V>, other: collections_BTreeMap<K, V>) -> (),
+        --- Clears the map, removing all elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- a.insert(1, "a");
+        --- a.clear();
+        --- assert!(a.is_empty());
+        --- ```
+        clear: (self: collections_BTreeMap<K, V>) -> (),
+        --- Returns `true` if the map contains a value for the specified key.
+        ---
+        --- The key may be any borrowed form of the map's key type, but the ordering
+        --- on the borrowed form *must* match the ordering on the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.contains_key(&1), true);
+        --- assert_eq!(map.contains_key(&2), false);
+        --- ```
+        contains_key: (self: collections_BTreeMap<K, V>, key: K) -> boolean,
+        --- Returns the first key-value pair in the map.
+        --- The key in this pair is the minimum key in the map.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- assert_eq!(map.first_key_value(), None);
+        --- map.insert(1, "b");
+        --- map.insert(2, "a");
+        --- assert_eq!(map.first_key_value(), Some((&1, &"b")));
+        --- ```
+        first_key_value: (self: collections_BTreeMap<K, V>) -> (K?, V?),
+        --- Returns a reference to the value corresponding to the key.
+        ---
+        --- The key may be any borrowed form of the map's key type, but the ordering
+        --- on the borrowed form *must* match the ordering on the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.get(&1), Some(&"a"));
+        --- assert_eq!(map.get(&2), None);
+        --- ```
+        get: (self: collections_BTreeMap<K, V>, key: K) -> V?,
+        --- Returns the key-value pair corresponding to the supplied key. This is
+        --- potentially useful:
+        --- - for key types where non-identical keys can be considered equal;
+        --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+        --- - for getting a reference to a key with the same lifetime as the collection.
+        ---
+        --- The supplied key may be any borrowed form of the map's key type, but the ordering
+        --- on the borrowed form *must* match the ordering on the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::cmp::Ordering;
+        --- use std::collections::BTreeMap;
+        ---
+        --- #[derive(Clone, Copy, Debug)]
+        --- struct S {
+        ---     id: u32,
+        --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+        ---     name: &'static str, // ignored by equality and ordering operations
+        --- }
+        ---
+        --- impl PartialEq for S {
+        ---     fn eq(&self, other: &S) -> bool {
+        ---         self.id == other.id
+        ---     }
+        --- }
+        ---
+        --- impl Eq for S {}
+        ---
+        --- impl PartialOrd for S {
+        ---     fn partial_cmp(&self, other: &S) -> Option<Ordering> {
+        ---         self.id.partial_cmp(&other.id)
+        ---     }
+        --- }
+        ---
+        --- impl Ord for S {
+        ---     fn cmp(&self, other: &S) -> Ordering {
+        ---         self.id.cmp(&other.id)
+        ---     }
+        --- }
+        ---
+        --- let j_a = S { id: 1, name: "Jessica" };
+        --- let j_b = S { id: 1, name: "Jess" };
+        --- let p = S { id: 2, name: "Paul" };
+        --- assert_eq!(j_a, j_b);
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(j_a, "Paris");
+        --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+        --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+        --- assert_eq!(map.get_key_value(&p), None);
+        --- ```
+        get_key_value: (self: collections_BTreeMap<K, V>, k: K) -> (K?, V?),
+        --- Inserts a key-value pair into the map.
+        ---
+        --- If the map did not have this key present, `None` is returned.
+        ---
+        --- If the map did have this key present, the value is updated, and the old
+        --- value is returned. The key is not updated, though; this matters for
+        --- types that can be `==` without being identical. See the [module-level
+        --- documentation] for more.
+        ---
+        --- [module-level documentation]: index.html#insert-and-complex-keys
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- assert_eq!(map.insert(37, "a"), None);
+        --- assert_eq!(map.is_empty(), false);
+        ---
+        --- map.insert(37, "b");
+        --- assert_eq!(map.insert(37, "c"), Some("b"));
+        --- assert_eq!(map[&37], "c");
+        --- ```
+        insert: (self: collections_BTreeMap<K, V>, key: K, value: V) -> V?,
+        --- Creates a consuming iterator visiting all the keys, in sorted order.
+        --- The map cannot be used after calling this.
+        --- The iterator element type is `K`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- a.insert(2, "b");
+        --- a.insert(1, "a");
+        ---
+        --- let keys: Vec<i32> = a.into_keys().collect();
+        --- assert_eq!(keys, [1, 2]);
+        --- ```
+        into_keys: (self: collections_BTreeMap<K, V>) -> collections_btree_map_IntoKeys<K, V>,
+        --- Creates a consuming iterator visiting all the values, in order by key.
+        --- The map cannot be used after calling this.
+        --- The iterator element type is `V`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- a.insert(1, "hello");
+        --- a.insert(2, "goodbye");
+        ---
+        --- let values: Vec<&str> = a.into_values().collect();
+        --- assert_eq!(values, ["hello", "goodbye"]);
+        --- ```
+        into_values: (self: collections_BTreeMap<K, V>) -> collections_btree_map_IntoValues<K, V>,
+        --- Returns `true` if the map contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- assert!(a.is_empty());
+        --- a.insert(1, "a");
+        --- assert!(!a.is_empty());
+        --- ```
+        is_empty: (self: collections_BTreeMap<K, V>) -> boolean,
+        --- Returns the last key-value pair in the map.
+        --- The key in this pair is the maximum key in the map.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "b");
+        --- map.insert(2, "a");
+        --- assert_eq!(map.last_key_value(), Some((&2, &"a")));
+        --- ```
+        last_key_value: (self: collections_BTreeMap<K, V>) -> (K?, V?),
+        --- Returns the number of elements in the map.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- assert_eq!(a.len(), 0);
+        --- a.insert(1, "a");
+        --- assert_eq!(a.len(), 1);
+        --- ```
+        len: (self: collections_BTreeMap<K, V>) -> number,
+        --- Removes and returns the first element in the map.
+        --- The key of this element is the minimum key that was in the map.
+        ---
+        --- # Examples
+        ---
+        --- Draining elements in ascending order, while keeping a usable map each iteration.
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- map.insert(2, "b");
+        --- while let Some((key, _val)) = map.pop_first() {
+        ---     assert!(map.iter().all(|(k, _v)| *k > key));
+        --- }
+        --- assert!(map.is_empty());
+        --- ```
+        pop_first: (self: collections_BTreeMap<K, V>) -> (K?, V?),
+        --- Removes and returns the last element in the map.
+        --- The key of this element is the maximum key that was in the map.
+        ---
+        --- # Examples
+        ---
+        --- Draining elements in descending order, while keeping a usable map each iteration.
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- map.insert(2, "b");
+        --- while let Some((key, _val)) = map.pop_last() {
+        ---     assert!(map.iter().all(|(k, _v)| *k < key));
+        --- }
+        --- assert!(map.is_empty());
+        --- ```
+        pop_last: (self: collections_BTreeMap<K, V>) -> (K?, V?),
+        --- Removes a key from the map, returning the value at the key if the key
+        --- was previously in the map.
+        ---
+        --- The key may be any borrowed form of the map's key type, but the ordering
+        --- on the borrowed form *must* match the ordering on the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.remove(&1), Some("a"));
+        --- assert_eq!(map.remove(&1), None);
+        --- ```
+        remove: (self: collections_BTreeMap<K, V>, key: K) -> V?,
+        --- Removes a key from the map, returning the stored key and value if the key
+        --- was previously in the map.
+        ---
+        --- The key may be any borrowed form of the map's key type, but the ordering
+        --- on the borrowed form *must* match the ordering on the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut map = BTreeMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+        --- assert_eq!(map.remove_entry(&1), None);
+        --- ```
+        remove_entry: (self: collections_BTreeMap<K, V>, key: K) -> (K?, V?),
+        --- Splits the collection into two at the given key. Returns everything after the given key,
+        --- including the key. If the key is not present, the split will occur at the nearest
+        --- greater key, or return an empty map if no such key exists.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeMap;
+        ---
+        --- let mut a = BTreeMap::new();
+        --- a.insert(1, "a");
+        --- a.insert(2, "b");
+        --- a.insert(3, "c");
+        --- a.insert(17, "d");
+        --- a.insert(41, "e");
+        ---
+        --- let b = a.split_off(&3);
+        ---
+        --- assert_eq!(a.len(), 2);
+        --- assert_eq!(b.len(), 3);
+        ---
+        --- assert_eq!(a[&1], "a");
+        --- assert_eq!(a[&2], "b");
+        ---
+        --- assert_eq!(b[&3], "c");
+        --- assert_eq!(b[&17], "d");
+        --- assert_eq!(b[&41], "e");
+        --- ```
+        split_off: (self: collections_BTreeMap<K, V>, key: K) -> collections_BTreeMap<K, V>,
+    },
+}))
 
-type collections_BTreeSetFunctions = {
-    --- Moves all elements from `other` into `self`, leaving `other` empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut a = BTreeSet::new();
-    --- a.insert(1);
-    --- a.insert(2);
-    --- a.insert(3);
-    ---
-    --- let mut b = BTreeSet::new();
-    --- b.insert(3);
-    --- b.insert(4);
-    --- b.insert(5);
-    ---
-    --- a.append(&mut b);
-    ---
-    --- assert_eq!(a.len(), 5);
-    --- assert_eq!(b.len(), 0);
-    ---
-    --- assert!(a.contains(&1));
-    --- assert!(a.contains(&2));
-    --- assert!(a.contains(&3));
-    --- assert!(a.contains(&4));
-    --- assert!(a.contains(&5));
-    --- ```
-    append: (self: collections_BTreeSet, other: collections_BTreeSet) -> (),
-    --- Clears the set, removing all elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut v = BTreeSet::new();
-    --- v.insert(1);
-    --- v.clear();
-    --- assert!(v.is_empty());
-    --- ```
-    clear: (self: collections_BTreeSet) -> (),
-    --- Returns `true` if the set contains an element equal to the value.
-    ---
-    --- The value may be any borrowed form of the set's element type,
-    --- but the ordering on the borrowed form *must* match the
-    --- ordering on the element type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let set = BTreeSet::from([1, 2, 3]);
-    --- assert_eq!(set.contains(&1), true);
-    --- assert_eq!(set.contains(&4), false);
-    --- ```
-    contains: (self: collections_BTreeSet, value: any) -> boolean,
-    --- Returns a reference to the first element in the set, if any.
-    --- This element is always the minimum of all elements in the set.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    --- assert_eq!(set.first(), None);
-    --- set.insert(1);
-    --- assert_eq!(set.first(), Some(&1));
-    --- set.insert(2);
-    --- assert_eq!(set.first(), Some(&1));
-    --- ```
-    first: (self: collections_BTreeSet) -> any?,
-    --- Returns a reference to the element in the set, if any, that is equal to
-    --- the value.
-    ---
-    --- The value may be any borrowed form of the set's element type,
-    --- but the ordering on the borrowed form *must* match the
-    --- ordering on the element type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let set = BTreeSet::from([1, 2, 3]);
-    --- assert_eq!(set.get(&2), Some(&2));
-    --- assert_eq!(set.get(&4), None);
-    --- ```
-    get: (self: collections_BTreeSet, value: any) -> any?,
-    --- Adds a value to the set.
-    ---
-    --- Returns whether the value was newly inserted. That is:
-    ---
-    --- - If the set did not previously contain an equal value, `true` is
-    ---   returned.
-    --- - If the set already contained an equal value, `false` is returned, and
-    ---   the entry is not updated.
-    ---
-    --- See the [module-level documentation] for more.
-    ---
-    --- [module-level documentation]: index.html#insert-and-complex-keys
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    ---
-    --- assert_eq!(set.insert(2), true);
-    --- assert_eq!(set.insert(2), false);
-    --- assert_eq!(set.len(), 1);
-    --- ```
-    insert: (self: collections_BTreeSet, value: any) -> boolean,
-    --- Returns `true` if `self` has no elements in common with `other`.
-    --- This is equivalent to checking for an empty intersection.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let a = BTreeSet::from([1, 2, 3]);
-    --- let mut b = BTreeSet::new();
-    ---
-    --- assert_eq!(a.is_disjoint(&b), true);
-    --- b.insert(4);
-    --- assert_eq!(a.is_disjoint(&b), true);
-    --- b.insert(1);
-    --- assert_eq!(a.is_disjoint(&b), false);
-    --- ```
-    is_disjoint: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
-    --- Returns `true` if the set contains no elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut v = BTreeSet::new();
-    --- assert!(v.is_empty());
-    --- v.insert(1);
-    --- assert!(!v.is_empty());
-    --- ```
-    is_empty: (self: collections_BTreeSet) -> boolean,
-    --- Returns `true` if the set is a subset of another,
-    --- i.e., `other` contains at least all the elements in `self`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let sup = BTreeSet::from([1, 2, 3]);
-    --- let mut set = BTreeSet::new();
-    ---
-    --- assert_eq!(set.is_subset(&sup), true);
-    --- set.insert(2);
-    --- assert_eq!(set.is_subset(&sup), true);
-    --- set.insert(4);
-    --- assert_eq!(set.is_subset(&sup), false);
-    --- ```
-    is_subset: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
-    --- Returns `true` if the set is a superset of another,
-    --- i.e., `self` contains at least all the elements in `other`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let sub = BTreeSet::from([1, 2]);
-    --- let mut set = BTreeSet::new();
-    ---
-    --- assert_eq!(set.is_superset(&sub), false);
-    ---
-    --- set.insert(0);
-    --- set.insert(1);
-    --- assert_eq!(set.is_superset(&sub), false);
-    ---
-    --- set.insert(2);
-    --- assert_eq!(set.is_superset(&sub), true);
-    --- ```
-    is_superset: (self: collections_BTreeSet, other: collections_BTreeSet) -> boolean,
-    --- Returns a reference to the last element in the set, if any.
-    --- This element is always the maximum of all elements in the set.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    --- assert_eq!(set.last(), None);
-    --- set.insert(1);
-    --- assert_eq!(set.last(), Some(&1));
-    --- set.insert(2);
-    --- assert_eq!(set.last(), Some(&2));
-    --- ```
-    last: (self: collections_BTreeSet) -> any?,
-    --- Returns the number of elements in the set.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut v = BTreeSet::new();
-    --- assert_eq!(v.len(), 0);
-    --- v.insert(1);
-    --- assert_eq!(v.len(), 1);
-    --- ```
-    len: (self: collections_BTreeSet) -> number,
-    --- Makes a new, empty `BTreeSet`.
-    ---
-    --- Does not allocate anything on its own.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # #![allow(unused_mut)]
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set: BTreeSet<i32> = BTreeSet::new();
-    --- ```
-    new: () -> collections_BTreeSet,
-    --- Removes the first element from the set and returns it, if any.
-    --- The first element is always the minimum element in the set.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    ---
-    --- set.insert(1);
-    --- while let Some(n) = set.pop_first() {
-    ---     assert_eq!(n, 1);
-    --- }
-    --- assert!(set.is_empty());
-    --- ```
-    pop_first: (self: collections_BTreeSet) -> any?,
-    --- Removes the last element from the set and returns it, if any.
-    --- The last element is always the maximum element in the set.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    ---
-    --- set.insert(1);
-    --- while let Some(n) = set.pop_last() {
-    ---     assert_eq!(n, 1);
-    --- }
-    --- assert!(set.is_empty());
-    --- ```
-    pop_last: (self: collections_BTreeSet) -> any?,
-    --- If the set contains an element equal to the value, removes it from the
-    --- set and drops it. Returns whether such an element was present.
-    ---
-    --- The value may be any borrowed form of the set's element type,
-    --- but the ordering on the borrowed form *must* match the
-    --- ordering on the element type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    ---
-    --- set.insert(2);
-    --- assert_eq!(set.remove(&2), true);
-    --- assert_eq!(set.remove(&2), false);
-    --- ```
-    remove: (self: collections_BTreeSet, value: any) -> boolean,
-    --- Adds a value to the set, replacing the existing element, if any, that is
-    --- equal to the value. Returns the replaced element.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::new();
-    --- set.insert(Vec::<i32>::new());
-    ---
-    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
-    --- set.replace(Vec::with_capacity(10));
-    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
-    --- ```
-    replace: (self: collections_BTreeSet, value: any) -> any?,
-    --- Splits the collection into two at the value. Returns a new collection
-    --- with all elements greater than or equal to the value.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut a = BTreeSet::new();
-    --- a.insert(1);
-    --- a.insert(2);
-    --- a.insert(3);
-    --- a.insert(17);
-    --- a.insert(41);
-    ---
-    --- let b = a.split_off(&3);
-    ---
-    --- assert_eq!(a.len(), 2);
-    --- assert_eq!(b.len(), 3);
-    ---
-    --- assert!(a.contains(&1));
-    --- assert!(a.contains(&2));
-    ---
-    --- assert!(b.contains(&3));
-    --- assert!(b.contains(&17));
-    --- assert!(b.contains(&41));
-    --- ```
-    split_off: (self: collections_BTreeSet, value: any) -> collections_BTreeSet,
-    --- Removes and returns the element in the set, if any, that is equal to
-    --- the value.
-    ---
-    --- The value may be any borrowed form of the set's element type,
-    --- but the ordering on the borrowed form *must* match the
-    --- ordering on the element type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BTreeSet;
-    ---
-    --- let mut set = BTreeSet::from([1, 2, 3]);
-    --- assert_eq!(set.take(&2), Some(2));
-    --- assert_eq!(set.take(&2), None);
-    --- ```
-    take: (self: collections_BTreeSet, value: any) -> any?,
-}
-export type collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: collections_BTreeSetFunctions, __iter: (collections_BTreeSet) -> () -> any? }))
+export type collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::set::BTreeSet",
+    ["@T"]: T,
+    __iter: (collections_BTreeSet<T>) -> () -> T?,
+    __index: {
+        --- Moves all elements from `other` into `self`, leaving `other` empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut a = BTreeSet::new();
+        --- a.insert(1);
+        --- a.insert(2);
+        --- a.insert(3);
+        ---
+        --- let mut b = BTreeSet::new();
+        --- b.insert(3);
+        --- b.insert(4);
+        --- b.insert(5);
+        ---
+        --- a.append(&mut b);
+        ---
+        --- assert_eq!(a.len(), 5);
+        --- assert_eq!(b.len(), 0);
+        ---
+        --- assert!(a.contains(&1));
+        --- assert!(a.contains(&2));
+        --- assert!(a.contains(&3));
+        --- assert!(a.contains(&4));
+        --- assert!(a.contains(&5));
+        --- ```
+        append: (self: collections_BTreeSet<T>, other: collections_BTreeSet<T>) -> (),
+        --- Clears the set, removing all elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut v = BTreeSet::new();
+        --- v.insert(1);
+        --- v.clear();
+        --- assert!(v.is_empty());
+        --- ```
+        clear: (self: collections_BTreeSet<T>) -> (),
+        --- Returns `true` if the set contains an element equal to the value.
+        ---
+        --- The value may be any borrowed form of the set's element type,
+        --- but the ordering on the borrowed form *must* match the
+        --- ordering on the element type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let set = BTreeSet::from([1, 2, 3]);
+        --- assert_eq!(set.contains(&1), true);
+        --- assert_eq!(set.contains(&4), false);
+        --- ```
+        contains: (self: collections_BTreeSet<T>, value: T) -> boolean,
+        --- Returns a reference to the first element in the set, if any.
+        --- This element is always the minimum of all elements in the set.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        --- assert_eq!(set.first(), None);
+        --- set.insert(1);
+        --- assert_eq!(set.first(), Some(&1));
+        --- set.insert(2);
+        --- assert_eq!(set.first(), Some(&1));
+        --- ```
+        first: (self: collections_BTreeSet<T>) -> T?,
+        --- Returns a reference to the element in the set, if any, that is equal to
+        --- the value.
+        ---
+        --- The value may be any borrowed form of the set's element type,
+        --- but the ordering on the borrowed form *must* match the
+        --- ordering on the element type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let set = BTreeSet::from([1, 2, 3]);
+        --- assert_eq!(set.get(&2), Some(&2));
+        --- assert_eq!(set.get(&4), None);
+        --- ```
+        get: (self: collections_BTreeSet<T>, value: T) -> T?,
+        --- Adds a value to the set.
+        ---
+        --- Returns whether the value was newly inserted. That is:
+        ---
+        --- - If the set did not previously contain an equal value, `true` is
+        ---   returned.
+        --- - If the set already contained an equal value, `false` is returned, and
+        ---   the entry is not updated.
+        ---
+        --- See the [module-level documentation] for more.
+        ---
+        --- [module-level documentation]: index.html#insert-and-complex-keys
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        ---
+        --- assert_eq!(set.insert(2), true);
+        --- assert_eq!(set.insert(2), false);
+        --- assert_eq!(set.len(), 1);
+        --- ```
+        insert: (self: collections_BTreeSet<T>, value: T) -> boolean,
+        --- Returns `true` if `self` has no elements in common with `other`.
+        --- This is equivalent to checking for an empty intersection.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let a = BTreeSet::from([1, 2, 3]);
+        --- let mut b = BTreeSet::new();
+        ---
+        --- assert_eq!(a.is_disjoint(&b), true);
+        --- b.insert(4);
+        --- assert_eq!(a.is_disjoint(&b), true);
+        --- b.insert(1);
+        --- assert_eq!(a.is_disjoint(&b), false);
+        --- ```
+        is_disjoint: (self: collections_BTreeSet<T>, other: collections_BTreeSet<T>) -> boolean,
+        --- Returns `true` if the set contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut v = BTreeSet::new();
+        --- assert!(v.is_empty());
+        --- v.insert(1);
+        --- assert!(!v.is_empty());
+        --- ```
+        is_empty: (self: collections_BTreeSet<T>) -> boolean,
+        --- Returns `true` if the set is a subset of another,
+        --- i.e., `other` contains at least all the elements in `self`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let sup = BTreeSet::from([1, 2, 3]);
+        --- let mut set = BTreeSet::new();
+        ---
+        --- assert_eq!(set.is_subset(&sup), true);
+        --- set.insert(2);
+        --- assert_eq!(set.is_subset(&sup), true);
+        --- set.insert(4);
+        --- assert_eq!(set.is_subset(&sup), false);
+        --- ```
+        is_subset: (self: collections_BTreeSet<T>, other: collections_BTreeSet<T>) -> boolean,
+        --- Returns `true` if the set is a superset of another,
+        --- i.e., `self` contains at least all the elements in `other`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let sub = BTreeSet::from([1, 2]);
+        --- let mut set = BTreeSet::new();
+        ---
+        --- assert_eq!(set.is_superset(&sub), false);
+        ---
+        --- set.insert(0);
+        --- set.insert(1);
+        --- assert_eq!(set.is_superset(&sub), false);
+        ---
+        --- set.insert(2);
+        --- assert_eq!(set.is_superset(&sub), true);
+        --- ```
+        is_superset: (self: collections_BTreeSet<T>, other: collections_BTreeSet<T>) -> boolean,
+        --- Returns a reference to the last element in the set, if any.
+        --- This element is always the maximum of all elements in the set.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        --- assert_eq!(set.last(), None);
+        --- set.insert(1);
+        --- assert_eq!(set.last(), Some(&1));
+        --- set.insert(2);
+        --- assert_eq!(set.last(), Some(&2));
+        --- ```
+        last: (self: collections_BTreeSet<T>) -> T?,
+        --- Returns the number of elements in the set.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut v = BTreeSet::new();
+        --- assert_eq!(v.len(), 0);
+        --- v.insert(1);
+        --- assert_eq!(v.len(), 1);
+        --- ```
+        len: (self: collections_BTreeSet<T>) -> number,
+        --- Removes the first element from the set and returns it, if any.
+        --- The first element is always the minimum element in the set.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        ---
+        --- set.insert(1);
+        --- while let Some(n) = set.pop_first() {
+        ---     assert_eq!(n, 1);
+        --- }
+        --- assert!(set.is_empty());
+        --- ```
+        pop_first: (self: collections_BTreeSet<T>) -> T?,
+        --- Removes the last element from the set and returns it, if any.
+        --- The last element is always the maximum element in the set.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        ---
+        --- set.insert(1);
+        --- while let Some(n) = set.pop_last() {
+        ---     assert_eq!(n, 1);
+        --- }
+        --- assert!(set.is_empty());
+        --- ```
+        pop_last: (self: collections_BTreeSet<T>) -> T?,
+        --- If the set contains an element equal to the value, removes it from the
+        --- set and drops it. Returns whether such an element was present.
+        ---
+        --- The value may be any borrowed form of the set's element type,
+        --- but the ordering on the borrowed form *must* match the
+        --- ordering on the element type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        ---
+        --- set.insert(2);
+        --- assert_eq!(set.remove(&2), true);
+        --- assert_eq!(set.remove(&2), false);
+        --- ```
+        remove: (self: collections_BTreeSet<T>, value: T) -> boolean,
+        --- Adds a value to the set, replacing the existing element, if any, that is
+        --- equal to the value. Returns the replaced element.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::new();
+        --- set.insert(Vec::<i32>::new());
+        ---
+        --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+        --- set.replace(Vec::with_capacity(10));
+        --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+        --- ```
+        replace: (self: collections_BTreeSet<T>, value: T) -> T?,
+        --- Splits the collection into two at the value. Returns a new collection
+        --- with all elements greater than or equal to the value.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut a = BTreeSet::new();
+        --- a.insert(1);
+        --- a.insert(2);
+        --- a.insert(3);
+        --- a.insert(17);
+        --- a.insert(41);
+        ---
+        --- let b = a.split_off(&3);
+        ---
+        --- assert_eq!(a.len(), 2);
+        --- assert_eq!(b.len(), 3);
+        ---
+        --- assert!(a.contains(&1));
+        --- assert!(a.contains(&2));
+        ---
+        --- assert!(b.contains(&3));
+        --- assert!(b.contains(&17));
+        --- assert!(b.contains(&41));
+        --- ```
+        split_off: (self: collections_BTreeSet<T>, value: T) -> collections_BTreeSet<T>,
+        --- Removes and returns the element in the set, if any, that is equal to
+        --- the value.
+        ---
+        --- The value may be any borrowed form of the set's element type,
+        --- but the ordering on the borrowed form *must* match the
+        --- ordering on the element type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BTreeSet;
+        ---
+        --- let mut set = BTreeSet::from([1, 2, 3]);
+        --- assert_eq!(set.take(&2), Some(2));
+        --- assert_eq!(set.take(&2), None);
+        --- ```
+        take: (self: collections_BTreeSet<T>, value: T) -> T?,
+    },
+}))
 
-type collections_BinaryHeapFunctions = {
-    --- Moves all the elements of `other` into `self`, leaving `other` empty.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    ---
-    --- let mut a = BinaryHeap::from([-10, 1, 2, 3, 3]);
-    --- let mut b = BinaryHeap::from([-20, 5, 43]);
-    ---
-    --- a.append(&mut b);
-    ---
-    --- assert_eq!(a.into_sorted_vec(), [-20, -10, 1, 2, 3, 3, 5, 43]);
-    --- assert!(b.is_empty());
-    --- ```
-    append: (self: collections_BinaryHeap, other: collections_BinaryHeap) -> (),
-    --- Returns the number of elements the binary heap can hold without reallocating.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::with_capacity(100);
-    --- assert!(heap.capacity() >= 100);
-    --- heap.push(4);
-    --- ```
-    capacity: (self: collections_BinaryHeap) -> number,
-    --- Drops all items from the binary heap.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::from([1, 3]);
-    ---
-    --- assert!(!heap.is_empty());
-    ---
-    --- heap.clear();
-    ---
-    --- assert!(heap.is_empty());
-    --- ```
-    clear: (self: collections_BinaryHeap) -> (),
-    --- Consumes the `BinaryHeap` and returns a vector in sorted
-    --- (ascending) order.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    ---
-    --- let mut heap = BinaryHeap::from([1, 2, 4, 5, 7]);
-    --- heap.push(6);
-    --- heap.push(3);
-    ---
-    --- let vec = heap.into_sorted_vec();
-    --- assert_eq!(vec, [1, 2, 3, 4, 5, 6, 7]);
-    --- ```
-    into_sorted_vec: (self: collections_BinaryHeap) -> vec_Vec,
-    --- Consumes the `BinaryHeap` and returns the underlying vector
-    --- in arbitrary order.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let heap = BinaryHeap::from([1, 2, 3, 4, 5, 6, 7]);
-    --- let vec = heap.into_vec();
-    ---
-    --- // Will print in some order
-    --- for x in vec {
-    ---     println!("{x}");
-    --- }
-    --- ```
-    into_vec: (self: collections_BinaryHeap) -> vec_Vec,
-    --- Checks if the binary heap is empty.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::new();
-    ---
-    --- assert!(heap.is_empty());
-    ---
-    --- heap.push(3);
-    --- heap.push(5);
-    --- heap.push(1);
-    ---
-    --- assert!(!heap.is_empty());
-    --- ```
-    is_empty: (self: collections_BinaryHeap) -> boolean,
-    --- Returns the length of the binary heap.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let heap = BinaryHeap::from([1, 3]);
-    ---
-    --- assert_eq!(heap.len(), 2);
-    --- ```
-    len: (self: collections_BinaryHeap) -> number,
-    --- Creates an empty `BinaryHeap` as a max-heap.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::new();
-    --- heap.push(4);
-    --- ```
-    new: () -> collections_BinaryHeap,
-    --- Returns the greatest item in the binary heap, or `None` if it is empty.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::new();
-    --- assert_eq!(heap.peek(), None);
-    ---
-    --- heap.push(1);
-    --- heap.push(5);
-    --- heap.push(2);
-    --- assert_eq!(heap.peek(), Some(&5));
-    ---
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- Cost is *O*(1) in the worst case.
-    peek: (self: collections_BinaryHeap) -> any?,
-    --- Removes the greatest item from the binary heap and returns it, or `None` if it
-    --- is empty.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::from([1, 3]);
-    ---
-    --- assert_eq!(heap.pop(), Some(3));
-    --- assert_eq!(heap.pop(), Some(1));
-    --- assert_eq!(heap.pop(), None);
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- The worst case cost of `pop` on a heap containing *n* elements is *O*(log(*n*)).
-    pop: (self: collections_BinaryHeap) -> any?,
-    --- Pushes an item onto the binary heap.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap = BinaryHeap::new();
-    --- heap.push(3);
-    --- heap.push(5);
-    --- heap.push(1);
-    ---
-    --- assert_eq!(heap.len(), 3);
-    --- assert_eq!(heap.peek(), Some(&5));
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- The expected cost of `push`, averaged over every possible ordering of
-    --- the elements being pushed, and over a sufficiently large number of
-    --- pushes, is *O*(1). This is the most meaningful cost metric when pushing
-    --- elements that are *not* already in any sorted pattern.
-    ---
-    --- The time complexity degrades if elements are pushed in predominantly
-    --- ascending order. In the worst case, elements are pushed in ascending
-    --- sorted order and the amortized cost per push is *O*(log(*n*)) against a heap
-    --- containing *n* elements.
-    ---
-    --- The worst case cost of a *single* call to `push` is *O*(*n*). The worst case
-    --- occurs when capacity is exhausted and needs a resize. The resize cost
-    --- has been amortized in the previous figures.
-    push: (self: collections_BinaryHeap, item: any) -> (),
-    --- Discards capacity with a lower bound.
-    ---
-    --- The capacity will remain at least as large as both the length
-    --- and the supplied value.
-    ---
-    --- If the current capacity is less than the lower limit, this is a no-op.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
-    ---
-    --- assert!(heap.capacity() >= 100);
-    --- heap.shrink_to(10);
-    --- assert!(heap.capacity() >= 10);
-    --- ```
-    shrink_to: (self: collections_BinaryHeap, min_capacity: number) -> (),
-    --- Discards as much additional capacity as possible.
-    ---
-    --- # Examples
-    ---
-    --- Basic usage:
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
-    ---
-    --- assert!(heap.capacity() >= 100);
-    --- heap.shrink_to_fit();
-    --- assert!(heap.capacity() == 0);
-    --- ```
-    shrink_to_fit: (self: collections_BinaryHeap) -> (),
-    --- Tries to reserve capacity for at least `additional` elements more than the
-    --- current length. The allocator may reserve more space to speculatively
-    --- avoid frequent allocations. After calling `try_reserve`, capacity will be
-    --- greater than or equal to `self.len() + additional` if it returns
-    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
-    --- preserves the contents even if an error occurs.
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- use std::collections::TryReserveError;
-    ---
-    --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
-    ---     let mut heap = BinaryHeap::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     heap.try_reserve(data.len())?;
-    ---
-    ---     // Now we know this can't OOM in the middle of our complex work
-    ---     heap.extend(data.iter());
-    ---
-    ---     Ok(heap.pop())
-    --- }
-    --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve: (self: collections_BinaryHeap, additional: number) -> (),
-    --- Tries to reserve the minimum capacity for at least `additional` elements
-    --- more than the current length. Unlike [`try_reserve`], this will not
-    --- deliberately over-allocate to speculatively avoid frequent allocations.
-    --- After calling `try_reserve_exact`, capacity will be greater than or
-    --- equal to `self.len() + additional` if it returns `Ok(())`.
-    --- Does nothing if the capacity is already sufficient.
-    ---
-    --- Note that the allocator may give the collection more space than it
-    --- requests. Therefore, capacity can not be relied upon to be precisely
-    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
-    ---
-    --- [`try_reserve`]: BinaryHeap::try_reserve
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::BinaryHeap;
-    --- use std::collections::TryReserveError;
-    ---
-    --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
-    ---     let mut heap = BinaryHeap::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     heap.try_reserve_exact(data.len())?;
-    ---
-    ---     // Now we know this can't OOM in the middle of our complex work
-    ---     heap.extend(data.iter());
-    ---
-    ---     Ok(heap.pop())
-    --- }
-    --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve_exact: (self: collections_BinaryHeap, additional: number) -> (),
-}
-export type collections_BinaryHeap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::binary_heap::BinaryHeap", __index: collections_BinaryHeapFunctions, __iter: (collections_BinaryHeap) -> () -> any? }))
+export type collections_BinaryHeap<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::binary_heap::BinaryHeap",
+    ["@T"]: T,
+    __iter: (collections_BinaryHeap<T>) -> () -> T?,
+    __index: {
+        --- Moves all the elements of `other` into `self`, leaving `other` empty.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        ---
+        --- let mut a = BinaryHeap::from([-10, 1, 2, 3, 3]);
+        --- let mut b = BinaryHeap::from([-20, 5, 43]);
+        ---
+        --- a.append(&mut b);
+        ---
+        --- assert_eq!(a.into_sorted_vec(), [-20, -10, 1, 2, 3, 3, 5, 43]);
+        --- assert!(b.is_empty());
+        --- ```
+        append: (self: collections_BinaryHeap<T>, other: collections_BinaryHeap<T>) -> (),
+        --- Returns the number of elements the binary heap can hold without reallocating.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::with_capacity(100);
+        --- assert!(heap.capacity() >= 100);
+        --- heap.push(4);
+        --- ```
+        capacity: (self: collections_BinaryHeap<T>) -> number,
+        --- Drops all items from the binary heap.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::from([1, 3]);
+        ---
+        --- assert!(!heap.is_empty());
+        ---
+        --- heap.clear();
+        ---
+        --- assert!(heap.is_empty());
+        --- ```
+        clear: (self: collections_BinaryHeap<T>) -> (),
+        --- Consumes the `BinaryHeap` and returns a vector in sorted
+        --- (ascending) order.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        ---
+        --- let mut heap = BinaryHeap::from([1, 2, 4, 5, 7]);
+        --- heap.push(6);
+        --- heap.push(3);
+        ---
+        --- let vec = heap.into_sorted_vec();
+        --- assert_eq!(vec, [1, 2, 3, 4, 5, 6, 7]);
+        --- ```
+        into_sorted_vec: (self: collections_BinaryHeap<T>) -> vec_Vec<T>,
+        --- Consumes the `BinaryHeap` and returns the underlying vector
+        --- in arbitrary order.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let heap = BinaryHeap::from([1, 2, 3, 4, 5, 6, 7]);
+        --- let vec = heap.into_vec();
+        ---
+        --- // Will print in some order
+        --- for x in vec {
+        ---     println!("{x}");
+        --- }
+        --- ```
+        into_vec: (self: collections_BinaryHeap<T>) -> vec_Vec<T>,
+        --- Checks if the binary heap is empty.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::new();
+        ---
+        --- assert!(heap.is_empty());
+        ---
+        --- heap.push(3);
+        --- heap.push(5);
+        --- heap.push(1);
+        ---
+        --- assert!(!heap.is_empty());
+        --- ```
+        is_empty: (self: collections_BinaryHeap<T>) -> boolean,
+        --- Returns the length of the binary heap.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let heap = BinaryHeap::from([1, 3]);
+        ---
+        --- assert_eq!(heap.len(), 2);
+        --- ```
+        len: (self: collections_BinaryHeap<T>) -> number,
+        --- Returns the greatest item in the binary heap, or `None` if it is empty.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::new();
+        --- assert_eq!(heap.peek(), None);
+        ---
+        --- heap.push(1);
+        --- heap.push(5);
+        --- heap.push(2);
+        --- assert_eq!(heap.peek(), Some(&5));
+        ---
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Cost is *O*(1) in the worst case.
+        peek: (self: collections_BinaryHeap<T>) -> T?,
+        --- Removes the greatest item from the binary heap and returns it, or `None` if it
+        --- is empty.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::from([1, 3]);
+        ---
+        --- assert_eq!(heap.pop(), Some(3));
+        --- assert_eq!(heap.pop(), Some(1));
+        --- assert_eq!(heap.pop(), None);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- The worst case cost of `pop` on a heap containing *n* elements is *O*(log(*n*)).
+        pop: (self: collections_BinaryHeap<T>) -> T?,
+        --- Pushes an item onto the binary heap.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap = BinaryHeap::new();
+        --- heap.push(3);
+        --- heap.push(5);
+        --- heap.push(1);
+        ---
+        --- assert_eq!(heap.len(), 3);
+        --- assert_eq!(heap.peek(), Some(&5));
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- The expected cost of `push`, averaged over every possible ordering of
+        --- the elements being pushed, and over a sufficiently large number of
+        --- pushes, is *O*(1). This is the most meaningful cost metric when pushing
+        --- elements that are *not* already in any sorted pattern.
+        ---
+        --- The time complexity degrades if elements are pushed in predominantly
+        --- ascending order. In the worst case, elements are pushed in ascending
+        --- sorted order and the amortized cost per push is *O*(log(*n*)) against a heap
+        --- containing *n* elements.
+        ---
+        --- The worst case cost of a *single* call to `push` is *O*(*n*). The worst case
+        --- occurs when capacity is exhausted and needs a resize. The resize cost
+        --- has been amortized in the previous figures.
+        push: (self: collections_BinaryHeap<T>, item: T) -> (),
+        --- Discards capacity with a lower bound.
+        ---
+        --- The capacity will remain at least as large as both the length
+        --- and the supplied value.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+        ---
+        --- assert!(heap.capacity() >= 100);
+        --- heap.shrink_to(10);
+        --- assert!(heap.capacity() >= 10);
+        --- ```
+        shrink_to: (self: collections_BinaryHeap<T>, min_capacity: number) -> (),
+        --- Discards as much additional capacity as possible.
+        ---
+        --- # Examples
+        ---
+        --- Basic usage:
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+        ---
+        --- assert!(heap.capacity() >= 100);
+        --- heap.shrink_to_fit();
+        --- assert!(heap.capacity() == 0);
+        --- ```
+        shrink_to_fit: (self: collections_BinaryHeap<T>) -> (),
+        --- Tries to reserve capacity for at least `additional` elements more than the
+        --- current length. The allocator may reserve more space to speculatively
+        --- avoid frequent allocations. After calling `try_reserve`, capacity will be
+        --- greater than or equal to `self.len() + additional` if it returns
+        --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+        --- preserves the contents even if an error occurs.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+        ---     let mut heap = BinaryHeap::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     heap.try_reserve(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     heap.extend(data.iter());
+        ---
+        ---     Ok(heap.pop())
+        --- }
+        --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: collections_BinaryHeap<T>, additional: number) -> (),
+        --- Tries to reserve the minimum capacity for at least `additional` elements
+        --- more than the current length. Unlike [`try_reserve`], this will not
+        --- deliberately over-allocate to speculatively avoid frequent allocations.
+        --- After calling `try_reserve_exact`, capacity will be greater than or
+        --- equal to `self.len() + additional` if it returns `Ok(())`.
+        --- Does nothing if the capacity is already sufficient.
+        ---
+        --- Note that the allocator may give the collection more space than it
+        --- requests. Therefore, capacity can not be relied upon to be precisely
+        --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+        ---
+        --- [`try_reserve`]: BinaryHeap::try_reserve
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::BinaryHeap;
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+        ---     let mut heap = BinaryHeap::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     heap.try_reserve_exact(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     heap.extend(data.iter());
+        ---
+        ---     Ok(heap.pop())
+        --- }
+        --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve_exact: (self: collections_BinaryHeap<T>, additional: number) -> (),
+    },
+}))
 
-type collections_HashMapFunctions = {
-    --- Returns the number of elements the map can hold without reallocating.
-    ---
-    --- This number is a lower bound; the `HashMap<K, V>` might be able to hold
-    --- more, but is guaranteed to be able to hold at least this many.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    --- let map: HashMap<i32, i32> = HashMap::with_capacity(100);
-    --- assert!(map.capacity() >= 100);
-    --- ```
-    capacity: (self: collections_HashMap) -> number,
-    --- Clears the map, removing all key-value pairs. Keeps the allocated memory
-    --- for reuse.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut a = HashMap::new();
-    --- a.insert(1, "a");
-    --- a.clear();
-    --- assert!(a.is_empty());
-    --- ```
-    clear: (self: collections_HashMap) -> (),
-    --- Returns `true` if the map contains a value for the specified key.
-    ---
-    --- The key may be any borrowed form of the map's key type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map = HashMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.contains_key(&1), true);
-    --- assert_eq!(map.contains_key(&2), false);
-    --- ```
-    contains_key: (self: collections_HashMap, k: any) -> boolean,
-    --- Returns a reference to the value corresponding to the key.
-    ---
-    --- The key may be any borrowed form of the map's key type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map = HashMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.get(&1), Some(&"a"));
-    --- assert_eq!(map.get(&2), None);
-    --- ```
-    get: (self: collections_HashMap, k: any) -> any?,
-    --- Returns the key-value pair corresponding to the supplied key. This is
-    --- potentially useful:
-    --- - for key types where non-identical keys can be considered equal;
-    --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
-    --- - for getting a reference to a key with the same lifetime as the collection.
-    ---
-    --- The supplied key may be any borrowed form of the map's key type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    --- use std::hash::{Hash, Hasher};
-    ---
-    --- #[derive(Clone, Copy, Debug)]
-    --- struct S {
-    ---     id: u32,
-    --- #   #[allow(unused)] // prevents a "field `name` is never read" error
-    ---     name: &'static str, // ignored by equality and hashing operations
-    --- }
-    ---
-    --- impl PartialEq for S {
-    ---     fn eq(&self, other: &S) -> bool {
-    ---         self.id == other.id
-    ---     }
-    --- }
-    ---
-    --- impl Eq for S {}
-    ---
-    --- impl Hash for S {
-    ---     fn hash<H: Hasher>(&self, state: &mut H) {
-    ---         self.id.hash(state);
-    ---     }
-    --- }
-    ---
-    --- let j_a = S { id: 1, name: "Jessica" };
-    --- let j_b = S { id: 1, name: "Jess" };
-    --- let p = S { id: 2, name: "Paul" };
-    --- assert_eq!(j_a, j_b);
-    ---
-    --- let mut map = HashMap::new();
-    --- map.insert(j_a, "Paris");
-    --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
-    --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
-    --- assert_eq!(map.get_key_value(&p), None);
-    --- ```
-    get_key_value: (self: collections_HashMap, k: any) -> (any?, any?),
-    --- Inserts a key-value pair into the map.
-    ---
-    --- If the map did not have this key present, [`None`] is returned.
-    ---
-    --- If the map did have this key present, the value is updated, and the old
-    --- value is returned. The key is not updated, though; this matters for
-    --- types that can be `==` without being identical. See the [module-level
-    --- documentation] for more.
-    ---
-    --- [module-level documentation]: crate::collections#insert-and-complex-keys
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map = HashMap::new();
-    --- assert_eq!(map.insert(37, "a"), None);
-    --- assert_eq!(map.is_empty(), false);
-    ---
-    --- map.insert(37, "b");
-    --- assert_eq!(map.insert(37, "c"), Some("b"));
-    --- assert_eq!(map[&37], "c");
-    --- ```
-    insert: (self: collections_HashMap, k: any, v: any) -> any?,
-    --- Creates a consuming iterator visiting all the keys in arbitrary order.
-    --- The map cannot be used after calling this.
-    --- The iterator element type is `K`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let map = HashMap::from([
-    ---     ("a", 1),
-    ---     ("b", 2),
-    ---     ("c", 3),
-    --- ]);
-    ---
-    --- let mut vec: Vec<&str> = map.into_keys().collect();
-    --- // The `IntoKeys` iterator produces keys in arbitrary order, so the
-    --- // keys must be sorted to test them against a sorted array.
-    --- vec.sort_unstable();
-    --- assert_eq!(vec, ["a", "b", "c"]);
-    --- ```
-    ---
-    --- # Performance
-    ---
-    --- In the current implementation, iterating over keys takes O(capacity) time
-    --- instead of O(len) because it internally visits empty buckets too.
-    into_keys: (self: collections_HashMap) -> collections_hash_map_IntoKeys,
-    --- Creates a consuming iterator visiting all the values in arbitrary order.
-    --- The map cannot be used after calling this.
-    --- The iterator element type is `V`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let map = HashMap::from([
-    ---     ("a", 1),
-    ---     ("b", 2),
-    ---     ("c", 3),
-    --- ]);
-    ---
-    --- let mut vec: Vec<i32> = map.into_values().collect();
-    --- // The `IntoValues` iterator produces values in arbitrary order, so
-    --- // the values must be sorted to test them against a sorted array.
-    --- vec.sort_unstable();
-    --- assert_eq!(vec, [1, 2, 3]);
-    --- ```
-    ---
-    --- # Performance
-    ---
-    --- In the current implementation, iterating over values takes O(capacity) time
-    --- instead of O(len) because it internally visits empty buckets too.
-    into_values: (self: collections_HashMap) -> collections_hash_map_IntoValues,
-    --- Returns `true` if the map contains no elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut a = HashMap::new();
-    --- assert!(a.is_empty());
-    --- a.insert(1, "a");
-    --- assert!(!a.is_empty());
-    --- ```
-    is_empty: (self: collections_HashMap) -> boolean,
-    --- Returns the number of elements in the map.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut a = HashMap::new();
-    --- assert_eq!(a.len(), 0);
-    --- a.insert(1, "a");
-    --- assert_eq!(a.len(), 1);
-    --- ```
-    len: (self: collections_HashMap) -> number,
-    --- Creates an empty `HashMap`.
-    ---
-    --- The hash map is initially created with a capacity of 0, so it will not allocate until it
-    --- is first inserted into.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    --- let mut map: HashMap<&str, i32> = HashMap::new();
-    --- ```
-    new: () -> collections_HashMap,
-    --- Removes a key from the map, returning the value at the key if the key
-    --- was previously in the map.
-    ---
-    --- The key may be any borrowed form of the map's key type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map = HashMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.remove(&1), Some("a"));
-    --- assert_eq!(map.remove(&1), None);
-    --- ```
-    remove: (self: collections_HashMap, k: any) -> any?,
-    --- Removes a key from the map, returning the stored key and value if the
-    --- key was previously in the map.
-    ---
-    --- The key may be any borrowed form of the map's key type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the key type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- # fn main() {
-    --- let mut map = HashMap::new();
-    --- map.insert(1, "a");
-    --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
-    --- assert_eq!(map.remove(&1), None);
-    --- # }
-    --- ```
-    remove_entry: (self: collections_HashMap, k: any) -> (any?, any?),
-    --- Shrinks the capacity of the map with a lower limit. It will drop
-    --- down no lower than the supplied limit while maintaining the internal rules
-    --- and possibly leaving some space in accordance with the resize policy.
-    ---
-    --- If the current capacity is less than the lower limit, this is a no-op.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
-    --- map.insert(1, 2);
-    --- map.insert(3, 4);
-    --- assert!(map.capacity() >= 100);
-    --- map.shrink_to(10);
-    --- assert!(map.capacity() >= 10);
-    --- map.shrink_to(0);
-    --- assert!(map.capacity() >= 2);
-    --- ```
-    shrink_to: (self: collections_HashMap, min_capacity: number) -> (),
-    --- Shrinks the capacity of the map as much as possible. It will drop
-    --- down as much as possible while maintaining the internal rules
-    --- and possibly leaving some space in accordance with the resize policy.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
-    --- map.insert(1, 2);
-    --- map.insert(3, 4);
-    --- assert!(map.capacity() >= 100);
-    --- map.shrink_to_fit();
-    --- assert!(map.capacity() >= 2);
-    --- ```
-    shrink_to_fit: (self: collections_HashMap) -> (),
-    --- Tries to reserve capacity for at least `additional` more elements to be inserted
-    --- in the `HashMap`. The collection may reserve more space to speculatively
-    --- avoid frequent reallocations. After calling `try_reserve`,
-    --- capacity will be greater than or equal to `self.len() + additional` if
-    --- it returns `Ok(())`.
-    --- Does nothing if capacity is already sufficient.
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    ---
-    --- let mut map: HashMap<&str, isize> = HashMap::new();
-    --- map.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve: (self: collections_HashMap, additional: number) -> (),
-    --- Creates an empty `HashMap` which will use the given hash builder to hash
-    --- keys.
-    ---
-    --- The created map has the default initial capacity.
-    ---
-    --- Warning: `hash_builder` is normally randomly generated, and
-    --- is designed to allow HashMaps to be resistant to attacks that
-    --- cause many collisions and very poor performance. Setting it
-    --- manually using this function can expose a DoS attack vector.
-    ---
-    --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
-    --- the `HashMap` to be useful, see its documentation for details.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashMap;
-    --- use std::hash::RandomState;
-    ---
-    --- let s = RandomState::new();
-    --- let mut map = HashMap::with_hasher(s);
-    --- map.insert(1, 2);
-    --- ```
-    with_hasher: (hash_builder: hash_RandomState) -> collections_HashMap,
-}
-export type collections_HashMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::HashMap", __index: collections_HashMapFunctions, __iter: (collections_HashMap) -> () -> (any?, any) }))
+export type collections_HashMap<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::map::HashMap",
+    ["@K"]: K,
+    ["@V"]: V,
+    __iter: (collections_HashMap<K, V>) -> () -> (K?, V),
+    __index: {
+        --- Returns the number of elements the map can hold without reallocating.
+        ---
+        --- This number is a lower bound; the `HashMap<K, V>` might be able to hold
+        --- more, but is guaranteed to be able to hold at least this many.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        --- let map: HashMap<i32, i32> = HashMap::with_capacity(100);
+        --- assert!(map.capacity() >= 100);
+        --- ```
+        capacity: (self: collections_HashMap<K, V>) -> number,
+        --- Clears the map, removing all key-value pairs. Keeps the allocated memory
+        --- for reuse.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut a = HashMap::new();
+        --- a.insert(1, "a");
+        --- a.clear();
+        --- assert!(a.is_empty());
+        --- ```
+        clear: (self: collections_HashMap<K, V>) -> (),
+        --- Returns `true` if the map contains a value for the specified key.
+        ---
+        --- The key may be any borrowed form of the map's key type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map = HashMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.contains_key(&1), true);
+        --- assert_eq!(map.contains_key(&2), false);
+        --- ```
+        contains_key: (self: collections_HashMap<K, V>, k: K) -> boolean,
+        --- Returns a reference to the value corresponding to the key.
+        ---
+        --- The key may be any borrowed form of the map's key type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map = HashMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.get(&1), Some(&"a"));
+        --- assert_eq!(map.get(&2), None);
+        --- ```
+        get: (self: collections_HashMap<K, V>, k: K) -> V?,
+        --- Returns the key-value pair corresponding to the supplied key. This is
+        --- potentially useful:
+        --- - for key types where non-identical keys can be considered equal;
+        --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+        --- - for getting a reference to a key with the same lifetime as the collection.
+        ---
+        --- The supplied key may be any borrowed form of the map's key type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        --- use std::hash::{Hash, Hasher};
+        ---
+        --- #[derive(Clone, Copy, Debug)]
+        --- struct S {
+        ---     id: u32,
+        --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+        ---     name: &'static str, // ignored by equality and hashing operations
+        --- }
+        ---
+        --- impl PartialEq for S {
+        ---     fn eq(&self, other: &S) -> bool {
+        ---         self.id == other.id
+        ---     }
+        --- }
+        ---
+        --- impl Eq for S {}
+        ---
+        --- impl Hash for S {
+        ---     fn hash<H: Hasher>(&self, state: &mut H) {
+        ---         self.id.hash(state);
+        ---     }
+        --- }
+        ---
+        --- let j_a = S { id: 1, name: "Jessica" };
+        --- let j_b = S { id: 1, name: "Jess" };
+        --- let p = S { id: 2, name: "Paul" };
+        --- assert_eq!(j_a, j_b);
+        ---
+        --- let mut map = HashMap::new();
+        --- map.insert(j_a, "Paris");
+        --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+        --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+        --- assert_eq!(map.get_key_value(&p), None);
+        --- ```
+        get_key_value: (self: collections_HashMap<K, V>, k: K) -> (K?, V?),
+        --- Inserts a key-value pair into the map.
+        ---
+        --- If the map did not have this key present, [`None`] is returned.
+        ---
+        --- If the map did have this key present, the value is updated, and the old
+        --- value is returned. The key is not updated, though; this matters for
+        --- types that can be `==` without being identical. See the [module-level
+        --- documentation] for more.
+        ---
+        --- [module-level documentation]: crate::collections#insert-and-complex-keys
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map = HashMap::new();
+        --- assert_eq!(map.insert(37, "a"), None);
+        --- assert_eq!(map.is_empty(), false);
+        ---
+        --- map.insert(37, "b");
+        --- assert_eq!(map.insert(37, "c"), Some("b"));
+        --- assert_eq!(map[&37], "c");
+        --- ```
+        insert: (self: collections_HashMap<K, V>, k: K, v: V) -> V?,
+        --- Creates a consuming iterator visiting all the keys in arbitrary order.
+        --- The map cannot be used after calling this.
+        --- The iterator element type is `K`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let map = HashMap::from([
+        ---     ("a", 1),
+        ---     ("b", 2),
+        ---     ("c", 3),
+        --- ]);
+        ---
+        --- let mut vec: Vec<&str> = map.into_keys().collect();
+        --- // The `IntoKeys` iterator produces keys in arbitrary order, so the
+        --- // keys must be sorted to test them against a sorted array.
+        --- vec.sort_unstable();
+        --- assert_eq!(vec, ["a", "b", "c"]);
+        --- ```
+        ---
+        --- # Performance
+        ---
+        --- In the current implementation, iterating over keys takes O(capacity) time
+        --- instead of O(len) because it internally visits empty buckets too.
+        into_keys: (self: collections_HashMap<K, V>) -> collections_hash_map_IntoKeys<K, V>,
+        --- Creates a consuming iterator visiting all the values in arbitrary order.
+        --- The map cannot be used after calling this.
+        --- The iterator element type is `V`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let map = HashMap::from([
+        ---     ("a", 1),
+        ---     ("b", 2),
+        ---     ("c", 3),
+        --- ]);
+        ---
+        --- let mut vec: Vec<i32> = map.into_values().collect();
+        --- // The `IntoValues` iterator produces values in arbitrary order, so
+        --- // the values must be sorted to test them against a sorted array.
+        --- vec.sort_unstable();
+        --- assert_eq!(vec, [1, 2, 3]);
+        --- ```
+        ---
+        --- # Performance
+        ---
+        --- In the current implementation, iterating over values takes O(capacity) time
+        --- instead of O(len) because it internally visits empty buckets too.
+        into_values: (self: collections_HashMap<K, V>) -> collections_hash_map_IntoValues<K, V>,
+        --- Returns `true` if the map contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut a = HashMap::new();
+        --- assert!(a.is_empty());
+        --- a.insert(1, "a");
+        --- assert!(!a.is_empty());
+        --- ```
+        is_empty: (self: collections_HashMap<K, V>) -> boolean,
+        --- Returns the number of elements in the map.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut a = HashMap::new();
+        --- assert_eq!(a.len(), 0);
+        --- a.insert(1, "a");
+        --- assert_eq!(a.len(), 1);
+        --- ```
+        len: (self: collections_HashMap<K, V>) -> number,
+        --- Removes a key from the map, returning the value at the key if the key
+        --- was previously in the map.
+        ---
+        --- The key may be any borrowed form of the map's key type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map = HashMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.remove(&1), Some("a"));
+        --- assert_eq!(map.remove(&1), None);
+        --- ```
+        remove: (self: collections_HashMap<K, V>, k: K) -> V?,
+        --- Removes a key from the map, returning the stored key and value if the
+        --- key was previously in the map.
+        ---
+        --- The key may be any borrowed form of the map's key type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the key type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- # fn main() {
+        --- let mut map = HashMap::new();
+        --- map.insert(1, "a");
+        --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+        --- assert_eq!(map.remove(&1), None);
+        --- # }
+        --- ```
+        remove_entry: (self: collections_HashMap<K, V>, k: K) -> (K?, V?),
+        --- Shrinks the capacity of the map with a lower limit. It will drop
+        --- down no lower than the supplied limit while maintaining the internal rules
+        --- and possibly leaving some space in accordance with the resize policy.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+        --- map.insert(1, 2);
+        --- map.insert(3, 4);
+        --- assert!(map.capacity() >= 100);
+        --- map.shrink_to(10);
+        --- assert!(map.capacity() >= 10);
+        --- map.shrink_to(0);
+        --- assert!(map.capacity() >= 2);
+        --- ```
+        shrink_to: (self: collections_HashMap<K, V>, min_capacity: number) -> (),
+        --- Shrinks the capacity of the map as much as possible. It will drop
+        --- down as much as possible while maintaining the internal rules
+        --- and possibly leaving some space in accordance with the resize policy.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+        --- map.insert(1, 2);
+        --- map.insert(3, 4);
+        --- assert!(map.capacity() >= 100);
+        --- map.shrink_to_fit();
+        --- assert!(map.capacity() >= 2);
+        --- ```
+        shrink_to_fit: (self: collections_HashMap<K, V>) -> (),
+        --- Tries to reserve capacity for at least `additional` more elements to be inserted
+        --- in the `HashMap`. The collection may reserve more space to speculatively
+        --- avoid frequent reallocations. After calling `try_reserve`,
+        --- capacity will be greater than or equal to `self.len() + additional` if
+        --- it returns `Ok(())`.
+        --- Does nothing if capacity is already sufficient.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashMap;
+        ---
+        --- let mut map: HashMap<&str, isize> = HashMap::new();
+        --- map.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: collections_HashMap<K, V>, additional: number) -> (),
+    },
+}))
 
-type collections_HashSetFunctions = {
-    --- Returns the number of elements the set can hold without reallocating.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    --- let set: HashSet<i32> = HashSet::with_capacity(100);
-    --- assert!(set.capacity() >= 100);
-    --- ```
-    capacity: (self: collections_HashSet) -> number,
-    --- Clears the set, removing all values.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut v = HashSet::new();
-    --- v.insert(1);
-    --- v.clear();
-    --- assert!(v.is_empty());
-    --- ```
-    clear: (self: collections_HashSet) -> (),
-    --- Returns `true` if the set contains a value.
-    ---
-    --- The value may be any borrowed form of the set's value type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the value type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let set = HashSet::from([1, 2, 3]);
-    --- assert_eq!(set.contains(&1), true);
-    --- assert_eq!(set.contains(&4), false);
-    --- ```
-    contains: (self: collections_HashSet, value: any) -> boolean,
-    --- Returns a reference to the value in the set, if any, that is equal to the given value.
-    ---
-    --- The value may be any borrowed form of the set's value type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the value type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let set = HashSet::from([1, 2, 3]);
-    --- assert_eq!(set.get(&2), Some(&2));
-    --- assert_eq!(set.get(&4), None);
-    --- ```
-    get: (self: collections_HashSet, value: any) -> any?,
-    --- Adds a value to the set.
-    ---
-    --- Returns whether the value was newly inserted. That is:
-    ---
-    --- - If the set did not previously contain this value, `true` is returned.
-    --- - If the set already contained this value, `false` is returned,
-    ---   and the set is not modified: original value is not replaced,
-    ---   and the value passed as argument is dropped.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::new();
-    ---
-    --- assert_eq!(set.insert(2), true);
-    --- assert_eq!(set.insert(2), false);
-    --- assert_eq!(set.len(), 1);
-    --- ```
-    insert: (self: collections_HashSet, value: any) -> boolean,
-    --- Returns `true` if `self` has no elements in common with `other`.
-    --- This is equivalent to checking for an empty intersection.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let a = HashSet::from([1, 2, 3]);
-    --- let mut b = HashSet::new();
-    ---
-    --- assert_eq!(a.is_disjoint(&b), true);
-    --- b.insert(4);
-    --- assert_eq!(a.is_disjoint(&b), true);
-    --- b.insert(1);
-    --- assert_eq!(a.is_disjoint(&b), false);
-    --- ```
-    is_disjoint: (self: collections_HashSet, other: collections_HashSet) -> boolean,
-    --- Returns `true` if the set contains no elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut v = HashSet::new();
-    --- assert!(v.is_empty());
-    --- v.insert(1);
-    --- assert!(!v.is_empty());
-    --- ```
-    is_empty: (self: collections_HashSet) -> boolean,
-    --- Returns `true` if the set is a subset of another,
-    --- i.e., `other` contains at least all the values in `self`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let sup = HashSet::from([1, 2, 3]);
-    --- let mut set = HashSet::new();
-    ---
-    --- assert_eq!(set.is_subset(&sup), true);
-    --- set.insert(2);
-    --- assert_eq!(set.is_subset(&sup), true);
-    --- set.insert(4);
-    --- assert_eq!(set.is_subset(&sup), false);
-    --- ```
-    is_subset: (self: collections_HashSet, other: collections_HashSet) -> boolean,
-    --- Returns `true` if the set is a superset of another,
-    --- i.e., `self` contains at least all the values in `other`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let sub = HashSet::from([1, 2]);
-    --- let mut set = HashSet::new();
-    ---
-    --- assert_eq!(set.is_superset(&sub), false);
-    ---
-    --- set.insert(0);
-    --- set.insert(1);
-    --- assert_eq!(set.is_superset(&sub), false);
-    ---
-    --- set.insert(2);
-    --- assert_eq!(set.is_superset(&sub), true);
-    --- ```
-    is_superset: (self: collections_HashSet, other: collections_HashSet) -> boolean,
-    --- Returns the number of elements in the set.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut v = HashSet::new();
-    --- assert_eq!(v.len(), 0);
-    --- v.insert(1);
-    --- assert_eq!(v.len(), 1);
-    --- ```
-    len: (self: collections_HashSet) -> number,
-    --- Creates an empty `HashSet`.
-    ---
-    --- The hash set is initially created with a capacity of 0, so it will not allocate until it
-    --- is first inserted into.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    --- let set: HashSet<i32> = HashSet::new();
-    --- ```
-    new: () -> collections_HashSet,
-    --- Removes a value from the set. Returns whether the value was
-    --- present in the set.
-    ---
-    --- The value may be any borrowed form of the set's value type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the value type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::new();
-    ---
-    --- set.insert(2);
-    --- assert_eq!(set.remove(&2), true);
-    --- assert_eq!(set.remove(&2), false);
-    --- ```
-    remove: (self: collections_HashSet, value: any) -> boolean,
-    --- Adds a value to the set, replacing the existing value, if any, that is equal to the given
-    --- one. Returns the replaced value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::new();
-    --- set.insert(Vec::<i32>::new());
-    ---
-    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
-    --- set.replace(Vec::with_capacity(10));
-    --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
-    --- ```
-    replace: (self: collections_HashSet, value: any) -> any?,
-    --- Shrinks the capacity of the set with a lower limit. It will drop
-    --- down no lower than the supplied limit while maintaining the internal rules
-    --- and possibly leaving some space in accordance with the resize policy.
-    ---
-    --- If the current capacity is less than the lower limit, this is a no-op.
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::with_capacity(100);
-    --- set.insert(1);
-    --- set.insert(2);
-    --- assert!(set.capacity() >= 100);
-    --- set.shrink_to(10);
-    --- assert!(set.capacity() >= 10);
-    --- set.shrink_to(0);
-    --- assert!(set.capacity() >= 2);
-    --- ```
-    shrink_to: (self: collections_HashSet, min_capacity: number) -> (),
-    --- Shrinks the capacity of the set as much as possible. It will drop
-    --- down as much as possible while maintaining the internal rules
-    --- and possibly leaving some space in accordance with the resize policy.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::with_capacity(100);
-    --- set.insert(1);
-    --- set.insert(2);
-    --- assert!(set.capacity() >= 100);
-    --- set.shrink_to_fit();
-    --- assert!(set.capacity() >= 2);
-    --- ```
-    shrink_to_fit: (self: collections_HashSet) -> (),
-    --- Removes and returns the value in the set, if any, that is equal to the given one.
-    ---
-    --- The value may be any borrowed form of the set's value type, but
-    --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
-    --- the value type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    ---
-    --- let mut set = HashSet::from([1, 2, 3]);
-    --- assert_eq!(set.take(&2), Some(2));
-    --- assert_eq!(set.take(&2), None);
-    --- ```
-    take: (self: collections_HashSet, value: any) -> any?,
-    --- Tries to reserve capacity for at least `additional` more elements to be inserted
-    --- in the `HashSet`. The collection may reserve more space to speculatively
-    --- avoid frequent reallocations. After calling `try_reserve`,
-    --- capacity will be greater than or equal to `self.len() + additional` if
-    --- it returns `Ok(())`.
-    --- Does nothing if capacity is already sufficient.
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    --- let mut set: HashSet<i32> = HashSet::new();
-    --- set.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve: (self: collections_HashSet, additional: number) -> (),
-    --- Creates a new empty hash set which will use the given hasher to hash
-    --- keys.
-    ---
-    --- The hash set is also created with the default initial capacity.
-    ---
-    --- Warning: `hasher` is normally randomly generated, and
-    --- is designed to allow `HashSet`s to be resistant to attacks that
-    --- cause many collisions and very poor performance. Setting it
-    --- manually using this function can expose a DoS attack vector.
-    ---
-    --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
-    --- the `HashSet` to be useful, see its documentation for details.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    --- use std::hash::RandomState;
-    ---
-    --- let s = RandomState::new();
-    --- let mut set = HashSet::with_hasher(s);
-    --- set.insert(2);
-    --- ```
-    with_hasher: (hasher: hash_RandomState) -> collections_HashSet,
-}
-export type collections_HashSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::set::HashSet", __index: collections_HashSetFunctions, __iter: (collections_HashSet) -> () -> any? }))
+export type collections_HashSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::set::HashSet",
+    ["@T"]: T,
+    __iter: (collections_HashSet<T>) -> () -> T?,
+    __index: {
+        --- Returns the number of elements the set can hold without reallocating.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        --- let set: HashSet<i32> = HashSet::with_capacity(100);
+        --- assert!(set.capacity() >= 100);
+        --- ```
+        capacity: (self: collections_HashSet<T>) -> number,
+        --- Clears the set, removing all values.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut v = HashSet::new();
+        --- v.insert(1);
+        --- v.clear();
+        --- assert!(v.is_empty());
+        --- ```
+        clear: (self: collections_HashSet<T>) -> (),
+        --- Returns `true` if the set contains a value.
+        ---
+        --- The value may be any borrowed form of the set's value type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the value type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let set = HashSet::from([1, 2, 3]);
+        --- assert_eq!(set.contains(&1), true);
+        --- assert_eq!(set.contains(&4), false);
+        --- ```
+        contains: (self: collections_HashSet<T>, value: T) -> boolean,
+        --- Returns a reference to the value in the set, if any, that is equal to the given value.
+        ---
+        --- The value may be any borrowed form of the set's value type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the value type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let set = HashSet::from([1, 2, 3]);
+        --- assert_eq!(set.get(&2), Some(&2));
+        --- assert_eq!(set.get(&4), None);
+        --- ```
+        get: (self: collections_HashSet<T>, value: T) -> T?,
+        --- Adds a value to the set.
+        ---
+        --- Returns whether the value was newly inserted. That is:
+        ---
+        --- - If the set did not previously contain this value, `true` is returned.
+        --- - If the set already contained this value, `false` is returned,
+        ---   and the set is not modified: original value is not replaced,
+        ---   and the value passed as argument is dropped.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::new();
+        ---
+        --- assert_eq!(set.insert(2), true);
+        --- assert_eq!(set.insert(2), false);
+        --- assert_eq!(set.len(), 1);
+        --- ```
+        insert: (self: collections_HashSet<T>, value: T) -> boolean,
+        --- Returns `true` if `self` has no elements in common with `other`.
+        --- This is equivalent to checking for an empty intersection.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let a = HashSet::from([1, 2, 3]);
+        --- let mut b = HashSet::new();
+        ---
+        --- assert_eq!(a.is_disjoint(&b), true);
+        --- b.insert(4);
+        --- assert_eq!(a.is_disjoint(&b), true);
+        --- b.insert(1);
+        --- assert_eq!(a.is_disjoint(&b), false);
+        --- ```
+        is_disjoint: (self: collections_HashSet<T>, other: collections_HashSet<T>) -> boolean,
+        --- Returns `true` if the set contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut v = HashSet::new();
+        --- assert!(v.is_empty());
+        --- v.insert(1);
+        --- assert!(!v.is_empty());
+        --- ```
+        is_empty: (self: collections_HashSet<T>) -> boolean,
+        --- Returns `true` if the set is a subset of another,
+        --- i.e., `other` contains at least all the values in `self`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let sup = HashSet::from([1, 2, 3]);
+        --- let mut set = HashSet::new();
+        ---
+        --- assert_eq!(set.is_subset(&sup), true);
+        --- set.insert(2);
+        --- assert_eq!(set.is_subset(&sup), true);
+        --- set.insert(4);
+        --- assert_eq!(set.is_subset(&sup), false);
+        --- ```
+        is_subset: (self: collections_HashSet<T>, other: collections_HashSet<T>) -> boolean,
+        --- Returns `true` if the set is a superset of another,
+        --- i.e., `self` contains at least all the values in `other`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let sub = HashSet::from([1, 2]);
+        --- let mut set = HashSet::new();
+        ---
+        --- assert_eq!(set.is_superset(&sub), false);
+        ---
+        --- set.insert(0);
+        --- set.insert(1);
+        --- assert_eq!(set.is_superset(&sub), false);
+        ---
+        --- set.insert(2);
+        --- assert_eq!(set.is_superset(&sub), true);
+        --- ```
+        is_superset: (self: collections_HashSet<T>, other: collections_HashSet<T>) -> boolean,
+        --- Returns the number of elements in the set.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut v = HashSet::new();
+        --- assert_eq!(v.len(), 0);
+        --- v.insert(1);
+        --- assert_eq!(v.len(), 1);
+        --- ```
+        len: (self: collections_HashSet<T>) -> number,
+        --- Removes a value from the set. Returns whether the value was
+        --- present in the set.
+        ---
+        --- The value may be any borrowed form of the set's value type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the value type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::new();
+        ---
+        --- set.insert(2);
+        --- assert_eq!(set.remove(&2), true);
+        --- assert_eq!(set.remove(&2), false);
+        --- ```
+        remove: (self: collections_HashSet<T>, value: T) -> boolean,
+        --- Adds a value to the set, replacing the existing value, if any, that is equal to the given
+        --- one. Returns the replaced value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::new();
+        --- set.insert(Vec::<i32>::new());
+        ---
+        --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+        --- set.replace(Vec::with_capacity(10));
+        --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+        --- ```
+        replace: (self: collections_HashSet<T>, value: T) -> T?,
+        --- Shrinks the capacity of the set with a lower limit. It will drop
+        --- down no lower than the supplied limit while maintaining the internal rules
+        --- and possibly leaving some space in accordance with the resize policy.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::with_capacity(100);
+        --- set.insert(1);
+        --- set.insert(2);
+        --- assert!(set.capacity() >= 100);
+        --- set.shrink_to(10);
+        --- assert!(set.capacity() >= 10);
+        --- set.shrink_to(0);
+        --- assert!(set.capacity() >= 2);
+        --- ```
+        shrink_to: (self: collections_HashSet<T>, min_capacity: number) -> (),
+        --- Shrinks the capacity of the set as much as possible. It will drop
+        --- down as much as possible while maintaining the internal rules
+        --- and possibly leaving some space in accordance with the resize policy.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::with_capacity(100);
+        --- set.insert(1);
+        --- set.insert(2);
+        --- assert!(set.capacity() >= 100);
+        --- set.shrink_to_fit();
+        --- assert!(set.capacity() >= 2);
+        --- ```
+        shrink_to_fit: (self: collections_HashSet<T>) -> (),
+        --- Removes and returns the value in the set, if any, that is equal to the given one.
+        ---
+        --- The value may be any borrowed form of the set's value type, but
+        --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+        --- the value type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        ---
+        --- let mut set = HashSet::from([1, 2, 3]);
+        --- assert_eq!(set.take(&2), Some(2));
+        --- assert_eq!(set.take(&2), None);
+        --- ```
+        take: (self: collections_HashSet<T>, value: T) -> T?,
+        --- Tries to reserve capacity for at least `additional` more elements to be inserted
+        --- in the `HashSet`. The collection may reserve more space to speculatively
+        --- avoid frequent reallocations. After calling `try_reserve`,
+        --- capacity will be greater than or equal to `self.len() + additional` if
+        --- it returns `Ok(())`.
+        --- Does nothing if capacity is already sufficient.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        --- let mut set: HashSet<i32> = HashSet::new();
+        --- set.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: collections_HashSet<T>, additional: number) -> (),
+    },
+}))
 
-type collections_LinkedListFunctions = {
-    --- Moves all elements from `other` to the end of the list.
-    ---
-    --- This reuses all the nodes from `other` and moves them into `self`. After
-    --- this operation, `other` becomes empty.
-    ---
-    --- This operation should compute in *O*(1) time and *O*(1) memory.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut list1 = LinkedList::new();
-    --- list1.push_back('a');
-    ---
-    --- let mut list2 = LinkedList::new();
-    --- list2.push_back('b');
-    --- list2.push_back('c');
-    ---
-    --- list1.append(&mut list2);
-    ---
-    --- let mut iter = list1.iter();
-    --- assert_eq!(iter.next(), Some(&'a'));
-    --- assert_eq!(iter.next(), Some(&'b'));
-    --- assert_eq!(iter.next(), Some(&'c'));
-    --- assert!(iter.next().is_none());
-    ---
-    --- assert!(list2.is_empty());
-    --- ```
-    append: (self: collections_LinkedList, other: collections_LinkedList) -> (),
-    --- Provides a reference to the back element, or `None` if the list is
-    --- empty.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    --- assert_eq!(dl.back(), None);
-    ---
-    --- dl.push_back(1);
-    --- assert_eq!(dl.back(), Some(&1));
-    --- ```
-    back: (self: collections_LinkedList) -> any?,
-    --- Removes all elements from the `LinkedList`.
-    ---
-    --- This operation should compute in *O*(*n*) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    ---
-    --- dl.push_front(2);
-    --- dl.push_front(1);
-    --- assert_eq!(dl.len(), 2);
-    --- assert_eq!(dl.front(), Some(&1));
-    ---
-    --- dl.clear();
-    --- assert_eq!(dl.len(), 0);
-    --- assert_eq!(dl.front(), None);
-    --- ```
-    clear: (self: collections_LinkedList) -> (),
-    --- Returns `true` if the `LinkedList` contains an element equal to the
-    --- given value.
-    ---
-    --- This operation should compute linearly in *O*(*n*) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut list: LinkedList<u32> = LinkedList::new();
-    ---
-    --- list.push_back(0);
-    --- list.push_back(1);
-    --- list.push_back(2);
-    ---
-    --- assert_eq!(list.contains(&0), true);
-    --- assert_eq!(list.contains(&10), false);
-    --- ```
-    contains: (self: collections_LinkedList, x: any) -> boolean,
-    --- Provides a reference to the front element, or `None` if the list is
-    --- empty.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    --- assert_eq!(dl.front(), None);
-    ---
-    --- dl.push_front(1);
-    --- assert_eq!(dl.front(), Some(&1));
-    --- ```
-    front: (self: collections_LinkedList) -> any?,
-    --- Returns `true` if the `LinkedList` is empty.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    --- assert!(dl.is_empty());
-    ---
-    --- dl.push_front("foo");
-    --- assert!(!dl.is_empty());
-    --- ```
-    is_empty: (self: collections_LinkedList) -> boolean,
-    --- Returns the length of the `LinkedList`.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    ---
-    --- dl.push_front(2);
-    --- assert_eq!(dl.len(), 1);
-    ---
-    --- dl.push_front(1);
-    --- assert_eq!(dl.len(), 2);
-    ---
-    --- dl.push_back(3);
-    --- assert_eq!(dl.len(), 3);
-    --- ```
-    len: (self: collections_LinkedList) -> number,
-    --- Creates an empty `LinkedList`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let list: LinkedList<u32> = LinkedList::new();
-    --- ```
-    new: () -> collections_LinkedList,
-    --- Removes the last element from a list and returns it, or `None` if
-    --- it is empty.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut d = LinkedList::new();
-    --- assert_eq!(d.pop_back(), None);
-    --- d.push_back(1);
-    --- d.push_back(3);
-    --- assert_eq!(d.pop_back(), Some(3));
-    --- ```
-    pop_back: (self: collections_LinkedList) -> any?,
-    --- Removes the first element and returns it, or `None` if the list is
-    --- empty.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut d = LinkedList::new();
-    --- assert_eq!(d.pop_front(), None);
-    ---
-    --- d.push_front(1);
-    --- d.push_front(3);
-    --- assert_eq!(d.pop_front(), Some(3));
-    --- assert_eq!(d.pop_front(), Some(1));
-    --- assert_eq!(d.pop_front(), None);
-    --- ```
-    pop_front: (self: collections_LinkedList) -> any?,
-    --- Adds an element to the back of the list.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut d = LinkedList::new();
-    --- d.push_back(1);
-    --- d.push_back(3);
-    --- assert_eq!(3, *d.back().unwrap());
-    --- ```
-    push_back: (self: collections_LinkedList, elt: any) -> (),
-    --- Adds an element to the front of the list.
-    ---
-    --- This operation should compute in *O*(1) time.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut dl = LinkedList::new();
-    ---
-    --- dl.push_front(2);
-    --- assert_eq!(dl.front().unwrap(), &2);
-    ---
-    --- dl.push_front(1);
-    --- assert_eq!(dl.front().unwrap(), &1);
-    --- ```
-    push_front: (self: collections_LinkedList, elt: any) -> (),
-    --- Splits the list into two at the given index. Returns everything after the given index,
-    --- including the index.
-    ---
-    --- This operation should compute in *O*(*n*) time.
-    ---
-    --- # Panics
-    ---
-    --- Panics if `at > len`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::LinkedList;
-    ---
-    --- let mut d = LinkedList::new();
-    ---
-    --- d.push_front(1);
-    --- d.push_front(2);
-    --- d.push_front(3);
-    ---
-    --- let mut split = d.split_off(2);
-    ---
-    --- assert_eq!(split.pop_front(), Some(1));
-    --- assert_eq!(split.pop_front(), None);
-    --- ```
-    split_off: (self: collections_LinkedList, at: number) -> collections_LinkedList,
-}
-export type collections_LinkedList = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::linked_list::LinkedList", __index: collections_LinkedListFunctions, __iter: (collections_LinkedList) -> () -> any? }))
+export type collections_LinkedList<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::linked_list::LinkedList",
+    ["@T"]: T,
+    __iter: (collections_LinkedList<T>) -> () -> T?,
+    __index: {
+        --- Moves all elements from `other` to the end of the list.
+        ---
+        --- This reuses all the nodes from `other` and moves them into `self`. After
+        --- this operation, `other` becomes empty.
+        ---
+        --- This operation should compute in *O*(1) time and *O*(1) memory.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut list1 = LinkedList::new();
+        --- list1.push_back('a');
+        ---
+        --- let mut list2 = LinkedList::new();
+        --- list2.push_back('b');
+        --- list2.push_back('c');
+        ---
+        --- list1.append(&mut list2);
+        ---
+        --- let mut iter = list1.iter();
+        --- assert_eq!(iter.next(), Some(&'a'));
+        --- assert_eq!(iter.next(), Some(&'b'));
+        --- assert_eq!(iter.next(), Some(&'c'));
+        --- assert!(iter.next().is_none());
+        ---
+        --- assert!(list2.is_empty());
+        --- ```
+        append: (self: collections_LinkedList<T>, other: collections_LinkedList<T>) -> (),
+        --- Provides a reference to the back element, or `None` if the list is
+        --- empty.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        --- assert_eq!(dl.back(), None);
+        ---
+        --- dl.push_back(1);
+        --- assert_eq!(dl.back(), Some(&1));
+        --- ```
+        back: (self: collections_LinkedList<T>) -> T?,
+        --- Removes all elements from the `LinkedList`.
+        ---
+        --- This operation should compute in *O*(*n*) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        ---
+        --- dl.push_front(2);
+        --- dl.push_front(1);
+        --- assert_eq!(dl.len(), 2);
+        --- assert_eq!(dl.front(), Some(&1));
+        ---
+        --- dl.clear();
+        --- assert_eq!(dl.len(), 0);
+        --- assert_eq!(dl.front(), None);
+        --- ```
+        clear: (self: collections_LinkedList<T>) -> (),
+        --- Returns `true` if the `LinkedList` contains an element equal to the
+        --- given value.
+        ---
+        --- This operation should compute linearly in *O*(*n*) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut list: LinkedList<u32> = LinkedList::new();
+        ---
+        --- list.push_back(0);
+        --- list.push_back(1);
+        --- list.push_back(2);
+        ---
+        --- assert_eq!(list.contains(&0), true);
+        --- assert_eq!(list.contains(&10), false);
+        --- ```
+        contains: (self: collections_LinkedList<T>, x: T) -> boolean,
+        --- Provides a reference to the front element, or `None` if the list is
+        --- empty.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        --- assert_eq!(dl.front(), None);
+        ---
+        --- dl.push_front(1);
+        --- assert_eq!(dl.front(), Some(&1));
+        --- ```
+        front: (self: collections_LinkedList<T>) -> T?,
+        --- Returns `true` if the `LinkedList` is empty.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        --- assert!(dl.is_empty());
+        ---
+        --- dl.push_front("foo");
+        --- assert!(!dl.is_empty());
+        --- ```
+        is_empty: (self: collections_LinkedList<T>) -> boolean,
+        --- Returns the length of the `LinkedList`.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        ---
+        --- dl.push_front(2);
+        --- assert_eq!(dl.len(), 1);
+        ---
+        --- dl.push_front(1);
+        --- assert_eq!(dl.len(), 2);
+        ---
+        --- dl.push_back(3);
+        --- assert_eq!(dl.len(), 3);
+        --- ```
+        len: (self: collections_LinkedList<T>) -> number,
+        --- Removes the last element from a list and returns it, or `None` if
+        --- it is empty.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut d = LinkedList::new();
+        --- assert_eq!(d.pop_back(), None);
+        --- d.push_back(1);
+        --- d.push_back(3);
+        --- assert_eq!(d.pop_back(), Some(3));
+        --- ```
+        pop_back: (self: collections_LinkedList<T>) -> T?,
+        --- Removes the first element and returns it, or `None` if the list is
+        --- empty.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut d = LinkedList::new();
+        --- assert_eq!(d.pop_front(), None);
+        ---
+        --- d.push_front(1);
+        --- d.push_front(3);
+        --- assert_eq!(d.pop_front(), Some(3));
+        --- assert_eq!(d.pop_front(), Some(1));
+        --- assert_eq!(d.pop_front(), None);
+        --- ```
+        pop_front: (self: collections_LinkedList<T>) -> T?,
+        --- Adds an element to the back of the list.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut d = LinkedList::new();
+        --- d.push_back(1);
+        --- d.push_back(3);
+        --- assert_eq!(3, *d.back().unwrap());
+        --- ```
+        push_back: (self: collections_LinkedList<T>, elt: T) -> (),
+        --- Adds an element to the front of the list.
+        ---
+        --- This operation should compute in *O*(1) time.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut dl = LinkedList::new();
+        ---
+        --- dl.push_front(2);
+        --- assert_eq!(dl.front().unwrap(), &2);
+        ---
+        --- dl.push_front(1);
+        --- assert_eq!(dl.front().unwrap(), &1);
+        --- ```
+        push_front: (self: collections_LinkedList<T>, elt: T) -> (),
+        --- Splits the list into two at the given index. Returns everything after the given index,
+        --- including the index.
+        ---
+        --- This operation should compute in *O*(*n*) time.
+        ---
+        --- # Panics
+        ---
+        --- Panics if `at > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::LinkedList;
+        ---
+        --- let mut d = LinkedList::new();
+        ---
+        --- d.push_front(1);
+        --- d.push_front(2);
+        --- d.push_front(3);
+        ---
+        --- let mut split = d.split_off(2);
+        ---
+        --- assert_eq!(split.pop_front(), Some(1));
+        --- assert_eq!(split.pop_front(), None);
+        --- ```
+        split_off: (self: collections_LinkedList<T>, at: number) -> collections_LinkedList<T>,
+    },
+}))
 
-type collections_VecDequeFunctions = {
-    --- Moves all the elements of `other` into `self`, leaving `other` empty.
-    ---
-    --- # Panics
-    ---
-    --- Panics if the new number of elements in self overflows a `usize`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf: VecDeque<_> = [1, 2].into();
-    --- let mut buf2: VecDeque<_> = [3, 4].into();
-    --- buf.append(&mut buf2);
-    --- assert_eq!(buf, [1, 2, 3, 4]);
-    --- assert_eq!(buf2, []);
-    --- ```
-    append: (self: collections_VecDeque, other: collections_VecDeque) -> (),
-    --- Provides a reference to the back element, or `None` if the deque is
-    --- empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut d = VecDeque::new();
-    --- assert_eq!(d.back(), None);
-    ---
-    --- d.push_back(1);
-    --- d.push_back(2);
-    --- assert_eq!(d.back(), Some(&2));
-    --- ```
-    back: (self: collections_VecDeque) -> any?,
-    --- Returns the number of elements the deque can hold without
-    --- reallocating.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let buf: VecDeque<i32> = VecDeque::with_capacity(10);
-    --- assert!(buf.capacity() >= 10);
-    --- ```
-    capacity: (self: collections_VecDeque) -> number,
-    --- Clears the deque, removing all values.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut deque = VecDeque::new();
-    --- deque.push_back(1);
-    --- deque.clear();
-    --- assert!(deque.is_empty());
-    --- ```
-    clear: (self: collections_VecDeque) -> (),
-    --- Returns `true` if the deque contains an element equal to the
-    --- given value.
-    ---
-    --- This operation is *O*(*n*).
-    ---
-    --- Note that if you have a sorted `VecDeque`, [`binary_search`] may be faster.
-    ---
-    --- [`binary_search`]: VecDeque::binary_search
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut deque: VecDeque<u32> = VecDeque::new();
-    ---
-    --- deque.push_back(0);
-    --- deque.push_back(1);
-    ---
-    --- assert_eq!(deque.contains(&1), true);
-    --- assert_eq!(deque.contains(&10), false);
-    --- ```
-    contains: (self: collections_VecDeque, x: any) -> boolean,
-    --- Provides a reference to the front element, or `None` if the deque is
-    --- empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut d = VecDeque::new();
-    --- assert_eq!(d.front(), None);
-    ---
-    --- d.push_back(1);
-    --- d.push_back(2);
-    --- assert_eq!(d.front(), Some(&1));
-    --- ```
-    front: (self: collections_VecDeque) -> any?,
-    --- Provides a reference to the element at the given index.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_back(3);
-    --- buf.push_back(4);
-    --- buf.push_back(5);
-    --- buf.push_back(6);
-    --- assert_eq!(buf.get(1), Some(&4));
-    --- ```
-    get: (self: collections_VecDeque, index: number) -> any?,
-    --- Inserts an element at `index` within the deque, shifting all elements
-    --- with indices greater than or equal to `index` towards the back.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Panics
-    ---
-    --- Panics if `index` is strictly greater than the deque's length.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut vec_deque = VecDeque::new();
-    --- vec_deque.push_back('a');
-    --- vec_deque.push_back('b');
-    --- vec_deque.push_back('c');
-    --- assert_eq!(vec_deque, &['a', 'b', 'c']);
-    ---
-    --- vec_deque.insert(1, 'd');
-    --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c']);
-    ---
-    --- vec_deque.insert(4, 'e');
-    --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c', 'e']);
-    --- ```
-    insert: (self: collections_VecDeque, index: number, value: any) -> (),
-    --- Returns `true` if the deque is empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut deque = VecDeque::new();
-    --- assert!(deque.is_empty());
-    --- deque.push_front(1);
-    --- assert!(!deque.is_empty());
-    --- ```
-    is_empty: (self: collections_VecDeque) -> boolean,
-    --- Returns the number of elements in the deque.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut deque = VecDeque::new();
-    --- assert_eq!(deque.len(), 0);
-    --- deque.push_back(1);
-    --- assert_eq!(deque.len(), 1);
-    --- ```
-    len: (self: collections_VecDeque) -> number,
-    --- Creates an empty deque.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let deque: VecDeque<u32> = VecDeque::new();
-    --- ```
-    new: () -> collections_VecDeque,
-    --- Removes the last element from the deque and returns it, or `None` if
-    --- it is empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- assert_eq!(buf.pop_back(), None);
-    --- buf.push_back(1);
-    --- buf.push_back(3);
-    --- assert_eq!(buf.pop_back(), Some(3));
-    --- ```
-    pop_back: (self: collections_VecDeque) -> any?,
-    --- Removes the first element and returns it, or `None` if the deque is
-    --- empty.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut d = VecDeque::new();
-    --- d.push_back(1);
-    --- d.push_back(2);
-    ---
-    --- assert_eq!(d.pop_front(), Some(1));
-    --- assert_eq!(d.pop_front(), Some(2));
-    --- assert_eq!(d.pop_front(), None);
-    --- ```
-    pop_front: (self: collections_VecDeque) -> any?,
-    --- Appends an element to the back of the deque.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_back(1);
-    --- buf.push_back(3);
-    --- assert_eq!(3, *buf.back().unwrap());
-    --- ```
-    push_back: (self: collections_VecDeque, value: any) -> (),
-    --- Prepends an element to the deque.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut d = VecDeque::new();
-    --- d.push_front(1);
-    --- d.push_front(2);
-    --- assert_eq!(d.front(), Some(&2));
-    --- ```
-    push_front: (self: collections_VecDeque, value: any) -> (),
-    --- Removes and returns the element at `index` from the deque.
-    --- Whichever end is closer to the removal point will be moved to make
-    --- room, and all the affected elements will be moved to new positions.
-    --- Returns `None` if `index` is out of bounds.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_back('a');
-    --- buf.push_back('b');
-    --- buf.push_back('c');
-    --- assert_eq!(buf, ['a', 'b', 'c']);
-    ---
-    --- assert_eq!(buf.remove(1), Some('b'));
-    --- assert_eq!(buf, ['a', 'c']);
-    --- ```
-    remove: (self: collections_VecDeque, index: number) -> any?,
-    --- Shortens the deque, keeping the last `len` elements and dropping
-    --- the rest.
-    ---
-    --- If `len` is greater or equal to the deque's current length, this has
-    --- no effect.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_front(5);
-    --- buf.push_front(10);
-    --- buf.push_front(15);
-    --- assert_eq!(buf, [15, 10, 5]);
-    --- assert_eq!(buf.as_slices(), (&[15, 10, 5][..], &[][..]));
-    --- buf.retain_back(1);
-    --- assert_eq!(buf.as_slices(), (&[5][..], &[][..]));
-    --- ```
-    retain_back: (self: collections_VecDeque, len: number) -> (),
-    --- Rotates the double-ended queue `n` places to the left.
-    ---
-    --- Equivalently,
-    --- - Rotates item `n` into the first position.
-    --- - Pops the first `n` items and pushes them to the end.
-    --- - Rotates `len() - n` places to the right.
-    ---
-    --- # Panics
-    ---
-    --- If `n` is greater than `len()`. Note that `n == len()`
-    --- does _not_ panic and is a no-op rotation.
-    ---
-    --- # Complexity
-    ---
-    --- Takes `*O*(min(n, len() - n))` time and no extra space.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf: VecDeque<_> = (0..10).collect();
-    ---
-    --- buf.rotate_left(3);
-    --- assert_eq!(buf, [3, 4, 5, 6, 7, 8, 9, 0, 1, 2]);
-    ---
-    --- for i in 1..10 {
-    ---     assert_eq!(i * 3 % 10, buf[0]);
-    ---     buf.rotate_left(3);
-    --- }
-    --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    --- ```
-    rotate_left: (self: collections_VecDeque, n: number) -> (),
-    --- Rotates the double-ended queue `n` places to the right.
-    ---
-    --- Equivalently,
-    --- - Rotates the first item into position `n`.
-    --- - Pops the last `n` items and pushes them to the front.
-    --- - Rotates `len() - n` places to the left.
-    ---
-    --- # Panics
-    ---
-    --- If `n` is greater than `len()`. Note that `n == len()`
-    --- does _not_ panic and is a no-op rotation.
-    ---
-    --- # Complexity
-    ---
-    --- Takes `*O*(min(n, len() - n))` time and no extra space.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf: VecDeque<_> = (0..10).collect();
-    ---
-    --- buf.rotate_right(3);
-    --- assert_eq!(buf, [7, 8, 9, 0, 1, 2, 3, 4, 5, 6]);
-    ---
-    --- for i in 1..10 {
-    ---     assert_eq!(0, buf[i * 3 % 10]);
-    ---     buf.rotate_right(3);
-    --- }
-    --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    --- ```
-    rotate_right: (self: collections_VecDeque, n: number) -> (),
-    --- Shrinks the capacity of the deque with a lower bound.
-    ---
-    --- The capacity will remain at least as large as both the length
-    --- and the supplied value.
-    ---
-    --- If the current capacity is less than the lower limit, this is a no-op.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::with_capacity(15);
-    --- buf.extend(0..4);
-    --- assert_eq!(buf.capacity(), 15);
-    --- buf.shrink_to(6);
-    --- assert!(buf.capacity() >= 6);
-    --- buf.shrink_to(0);
-    --- assert!(buf.capacity() >= 4);
-    --- ```
-    shrink_to: (self: collections_VecDeque, min_capacity: number) -> (),
-    --- Shrinks the capacity of the deque as much as possible.
-    ---
-    --- It will drop down as close as possible to the length but the allocator may still inform the
-    --- deque that there is space for a few more elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::with_capacity(15);
-    --- buf.extend(0..4);
-    --- assert_eq!(buf.capacity(), 15);
-    --- buf.shrink_to_fit();
-    --- assert!(buf.capacity() >= 4);
-    --- ```
-    shrink_to_fit: (self: collections_VecDeque) -> (),
-    --- Splits the deque into two at the given index.
-    ---
-    --- Returns a newly allocated `VecDeque`. `self` contains elements `[0, at)`,
-    --- and the returned deque contains elements `[at, len)`.
-    ---
-    --- Note that the capacity of `self` does not change.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Panics
-    ---
-    --- Panics if `at > len`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf: VecDeque<_> = ['a', 'b', 'c'].into();
-    --- let buf2 = buf.split_off(1);
-    --- assert_eq!(buf, ['a']);
-    --- assert_eq!(buf2, ['b', 'c']);
-    --- ```
-    split_off: (self: collections_VecDeque, at: number) -> collections_VecDeque,
-    --- Swaps elements at indices `i` and `j`.
-    ---
-    --- `i` and `j` may be equal.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Panics
-    ---
-    --- Panics if either index is out of bounds.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_back(3);
-    --- buf.push_back(4);
-    --- buf.push_back(5);
-    --- assert_eq!(buf, [3, 4, 5]);
-    --- buf.swap(0, 2);
-    --- assert_eq!(buf, [5, 4, 3]);
-    --- ```
-    swap: (self: collections_VecDeque, i: number, j: number) -> (),
-    --- Removes an element from anywhere in the deque and returns it,
-    --- replacing it with the last element.
-    ---
-    --- This does not preserve ordering, but is *O*(1).
-    ---
-    --- Returns `None` if `index` is out of bounds.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- assert_eq!(buf.swap_remove_back(0), None);
-    --- buf.push_back(1);
-    --- buf.push_back(2);
-    --- buf.push_back(3);
-    --- assert_eq!(buf, [1, 2, 3]);
-    ---
-    --- assert_eq!(buf.swap_remove_back(0), Some(1));
-    --- assert_eq!(buf, [3, 2]);
-    --- ```
-    swap_remove_back: (self: collections_VecDeque, index: number) -> any?,
-    --- Removes an element from anywhere in the deque and returns it,
-    --- replacing it with the first element.
-    ---
-    --- This does not preserve ordering, but is *O*(1).
-    ---
-    --- Returns `None` if `index` is out of bounds.
-    ---
-    --- Element at index 0 is the front of the queue.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- assert_eq!(buf.swap_remove_front(0), None);
-    --- buf.push_back(1);
-    --- buf.push_back(2);
-    --- buf.push_back(3);
-    --- assert_eq!(buf, [1, 2, 3]);
-    ---
-    --- assert_eq!(buf.swap_remove_front(2), Some(3));
-    --- assert_eq!(buf, [2, 1]);
-    --- ```
-    swap_remove_front: (self: collections_VecDeque, index: number) -> any?,
-    --- Shortens the deque, keeping the first `len` elements and dropping
-    --- the rest.
-    ---
-    --- If `len` is greater or equal to the deque's current length, this has
-    --- no effect.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::VecDeque;
-    ---
-    --- let mut buf = VecDeque::new();
-    --- buf.push_back(5);
-    --- buf.push_back(10);
-    --- buf.push_back(15);
-    --- assert_eq!(buf, [5, 10, 15]);
-    --- buf.truncate(1);
-    --- assert_eq!(buf, [5]);
-    --- ```
-    truncate: (self: collections_VecDeque, len: number) -> (),
-    --- Tries to reserve capacity for at least `additional` more elements to be inserted
-    --- in the given deque. The collection may reserve more space to speculatively avoid
-    --- frequent reallocations. After calling `try_reserve`, capacity will be
-    --- greater than or equal to `self.len() + additional` if it returns
-    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
-    --- preserves the contents even if an error occurs.
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::TryReserveError;
-    --- use std::collections::VecDeque;
-    ---
-    --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
-    ---     let mut output = VecDeque::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     output.try_reserve(data.len())?;
-    ---
-    ---     // Now we know this can't OOM in the middle of our complex work
-    ---     output.extend(data.iter().map(|&val| {
-    ---         val * 2 + 5 // very complicated
-    ---     }));
-    ---
-    ---     Ok(output)
-    --- }
-    --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve: (self: collections_VecDeque, additional: number) -> (),
-    --- Tries to reserve the minimum capacity for at least `additional` more elements to
-    --- be inserted in the given deque. After calling `try_reserve_exact`,
-    --- capacity will be greater than or equal to `self.len() + additional` if
-    --- it returns `Ok(())`. Does nothing if the capacity is already sufficient.
-    ---
-    --- Note that the allocator may give the collection more space than it
-    --- requests. Therefore, capacity can not be relied upon to be precisely
-    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
-    ---
-    --- [`try_reserve`]: VecDeque::try_reserve
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::TryReserveError;
-    --- use std::collections::VecDeque;
-    ---
-    --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
-    ---     let mut output = VecDeque::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     output.try_reserve_exact(data.len())?;
-    ---
-    ---     // Now we know this can't OOM(Out-Of-Memory) in the middle of our complex work
-    ---     output.extend(data.iter().map(|&val| {
-    ---         val * 2 + 5 // very complicated
-    ---     }));
-    ---
-    ---     Ok(output)
-    --- }
-    --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve_exact: (self: collections_VecDeque, additional: number) -> (),
-}
-export type collections_VecDeque = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::vec_deque::VecDeque", __index: collections_VecDequeFunctions, __iter: (collections_VecDeque) -> () -> any? }))
+export type collections_VecDeque<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::vec_deque::VecDeque",
+    ["@T"]: T,
+    __iter: (collections_VecDeque<T>) -> () -> T?,
+    __index: {
+        --- Moves all the elements of `other` into `self`, leaving `other` empty.
+        ---
+        --- # Panics
+        ---
+        --- Panics if the new number of elements in self overflows a `usize`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf: VecDeque<_> = [1, 2].into();
+        --- let mut buf2: VecDeque<_> = [3, 4].into();
+        --- buf.append(&mut buf2);
+        --- assert_eq!(buf, [1, 2, 3, 4]);
+        --- assert_eq!(buf2, []);
+        --- ```
+        append: (self: collections_VecDeque<T>, other: collections_VecDeque<T>) -> (),
+        --- Provides a reference to the back element, or `None` if the deque is
+        --- empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut d = VecDeque::new();
+        --- assert_eq!(d.back(), None);
+        ---
+        --- d.push_back(1);
+        --- d.push_back(2);
+        --- assert_eq!(d.back(), Some(&2));
+        --- ```
+        back: (self: collections_VecDeque<T>) -> T?,
+        --- Returns the number of elements the deque can hold without
+        --- reallocating.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let buf: VecDeque<i32> = VecDeque::with_capacity(10);
+        --- assert!(buf.capacity() >= 10);
+        --- ```
+        capacity: (self: collections_VecDeque<T>) -> number,
+        --- Clears the deque, removing all values.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut deque = VecDeque::new();
+        --- deque.push_back(1);
+        --- deque.clear();
+        --- assert!(deque.is_empty());
+        --- ```
+        clear: (self: collections_VecDeque<T>) -> (),
+        --- Returns `true` if the deque contains an element equal to the
+        --- given value.
+        ---
+        --- This operation is *O*(*n*).
+        ---
+        --- Note that if you have a sorted `VecDeque`, [`binary_search`] may be faster.
+        ---
+        --- [`binary_search`]: VecDeque::binary_search
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut deque: VecDeque<u32> = VecDeque::new();
+        ---
+        --- deque.push_back(0);
+        --- deque.push_back(1);
+        ---
+        --- assert_eq!(deque.contains(&1), true);
+        --- assert_eq!(deque.contains(&10), false);
+        --- ```
+        contains: (self: collections_VecDeque<T>, x: T) -> boolean,
+        --- Provides a reference to the front element, or `None` if the deque is
+        --- empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut d = VecDeque::new();
+        --- assert_eq!(d.front(), None);
+        ---
+        --- d.push_back(1);
+        --- d.push_back(2);
+        --- assert_eq!(d.front(), Some(&1));
+        --- ```
+        front: (self: collections_VecDeque<T>) -> T?,
+        --- Provides a reference to the element at the given index.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_back(3);
+        --- buf.push_back(4);
+        --- buf.push_back(5);
+        --- buf.push_back(6);
+        --- assert_eq!(buf.get(1), Some(&4));
+        --- ```
+        get: (self: collections_VecDeque<T>, index: number) -> T?,
+        --- Inserts an element at `index` within the deque, shifting all elements
+        --- with indices greater than or equal to `index` towards the back.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index` is strictly greater than the deque's length.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut vec_deque = VecDeque::new();
+        --- vec_deque.push_back('a');
+        --- vec_deque.push_back('b');
+        --- vec_deque.push_back('c');
+        --- assert_eq!(vec_deque, &['a', 'b', 'c']);
+        ---
+        --- vec_deque.insert(1, 'd');
+        --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c']);
+        ---
+        --- vec_deque.insert(4, 'e');
+        --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c', 'e']);
+        --- ```
+        insert: (self: collections_VecDeque<T>, index: number, value: T) -> (),
+        --- Returns `true` if the deque is empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut deque = VecDeque::new();
+        --- assert!(deque.is_empty());
+        --- deque.push_front(1);
+        --- assert!(!deque.is_empty());
+        --- ```
+        is_empty: (self: collections_VecDeque<T>) -> boolean,
+        --- Returns the number of elements in the deque.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut deque = VecDeque::new();
+        --- assert_eq!(deque.len(), 0);
+        --- deque.push_back(1);
+        --- assert_eq!(deque.len(), 1);
+        --- ```
+        len: (self: collections_VecDeque<T>) -> number,
+        --- Removes the last element from the deque and returns it, or `None` if
+        --- it is empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- assert_eq!(buf.pop_back(), None);
+        --- buf.push_back(1);
+        --- buf.push_back(3);
+        --- assert_eq!(buf.pop_back(), Some(3));
+        --- ```
+        pop_back: (self: collections_VecDeque<T>) -> T?,
+        --- Removes the first element and returns it, or `None` if the deque is
+        --- empty.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut d = VecDeque::new();
+        --- d.push_back(1);
+        --- d.push_back(2);
+        ---
+        --- assert_eq!(d.pop_front(), Some(1));
+        --- assert_eq!(d.pop_front(), Some(2));
+        --- assert_eq!(d.pop_front(), None);
+        --- ```
+        pop_front: (self: collections_VecDeque<T>) -> T?,
+        --- Appends an element to the back of the deque.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_back(1);
+        --- buf.push_back(3);
+        --- assert_eq!(3, *buf.back().unwrap());
+        --- ```
+        push_back: (self: collections_VecDeque<T>, value: T) -> (),
+        --- Prepends an element to the deque.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut d = VecDeque::new();
+        --- d.push_front(1);
+        --- d.push_front(2);
+        --- assert_eq!(d.front(), Some(&2));
+        --- ```
+        push_front: (self: collections_VecDeque<T>, value: T) -> (),
+        --- Removes and returns the element at `index` from the deque.
+        --- Whichever end is closer to the removal point will be moved to make
+        --- room, and all the affected elements will be moved to new positions.
+        --- Returns `None` if `index` is out of bounds.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_back('a');
+        --- buf.push_back('b');
+        --- buf.push_back('c');
+        --- assert_eq!(buf, ['a', 'b', 'c']);
+        ---
+        --- assert_eq!(buf.remove(1), Some('b'));
+        --- assert_eq!(buf, ['a', 'c']);
+        --- ```
+        remove: (self: collections_VecDeque<T>, index: number) -> T?,
+        --- Shortens the deque, keeping the last `len` elements and dropping
+        --- the rest.
+        ---
+        --- If `len` is greater or equal to the deque's current length, this has
+        --- no effect.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_front(5);
+        --- buf.push_front(10);
+        --- buf.push_front(15);
+        --- assert_eq!(buf, [15, 10, 5]);
+        --- assert_eq!(buf.as_slices(), (&[15, 10, 5][..], &[][..]));
+        --- buf.retain_back(1);
+        --- assert_eq!(buf.as_slices(), (&[5][..], &[][..]));
+        --- ```
+        retain_back: (self: collections_VecDeque<T>, len: number) -> (),
+        --- Rotates the double-ended queue `n` places to the left.
+        ---
+        --- Equivalently,
+        --- - Rotates item `n` into the first position.
+        --- - Pops the first `n` items and pushes them to the end.
+        --- - Rotates `len() - n` places to the right.
+        ---
+        --- # Panics
+        ---
+        --- If `n` is greater than `len()`. Note that `n == len()`
+        --- does _not_ panic and is a no-op rotation.
+        ---
+        --- # Complexity
+        ---
+        --- Takes `*O*(min(n, len() - n))` time and no extra space.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf: VecDeque<_> = (0..10).collect();
+        ---
+        --- buf.rotate_left(3);
+        --- assert_eq!(buf, [3, 4, 5, 6, 7, 8, 9, 0, 1, 2]);
+        ---
+        --- for i in 1..10 {
+        ---     assert_eq!(i * 3 % 10, buf[0]);
+        ---     buf.rotate_left(3);
+        --- }
+        --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        --- ```
+        rotate_left: (self: collections_VecDeque<T>, n: number) -> (),
+        --- Rotates the double-ended queue `n` places to the right.
+        ---
+        --- Equivalently,
+        --- - Rotates the first item into position `n`.
+        --- - Pops the last `n` items and pushes them to the front.
+        --- - Rotates `len() - n` places to the left.
+        ---
+        --- # Panics
+        ---
+        --- If `n` is greater than `len()`. Note that `n == len()`
+        --- does _not_ panic and is a no-op rotation.
+        ---
+        --- # Complexity
+        ---
+        --- Takes `*O*(min(n, len() - n))` time and no extra space.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf: VecDeque<_> = (0..10).collect();
+        ---
+        --- buf.rotate_right(3);
+        --- assert_eq!(buf, [7, 8, 9, 0, 1, 2, 3, 4, 5, 6]);
+        ---
+        --- for i in 1..10 {
+        ---     assert_eq!(0, buf[i * 3 % 10]);
+        ---     buf.rotate_right(3);
+        --- }
+        --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        --- ```
+        rotate_right: (self: collections_VecDeque<T>, n: number) -> (),
+        --- Shrinks the capacity of the deque with a lower bound.
+        ---
+        --- The capacity will remain at least as large as both the length
+        --- and the supplied value.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::with_capacity(15);
+        --- buf.extend(0..4);
+        --- assert_eq!(buf.capacity(), 15);
+        --- buf.shrink_to(6);
+        --- assert!(buf.capacity() >= 6);
+        --- buf.shrink_to(0);
+        --- assert!(buf.capacity() >= 4);
+        --- ```
+        shrink_to: (self: collections_VecDeque<T>, min_capacity: number) -> (),
+        --- Shrinks the capacity of the deque as much as possible.
+        ---
+        --- It will drop down as close as possible to the length but the allocator may still inform the
+        --- deque that there is space for a few more elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::with_capacity(15);
+        --- buf.extend(0..4);
+        --- assert_eq!(buf.capacity(), 15);
+        --- buf.shrink_to_fit();
+        --- assert!(buf.capacity() >= 4);
+        --- ```
+        shrink_to_fit: (self: collections_VecDeque<T>) -> (),
+        --- Splits the deque into two at the given index.
+        ---
+        --- Returns a newly allocated `VecDeque`. `self` contains elements `[0, at)`,
+        --- and the returned deque contains elements `[at, len)`.
+        ---
+        --- Note that the capacity of `self` does not change.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Panics
+        ---
+        --- Panics if `at > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf: VecDeque<_> = ['a', 'b', 'c'].into();
+        --- let buf2 = buf.split_off(1);
+        --- assert_eq!(buf, ['a']);
+        --- assert_eq!(buf2, ['b', 'c']);
+        --- ```
+        split_off: (self: collections_VecDeque<T>, at: number) -> collections_VecDeque<T>,
+        --- Swaps elements at indices `i` and `j`.
+        ---
+        --- `i` and `j` may be equal.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Panics
+        ---
+        --- Panics if either index is out of bounds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_back(3);
+        --- buf.push_back(4);
+        --- buf.push_back(5);
+        --- assert_eq!(buf, [3, 4, 5]);
+        --- buf.swap(0, 2);
+        --- assert_eq!(buf, [5, 4, 3]);
+        --- ```
+        swap: (self: collections_VecDeque<T>, i: number, j: number) -> (),
+        --- Removes an element from anywhere in the deque and returns it,
+        --- replacing it with the last element.
+        ---
+        --- This does not preserve ordering, but is *O*(1).
+        ---
+        --- Returns `None` if `index` is out of bounds.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- assert_eq!(buf.swap_remove_back(0), None);
+        --- buf.push_back(1);
+        --- buf.push_back(2);
+        --- buf.push_back(3);
+        --- assert_eq!(buf, [1, 2, 3]);
+        ---
+        --- assert_eq!(buf.swap_remove_back(0), Some(1));
+        --- assert_eq!(buf, [3, 2]);
+        --- ```
+        swap_remove_back: (self: collections_VecDeque<T>, index: number) -> T?,
+        --- Removes an element from anywhere in the deque and returns it,
+        --- replacing it with the first element.
+        ---
+        --- This does not preserve ordering, but is *O*(1).
+        ---
+        --- Returns `None` if `index` is out of bounds.
+        ---
+        --- Element at index 0 is the front of the queue.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- assert_eq!(buf.swap_remove_front(0), None);
+        --- buf.push_back(1);
+        --- buf.push_back(2);
+        --- buf.push_back(3);
+        --- assert_eq!(buf, [1, 2, 3]);
+        ---
+        --- assert_eq!(buf.swap_remove_front(2), Some(3));
+        --- assert_eq!(buf, [2, 1]);
+        --- ```
+        swap_remove_front: (self: collections_VecDeque<T>, index: number) -> T?,
+        --- Shortens the deque, keeping the first `len` elements and dropping
+        --- the rest.
+        ---
+        --- If `len` is greater or equal to the deque's current length, this has
+        --- no effect.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::VecDeque;
+        ---
+        --- let mut buf = VecDeque::new();
+        --- buf.push_back(5);
+        --- buf.push_back(10);
+        --- buf.push_back(15);
+        --- assert_eq!(buf, [5, 10, 15]);
+        --- buf.truncate(1);
+        --- assert_eq!(buf, [5]);
+        --- ```
+        truncate: (self: collections_VecDeque<T>, len: number) -> (),
+        --- Tries to reserve capacity for at least `additional` more elements to be inserted
+        --- in the given deque. The collection may reserve more space to speculatively avoid
+        --- frequent reallocations. After calling `try_reserve`, capacity will be
+        --- greater than or equal to `self.len() + additional` if it returns
+        --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+        --- preserves the contents even if an error occurs.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        --- use std::collections::VecDeque;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+        ---     let mut output = VecDeque::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: collections_VecDeque<T>, additional: number) -> (),
+        --- Tries to reserve the minimum capacity for at least `additional` more elements to
+        --- be inserted in the given deque. After calling `try_reserve_exact`,
+        --- capacity will be greater than or equal to `self.len() + additional` if
+        --- it returns `Ok(())`. Does nothing if the capacity is already sufficient.
+        ---
+        --- Note that the allocator may give the collection more space than it
+        --- requests. Therefore, capacity can not be relied upon to be precisely
+        --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+        ---
+        --- [`try_reserve`]: VecDeque::try_reserve
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        --- use std::collections::VecDeque;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+        ---     let mut output = VecDeque::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve_exact(data.len())?;
+        ---
+        ---     // Now we know this can't OOM(Out-Of-Memory) in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve_exact: (self: collections_VecDeque<T>, additional: number) -> (),
+    },
+}))
 
-export type collections_btree_map_IntoKeys = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::IntoKeys" }))
+export type collections_btree_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::map::IntoKeys",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
 
-export type collections_btree_map_IntoValues = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::IntoValues" }))
+export type collections_btree_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::map::IntoValues",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
 
-export type collections_hash_map_IntoKeys = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::IntoKeys" }))
+export type collections_hash_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::map::IntoKeys",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
 
-export type collections_hash_map_IntoValues = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::IntoValues" }))
+export type collections_hash_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::map::IntoValues",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
 
 export type env_Args = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::Args" }))
 
@@ -4998,32 +4867,39 @@ type fs_TryLockErrorFunctions = {
 }
 export type fs_TryLockError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::fs::TryLockError", __index: fs_TryLockErrorFunctions }))
 
-export type future_Pending = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::future::pending::Pending" }))
+export type future_Pending<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::future::pending::Pending",
+    ["@T"]: T,
+}))
 
-type future_ReadyFunctions = {
-    --- Consumes the `Ready`, returning the wrapped value.
-    ---
-    --- # Panics
-    ---
-    --- Will panic if this [`Ready`] was already polled to completion.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::future;
-    ---
-    --- let a = future::ready(1);
-    --- assert_eq!(a.into_inner(), 1);
-    --- ```
-    into_inner: (self: future_Ready) -> any,
-}
-export type future_Ready = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::future::ready::Ready", __index: future_ReadyFunctions }))
+export type future_Ready<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::future::ready::Ready",
+    ["@T"]: T,
+    __index: {
+        --- Consumes the `Ready`, returning the wrapped value.
+        ---
+        --- # Panics
+        ---
+        --- Will panic if this [`Ready`] was already polled to completion.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::future;
+        ---
+        --- let a = future::ready(1);
+        --- assert_eq!(a.into_inner(), 1);
+        --- ```
+        into_inner: (self: future_Ready<T>) -> T,
+    },
+}))
 
-type hash_BuildHasherDefaultFunctions = {
-    --- Creates a new BuildHasherDefault for Hasher `H`.
-    new: () -> hash_BuildHasherDefault,
-}
-export type hash_BuildHasherDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::hash::BuildHasherDefault", __index: hash_BuildHasherDefaultFunctions }))
+export type hash_BuildHasherDefault<H> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::hash::BuildHasherDefault",
+    ["@H"]: H,
+    __index: {
+    },
+}))
 
 type hash_DefaultHasherFunctions = {
     --- Creates a new `DefaultHasher`.
@@ -5057,225 +4933,217 @@ type hash_SipHasherFunctions = {
 }
 export type hash_SipHasher = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::hash::sip::SipHasher", __index: hash_SipHasherFunctions }))
 
-type io_BufReaderFunctions = {
-    --- Returns a reference to the internally buffered data.
-    ---
-    --- Unlike [`fill_buf`], this will not attempt to fill the buffer if it is empty.
-    ---
-    --- [`fill_buf`]: BufRead::fill_buf
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io::{BufReader, BufRead};
-    --- use std::fs::File;
-    ---
-    --- fn main() -> std::io::Result<()> {
-    ---     let f = File::open("log.txt")?;
-    ---     let mut reader = BufReader::new(f);
-    ---     assert!(reader.buffer().is_empty());
-    ---
-    ---     if reader.fill_buf()?.len() > 0 {
-    ---         assert!(!reader.buffer().is_empty());
-    ---     }
-    ---     Ok(())
-    --- }
-    --- ```
-    buffer: (self: io_BufReader) -> string,
-    --- Returns the number of bytes the internal buffer can hold at once.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io::{BufReader, BufRead};
-    --- use std::fs::File;
-    ---
-    --- fn main() -> std::io::Result<()> {
-    ---     let f = File::open("log.txt")?;
-    ---     let mut reader = BufReader::new(f);
-    ---
-    ---     let capacity = reader.capacity();
-    ---     let buffer = reader.fill_buf()?;
-    ---     assert!(buffer.len() <= capacity);
-    ---     Ok(())
-    --- }
-    --- ```
-    capacity: (self: io_BufReader) -> number,
-    --- Gets a reference to the underlying reader.
-    ---
-    --- It is inadvisable to directly read from the underlying reader.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io::BufReader;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> std::io::Result<()> {
-    ---     let f1 = File::open("log.txt")?;
-    ---     let reader = BufReader::new(f1);
-    ---
-    ---     let f2 = reader.get_ref();
-    ---     Ok(())
-    --- }
-    --- ```
-    get_ref: (self: io_BufReader) -> any,
-    --- Unwraps this `BufReader<R>`, returning the underlying reader.
-    ---
-    --- Note that any leftover data in the internal buffer is lost. Therefore,
-    --- a following read from the underlying reader may lead to data loss.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io::BufReader;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> std::io::Result<()> {
-    ---     let f1 = File::open("log.txt")?;
-    ---     let reader = BufReader::new(f1);
-    ---
-    ---     let f2 = reader.into_inner();
-    ---     Ok(())
-    --- }
-    --- ```
-    into_inner: (self: io_BufReader) -> any,
-}
-export type io_BufReader = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::bufreader::BufReader", __index: io_BufReaderFunctions }))
+export type io_BufReader<R> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::io::buffered::bufreader::BufReader",
+    ["@R"]: R,
+    __index: {
+        --- Returns a reference to the internally buffered data.
+        ---
+        --- Unlike [`fill_buf`], this will not attempt to fill the buffer if it is empty.
+        ---
+        --- [`fill_buf`]: BufRead::fill_buf
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::{BufReader, BufRead};
+        --- use std::fs::File;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let f = File::open("log.txt")?;
+        ---     let mut reader = BufReader::new(f);
+        ---     assert!(reader.buffer().is_empty());
+        ---
+        ---     if reader.fill_buf()?.len() > 0 {
+        ---         assert!(!reader.buffer().is_empty());
+        ---     }
+        ---     Ok(())
+        --- }
+        --- ```
+        buffer: (self: io_BufReader<R>) -> string,
+        --- Returns the number of bytes the internal buffer can hold at once.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::{BufReader, BufRead};
+        --- use std::fs::File;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let f = File::open("log.txt")?;
+        ---     let mut reader = BufReader::new(f);
+        ---
+        ---     let capacity = reader.capacity();
+        ---     let buffer = reader.fill_buf()?;
+        ---     assert!(buffer.len() <= capacity);
+        ---     Ok(())
+        --- }
+        --- ```
+        capacity: (self: io_BufReader<R>) -> number,
+        --- Gets a reference to the underlying reader.
+        ---
+        --- It is inadvisable to directly read from the underlying reader.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::BufReader;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let f1 = File::open("log.txt")?;
+        ---     let reader = BufReader::new(f1);
+        ---
+        ---     let f2 = reader.get_ref();
+        ---     Ok(())
+        --- }
+        --- ```
+        get_ref: (self: io_BufReader<R>) -> R,
+        --- Unwraps this `BufReader<R>`, returning the underlying reader.
+        ---
+        --- Note that any leftover data in the internal buffer is lost. Therefore,
+        --- a following read from the underlying reader may lead to data loss.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::BufReader;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> std::io::Result<()> {
+        ---     let f1 = File::open("log.txt")?;
+        ---     let reader = BufReader::new(f1);
+        ---
+        ---     let f2 = reader.into_inner();
+        ---     Ok(())
+        --- }
+        --- ```
+        into_inner: (self: io_BufReader<R>) -> R,
+    },
+}))
 
-type io_ChainFunctions = {
-    --- Gets references to the underlying readers in this `Chain`.
-    ---
-    --- Care should be taken to avoid modifying the internal I/O state of the
-    --- underlying readers as doing so may corrupt the internal state of this
-    --- `Chain`.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let mut foo_file = File::open("foo.txt")?;
-    ---     let mut bar_file = File::open("bar.txt")?;
-    ---
-    ---     let chain = foo_file.chain(bar_file);
-    ---     let (foo_file, bar_file) = chain.get_ref();
-    ---     Ok(())
-    --- }
-    --- ```
-    get_ref: (self: io_Chain) -> (any, any),
-    --- Consumes the `Chain`, returning the wrapped readers.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let mut foo_file = File::open("foo.txt")?;
-    ---     let mut bar_file = File::open("bar.txt")?;
-    ---
-    ---     let chain = foo_file.chain(bar_file);
-    ---     let (foo_file, bar_file) = chain.into_inner();
-    ---     Ok(())
-    --- }
-    --- ```
-    into_inner: (self: io_Chain) -> (any, any),
-}
-export type io_Chain = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Chain", __index: io_ChainFunctions }))
+export type io_Chain<T, U> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::io::util::Chain",
+    ["@T"]: T,
+    ["@U"]: U,
+    __index: {
+        --- Gets references to the underlying readers in this `Chain`.
+        ---
+        --- Care should be taken to avoid modifying the internal I/O state of the
+        --- underlying readers as doing so may corrupt the internal state of this
+        --- `Chain`.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut foo_file = File::open("foo.txt")?;
+        ---     let mut bar_file = File::open("bar.txt")?;
+        ---
+        ---     let chain = foo_file.chain(bar_file);
+        ---     let (foo_file, bar_file) = chain.get_ref();
+        ---     Ok(())
+        --- }
+        --- ```
+        get_ref: (self: io_Chain<T, U>) -> (T, U),
+        --- Consumes the `Chain`, returning the wrapped readers.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut foo_file = File::open("foo.txt")?;
+        ---     let mut bar_file = File::open("bar.txt")?;
+        ---
+        ---     let chain = foo_file.chain(bar_file);
+        ---     let (foo_file, bar_file) = chain.into_inner();
+        ---     Ok(())
+        --- }
+        --- ```
+        into_inner: (self: io_Chain<T, U>) -> (T, U),
+    },
+}))
 
-type io_CursorFunctions = {
-    --- Gets a reference to the underlying value in this cursor.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::io::Cursor;
-    ---
-    --- let buff = Cursor::new(Vec::new());
-    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
-    --- # force_inference(&buff);
-    ---
-    --- let reference = buff.get_ref();
-    --- ```
-    get_ref: (self: io_Cursor) -> any,
-    --- Consumes this cursor, returning the underlying value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::io::Cursor;
-    ---
-    --- let buff = Cursor::new(Vec::new());
-    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
-    --- # force_inference(&buff);
-    ---
-    --- let vec = buff.into_inner();
-    --- ```
-    into_inner: (self: io_Cursor) -> any,
-    --- Creates a new cursor wrapping the provided underlying in-memory buffer.
-    ---
-    --- Cursor initial position is `0` even if underlying buffer (e.g., [`Vec`])
-    --- is not empty. So writing to cursor starts with overwriting [`Vec`]
-    --- content, not with appending to it.
-    ---
-    --- [`Vec`]: ../../alloc/vec/struct.Vec.html
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::io::Cursor;
-    ---
-    --- let buff = Cursor::new(Vec::new());
-    --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
-    --- # force_inference(&buff);
-    --- ```
-    new: (inner: any) -> io_Cursor,
-    --- Returns the current position of this cursor.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::io::Cursor;
-    --- use std::io::prelude::*;
-    --- use std::io::SeekFrom;
-    ---
-    --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
-    ---
-    --- assert_eq!(buff.position(), 0);
-    ---
-    --- buff.seek(SeekFrom::Current(2)).unwrap();
-    --- assert_eq!(buff.position(), 2);
-    ---
-    --- buff.seek(SeekFrom::Current(-1)).unwrap();
-    --- assert_eq!(buff.position(), 1);
-    --- ```
-    position: (self: io_Cursor) -> u64,
-    --- Sets the position of this cursor.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::io::Cursor;
-    ---
-    --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
-    ---
-    --- assert_eq!(buff.position(), 0);
-    ---
-    --- buff.set_position(2);
-    --- assert_eq!(buff.position(), 2);
-    ---
-    --- buff.set_position(4);
-    --- assert_eq!(buff.position(), 4);
-    --- ```
-    set_position: (self: io_Cursor, pos: number | u64) -> (),
-}
-export type io_Cursor = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::cursor::Cursor", __index: io_CursorFunctions }))
+export type io_Cursor<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::io::cursor::Cursor",
+    ["@T"]: T,
+    __index: {
+        --- Gets a reference to the underlying value in this cursor.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io::Cursor;
+        ---
+        --- let buff = Cursor::new(Vec::new());
+        --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+        --- # force_inference(&buff);
+        ---
+        --- let reference = buff.get_ref();
+        --- ```
+        get_ref: (self: io_Cursor<T>) -> T,
+        --- Consumes this cursor, returning the underlying value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io::Cursor;
+        ---
+        --- let buff = Cursor::new(Vec::new());
+        --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+        --- # force_inference(&buff);
+        ---
+        --- let vec = buff.into_inner();
+        --- ```
+        into_inner: (self: io_Cursor<T>) -> T,
+        --- Returns the current position of this cursor.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io::Cursor;
+        --- use std::io::prelude::*;
+        --- use std::io::SeekFrom;
+        ---
+        --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+        ---
+        --- assert_eq!(buff.position(), 0);
+        ---
+        --- buff.seek(SeekFrom::Current(2)).unwrap();
+        --- assert_eq!(buff.position(), 2);
+        ---
+        --- buff.seek(SeekFrom::Current(-1)).unwrap();
+        --- assert_eq!(buff.position(), 1);
+        --- ```
+        position: (self: io_Cursor<T>) -> u64,
+        --- Sets the position of this cursor.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::io::Cursor;
+        ---
+        --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+        ---
+        --- assert_eq!(buff.position(), 0);
+        ---
+        --- buff.set_position(2);
+        --- assert_eq!(buff.position(), 2);
+        ---
+        --- buff.set_position(4);
+        --- assert_eq!(buff.position(), 4);
+        --- ```
+        set_position: (self: io_Cursor<T>, pos: number | u64) -> (),
+    },
+}))
 
 export type io_Empty = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Empty" }))
 
@@ -5434,78 +5302,81 @@ export type io_Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::i
 
 export type io_ErrorKind = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::error::ErrorKind" }))
 
-type io_IntoInnerErrorFunctions = {
-    --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
-    --- [`BufWriter::into_inner()`] to fail.  Unlike `error`, this can be used to
-    --- obtain ownership of the underlying error.
-    ---
-    --- # Example
-    ---
-    --- ```
-    --- use std::io::{BufWriter, ErrorKind, Write};
-    ---
-    --- let mut not_enough_space = [0u8; 10];
-    --- let mut stream = BufWriter::new(not_enough_space.as_mut());
-    --- write!(stream, "this cannot be actually written").unwrap();
-    --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
-    --- let err = into_inner_err.into_error();
-    --- assert_eq!(err.kind(), ErrorKind::WriteZero);
-    --- ```
-    into_error: (self: io_IntoInnerError) -> io_Error,
-    --- Returns the buffered writer instance which generated the error.
-    ---
-    --- The returned object can be used for error recovery, such as
-    --- re-inspecting the buffer.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io::BufWriter;
-    --- use std::net::TcpStream;
-    ---
-    --- # #[expect(unused_mut)]
-    --- let mut stream = BufWriter::new(TcpStream::connect("127.0.0.1:34254").unwrap());
-    ---
-    --- // do stuff with the stream
-    ---
-    --- // we want to get our `TcpStream` back, so let's try:
-    ---
-    --- let stream = match stream.into_inner() {
-    ---     Ok(s) => s,
-    ---     Err(e) => {
-    ---         // Here, e is an IntoInnerError, let's re-examine the buffer:
-    ---         let buffer = e.into_inner();
-    ---
-    ---         // do stuff to try to recover
-    ---
-    ---         // afterwards, let's just return the stream
-    ---         buffer.into_inner().unwrap()
-    ---     }
-    --- };
-    --- ```
-    into_inner: (self: io_IntoInnerError) -> any,
-    --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
-    --- [`BufWriter::into_inner()`] to fail, and the underlying writer.
-    ---
-    --- This can be used to simply obtain ownership of the underlying error; it can also be used for
-    --- advanced error recovery.
-    ---
-    --- # Example
-    ---
-    --- ```
-    --- use std::io::{BufWriter, ErrorKind, Write};
-    ---
-    --- let mut not_enough_space = [0u8; 10];
-    --- let mut stream = BufWriter::new(not_enough_space.as_mut());
-    --- write!(stream, "this cannot be actually written").unwrap();
-    --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
-    --- let (err, recovered_writer) = into_inner_err.into_parts();
-    --- assert_eq!(err.kind(), ErrorKind::WriteZero);
-    --- assert_eq!(recovered_writer.buffer(), b"t be actually written");
-    --- ```
-    into_parts: (self: io_IntoInnerError) -> (io_Error, any),
-}
-export type io_IntoInnerError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::IntoInnerError", __index: io_IntoInnerErrorFunctions }))
+export type io_IntoInnerError<W> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::io::buffered::IntoInnerError",
+    ["@W"]: W,
+    __index: {
+        --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+        --- [`BufWriter::into_inner()`] to fail.  Unlike `error`, this can be used to
+        --- obtain ownership of the underlying error.
+        ---
+        --- # Example
+        ---
+        --- ```
+        --- use std::io::{BufWriter, ErrorKind, Write};
+        ---
+        --- let mut not_enough_space = [0u8; 10];
+        --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+        --- write!(stream, "this cannot be actually written").unwrap();
+        --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+        --- let err = into_inner_err.into_error();
+        --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+        --- ```
+        into_error: (self: io_IntoInnerError<W>) -> io_Error,
+        --- Returns the buffered writer instance which generated the error.
+        ---
+        --- The returned object can be used for error recovery, such as
+        --- re-inspecting the buffer.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io::BufWriter;
+        --- use std::net::TcpStream;
+        ---
+        --- # #[expect(unused_mut)]
+        --- let mut stream = BufWriter::new(TcpStream::connect("127.0.0.1:34254").unwrap());
+        ---
+        --- // do stuff with the stream
+        ---
+        --- // we want to get our `TcpStream` back, so let's try:
+        ---
+        --- let stream = match stream.into_inner() {
+        ---     Ok(s) => s,
+        ---     Err(e) => {
+        ---         // Here, e is an IntoInnerError, let's re-examine the buffer:
+        ---         let buffer = e.into_inner();
+        ---
+        ---         // do stuff to try to recover
+        ---
+        ---         // afterwards, let's just return the stream
+        ---         buffer.into_inner().unwrap()
+        ---     }
+        --- };
+        --- ```
+        into_inner: (self: io_IntoInnerError<W>) -> W,
+        --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+        --- [`BufWriter::into_inner()`] to fail, and the underlying writer.
+        ---
+        --- This can be used to simply obtain ownership of the underlying error; it can also be used for
+        --- advanced error recovery.
+        ---
+        --- # Example
+        ---
+        --- ```
+        --- use std::io::{BufWriter, ErrorKind, Write};
+        ---
+        --- let mut not_enough_space = [0u8; 10];
+        --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+        --- write!(stream, "this cannot be actually written").unwrap();
+        --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+        --- let (err, recovered_writer) = into_inner_err.into_parts();
+        --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+        --- assert_eq!(recovered_writer.buffer(), b"t be actually written");
+        --- ```
+        into_parts: (self: io_IntoInnerError<W>) -> (io_Error, W),
+    },
+}))
 
 type io_PipeReaderFunctions = {
     --- Creates a new [`PipeReader`] instance that shares the same underlying file description.
@@ -5629,107 +5500,110 @@ export type io_Stdin = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io
 
 export type io_Stdout = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::io::stdio::Stdout" }))
 
-type io_TakeFunctions = {
-    --- Gets a reference to the underlying reader.
-    ---
-    --- Care should be taken to avoid modifying the internal I/O state of the
-    --- underlying reader as doing so may corrupt the internal limit of this
-    --- `Take`.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let mut file = File::open("foo.txt")?;
-    ---
-    ---     let mut buffer = [0; 5];
-    ---     let mut handle = file.take(5);
-    ---     handle.read(&mut buffer)?;
-    ---
-    ---     let file = handle.get_ref();
-    ---     Ok(())
-    --- }
-    --- ```
-    get_ref: (self: io_Take) -> any,
-    --- Consumes the `Take`, returning the wrapped reader.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let mut file = File::open("foo.txt")?;
-    ---
-    ---     let mut buffer = [0; 5];
-    ---     let mut handle = file.take(5);
-    ---     handle.read(&mut buffer)?;
-    ---
-    ---     let file = handle.into_inner();
-    ---     Ok(())
-    --- }
-    --- ```
-    into_inner: (self: io_Take) -> any,
-    --- Returns the number of bytes that can be read before this instance will
-    --- return EOF.
-    ---
-    --- # Note
-    ---
-    --- This instance may reach `EOF` after reading fewer bytes than indicated by
-    --- this method if the underlying [`Read`] instance reaches EOF.
-    ---
-    --- [`Read`]: ../../std/io/trait.Read.html
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let f = File::open("foo.txt")?;
-    ---
-    ---     // read at most five bytes
-    ---     let handle = f.take(5);
-    ---
-    ---     println!("limit: {}", handle.limit());
-    ---     Ok(())
-    --- }
-    --- ```
-    limit: (self: io_Take) -> u64,
-    --- Sets the number of bytes that can be read before this instance will
-    --- return EOF. This is the same as constructing a new `Take` instance, so
-    --- the amount of bytes read and the previous limit value don't matter when
-    --- calling this method.
-    ---
-    --- # Examples
-    ---
-    --- ```no_run
-    --- use std::io;
-    --- use std::io::prelude::*;
-    --- use std::fs::File;
-    ---
-    --- fn main() -> io::Result<()> {
-    ---     let f = File::open("foo.txt")?;
-    ---
-    ---     // read at most five bytes
-    ---     let mut handle = f.take(5);
-    ---     handle.set_limit(10);
-    ---
-    ---     assert_eq!(handle.limit(), 10);
-    ---     Ok(())
-    --- }
-    --- ```
-    set_limit: (self: io_Take, limit: number | u64) -> (),
-}
-export type io_Take = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::io::util::Take", __index: io_TakeFunctions }))
+export type io_Take<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::io::util::Take",
+    ["@T"]: T,
+    __index: {
+        --- Gets a reference to the underlying reader.
+        ---
+        --- Care should be taken to avoid modifying the internal I/O state of the
+        --- underlying reader as doing so may corrupt the internal limit of this
+        --- `Take`.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut file = File::open("foo.txt")?;
+        ---
+        ---     let mut buffer = [0; 5];
+        ---     let mut handle = file.take(5);
+        ---     handle.read(&mut buffer)?;
+        ---
+        ---     let file = handle.get_ref();
+        ---     Ok(())
+        --- }
+        --- ```
+        get_ref: (self: io_Take<T>) -> T,
+        --- Consumes the `Take`, returning the wrapped reader.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let mut file = File::open("foo.txt")?;
+        ---
+        ---     let mut buffer = [0; 5];
+        ---     let mut handle = file.take(5);
+        ---     handle.read(&mut buffer)?;
+        ---
+        ---     let file = handle.into_inner();
+        ---     Ok(())
+        --- }
+        --- ```
+        into_inner: (self: io_Take<T>) -> T,
+        --- Returns the number of bytes that can be read before this instance will
+        --- return EOF.
+        ---
+        --- # Note
+        ---
+        --- This instance may reach `EOF` after reading fewer bytes than indicated by
+        --- this method if the underlying [`Read`] instance reaches EOF.
+        ---
+        --- [`Read`]: ../../std/io/trait.Read.html
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let f = File::open("foo.txt")?;
+        ---
+        ---     // read at most five bytes
+        ---     let handle = f.take(5);
+        ---
+        ---     println!("limit: {}", handle.limit());
+        ---     Ok(())
+        --- }
+        --- ```
+        limit: (self: io_Take<T>) -> u64,
+        --- Sets the number of bytes that can be read before this instance will
+        --- return EOF. This is the same as constructing a new `Take` instance, so
+        --- the amount of bytes read and the previous limit value don't matter when
+        --- calling this method.
+        ---
+        --- # Examples
+        ---
+        --- ```no_run
+        --- use std::io;
+        --- use std::io::prelude::*;
+        --- use std::fs::File;
+        ---
+        --- fn main() -> io::Result<()> {
+        ---     let f = File::open("foo.txt")?;
+        ---
+        ---     // read at most five bytes
+        ---     let mut handle = f.take(5);
+        ---     handle.set_limit(10);
+        ---
+        ---     assert_eq!(handle.limit(), 10);
+        ---     Ok(())
+        --- }
+        --- ```
+        set_limit: (self: io_Take<T>, limit: number | u64) -> (),
+    },
+}))
 
 type io_WriterPanickedFunctions = {
     --- Returns the perhaps-unwritten data.  Some of this data may have been written by the
@@ -5738,124 +5612,51 @@ type io_WriterPanickedFunctions = {
 }
 export type io_WriterPanicked = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::io::buffered::bufwriter::WriterPanicked", __index: io_WriterPanickedFunctions }))
 
-export type iter_Empty = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::empty::Empty" }))
+export type iter_Empty<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::iter::sources::empty::Empty",
+    ["@T"]: T,
+}))
 
-export type iter_Once = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::once::Once" }))
+export type iter_Once<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::iter::sources::once::Once",
+    ["@T"]: T,
+}))
 
-export type iter_Repeat = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::repeat::Repeat" }))
+export type iter_Repeat<A> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::iter::sources::repeat::Repeat",
+    ["@A"]: A,
+}))
 
-export type iter_RepeatN = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::iter::sources::repeat_n::RepeatN" }))
+export type iter_RepeatN<A> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::iter::sources::repeat_n::RepeatN",
+    ["@A"]: A,
+}))
 
-type mem_ManuallyDropFunctions = {
-    --- Extracts the value from the `ManuallyDrop` container.
-    ---
-    --- This allows the value to be dropped again.
-    ---
-    --- # Examples
-    ---
-    --- ```rust
-    --- use std::mem::ManuallyDrop;
-    --- let x = ManuallyDrop::new(Box::new(()));
-    --- let _: Box<()> = ManuallyDrop::into_inner(x); // This drops the `Box`.
-    --- ```
-    into_inner: (slot: mem_ManuallyDrop) -> any,
-    --- Wrap a value to be manually dropped.
-    ---
-    --- # Examples
-    ---
-    --- ```rust
-    --- use std::mem::ManuallyDrop;
-    --- let mut x = ManuallyDrop::new(String::from("Hello World!"));
-    --- x.truncate(5); // You can still safely operate on the value
-    --- assert_eq!(*x, "Hello");
-    --- // But `Drop` will not be run here
-    --- # // FIXME(https://github.com/rust-lang/miri/issues/3670):
-    --- # // use -Zmiri-disable-leak-check instead of unleaking in tests meant to leak.
-    --- # let _ = ManuallyDrop::into_inner(x);
-    --- ```
-    new: (value: any) -> mem_ManuallyDrop,
-}
-export type mem_ManuallyDrop = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::mem::manually_drop::ManuallyDrop", __index: mem_ManuallyDropFunctions }))
+export type mem_ManuallyDrop<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::mem::manually_drop::ManuallyDrop",
+    ["@T"]: T,
+    __index: {
+        --- Extracts the value from the `ManuallyDrop` container.
+        ---
+        --- This allows the value to be dropped again.
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::mem::ManuallyDrop;
+        --- let x = ManuallyDrop::new(Box::new(()));
+        --- let _: Box<()> = ManuallyDrop::into_inner(x); // This drops the `Box`.
+        --- ```
+        into_inner: (slot: mem_ManuallyDrop<T>) -> T,
+    },
+}))
 
-type mem_MaybeUninitFunctions = {
-    --- Creates a new `MaybeUninit<T>` initialized with the given value.
-    --- It is safe to call [`assume_init`] on the return value of this function.
-    ---
-    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
-    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
-    ---
-    --- # Example
-    ---
-    --- ```
-    --- use std::mem::MaybeUninit;
-    ---
-    --- let v: MaybeUninit<Vec<u8>> = MaybeUninit::new(vec![42]);
-    --- # // Prevent leaks for Miri
-    --- # unsafe { let _ = MaybeUninit::assume_init(v); }
-    --- ```
-    ---
-    --- [`assume_init`]: MaybeUninit::assume_init
-    new: (val: any) -> mem_MaybeUninit,
-    --- Creates a new `MaybeUninit<T>` in an uninitialized state.
-    ---
-    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
-    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
-    ---
-    --- See the [type-level documentation][MaybeUninit] for some examples.
-    ---
-    --- # Example
-    ---
-    --- ```
-    --- use std::mem::MaybeUninit;
-    ---
-    --- let v: MaybeUninit<String> = MaybeUninit::uninit();
-    --- ```
-    uninit: () -> mem_MaybeUninit,
-    --- Creates a new `MaybeUninit<T>` in an uninitialized state, with the memory being
-    --- filled with `0` bytes. It depends on `T` whether that already makes for
-    --- proper initialization. For example, `MaybeUninit<usize>::zeroed()` is initialized,
-    --- but `MaybeUninit<&'static i32>::zeroed()` is not because references must not
-    --- be null.
-    ---
-    --- Note that if `T` has padding bytes, those bytes are *not* preserved when the
-    --- `MaybeUninit<T>` value is returned from this function, so those bytes are not
-    --- guaranteed to be zeroed.
-    ---
-    --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
-    --- It is your responsibility to make sure `T` gets dropped if it got initialized.
-    ---
-    --- # Example
-    ---
-    --- Correct usage of this function: initializing a struct with zero, where all
-    --- fields of the struct can hold the bit-pattern 0 as a valid value.
-    ---
-    --- ```rust
-    --- use std::mem::MaybeUninit;
-    ---
-    --- let x = MaybeUninit::<(u8, bool)>::zeroed();
-    --- let x = unsafe { x.assume_init() };
-    --- assert_eq!(x, (0, false));
-    --- ```
-    ---
-    --- This can be used in const contexts, such as to indicate the end of static arrays for
-    --- plugin registration.
-    ---
-    --- *Incorrect* usage of this function: calling `x.zeroed().assume_init()`
-    --- when `0` is not a valid bit-pattern for the type:
-    ---
-    --- ```rust,no_run
-    --- use std::mem::MaybeUninit;
-    ---
-    --- enum NotZero { One = 1, Two = 2 }
-    ---
-    --- let x = MaybeUninit::<(u8, NotZero)>::zeroed();
-    --- let x = unsafe { x.assume_init() };
-    --- // Inside a pair, we create a `NotZero` that does not have a valid discriminant.
-    --- // This is undefined behavior. ⚠️
-    --- ```
-    zeroed: () -> mem_MaybeUninit,
-}
-export type mem_MaybeUninit = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::mem::maybe_uninit::MaybeUninit", __index: mem_MaybeUninitFunctions }))
+export type mem_MaybeUninit<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::mem::maybe_uninit::MaybeUninit",
+    ["@T"]: T,
+    __index: {
+    },
+}))
 
 type net_IpAddrFunctions = {
     --- An IPv4 address.
@@ -7694,268 +7495,273 @@ type num_ParseIntErrorFunctions = {
 }
 export type num_ParseIntError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::error::ParseIntError", __index: num_ParseIntErrorFunctions }))
 
-type ops_BoundFunctions = {
-    --- An exclusive bound.
-    Excluded: (any) -> ops_Bound,
-    --- An inclusive bound.
-    Included: (any) -> ops_Bound,
-}
-export type ops_Bound = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::Bound", __index: ops_BoundFunctions }))
+export type ops_Bound<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::Bound",
+    ["@T"]: T,
+    __index: {
+    },
+}))
 
-type ops_ControlFlowFunctions = {
-    --- Exit the operation without running subsequent phases.
-    Break: (any) -> ops_ControlFlow,
-    --- Converts the `ControlFlow` into an `Option` which is `Some` if the
-    --- `ControlFlow` was `Break` and `None` otherwise.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ops::ControlFlow;
-    ---
-    --- assert_eq!(ControlFlow::<&str, i32>::Break("Stop right there!").break_value(), Some("Stop right there!"));
-    --- assert_eq!(ControlFlow::<&str, i32>::Continue(3).break_value(), None);
-    --- ```
-    break_value: (self: ops_ControlFlow) -> any?,
-    --- Returns `true` if this is a `Break` variant.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ops::ControlFlow;
-    ---
-    --- assert!(ControlFlow::<&str, i32>::Break("Stop right there!").is_break());
-    --- assert!(!ControlFlow::<&str, i32>::Continue(3).is_break());
-    --- ```
-    is_break: (self: ops_ControlFlow) -> boolean,
-    --- Returns `true` if this is a `Continue` variant.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ops::ControlFlow;
-    ---
-    --- assert!(!ControlFlow::<&str, i32>::Break("Stop right there!").is_continue());
-    --- assert!(ControlFlow::<&str, i32>::Continue(3).is_continue());
-    --- ```
-    is_continue: (self: ops_ControlFlow) -> boolean,
-}
-export type ops_ControlFlow = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::control_flow::ControlFlow", __index: ops_ControlFlowFunctions }))
+export type ops_ControlFlow<B> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::control_flow::ControlFlow",
+    ["@B"]: B,
+    __index: {
+        --- Converts the `ControlFlow` into an `Option` which is `Some` if the
+        --- `ControlFlow` was `Break` and `None` otherwise.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ops::ControlFlow;
+        ---
+        --- assert_eq!(ControlFlow::<&str, i32>::Break("Stop right there!").break_value(), Some("Stop right there!"));
+        --- assert_eq!(ControlFlow::<&str, i32>::Continue(3).break_value(), None);
+        --- ```
+        break_value: (self: ops_ControlFlow<B>) -> B?,
+        --- Returns `true` if this is a `Break` variant.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ops::ControlFlow;
+        ---
+        --- assert!(ControlFlow::<&str, i32>::Break("Stop right there!").is_break());
+        --- assert!(!ControlFlow::<&str, i32>::Continue(3).is_break());
+        --- ```
+        is_break: (self: ops_ControlFlow<B>) -> boolean,
+        --- Returns `true` if this is a `Continue` variant.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ops::ControlFlow;
+        ---
+        --- assert!(!ControlFlow::<&str, i32>::Break("Stop right there!").is_continue());
+        --- assert!(ControlFlow::<&str, i32>::Continue(3).is_continue());
+        --- ```
+        is_continue: (self: ops_ControlFlow<B>) -> boolean,
+    },
+}))
 
-type ops_RangeFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!(!(3..5).contains(&2));
-    --- assert!( (3..5).contains(&3));
-    --- assert!( (3..5).contains(&4));
-    --- assert!(!(3..5).contains(&5));
-    ---
-    --- assert!(!(3..3).contains(&3));
-    --- assert!(!(3..2).contains(&3));
-    ---
-    --- assert!( (0.0..1.0).contains(&0.5));
-    --- assert!(!(0.0..1.0).contains(&f32::NAN));
-    --- assert!(!(0.0..f32::NAN).contains(&0.5));
-    --- assert!(!(f32::NAN..1.0).contains(&0.5));
-    --- ```
-    contains: (self: ops_Range, item: any) -> boolean,
-    --- Returns `true` if the range contains no items.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!(!(3..5).is_empty());
-    --- assert!( (3..3).is_empty());
-    --- assert!( (3..2).is_empty());
-    --- ```
-    ---
-    --- The range is empty if either side is incomparable:
-    ---
-    --- ```
-    --- assert!(!(3.0..5.0).is_empty());
-    --- assert!( (3.0..f32::NAN).is_empty());
-    --- assert!( (f32::NAN..5.0).is_empty());
-    --- ```
-    is_empty: (self: ops_Range) -> boolean,
-}
-export type ops_Range = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::Range", __index: ops_RangeFunctions }))
+export type ops_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::Range",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!(!(3..5).contains(&2));
+        --- assert!( (3..5).contains(&3));
+        --- assert!( (3..5).contains(&4));
+        --- assert!(!(3..5).contains(&5));
+        ---
+        --- assert!(!(3..3).contains(&3));
+        --- assert!(!(3..2).contains(&3));
+        ---
+        --- assert!( (0.0..1.0).contains(&0.5));
+        --- assert!(!(0.0..1.0).contains(&f32::NAN));
+        --- assert!(!(0.0..f32::NAN).contains(&0.5));
+        --- assert!(!(f32::NAN..1.0).contains(&0.5));
+        --- ```
+        contains: <U>(self: ops_Range<Idx>, item: U) -> boolean,
+        --- Returns `true` if the range contains no items.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!(!(3..5).is_empty());
+        --- assert!( (3..3).is_empty());
+        --- assert!( (3..2).is_empty());
+        --- ```
+        ---
+        --- The range is empty if either side is incomparable:
+        ---
+        --- ```
+        --- assert!(!(3.0..5.0).is_empty());
+        --- assert!( (3.0..f32::NAN).is_empty());
+        --- assert!( (f32::NAN..5.0).is_empty());
+        --- ```
+        is_empty: (self: ops_Range<Idx>) -> boolean,
+    },
+}))
 
-type ops_RangeFromFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!(!(3..).contains(&2));
-    --- assert!( (3..).contains(&3));
-    --- assert!( (3..).contains(&1_000_000_000));
-    ---
-    --- assert!( (0.0..).contains(&0.5));
-    --- assert!(!(0.0..).contains(&f32::NAN));
-    --- assert!(!(f32::NAN..).contains(&0.5));
-    --- ```
-    contains: (self: ops_RangeFrom, item: any) -> boolean,
-}
-export type ops_RangeFrom = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeFrom", __index: ops_RangeFromFunctions }))
+export type ops_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::RangeFrom",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!(!(3..).contains(&2));
+        --- assert!( (3..).contains(&3));
+        --- assert!( (3..).contains(&1_000_000_000));
+        ---
+        --- assert!( (0.0..).contains(&0.5));
+        --- assert!(!(0.0..).contains(&f32::NAN));
+        --- assert!(!(f32::NAN..).contains(&0.5));
+        --- ```
+        contains: <U>(self: ops_RangeFrom<Idx>, item: U) -> boolean,
+    },
+}))
 
-type ops_RangeInclusiveFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!(!(3..=5).contains(&2));
-    --- assert!( (3..=5).contains(&3));
-    --- assert!( (3..=5).contains(&4));
-    --- assert!( (3..=5).contains(&5));
-    --- assert!(!(3..=5).contains(&6));
-    ---
-    --- assert!( (3..=3).contains(&3));
-    --- assert!(!(3..=2).contains(&3));
-    ---
-    --- assert!( (0.0..=1.0).contains(&1.0));
-    --- assert!(!(0.0..=1.0).contains(&f32::NAN));
-    --- assert!(!(0.0..=f32::NAN).contains(&0.0));
-    --- assert!(!(f32::NAN..=1.0).contains(&1.0));
-    --- ```
-    ---
-    --- This method always returns `false` after iteration has finished:
-    ---
-    --- ```
-    --- let mut r = 3..=5;
-    --- assert!(r.contains(&3) && r.contains(&5));
-    --- for _ in r.by_ref() {}
-    --- // Precise field values are unspecified here
-    --- assert!(!r.contains(&3) && !r.contains(&5));
-    --- ```
-    contains: (self: ops_RangeInclusive, item: any) -> boolean,
-    --- Returns the upper bound of the range (inclusive).
-    ---
-    --- When using an inclusive range for iteration, the values of [`start()`]
-    --- and `end()` are unspecified after the iteration ended. To determine
-    --- whether the inclusive range is empty, use the [`is_empty()`] method
-    --- instead of comparing `start() > end()`.
-    ---
-    --- Note: the value returned by this method is unspecified after the range
-    --- has been iterated to exhaustion.
-    ---
-    --- [`start()`]: RangeInclusive::start
-    --- [`is_empty()`]: RangeInclusive::is_empty
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert_eq!((3..=5).end(), &5);
-    --- ```
-    ["end"]: (self: ops_RangeInclusive) -> any,
-    --- Destructures the `RangeInclusive` into (lower bound, upper (inclusive) bound).
-    ---
-    --- Note: the value returned by this method is unspecified after the range
-    --- has been iterated to exhaustion.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert_eq!((3..=5).into_inner(), (3, 5));
-    --- ```
-    into_inner: (self: ops_RangeInclusive) -> (any, any),
-    --- Returns `true` if the range contains no items.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!(!(3..=5).is_empty());
-    --- assert!(!(3..=3).is_empty());
-    --- assert!( (3..=2).is_empty());
-    --- ```
-    ---
-    --- The range is empty if either side is incomparable:
-    ---
-    --- ```
-    --- assert!(!(3.0..=5.0).is_empty());
-    --- assert!( (3.0..=f32::NAN).is_empty());
-    --- assert!( (f32::NAN..=5.0).is_empty());
-    --- ```
-    ---
-    --- This method returns `true` after iteration has finished:
-    ---
-    --- ```
-    --- let mut r = 3..=5;
-    --- for _ in r.by_ref() {}
-    --- // Precise field values are unspecified here
-    --- assert!(r.is_empty());
-    --- ```
-    is_empty: (self: ops_RangeInclusive) -> boolean,
-    --- Creates a new inclusive range. Equivalent to writing `start..=end`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ops::RangeInclusive;
-    ---
-    --- assert_eq!(3..=5, RangeInclusive::new(3, 5));
-    --- ```
-    new: (start: any, any) -> ops_RangeInclusive,
-    --- Returns the lower bound of the range (inclusive).
-    ---
-    --- When using an inclusive range for iteration, the values of `start()` and
-    --- [`end()`] are unspecified after the iteration ended. To determine
-    --- whether the inclusive range is empty, use the [`is_empty()`] method
-    --- instead of comparing `start() > end()`.
-    ---
-    --- Note: the value returned by this method is unspecified after the range
-    --- has been iterated to exhaustion.
-    ---
-    --- [`end()`]: RangeInclusive::end
-    --- [`is_empty()`]: RangeInclusive::is_empty
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert_eq!((3..=5).start(), &3);
-    --- ```
-    start: (self: ops_RangeInclusive) -> any,
-}
-export type ops_RangeInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeInclusive", __index: ops_RangeInclusiveFunctions }))
+export type ops_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::RangeInclusive",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!(!(3..=5).contains(&2));
+        --- assert!( (3..=5).contains(&3));
+        --- assert!( (3..=5).contains(&4));
+        --- assert!( (3..=5).contains(&5));
+        --- assert!(!(3..=5).contains(&6));
+        ---
+        --- assert!( (3..=3).contains(&3));
+        --- assert!(!(3..=2).contains(&3));
+        ---
+        --- assert!( (0.0..=1.0).contains(&1.0));
+        --- assert!(!(0.0..=1.0).contains(&f32::NAN));
+        --- assert!(!(0.0..=f32::NAN).contains(&0.0));
+        --- assert!(!(f32::NAN..=1.0).contains(&1.0));
+        --- ```
+        ---
+        --- This method always returns `false` after iteration has finished:
+        ---
+        --- ```
+        --- let mut r = 3..=5;
+        --- assert!(r.contains(&3) && r.contains(&5));
+        --- for _ in r.by_ref() {}
+        --- // Precise field values are unspecified here
+        --- assert!(!r.contains(&3) && !r.contains(&5));
+        --- ```
+        contains: <U>(self: ops_RangeInclusive<Idx>, item: U) -> boolean,
+        --- Returns the upper bound of the range (inclusive).
+        ---
+        --- When using an inclusive range for iteration, the values of [`start()`]
+        --- and `end()` are unspecified after the iteration ended. To determine
+        --- whether the inclusive range is empty, use the [`is_empty()`] method
+        --- instead of comparing `start() > end()`.
+        ---
+        --- Note: the value returned by this method is unspecified after the range
+        --- has been iterated to exhaustion.
+        ---
+        --- [`start()`]: RangeInclusive::start
+        --- [`is_empty()`]: RangeInclusive::is_empty
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert_eq!((3..=5).end(), &5);
+        --- ```
+        ["end"]: (self: ops_RangeInclusive<Idx>) -> Idx,
+        --- Destructures the `RangeInclusive` into (lower bound, upper (inclusive) bound).
+        ---
+        --- Note: the value returned by this method is unspecified after the range
+        --- has been iterated to exhaustion.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert_eq!((3..=5).into_inner(), (3, 5));
+        --- ```
+        into_inner: (self: ops_RangeInclusive<Idx>) -> (Idx, Idx),
+        --- Returns `true` if the range contains no items.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!(!(3..=5).is_empty());
+        --- assert!(!(3..=3).is_empty());
+        --- assert!( (3..=2).is_empty());
+        --- ```
+        ---
+        --- The range is empty if either side is incomparable:
+        ---
+        --- ```
+        --- assert!(!(3.0..=5.0).is_empty());
+        --- assert!( (3.0..=f32::NAN).is_empty());
+        --- assert!( (f32::NAN..=5.0).is_empty());
+        --- ```
+        ---
+        --- This method returns `true` after iteration has finished:
+        ---
+        --- ```
+        --- let mut r = 3..=5;
+        --- for _ in r.by_ref() {}
+        --- // Precise field values are unspecified here
+        --- assert!(r.is_empty());
+        --- ```
+        is_empty: (self: ops_RangeInclusive<Idx>) -> boolean,
+        --- Returns the lower bound of the range (inclusive).
+        ---
+        --- When using an inclusive range for iteration, the values of `start()` and
+        --- [`end()`] are unspecified after the iteration ended. To determine
+        --- whether the inclusive range is empty, use the [`is_empty()`] method
+        --- instead of comparing `start() > end()`.
+        ---
+        --- Note: the value returned by this method is unspecified after the range
+        --- has been iterated to exhaustion.
+        ---
+        --- [`end()`]: RangeInclusive::end
+        --- [`is_empty()`]: RangeInclusive::is_empty
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert_eq!((3..=5).start(), &3);
+        --- ```
+        start: (self: ops_RangeInclusive<Idx>) -> Idx,
+    },
+}))
 
-type ops_RangeToFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!( (..5).contains(&-1_000_000_000));
-    --- assert!( (..5).contains(&4));
-    --- assert!(!(..5).contains(&5));
-    ---
-    --- assert!( (..1.0).contains(&0.5));
-    --- assert!(!(..1.0).contains(&f32::NAN));
-    --- assert!(!(..f32::NAN).contains(&0.5));
-    --- ```
-    contains: (self: ops_RangeTo, item: any) -> boolean,
-}
-export type ops_RangeTo = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeTo", __index: ops_RangeToFunctions }))
+export type ops_RangeTo<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::RangeTo",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!( (..5).contains(&-1_000_000_000));
+        --- assert!( (..5).contains(&4));
+        --- assert!(!(..5).contains(&5));
+        ---
+        --- assert!( (..1.0).contains(&0.5));
+        --- assert!(!(..1.0).contains(&f32::NAN));
+        --- assert!(!(..f32::NAN).contains(&0.5));
+        --- ```
+        contains: <U>(self: ops_RangeTo<Idx>, item: U) -> boolean,
+    },
+}))
 
-type ops_RangeToInclusiveFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!( (..=5).contains(&-1_000_000_000));
-    --- assert!( (..=5).contains(&5));
-    --- assert!(!(..=5).contains(&6));
-    ---
-    --- assert!( (..=1.0).contains(&1.0));
-    --- assert!(!(..=1.0).contains(&f32::NAN));
-    --- assert!(!(..=f32::NAN).contains(&0.5));
-    --- ```
-    contains: (self: ops_RangeToInclusive, item: any) -> boolean,
-}
-export type ops_RangeToInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ops::range::RangeToInclusive", __index: ops_RangeToInclusiveFunctions }))
+export type ops_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ops::range::RangeToInclusive",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!( (..=5).contains(&-1_000_000_000));
+        --- assert!( (..=5).contains(&5));
+        --- assert!(!(..=5).contains(&6));
+        ---
+        --- assert!( (..=1.0).contains(&1.0));
+        --- assert!(!(..=1.0).contains(&f32::NAN));
+        --- assert!(!(..=f32::NAN).contains(&0.5));
+        --- ```
+        contains: <U>(self: ops_RangeToInclusive<Idx>, item: U) -> boolean,
+    },
+}))
 
 type os_fd_OwnedFdFunctions = {
     --- Creates a new `OwnedFd` instance that shares the same underlying file
@@ -9537,467 +9343,442 @@ type process_StdioFunctions = {
 }
 export type process_Stdio = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Stdio", __index: process_StdioFunctions }))
 
-type ptr_NonNullFunctions = {
-    --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
-    --- `align`.
-    ---
-    --- If it is not possible to align the pointer, the implementation returns
-    --- `usize::MAX`.
-    ---
-    --- The offset is expressed in number of `T` elements, and not bytes.
-    ---
-    --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
-    --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
-    --- the returned offset is correct in all terms other than alignment.
-    ---
-    --- When this is called during compile-time evaluation (which is unstable), the implementation
-    --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
-    --- actual alignment of pointers is not known yet during compile-time, so an offset with
-    --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
-    --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
-    --- known, so the execution has to be correct for either choice. It is therefore impossible to
-    --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
-    --- for unstable APIs.)
-    ---
-    --- # Panics
-    ---
-    --- The function panics if `align` is not a power-of-two.
-    ---
-    --- # Examples
-    ---
-    --- Accessing adjacent `u8` as `u16`
-    ---
-    --- ```
-    --- use std::ptr::NonNull;
-    ---
-    --- # unsafe {
-    --- let x = [5_u8, 6, 7, 8, 9];
-    --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
-    --- let offset = ptr.align_offset(align_of::<u16>());
-    ---
-    --- if offset < x.len() - 1 {
-    ---     let u16_ptr = ptr.add(offset).cast::<u16>();
-    ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
-    --- } else {
-    ---     // while the pointer can be aligned via `offset`, it would point
-    ---     // outside the allocation
-    --- }
-    --- # }
-    --- ```
-    align_offset: (self: ptr_NonNull, align: number) -> number,
-    --- Casts to a pointer of another type.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ptr::NonNull;
-    ---
-    --- let mut x = 0u32;
-    --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
-    ---
-    --- let casted_ptr = ptr.cast::<i8>();
-    --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
-    --- ```
-    cast: (self: ptr_NonNull) -> ptr_NonNull,
-    --- Creates a new `NonNull` that is dangling, but well-aligned.
-    ---
-    --- This is useful for initializing types which lazily allocate, like
-    --- `Vec::new` does.
-    ---
-    --- Note that the address of the returned pointer may potentially
-    --- be that of a valid pointer, which means this must not be used
-    --- as a "not yet initialized" sentinel value.
-    --- Types that lazily allocate must track initialization by some other means.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ptr::NonNull;
-    ---
-    --- let ptr = NonNull::<u32>::dangling();
-    --- // Important: don't try to access the value of `ptr` without
-    --- // initializing it first! The pointer is not null but isn't valid either!
-    --- ```
-    dangling: () -> ptr_NonNull,
-    --- Converts a reference to a `NonNull` pointer.
-    from_ref: (r: any) -> ptr_NonNull,
-    --- Returns whether the pointer is properly aligned for `T`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::ptr::NonNull;
-    ---
-    --- // On some platforms, the alignment of i32 is less than 4.
-    --- #[repr(align(4))]
-    --- struct AlignedI32(i32);
-    ---
-    --- let data = AlignedI32(42);
-    --- let ptr = NonNull::<AlignedI32>::from(&data);
-    ---
-    --- assert!(ptr.is_aligned());
-    --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
-    --- ```
-    is_aligned: (self: ptr_NonNull) -> boolean,
-}
-export type ptr_NonNull = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::ptr::non_null::NonNull", __index: ptr_NonNullFunctions }))
+export type ptr_NonNull<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ptr::non_null::NonNull",
+    ["@T"]: T,
+    __index: {
+        --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
+        --- `align`.
+        ---
+        --- If it is not possible to align the pointer, the implementation returns
+        --- `usize::MAX`.
+        ---
+        --- The offset is expressed in number of `T` elements, and not bytes.
+        ---
+        --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
+        --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
+        --- the returned offset is correct in all terms other than alignment.
+        ---
+        --- When this is called during compile-time evaluation (which is unstable), the implementation
+        --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
+        --- actual alignment of pointers is not known yet during compile-time, so an offset with
+        --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
+        --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
+        --- known, so the execution has to be correct for either choice. It is therefore impossible to
+        --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
+        --- for unstable APIs.)
+        ---
+        --- # Panics
+        ---
+        --- The function panics if `align` is not a power-of-two.
+        ---
+        --- # Examples
+        ---
+        --- Accessing adjacent `u8` as `u16`
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- # unsafe {
+        --- let x = [5_u8, 6, 7, 8, 9];
+        --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
+        --- let offset = ptr.align_offset(align_of::<u16>());
+        ---
+        --- if offset < x.len() - 1 {
+        ---     let u16_ptr = ptr.add(offset).cast::<u16>();
+        ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
+        --- } else {
+        ---     // while the pointer can be aligned via `offset`, it would point
+        ---     // outside the allocation
+        --- }
+        --- # }
+        --- ```
+        align_offset: (self: ptr_NonNull<T>, align: number) -> number,
+        --- Casts to a pointer of another type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- let mut x = 0u32;
+        --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
+        ---
+        --- let casted_ptr = ptr.cast::<i8>();
+        --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
+        --- ```
+        cast: (self: ptr_NonNull<T>) -> any,
+        --- Returns whether the pointer is properly aligned for `T`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- // On some platforms, the alignment of i32 is less than 4.
+        --- #[repr(align(4))]
+        --- struct AlignedI32(i32);
+        ---
+        --- let data = AlignedI32(42);
+        --- let ptr = NonNull::<AlignedI32>::from(&data);
+        ---
+        --- assert!(ptr.is_aligned());
+        --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
+        --- ```
+        is_aligned: (self: ptr_NonNull<T>) -> boolean,
+    },
+}))
 
-type range_RangeFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use core::range::Range;
-    ---
-    --- assert!(!Range::from(3..5).contains(&2));
-    --- assert!( Range::from(3..5).contains(&3));
-    --- assert!( Range::from(3..5).contains(&4));
-    --- assert!(!Range::from(3..5).contains(&5));
-    ---
-    --- assert!(!Range::from(3..3).contains(&3));
-    --- assert!(!Range::from(3..2).contains(&3));
-    ---
-    --- assert!( Range::from(0.0..1.0).contains(&0.5));
-    --- assert!(!Range::from(0.0..1.0).contains(&f32::NAN));
-    --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
-    --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
-    --- ```
-    contains: (self: range_Range, item: any) -> boolean,
-    --- Returns `true` if the range contains no items.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use core::range::Range;
-    ---
-    --- assert!(!Range::from(3..5).is_empty());
-    --- assert!( Range::from(3..3).is_empty());
-    --- assert!( Range::from(3..2).is_empty());
-    --- ```
-    ---
-    --- The range is empty if either side is incomparable:
-    ---
-    --- ```
-    --- use core::range::Range;
-    ---
-    --- assert!(!Range::from(3.0..5.0).is_empty());
-    --- assert!( Range::from(3.0..f32::NAN).is_empty());
-    --- assert!( Range::from(f32::NAN..5.0).is_empty());
-    --- ```
-    is_empty: (self: range_Range) -> boolean,
-}
-export type range_Range = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::Range", __index: range_RangeFunctions }))
+export type range_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::range::Range",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::Range;
+        ---
+        --- assert!(!Range::from(3..5).contains(&2));
+        --- assert!( Range::from(3..5).contains(&3));
+        --- assert!( Range::from(3..5).contains(&4));
+        --- assert!(!Range::from(3..5).contains(&5));
+        ---
+        --- assert!(!Range::from(3..3).contains(&3));
+        --- assert!(!Range::from(3..2).contains(&3));
+        ---
+        --- assert!( Range::from(0.0..1.0).contains(&0.5));
+        --- assert!(!Range::from(0.0..1.0).contains(&f32::NAN));
+        --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
+        --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
+        --- ```
+        contains: <U>(self: range_Range<Idx>, item: U) -> boolean,
+        --- Returns `true` if the range contains no items.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::Range;
+        ---
+        --- assert!(!Range::from(3..5).is_empty());
+        --- assert!( Range::from(3..3).is_empty());
+        --- assert!( Range::from(3..2).is_empty());
+        --- ```
+        ---
+        --- The range is empty if either side is incomparable:
+        ---
+        --- ```
+        --- use core::range::Range;
+        ---
+        --- assert!(!Range::from(3.0..5.0).is_empty());
+        --- assert!( Range::from(3.0..f32::NAN).is_empty());
+        --- assert!( Range::from(f32::NAN..5.0).is_empty());
+        --- ```
+        is_empty: (self: range_Range<Idx>) -> boolean,
+    },
+}))
 
-type range_RangeFromFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use core::range::RangeFrom;
-    ---
-    --- assert!(!RangeFrom::from(3..).contains(&2));
-    --- assert!( RangeFrom::from(3..).contains(&3));
-    --- assert!( RangeFrom::from(3..).contains(&1_000_000_000));
-    ---
-    --- assert!( RangeFrom::from(0.0..).contains(&0.5));
-    --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
-    --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
-    --- ```
-    contains: (self: range_RangeFrom, item: any) -> boolean,
-}
-export type range_RangeFrom = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeFrom", __index: range_RangeFromFunctions }))
+export type range_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::range::RangeFrom",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::RangeFrom;
+        ---
+        --- assert!(!RangeFrom::from(3..).contains(&2));
+        --- assert!( RangeFrom::from(3..).contains(&3));
+        --- assert!( RangeFrom::from(3..).contains(&1_000_000_000));
+        ---
+        --- assert!( RangeFrom::from(0.0..).contains(&0.5));
+        --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
+        --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
+        --- ```
+        contains: <U>(self: range_RangeFrom<Idx>, item: U) -> boolean,
+    },
+}))
 
-type range_RangeInclusiveFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use core::range::RangeInclusive;
-    ---
-    --- assert!(!RangeInclusive::from(3..=5).contains(&2));
-    --- assert!( RangeInclusive::from(3..=5).contains(&3));
-    --- assert!( RangeInclusive::from(3..=5).contains(&4));
-    --- assert!( RangeInclusive::from(3..=5).contains(&5));
-    --- assert!(!RangeInclusive::from(3..=5).contains(&6));
-    ---
-    --- assert!( RangeInclusive::from(3..=3).contains(&3));
-    --- assert!(!RangeInclusive::from(3..=2).contains(&3));
-    ---
-    --- assert!( RangeInclusive::from(0.0..=1.0).contains(&1.0));
-    --- assert!(!RangeInclusive::from(0.0..=1.0).contains(&f32::NAN));
-    --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
-    --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
-    --- ```
-    contains: (self: range_RangeInclusive, item: any) -> boolean,
-    --- Returns `true` if the range contains no items.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use core::range::RangeInclusive;
-    ---
-    --- assert!(!RangeInclusive::from(3..=5).is_empty());
-    --- assert!(!RangeInclusive::from(3..=3).is_empty());
-    --- assert!( RangeInclusive::from(3..=2).is_empty());
-    --- ```
-    ---
-    --- The range is empty if either side is incomparable:
-    ---
-    --- ```
-    --- use core::range::RangeInclusive;
-    ---
-    --- assert!(!RangeInclusive::from(3.0..=5.0).is_empty());
-    --- assert!( RangeInclusive::from(3.0..=f32::NAN).is_empty());
-    --- assert!( RangeInclusive::from(f32::NAN..=5.0).is_empty());
-    --- ```
-    is_empty: (self: range_RangeInclusive) -> boolean,
-}
-export type range_RangeInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeInclusive", __index: range_RangeInclusiveFunctions }))
+export type range_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::range::RangeInclusive",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::RangeInclusive;
+        ---
+        --- assert!(!RangeInclusive::from(3..=5).contains(&2));
+        --- assert!( RangeInclusive::from(3..=5).contains(&3));
+        --- assert!( RangeInclusive::from(3..=5).contains(&4));
+        --- assert!( RangeInclusive::from(3..=5).contains(&5));
+        --- assert!(!RangeInclusive::from(3..=5).contains(&6));
+        ---
+        --- assert!( RangeInclusive::from(3..=3).contains(&3));
+        --- assert!(!RangeInclusive::from(3..=2).contains(&3));
+        ---
+        --- assert!( RangeInclusive::from(0.0..=1.0).contains(&1.0));
+        --- assert!(!RangeInclusive::from(0.0..=1.0).contains(&f32::NAN));
+        --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
+        --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
+        --- ```
+        contains: <U>(self: range_RangeInclusive<Idx>, item: U) -> boolean,
+        --- Returns `true` if the range contains no items.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use core::range::RangeInclusive;
+        ---
+        --- assert!(!RangeInclusive::from(3..=5).is_empty());
+        --- assert!(!RangeInclusive::from(3..=3).is_empty());
+        --- assert!( RangeInclusive::from(3..=2).is_empty());
+        --- ```
+        ---
+        --- The range is empty if either side is incomparable:
+        ---
+        --- ```
+        --- use core::range::RangeInclusive;
+        ---
+        --- assert!(!RangeInclusive::from(3.0..=5.0).is_empty());
+        --- assert!( RangeInclusive::from(3.0..=f32::NAN).is_empty());
+        --- assert!( RangeInclusive::from(f32::NAN..=5.0).is_empty());
+        --- ```
+        is_empty: (self: range_RangeInclusive<Idx>) -> boolean,
+    },
+}))
 
-type range_RangeToInclusiveFunctions = {
-    --- Returns `true` if `item` is contained in the range.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- assert!( (..=5).contains(&-1_000_000_000));
-    --- assert!( (..=5).contains(&5));
-    --- assert!(!(..=5).contains(&6));
-    ---
-    --- assert!( (..=1.0).contains(&1.0));
-    --- assert!(!(..=1.0).contains(&f32::NAN));
-    --- assert!(!(..=f32::NAN).contains(&0.5));
-    --- ```
-    contains: (self: range_RangeToInclusive, item: any) -> boolean,
-}
-export type range_RangeToInclusive = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::range::RangeToInclusive", __index: range_RangeToInclusiveFunctions }))
+export type range_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::range::RangeToInclusive",
+    ["@Idx"]: Idx,
+    __index: {
+        --- Returns `true` if `item` is contained in the range.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- assert!( (..=5).contains(&-1_000_000_000));
+        --- assert!( (..=5).contains(&5));
+        --- assert!(!(..=5).contains(&6));
+        ---
+        --- assert!( (..=1.0).contains(&1.0));
+        --- assert!(!(..=1.0).contains(&f32::NAN));
+        --- assert!(!(..=f32::NAN).contains(&0.5));
+        --- ```
+        contains: <U>(self: range_RangeToInclusive<Idx>, item: U) -> boolean,
+    },
+}))
 
-type rc_RcFunctions = {
-    --- Creates a new [`Weak`] pointer to this allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    ---
-    --- let weak_five = Rc::downgrade(&five);
-    --- ```
-    downgrade: (this: rc_Rc) -> rc_Weak,
-    --- Returns the inner value, if the `Rc` has exactly one strong reference.
-    ---
-    --- Otherwise, [`None`] is returned and the `Rc` is dropped.
-    ---
-    --- This will succeed even if there are outstanding weak references.
-    ---
-    --- If `Rc::into_inner` is called on every clone of this `Rc`,
-    --- it is guaranteed that exactly one of the calls returns the inner value.
-    --- This means in particular that the inner value is not dropped.
-    ---
-    --- [`Rc::try_unwrap`] is conceptually similar to `Rc::into_inner`.
-    --- And while they are meant for different use-cases, `Rc::into_inner(this)`
-    --- is in fact equivalent to <code>[Rc::try_unwrap]\(this).[ok][Result::ok]()</code>.
-    --- (Note that the same kind of equivalence does **not** hold true for
-    --- [`Arc`](crate::sync::Arc), due to race conditions that do not apply to `Rc`!)
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let x = Rc::new(3);
-    --- assert_eq!(Rc::into_inner(x), Some(3));
-    ---
-    --- let x = Rc::new(4);
-    --- let y = Rc::clone(&x);
-    ---
-    --- assert_eq!(Rc::into_inner(y), None);
-    --- assert_eq!(Rc::into_inner(x), Some(4));
-    --- ```
-    into_inner: (this: rc_Rc) -> any?,
-    --- Constructs a new `Rc<T>`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    --- ```
-    new: (value: any) -> rc_Rc,
-    --- Returns `true` if the two `Rc`s point to the same allocation in a vein similar to
-    --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    --- let same_five = Rc::clone(&five);
-    --- let other_five = Rc::new(5);
-    ---
-    --- assert!(Rc::ptr_eq(&five, &same_five));
-    --- assert!(!Rc::ptr_eq(&five, &other_five));
-    --- ```
-    ptr_eq: (this: rc_Rc, other: rc_Rc) -> boolean,
-    --- Gets the number of strong (`Rc`) pointers to this allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    --- let _also_five = Rc::clone(&five);
-    ---
-    --- assert_eq!(2, Rc::strong_count(&five));
-    --- ```
-    strong_count: (this: rc_Rc) -> number,
-    --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
-    --- clone.
-    ---
-    --- Assuming `rc_t` is of type `Rc<T>`, this function is functionally equivalent to
-    --- `(*rc_t).clone()`, but will avoid cloning the inner value where possible.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # use std::{ptr, rc::Rc};
-    --- let inner = String::from("test");
-    --- let ptr = inner.as_ptr();
-    ---
-    --- let rc = Rc::new(inner);
-    --- let inner = Rc::unwrap_or_clone(rc);
-    --- // The inner value was not cloned
-    --- assert!(ptr::eq(ptr, inner.as_ptr()));
-    ---
-    --- let rc = Rc::new(inner);
-    --- let rc2 = rc.clone();
-    --- let inner = Rc::unwrap_or_clone(rc);
-    --- // Because there were 2 references, we had to clone the inner value.
-    --- assert!(!ptr::eq(ptr, inner.as_ptr()));
-    --- // `rc2` is the last reference, so when we unwrap it we get back
-    --- // the original `String`.
-    --- let inner = Rc::unwrap_or_clone(rc2);
-    --- assert!(ptr::eq(ptr, inner.as_ptr()));
-    --- ```
-    unwrap_or_clone: (this: rc_Rc) -> any,
-    --- Gets the number of [`Weak`] pointers to this allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    --- let _weak_five = Rc::downgrade(&five);
-    ---
-    --- assert_eq!(1, Rc::weak_count(&five));
-    --- ```
-    weak_count: (this: rc_Rc) -> number,
-}
-export type rc_Rc = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::rc::Rc", __index: rc_RcFunctions }))
+export type rc_Rc<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::rc::Rc",
+    ["@T"]: T,
+    __index: {
+        --- Creates a new [`Weak`] pointer to this allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let five = Rc::new(5);
+        ---
+        --- let weak_five = Rc::downgrade(&five);
+        --- ```
+        downgrade: (this: rc_Rc<T>) -> rc_Weak<T>,
+        --- Returns the inner value, if the `Rc` has exactly one strong reference.
+        ---
+        --- Otherwise, [`None`] is returned and the `Rc` is dropped.
+        ---
+        --- This will succeed even if there are outstanding weak references.
+        ---
+        --- If `Rc::into_inner` is called on every clone of this `Rc`,
+        --- it is guaranteed that exactly one of the calls returns the inner value.
+        --- This means in particular that the inner value is not dropped.
+        ---
+        --- [`Rc::try_unwrap`] is conceptually similar to `Rc::into_inner`.
+        --- And while they are meant for different use-cases, `Rc::into_inner(this)`
+        --- is in fact equivalent to <code>[Rc::try_unwrap]\(this).[ok][Result::ok]()</code>.
+        --- (Note that the same kind of equivalence does **not** hold true for
+        --- [`Arc`](crate::sync::Arc), due to race conditions that do not apply to `Rc`!)
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let x = Rc::new(3);
+        --- assert_eq!(Rc::into_inner(x), Some(3));
+        ---
+        --- let x = Rc::new(4);
+        --- let y = Rc::clone(&x);
+        ---
+        --- assert_eq!(Rc::into_inner(y), None);
+        --- assert_eq!(Rc::into_inner(x), Some(4));
+        --- ```
+        into_inner: (this: rc_Rc<T>) -> T?,
+        --- Returns `true` if the two `Rc`s point to the same allocation in a vein similar to
+        --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let five = Rc::new(5);
+        --- let same_five = Rc::clone(&five);
+        --- let other_five = Rc::new(5);
+        ---
+        --- assert!(Rc::ptr_eq(&five, &same_five));
+        --- assert!(!Rc::ptr_eq(&five, &other_five));
+        --- ```
+        ptr_eq: (this: rc_Rc<T>, other: rc_Rc<T>) -> boolean,
+        --- Gets the number of strong (`Rc`) pointers to this allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let five = Rc::new(5);
+        --- let _also_five = Rc::clone(&five);
+        ---
+        --- assert_eq!(2, Rc::strong_count(&five));
+        --- ```
+        strong_count: (this: rc_Rc<T>) -> number,
+        --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+        --- clone.
+        ---
+        --- Assuming `rc_t` is of type `Rc<T>`, this function is functionally equivalent to
+        --- `(*rc_t).clone()`, but will avoid cloning the inner value where possible.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- # use std::{ptr, rc::Rc};
+        --- let inner = String::from("test");
+        --- let ptr = inner.as_ptr();
+        ---
+        --- let rc = Rc::new(inner);
+        --- let inner = Rc::unwrap_or_clone(rc);
+        --- // The inner value was not cloned
+        --- assert!(ptr::eq(ptr, inner.as_ptr()));
+        ---
+        --- let rc = Rc::new(inner);
+        --- let rc2 = rc.clone();
+        --- let inner = Rc::unwrap_or_clone(rc);
+        --- // Because there were 2 references, we had to clone the inner value.
+        --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+        --- // `rc2` is the last reference, so when we unwrap it we get back
+        --- // the original `String`.
+        --- let inner = Rc::unwrap_or_clone(rc2);
+        --- assert!(ptr::eq(ptr, inner.as_ptr()));
+        --- ```
+        unwrap_or_clone: (this: rc_Rc<T>) -> T,
+        --- Gets the number of [`Weak`] pointers to this allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let five = Rc::new(5);
+        --- let _weak_five = Rc::downgrade(&five);
+        ---
+        --- assert_eq!(1, Rc::weak_count(&five));
+        --- ```
+        weak_count: (this: rc_Rc<T>) -> number,
+    },
+}))
 
-type rc_WeakFunctions = {
-    --- Constructs a new `Weak<T>`, without allocating any memory.
-    --- Calling [`upgrade`] on the return value always gives [`None`].
-    ---
-    --- [`upgrade`]: Weak::upgrade
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Weak;
-    ---
-    --- let empty: Weak<i64> = Weak::new();
-    --- assert!(empty.upgrade().is_none());
-    --- ```
-    new: () -> rc_Weak,
-    --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
-    --- both don't point to any allocation (because they were created with `Weak::new()`). However,
-    --- this function ignores the metadata of  `dyn Trait` pointers.
-    ---
-    --- # Notes
-    ---
-    --- Since this compares pointers it means that `Weak::new()` will equal each
-    --- other, even though they don't point to any allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let first_rc = Rc::new(5);
-    --- let first = Rc::downgrade(&first_rc);
-    --- let second = Rc::downgrade(&first_rc);
-    ---
-    --- assert!(first.ptr_eq(&second));
-    ---
-    --- let third_rc = Rc::new(5);
-    --- let third = Rc::downgrade(&third_rc);
-    ---
-    --- assert!(!first.ptr_eq(&third));
-    --- ```
-    ---
-    --- Comparing `Weak::new`.
-    ---
-    --- ```
-    --- use std::rc::{Rc, Weak};
-    ---
-    --- let first = Weak::new();
-    --- let second = Weak::new();
-    --- assert!(first.ptr_eq(&second));
-    ---
-    --- let third_rc = Rc::new(());
-    --- let third = Rc::downgrade(&third_rc);
-    --- assert!(!first.ptr_eq(&third));
-    --- ```
-    ptr_eq: (self: rc_Weak, other: rc_Weak) -> boolean,
-    --- Gets the number of strong (`Rc`) pointers pointing to this allocation.
-    ---
-    --- If `self` was created using [`Weak::new`], this will return 0.
-    strong_count: (self: rc_Weak) -> number,
-    --- Attempts to upgrade the `Weak` pointer to an [`Rc`], delaying
-    --- dropping of the inner value if successful.
-    ---
-    --- Returns [`None`] in the following cases:
-    ---
-    --- 1. The inner value has since been dropped or moved out.
-    ---
-    --- 2. This `Weak` does not point to an allocation.
-    ---
-    --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::rc::Rc;
-    ---
-    --- let five = Rc::new(5);
-    ---
-    --- let weak_five = Rc::downgrade(&five);
-    ---
-    --- let strong_five: Option<Rc<_>> = weak_five.upgrade();
-    --- assert!(strong_five.is_some());
-    ---
-    --- // Destroy all strong pointers.
-    --- drop(strong_five);
-    --- drop(five);
-    ---
-    --- assert!(weak_five.upgrade().is_none());
-    --- ```
-    upgrade: (self: rc_Weak) -> rc_Rc?,
-    --- Gets the number of `Weak` pointers pointing to this allocation.
-    ---
-    --- If no strong pointers remain, this will return zero.
-    weak_count: (self: rc_Weak) -> number,
-}
-export type rc_Weak = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::rc::Weak", __index: rc_WeakFunctions }))
+export type rc_Weak<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::rc::Weak",
+    ["@T"]: T,
+    __index: {
+        --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+        --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+        --- this function ignores the metadata of  `dyn Trait` pointers.
+        ---
+        --- # Notes
+        ---
+        --- Since this compares pointers it means that `Weak::new()` will equal each
+        --- other, even though they don't point to any allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let first_rc = Rc::new(5);
+        --- let first = Rc::downgrade(&first_rc);
+        --- let second = Rc::downgrade(&first_rc);
+        ---
+        --- assert!(first.ptr_eq(&second));
+        ---
+        --- let third_rc = Rc::new(5);
+        --- let third = Rc::downgrade(&third_rc);
+        ---
+        --- assert!(!first.ptr_eq(&third));
+        --- ```
+        ---
+        --- Comparing `Weak::new`.
+        ---
+        --- ```
+        --- use std::rc::{Rc, Weak};
+        ---
+        --- let first = Weak::new();
+        --- let second = Weak::new();
+        --- assert!(first.ptr_eq(&second));
+        ---
+        --- let third_rc = Rc::new(());
+        --- let third = Rc::downgrade(&third_rc);
+        --- assert!(!first.ptr_eq(&third));
+        --- ```
+        ptr_eq: (self: rc_Weak<T>, other: rc_Weak<T>) -> boolean,
+        --- Gets the number of strong (`Rc`) pointers pointing to this allocation.
+        ---
+        --- If `self` was created using [`Weak::new`], this will return 0.
+        strong_count: (self: rc_Weak<T>) -> number,
+        --- Attempts to upgrade the `Weak` pointer to an [`Rc`], delaying
+        --- dropping of the inner value if successful.
+        ---
+        --- Returns [`None`] in the following cases:
+        ---
+        --- 1. The inner value has since been dropped or moved out.
+        ---
+        --- 2. This `Weak` does not point to an allocation.
+        ---
+        --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::rc::Rc;
+        ---
+        --- let five = Rc::new(5);
+        ---
+        --- let weak_five = Rc::downgrade(&five);
+        ---
+        --- let strong_five: Option<Rc<_>> = weak_five.upgrade();
+        --- assert!(strong_five.is_some());
+        ---
+        --- // Destroy all strong pointers.
+        --- drop(strong_five);
+        --- drop(five);
+        ---
+        --- assert!(weak_five.upgrade().is_none());
+        --- ```
+        upgrade: (self: rc_Weak<T>) -> rc_Rc<T>?,
+        --- Gets the number of `Weak` pointers pointing to this allocation.
+        ---
+        --- If no strong pointers remain, this will return zero.
+        weak_count: (self: rc_Weak<T>) -> number,
+    },
+}))
 
 type str_Utf8ErrorFunctions = {
     --- Provides more information about the failure:
@@ -10133,217 +9914,210 @@ type string_FromUtf8ErrorFunctions = {
 }
 export type string_FromUtf8Error = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::string::FromUtf8Error", __index: string_FromUtf8ErrorFunctions }))
 
-type sync_ArcFunctions = {
-    --- Creates a new [`Weak`] pointer to this allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    ---
-    --- let weak_five = Arc::downgrade(&five);
-    --- ```
-    downgrade: (this: sync_Arc) -> sync_Weak,
-    --- Returns the inner value, if the `Arc` has exactly one strong reference.
-    ---
-    --- Otherwise, [`None`] is returned and the `Arc` is dropped.
-    ---
-    --- This will succeed even if there are outstanding weak references.
-    ---
-    --- If `Arc::into_inner` is called on every clone of this `Arc`,
-    --- it is guaranteed that exactly one of the calls returns the inner value.
-    --- This means in particular that the inner value is not dropped.
-    ---
-    --- [`Arc::try_unwrap`] is conceptually similar to `Arc::into_inner`, but it
-    --- is meant for different use-cases. If used as a direct replacement
-    --- for `Arc::into_inner` anyway, such as with the expression
-    --- <code>[Arc::try_unwrap]\(this).[ok][Result::ok]()</code>, then it does
-    --- **not** give the same guarantee as described in the previous paragraph.
-    --- For more information, see the examples below and read the documentation
-    --- of [`Arc::try_unwrap`].
-    ---
-    --- # Examples
-    ---
-    --- Minimal example demonstrating the guarantee that `Arc::into_inner` gives.
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let x = Arc::new(3);
-    --- let y = Arc::clone(&x);
-    ---
-    --- // Two threads calling `Arc::into_inner` on both clones of an `Arc`:
-    --- let x_thread = std::thread::spawn(|| Arc::into_inner(x));
-    --- let y_thread = std::thread::spawn(|| Arc::into_inner(y));
-    ---
-    --- let x_inner_value = x_thread.join().unwrap();
-    --- let y_inner_value = y_thread.join().unwrap();
-    ---
-    --- // One of the threads is guaranteed to receive the inner value:
-    --- assert!(matches!(
-    ---     (x_inner_value, y_inner_value),
-    ---     (None, Some(3)) | (Some(3), None)
-    --- ));
-    --- // The result could also be `(None, None)` if the threads called
-    --- // `Arc::try_unwrap(x).ok()` and `Arc::try_unwrap(y).ok()` instead.
-    --- ```
-    ---
-    --- A more practical example demonstrating the need for `Arc::into_inner`:
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- // Definition of a simple singly linked list using `Arc`:
-    --- #[derive(Clone)]
-    --- struct LinkedList<T>(Option<Arc<Node<T>>>);
-    --- struct Node<T>(T, Option<Arc<Node<T>>>);
-    ---
-    --- // Dropping a long `LinkedList<T>` relying on the destructor of `Arc`
-    --- // can cause a stack overflow. To prevent this, we can provide a
-    --- // manual `Drop` implementation that does the destruction in a loop:
-    --- impl<T> Drop for LinkedList<T> {
-    ---     fn drop(&mut self) {
-    ---         let mut link = self.0.take();
-    ---         while let Some(arc_node) = link.take() {
-    ---             if let Some(Node(_value, next)) = Arc::into_inner(arc_node) {
-    ---                 link = next;
-    ---             }
-    ---         }
-    ---     }
-    --- }
-    ---
-    --- // Implementation of `new` and `push` omitted
-    --- impl<T> LinkedList<T> {
-    ---     /* ... */
-    --- #   fn new() -> Self {
-    --- #       LinkedList(None)
-    --- #   }
-    --- #   fn push(&mut self, x: T) {
-    --- #       self.0 = Some(Arc::new(Node(x, self.0.take())));
-    --- #   }
-    --- }
-    ---
-    --- // The following code could have still caused a stack overflow
-    --- // despite the manual `Drop` impl if that `Drop` impl had used
-    --- // `Arc::try_unwrap(arc).ok()` instead of `Arc::into_inner(arc)`.
-    ---
-    --- // Create a long list and clone it
-    --- let mut x = LinkedList::new();
-    --- let size = 100000;
-    --- # let size = if cfg!(miri) { 100 } else { size };
-    --- for i in 0..size {
-    ---     x.push(i); // Adds i to the front of x
-    --- }
-    --- let y = x.clone();
-    ---
-    --- // Drop the clones in parallel
-    --- let x_thread = std::thread::spawn(|| drop(x));
-    --- let y_thread = std::thread::spawn(|| drop(y));
-    --- x_thread.join().unwrap();
-    --- y_thread.join().unwrap();
-    --- ```
-    into_inner: (this: sync_Arc) -> any?,
-    --- Constructs a new `Arc<T>`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    --- ```
-    new: (data: any) -> sync_Arc,
-    --- Returns `true` if the two `Arc`s point to the same allocation in a vein similar to
-    --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    --- let same_five = Arc::clone(&five);
-    --- let other_five = Arc::new(5);
-    ---
-    --- assert!(Arc::ptr_eq(&five, &same_five));
-    --- assert!(!Arc::ptr_eq(&five, &other_five));
-    --- ```
-    ---
-    --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
-    ptr_eq: (this: sync_Arc, other: sync_Arc) -> boolean,
-    --- Gets the number of strong (`Arc`) pointers to this allocation.
-    ---
-    --- # Safety
-    ---
-    --- This method by itself is safe, but using it correctly requires extra care.
-    --- Another thread can change the strong count at any time,
-    --- including potentially between calling this method and acting on the result.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    --- let _also_five = Arc::clone(&five);
-    ---
-    --- // This assertion is deterministic because we haven't shared
-    --- // the `Arc` between threads.
-    --- assert_eq!(2, Arc::strong_count(&five));
-    --- ```
-    strong_count: (this: sync_Arc) -> number,
-    --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
-    --- clone.
-    ---
-    --- Assuming `arc_t` is of type `Arc<T>`, this function is functionally equivalent to
-    --- `(*arc_t).clone()`, but will avoid cloning the inner value where possible.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # use std::{ptr, sync::Arc};
-    --- let inner = String::from("test");
-    --- let ptr = inner.as_ptr();
-    ---
-    --- let arc = Arc::new(inner);
-    --- let inner = Arc::unwrap_or_clone(arc);
-    --- // The inner value was not cloned
-    --- assert!(ptr::eq(ptr, inner.as_ptr()));
-    ---
-    --- let arc = Arc::new(inner);
-    --- let arc2 = arc.clone();
-    --- let inner = Arc::unwrap_or_clone(arc);
-    --- // Because there were 2 references, we had to clone the inner value.
-    --- assert!(!ptr::eq(ptr, inner.as_ptr()));
-    --- // `arc2` is the last reference, so when we unwrap it we get back
-    --- // the original `String`.
-    --- let inner = Arc::unwrap_or_clone(arc2);
-    --- assert!(ptr::eq(ptr, inner.as_ptr()));
-    --- ```
-    unwrap_or_clone: (this: sync_Arc) -> any,
-    --- Gets the number of [`Weak`] pointers to this allocation.
-    ---
-    --- # Safety
-    ---
-    --- This method by itself is safe, but using it correctly requires extra care.
-    --- Another thread can change the weak count at any time,
-    --- including potentially between calling this method and acting on the result.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    --- let _weak_five = Arc::downgrade(&five);
-    ---
-    --- // This assertion is deterministic because we haven't shared
-    --- // the `Arc` or `Weak` between threads.
-    --- assert_eq!(1, Arc::weak_count(&five));
-    --- ```
-    weak_count: (this: sync_Arc) -> number,
-}
-export type sync_Arc = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::sync::Arc", __index: sync_ArcFunctions }))
+export type sync_Arc<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::sync::Arc",
+    ["@T"]: T,
+    __index: {
+        --- Creates a new [`Weak`] pointer to this allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let five = Arc::new(5);
+        ---
+        --- let weak_five = Arc::downgrade(&five);
+        --- ```
+        downgrade: (this: sync_Arc<T>) -> sync_Weak<T>,
+        --- Returns the inner value, if the `Arc` has exactly one strong reference.
+        ---
+        --- Otherwise, [`None`] is returned and the `Arc` is dropped.
+        ---
+        --- This will succeed even if there are outstanding weak references.
+        ---
+        --- If `Arc::into_inner` is called on every clone of this `Arc`,
+        --- it is guaranteed that exactly one of the calls returns the inner value.
+        --- This means in particular that the inner value is not dropped.
+        ---
+        --- [`Arc::try_unwrap`] is conceptually similar to `Arc::into_inner`, but it
+        --- is meant for different use-cases. If used as a direct replacement
+        --- for `Arc::into_inner` anyway, such as with the expression
+        --- <code>[Arc::try_unwrap]\(this).[ok][Result::ok]()</code>, then it does
+        --- **not** give the same guarantee as described in the previous paragraph.
+        --- For more information, see the examples below and read the documentation
+        --- of [`Arc::try_unwrap`].
+        ---
+        --- # Examples
+        ---
+        --- Minimal example demonstrating the guarantee that `Arc::into_inner` gives.
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let x = Arc::new(3);
+        --- let y = Arc::clone(&x);
+        ---
+        --- // Two threads calling `Arc::into_inner` on both clones of an `Arc`:
+        --- let x_thread = std::thread::spawn(|| Arc::into_inner(x));
+        --- let y_thread = std::thread::spawn(|| Arc::into_inner(y));
+        ---
+        --- let x_inner_value = x_thread.join().unwrap();
+        --- let y_inner_value = y_thread.join().unwrap();
+        ---
+        --- // One of the threads is guaranteed to receive the inner value:
+        --- assert!(matches!(
+        ---     (x_inner_value, y_inner_value),
+        ---     (None, Some(3)) | (Some(3), None)
+        --- ));
+        --- // The result could also be `(None, None)` if the threads called
+        --- // `Arc::try_unwrap(x).ok()` and `Arc::try_unwrap(y).ok()` instead.
+        --- ```
+        ---
+        --- A more practical example demonstrating the need for `Arc::into_inner`:
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- // Definition of a simple singly linked list using `Arc`:
+        --- #[derive(Clone)]
+        --- struct LinkedList<T>(Option<Arc<Node<T>>>);
+        --- struct Node<T>(T, Option<Arc<Node<T>>>);
+        ---
+        --- // Dropping a long `LinkedList<T>` relying on the destructor of `Arc`
+        --- // can cause a stack overflow. To prevent this, we can provide a
+        --- // manual `Drop` implementation that does the destruction in a loop:
+        --- impl<T> Drop for LinkedList<T> {
+        ---     fn drop(&mut self) {
+        ---         let mut link = self.0.take();
+        ---         while let Some(arc_node) = link.take() {
+        ---             if let Some(Node(_value, next)) = Arc::into_inner(arc_node) {
+        ---                 link = next;
+        ---             }
+        ---         }
+        ---     }
+        --- }
+        ---
+        --- // Implementation of `new` and `push` omitted
+        --- impl<T> LinkedList<T> {
+        ---     /* ... */
+        --- #   fn new() -> Self {
+        --- #       LinkedList(None)
+        --- #   }
+        --- #   fn push(&mut self, x: T) {
+        --- #       self.0 = Some(Arc::new(Node(x, self.0.take())));
+        --- #   }
+        --- }
+        ---
+        --- // The following code could have still caused a stack overflow
+        --- // despite the manual `Drop` impl if that `Drop` impl had used
+        --- // `Arc::try_unwrap(arc).ok()` instead of `Arc::into_inner(arc)`.
+        ---
+        --- // Create a long list and clone it
+        --- let mut x = LinkedList::new();
+        --- let size = 100000;
+        --- # let size = if cfg!(miri) { 100 } else { size };
+        --- for i in 0..size {
+        ---     x.push(i); // Adds i to the front of x
+        --- }
+        --- let y = x.clone();
+        ---
+        --- // Drop the clones in parallel
+        --- let x_thread = std::thread::spawn(|| drop(x));
+        --- let y_thread = std::thread::spawn(|| drop(y));
+        --- x_thread.join().unwrap();
+        --- y_thread.join().unwrap();
+        --- ```
+        into_inner: (this: sync_Arc<T>) -> T?,
+        --- Returns `true` if the two `Arc`s point to the same allocation in a vein similar to
+        --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let five = Arc::new(5);
+        --- let same_five = Arc::clone(&five);
+        --- let other_five = Arc::new(5);
+        ---
+        --- assert!(Arc::ptr_eq(&five, &same_five));
+        --- assert!(!Arc::ptr_eq(&five, &other_five));
+        --- ```
+        ---
+        --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+        ptr_eq: (this: sync_Arc<T>, other: sync_Arc<T>) -> boolean,
+        --- Gets the number of strong (`Arc`) pointers to this allocation.
+        ---
+        --- # Safety
+        ---
+        --- This method by itself is safe, but using it correctly requires extra care.
+        --- Another thread can change the strong count at any time,
+        --- including potentially between calling this method and acting on the result.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let five = Arc::new(5);
+        --- let _also_five = Arc::clone(&five);
+        ---
+        --- // This assertion is deterministic because we haven't shared
+        --- // the `Arc` between threads.
+        --- assert_eq!(2, Arc::strong_count(&five));
+        --- ```
+        strong_count: (this: sync_Arc<T>) -> number,
+        --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+        --- clone.
+        ---
+        --- Assuming `arc_t` is of type `Arc<T>`, this function is functionally equivalent to
+        --- `(*arc_t).clone()`, but will avoid cloning the inner value where possible.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- # use std::{ptr, sync::Arc};
+        --- let inner = String::from("test");
+        --- let ptr = inner.as_ptr();
+        ---
+        --- let arc = Arc::new(inner);
+        --- let inner = Arc::unwrap_or_clone(arc);
+        --- // The inner value was not cloned
+        --- assert!(ptr::eq(ptr, inner.as_ptr()));
+        ---
+        --- let arc = Arc::new(inner);
+        --- let arc2 = arc.clone();
+        --- let inner = Arc::unwrap_or_clone(arc);
+        --- // Because there were 2 references, we had to clone the inner value.
+        --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+        --- // `arc2` is the last reference, so when we unwrap it we get back
+        --- // the original `String`.
+        --- let inner = Arc::unwrap_or_clone(arc2);
+        --- assert!(ptr::eq(ptr, inner.as_ptr()));
+        --- ```
+        unwrap_or_clone: (this: sync_Arc<T>) -> T,
+        --- Gets the number of [`Weak`] pointers to this allocation.
+        ---
+        --- # Safety
+        ---
+        --- This method by itself is safe, but using it correctly requires extra care.
+        --- Another thread can change the weak count at any time,
+        --- including potentially between calling this method and acting on the result.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let five = Arc::new(5);
+        --- let _weak_five = Arc::downgrade(&five);
+        ---
+        --- // This assertion is deterministic because we haven't shared
+        --- // the `Arc` or `Weak` between threads.
+        --- assert_eq!(1, Arc::weak_count(&five));
+        --- ```
+        weak_count: (this: sync_Arc<T>) -> number,
+    },
+}))
 
 type sync_BarrierFunctions = {
     --- Creates a new barrier that can block a given number of threads.
@@ -10504,137 +10278,133 @@ type sync_CondvarFunctions = {
 }
 export type sync_Condvar = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::condvar::Condvar", __index: sync_CondvarFunctions }))
 
-type sync_LazyLockFunctions = {
-    --- Forces the evaluation of this lazy value and returns a reference to
-    --- result. This is equivalent to the `Deref` impl, but is explicit.
-    ---
-    --- This method will block the calling thread if another initialization
-    --- routine is currently running.
-    ---
-    --- # Panics
-    ---
-    --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
-    --- panic is propagated to the caller, and the lock becomes poisoned. This will cause all future
-    --- accesses of the lock (via [`force()`] or a dereference) to panic.
-    ---
-    --- [`new()`]: LazyLock::new
-    --- [`force()`]: LazyLock::force
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::LazyLock;
-    ---
-    --- let lazy = LazyLock::new(|| 92);
-    ---
-    --- assert_eq!(LazyLock::force(&lazy), &92);
-    --- assert_eq!(&*lazy, &92);
-    --- ```
-    force: (this: sync_LazyLock) -> any,
-    --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
-    --- returns `None`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::LazyLock;
-    ---
-    --- let lazy = LazyLock::new(|| 92);
-    ---
-    --- assert_eq!(LazyLock::get(&lazy), None);
-    --- let _ = LazyLock::force(&lazy);
-    --- assert_eq!(LazyLock::get(&lazy), Some(&92));
-    --- ```
-    get: (this: sync_LazyLock) -> any?,
-}
-export type sync_LazyLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::lazy_lock::LazyLock", __index: sync_LazyLockFunctions }))
+export type sync_LazyLock<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::lazy_lock::LazyLock",
+    ["@T"]: T,
+    __index: {
+        --- Forces the evaluation of this lazy value and returns a reference to
+        --- result. This is equivalent to the `Deref` impl, but is explicit.
+        ---
+        --- This method will block the calling thread if another initialization
+        --- routine is currently running.
+        ---
+        --- # Panics
+        ---
+        --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+        --- panic is propagated to the caller, and the lock becomes poisoned. This will cause all future
+        --- accesses of the lock (via [`force()`] or a dereference) to panic.
+        ---
+        --- [`new()`]: LazyLock::new
+        --- [`force()`]: LazyLock::force
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::LazyLock;
+        ---
+        --- let lazy = LazyLock::new(|| 92);
+        ---
+        --- assert_eq!(LazyLock::force(&lazy), &92);
+        --- assert_eq!(&*lazy, &92);
+        --- ```
+        force: (this: sync_LazyLock<T>) -> T,
+        --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+        --- returns `None`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::LazyLock;
+        ---
+        --- let lazy = LazyLock::new(|| 92);
+        ---
+        --- assert_eq!(LazyLock::get(&lazy), None);
+        --- let _ = LazyLock::force(&lazy);
+        --- assert_eq!(LazyLock::get(&lazy), Some(&92));
+        --- ```
+        get: (this: sync_LazyLock<T>) -> T?,
+    },
+}))
 
-type sync_MutexFunctions = {
-    --- Clear the poisoned state from a mutex.
-    ---
-    --- If the mutex is poisoned, it will remain poisoned until this function is called. This
-    --- allows recovering from a poisoned state and marking that it has recovered. For example, if
-    --- the value is overwritten by a known-good value, then the mutex can be marked as
-    --- un-poisoned. Or possibly, the value could be inspected to determine if it is in a
-    --- consistent state, and if so the poison is removed.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::{Arc, Mutex};
-    --- use std::thread;
-    ---
-    --- let mutex = Arc::new(Mutex::new(0));
-    --- let c_mutex = Arc::clone(&mutex);
-    ---
-    --- let _ = thread::spawn(move || {
-    ---     let _lock = c_mutex.lock().unwrap();
-    ---     panic!(); // the mutex gets poisoned
-    --- }).join();
-    ---
-    --- assert_eq!(mutex.is_poisoned(), true);
-    --- let x = mutex.lock().unwrap_or_else(|mut e| {
-    ---     **e.get_mut() = 1;
-    ---     mutex.clear_poison();
-    ---     e.into_inner()
-    --- });
-    --- assert_eq!(mutex.is_poisoned(), false);
-    --- assert_eq!(*x, 1);
-    --- ```
-    clear_poison: (self: sync_Mutex) -> (),
-    --- Consumes this mutex, returning the underlying data.
-    ---
-    --- # Errors
-    ---
-    --- If another user of this mutex panicked while holding the mutex, then
-    --- this call will return an error containing the underlying data
-    --- instead.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Mutex;
-    ---
-    --- let mutex = Mutex::new(0);
-    --- assert_eq!(mutex.into_inner().unwrap(), 0);
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `poison_error`.
-    into_inner: (self: sync_Mutex) -> any,
-    --- Determines whether the mutex is poisoned.
-    ---
-    --- If another thread is active, the mutex can still become poisoned at any
-    --- time. You should not trust a `false` value for program correctness
-    --- without additional synchronization.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::{Arc, Mutex};
-    --- use std::thread;
-    ---
-    --- let mutex = Arc::new(Mutex::new(0));
-    --- let c_mutex = Arc::clone(&mutex);
-    ---
-    --- let _ = thread::spawn(move || {
-    ---     let _lock = c_mutex.lock().unwrap();
-    ---     panic!(); // the mutex gets poisoned
-    --- }).join();
-    --- assert_eq!(mutex.is_poisoned(), true);
-    --- ```
-    is_poisoned: (self: sync_Mutex) -> boolean,
-    --- Creates a new mutex in an unlocked state ready for use.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Mutex;
-    ---
-    --- let mutex = Mutex::new(0);
-    --- ```
-    new: (t: any) -> sync_Mutex,
-}
-export type sync_Mutex = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::mutex::Mutex", __index: sync_MutexFunctions }))
+export type sync_Mutex<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::poison::mutex::Mutex",
+    ["@T"]: T,
+    __index: {
+        --- Clear the poisoned state from a mutex.
+        ---
+        --- If the mutex is poisoned, it will remain poisoned until this function is called. This
+        --- allows recovering from a poisoned state and marking that it has recovered. For example, if
+        --- the value is overwritten by a known-good value, then the mutex can be marked as
+        --- un-poisoned. Or possibly, the value could be inspected to determine if it is in a
+        --- consistent state, and if so the poison is removed.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- let mutex = Arc::new(Mutex::new(0));
+        --- let c_mutex = Arc::clone(&mutex);
+        ---
+        --- let _ = thread::spawn(move || {
+        ---     let _lock = c_mutex.lock().unwrap();
+        ---     panic!(); // the mutex gets poisoned
+        --- }).join();
+        ---
+        --- assert_eq!(mutex.is_poisoned(), true);
+        --- let x = mutex.lock().unwrap_or_else(|mut e| {
+        ---     **e.get_mut() = 1;
+        ---     mutex.clear_poison();
+        ---     e.into_inner()
+        --- });
+        --- assert_eq!(mutex.is_poisoned(), false);
+        --- assert_eq!(*x, 1);
+        --- ```
+        clear_poison: (self: sync_Mutex<T>) -> (),
+        --- Consumes this mutex, returning the underlying data.
+        ---
+        --- # Errors
+        ---
+        --- If another user of this mutex panicked while holding the mutex, then
+        --- this call will return an error containing the underlying data
+        --- instead.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Mutex;
+        ---
+        --- let mutex = Mutex::new(0);
+        --- assert_eq!(mutex.into_inner().unwrap(), 0);
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `poison_error`.
+        into_inner: (self: sync_Mutex<T>) -> T,
+        --- Determines whether the mutex is poisoned.
+        ---
+        --- If another thread is active, the mutex can still become poisoned at any
+        --- time. You should not trust a `false` value for program correctness
+        --- without additional synchronization.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- let mutex = Arc::new(Mutex::new(0));
+        --- let c_mutex = Arc::clone(&mutex);
+        ---
+        --- let _ = thread::spawn(move || {
+        ---     let _lock = c_mutex.lock().unwrap();
+        ---     panic!(); // the mutex gets poisoned
+        --- }).join();
+        --- assert_eq!(mutex.is_poisoned(), true);
+        --- ```
+        is_poisoned: (self: sync_Mutex<T>) -> boolean,
+    },
+}))
 
 type sync_OnceFunctions = {
     --- Returns `true` if some [`call_once()`] call has completed
@@ -10714,72 +10484,73 @@ type sync_OnceFunctions = {
 }
 export type sync_Once = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::Once", __index: sync_OnceFunctions }))
 
-type sync_OnceLockFunctions = {
-    --- Gets the reference to the underlying value.
-    ---
-    --- Returns `None` if the cell is uninitialized, or being initialized.
-    --- This method never blocks.
-    get: (self: sync_OnceLock) -> any?,
-    --- Consumes the `OnceLock`, returning the wrapped value. Returns
-    --- `None` if the cell was uninitialized.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::OnceLock;
-    ---
-    --- let cell: OnceLock<String> = OnceLock::new();
-    --- assert_eq!(cell.into_inner(), None);
-    ---
-    --- let cell = OnceLock::new();
-    --- cell.set("hello".to_string()).unwrap();
-    --- assert_eq!(cell.into_inner(), Some("hello".to_string()));
-    --- ```
-    into_inner: (self: sync_OnceLock) -> any?,
-    --- Creates a new uninitialized cell.
-    new: () -> sync_OnceLock,
-    --- Takes the value out of this `OnceLock`, moving it back to an uninitialized state.
-    ---
-    --- Has no effect and returns `None` if the `OnceLock` was uninitialized.
-    ---
-    --- Since this method borrows the `OnceLock` mutably, it is statically guaranteed that
-    --- no active borrows to the `OnceLock` exist, including from other threads.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::OnceLock;
-    ---
-    --- let mut cell: OnceLock<String> = OnceLock::new();
-    --- assert_eq!(cell.take(), None);
-    ---
-    --- let mut cell = OnceLock::new();
-    --- cell.set("hello".to_string()).unwrap();
-    --- assert_eq!(cell.take(), Some("hello".to_string()));
-    --- assert_eq!(cell.get(), None);
-    --- ```
-    take: (self: sync_OnceLock) -> any?,
-    --- Blocks the current thread until the cell is initialized.
-    ---
-    --- # Example
-    ---
-    --- Waiting for a computation on another thread to finish:
-    --- ```rust
-    --- use std::thread;
-    --- use std::sync::OnceLock;
-    ---
-    --- let value = OnceLock::new();
-    ---
-    --- thread::scope(|s| {
-    ---     s.spawn(|| value.set(1 + 1));
-    ---
-    ---     let result = value.wait();
-    ---     assert_eq!(result, &2);
-    --- })
-    --- ```
-    wait: (self: sync_OnceLock) -> any,
-}
-export type sync_OnceLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once_lock::OnceLock", __index: sync_OnceLockFunctions }))
+export type sync_OnceLock<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::once_lock::OnceLock",
+    ["@T"]: T,
+    __index: {
+        --- Gets the reference to the underlying value.
+        ---
+        --- Returns `None` if the cell is uninitialized, or being initialized.
+        --- This method never blocks.
+        get: (self: sync_OnceLock<T>) -> T?,
+        --- Consumes the `OnceLock`, returning the wrapped value. Returns
+        --- `None` if the cell was uninitialized.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::OnceLock;
+        ---
+        --- let cell: OnceLock<String> = OnceLock::new();
+        --- assert_eq!(cell.into_inner(), None);
+        ---
+        --- let cell = OnceLock::new();
+        --- cell.set("hello".to_string()).unwrap();
+        --- assert_eq!(cell.into_inner(), Some("hello".to_string()));
+        --- ```
+        into_inner: (self: sync_OnceLock<T>) -> T?,
+        --- Takes the value out of this `OnceLock`, moving it back to an uninitialized state.
+        ---
+        --- Has no effect and returns `None` if the `OnceLock` was uninitialized.
+        ---
+        --- Since this method borrows the `OnceLock` mutably, it is statically guaranteed that
+        --- no active borrows to the `OnceLock` exist, including from other threads.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::OnceLock;
+        ---
+        --- let mut cell: OnceLock<String> = OnceLock::new();
+        --- assert_eq!(cell.take(), None);
+        ---
+        --- let mut cell = OnceLock::new();
+        --- cell.set("hello".to_string()).unwrap();
+        --- assert_eq!(cell.take(), Some("hello".to_string()));
+        --- assert_eq!(cell.get(), None);
+        --- ```
+        take: (self: sync_OnceLock<T>) -> T?,
+        --- Blocks the current thread until the cell is initialized.
+        ---
+        --- # Example
+        ---
+        --- Waiting for a computation on another thread to finish:
+        --- ```rust
+        --- use std::thread;
+        --- use std::sync::OnceLock;
+        ---
+        --- let value = OnceLock::new();
+        ---
+        --- thread::scope(|s| {
+        ---     s.spawn(|| value.set(1 + 1));
+        ---
+        ---     let result = value.wait();
+        ---     assert_eq!(result, &2);
+        --- })
+        --- ```
+        wait: (self: sync_OnceLock<T>) -> T,
+    },
+}))
 
 type sync_OnceStateFunctions = {
     --- Returns `true` if the associated [`Once`] was poisoned prior to the
@@ -10820,143 +10591,132 @@ type sync_OnceStateFunctions = {
 }
 export type sync_OnceState = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::once::OnceState", __index: sync_OnceStateFunctions }))
 
-type sync_PoisonErrorFunctions = {
-    --- Reaches into this error indicating that a lock is poisoned, returning a
-    --- reference to the associated data.
-    get_ref: (self: sync_PoisonError) -> any,
-    --- Consumes this error indicating that a lock is poisoned, returning the
-    --- associated data.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::HashSet;
-    --- use std::sync::{Arc, Mutex};
-    --- use std::thread;
-    ---
-    --- let mutex = Arc::new(Mutex::new(HashSet::new()));
-    ---
-    --- // poison the mutex
-    --- let c_mutex = Arc::clone(&mutex);
-    --- let _ = thread::spawn(move || {
-    ---     let mut data = c_mutex.lock().unwrap();
-    ---     data.insert(10);
-    ---     panic!();
-    --- }).join();
-    ---
-    --- let p_err = mutex.lock().unwrap_err();
-    --- let data = p_err.into_inner();
-    --- println!("recovered {} items", data.len());
-    --- ```
-    into_inner: (self: sync_PoisonError) -> any,
-    --- Creates a `PoisonError`.
-    ---
-    --- This is generally created by methods like [`Mutex::lock`](crate::sync::Mutex::lock)
-    --- or [`RwLock::read`](crate::sync::RwLock::read).
-    ---
-    --- This method may panic if std was built with `panic="abort"`.
-    new: (data: any) -> sync_PoisonError,
-}
-export type sync_PoisonError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::PoisonError", __index: sync_PoisonErrorFunctions }))
+export type sync_PoisonError<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::poison::PoisonError",
+    ["@T"]: T,
+    __index: {
+        --- Reaches into this error indicating that a lock is poisoned, returning a
+        --- reference to the associated data.
+        get_ref: (self: sync_PoisonError<T>) -> T,
+        --- Consumes this error indicating that a lock is poisoned, returning the
+        --- associated data.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::HashSet;
+        --- use std::sync::{Arc, Mutex};
+        --- use std::thread;
+        ---
+        --- let mutex = Arc::new(Mutex::new(HashSet::new()));
+        ---
+        --- // poison the mutex
+        --- let c_mutex = Arc::clone(&mutex);
+        --- let _ = thread::spawn(move || {
+        ---     let mut data = c_mutex.lock().unwrap();
+        ---     data.insert(10);
+        ---     panic!();
+        --- }).join();
+        ---
+        --- let p_err = mutex.lock().unwrap_err();
+        --- let data = p_err.into_inner();
+        --- println!("recovered {} items", data.len());
+        --- ```
+        into_inner: (self: sync_PoisonError<T>) -> T,
+    },
+}))
 
-type sync_RwLockFunctions = {
-    --- Clear the poisoned state from a lock.
-    ---
-    --- If the lock is poisoned, it will remain poisoned until this function is called. This allows
-    --- recovering from a poisoned state and marking that it has recovered. For example, if the
-    --- value is overwritten by a known-good value, then the lock can be marked as un-poisoned. Or
-    --- possibly, the value could be inspected to determine if it is in a consistent state, and if
-    --- so the poison is removed.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::{Arc, RwLock};
-    --- use std::thread;
-    ---
-    --- let lock = Arc::new(RwLock::new(0));
-    --- let c_lock = Arc::clone(&lock);
-    ---
-    --- let _ = thread::spawn(move || {
-    ---     let _lock = c_lock.write().unwrap();
-    ---     panic!(); // the lock gets poisoned
-    --- }).join();
-    ---
-    --- assert_eq!(lock.is_poisoned(), true);
-    --- let guard = lock.write().unwrap_or_else(|mut e| {
-    ---     **e.get_mut() = 1;
-    ---     lock.clear_poison();
-    ---     e.into_inner()
-    --- });
-    --- assert_eq!(lock.is_poisoned(), false);
-    --- assert_eq!(*guard, 1);
-    --- ```
-    clear_poison: (self: sync_RwLock) -> (),
-    --- Consumes this `RwLock`, returning the underlying data.
-    ---
-    --- # Errors
-    ---
-    --- This function will return an error containing the underlying data if
-    --- the `RwLock` is poisoned. An `RwLock` is poisoned whenever a writer
-    --- panics while holding an exclusive lock. An error will only be returned
-    --- if the lock would have otherwise been acquired.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::RwLock;
-    ---
-    --- let lock = RwLock::new(String::new());
-    --- {
-    ---     let mut s = lock.write().unwrap();
-    ---     *s = "modified".to_owned();
-    --- }
-    --- assert_eq!(lock.into_inner().unwrap(), "modified");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `poison_error`.
-    into_inner: (self: sync_RwLock) -> any,
-    --- Determines whether the lock is poisoned.
-    ---
-    --- If another thread is active, the lock can still become poisoned at any
-    --- time. You should not trust a `false` value for program correctness
-    --- without additional synchronization.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::{Arc, RwLock};
-    --- use std::thread;
-    ---
-    --- let lock = Arc::new(RwLock::new(0));
-    --- let c_lock = Arc::clone(&lock);
-    ---
-    --- let _ = thread::spawn(move || {
-    ---     let _lock = c_lock.write().unwrap();
-    ---     panic!(); // the lock gets poisoned
-    --- }).join();
-    --- assert_eq!(lock.is_poisoned(), true);
-    --- ```
-    is_poisoned: (self: sync_RwLock) -> boolean,
-    --- Creates a new instance of an `RwLock<T>` which is unlocked.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::RwLock;
-    ---
-    --- let lock = RwLock::new(5);
-    --- ```
-    new: (t: any) -> sync_RwLock,
-}
-export type sync_RwLock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::rwlock::RwLock", __index: sync_RwLockFunctions }))
+export type sync_RwLock<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::poison::rwlock::RwLock",
+    ["@T"]: T,
+    __index: {
+        --- Clear the poisoned state from a lock.
+        ---
+        --- If the lock is poisoned, it will remain poisoned until this function is called. This allows
+        --- recovering from a poisoned state and marking that it has recovered. For example, if the
+        --- value is overwritten by a known-good value, then the lock can be marked as un-poisoned. Or
+        --- possibly, the value could be inspected to determine if it is in a consistent state, and if
+        --- so the poison is removed.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, RwLock};
+        --- use std::thread;
+        ---
+        --- let lock = Arc::new(RwLock::new(0));
+        --- let c_lock = Arc::clone(&lock);
+        ---
+        --- let _ = thread::spawn(move || {
+        ---     let _lock = c_lock.write().unwrap();
+        ---     panic!(); // the lock gets poisoned
+        --- }).join();
+        ---
+        --- assert_eq!(lock.is_poisoned(), true);
+        --- let guard = lock.write().unwrap_or_else(|mut e| {
+        ---     **e.get_mut() = 1;
+        ---     lock.clear_poison();
+        ---     e.into_inner()
+        --- });
+        --- assert_eq!(lock.is_poisoned(), false);
+        --- assert_eq!(*guard, 1);
+        --- ```
+        clear_poison: (self: sync_RwLock<T>) -> (),
+        --- Consumes this `RwLock`, returning the underlying data.
+        ---
+        --- # Errors
+        ---
+        --- This function will return an error containing the underlying data if
+        --- the `RwLock` is poisoned. An `RwLock` is poisoned whenever a writer
+        --- panics while holding an exclusive lock. An error will only be returned
+        --- if the lock would have otherwise been acquired.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::RwLock;
+        ---
+        --- let lock = RwLock::new(String::new());
+        --- {
+        ---     let mut s = lock.write().unwrap();
+        ---     *s = "modified".to_owned();
+        --- }
+        --- assert_eq!(lock.into_inner().unwrap(), "modified");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `poison_error`.
+        into_inner: (self: sync_RwLock<T>) -> T,
+        --- Determines whether the lock is poisoned.
+        ---
+        --- If another thread is active, the lock can still become poisoned at any
+        --- time. You should not trust a `false` value for program correctness
+        --- without additional synchronization.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::{Arc, RwLock};
+        --- use std::thread;
+        ---
+        --- let lock = Arc::new(RwLock::new(0));
+        --- let c_lock = Arc::clone(&lock);
+        ---
+        --- let _ = thread::spawn(move || {
+        ---     let _lock = c_lock.write().unwrap();
+        ---     panic!(); // the lock gets poisoned
+        --- }).join();
+        --- assert_eq!(lock.is_poisoned(), true);
+        --- ```
+        is_poisoned: (self: sync_RwLock<T>) -> boolean,
+    },
+}))
 
-type sync_TryLockErrorFunctions = {
-    --- The lock could not be acquired because another thread failed while holding
-    --- the lock.
-    Poisoned: (sync_PoisonError) -> sync_TryLockError,
-}
-export type sync_TryLockError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::poison::TryLockError", __index: sync_TryLockErrorFunctions }))
+export type sync_TryLockError<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::poison::TryLockError",
+    ["@T"]: T,
+    __index: {
+    },
+}))
 
 type sync_WaitTimeoutResultFunctions = {
     --- Returns `true` if the wait was known to have timed out.
@@ -11008,444 +10768,437 @@ type sync_WaitTimeoutResultFunctions = {
 }
 export type sync_WaitTimeoutResult = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::WaitTimeoutResult", __index: sync_WaitTimeoutResultFunctions }))
 
-type sync_WeakFunctions = {
-    --- Constructs a new `Weak<T>`, without allocating any memory.
-    --- Calling [`upgrade`] on the return value always gives [`None`].
-    ---
-    --- [`upgrade`]: Weak::upgrade
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Weak;
-    ---
-    --- let empty: Weak<i64> = Weak::new();
-    --- assert!(empty.upgrade().is_none());
-    --- ```
-    new: () -> sync_Weak,
-    --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
-    --- both don't point to any allocation (because they were created with `Weak::new()`). However,
-    --- this function ignores the metadata of  `dyn Trait` pointers.
-    ---
-    --- # Notes
-    ---
-    --- Since this compares pointers it means that `Weak::new()` will equal each
-    --- other, even though they don't point to any allocation.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let first_rc = Arc::new(5);
-    --- let first = Arc::downgrade(&first_rc);
-    --- let second = Arc::downgrade(&first_rc);
-    ---
-    --- assert!(first.ptr_eq(&second));
-    ---
-    --- let third_rc = Arc::new(5);
-    --- let third = Arc::downgrade(&third_rc);
-    ---
-    --- assert!(!first.ptr_eq(&third));
-    --- ```
-    ---
-    --- Comparing `Weak::new`.
-    ---
-    --- ```
-    --- use std::sync::{Arc, Weak};
-    ---
-    --- let first = Weak::new();
-    --- let second = Weak::new();
-    --- assert!(first.ptr_eq(&second));
-    ---
-    --- let third_rc = Arc::new(());
-    --- let third = Arc::downgrade(&third_rc);
-    --- assert!(!first.ptr_eq(&third));
-    --- ```
-    ---
-    --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
-    ptr_eq: (self: sync_Weak, other: sync_Weak) -> boolean,
-    --- Gets the number of strong (`Arc`) pointers pointing to this allocation.
-    ---
-    --- If `self` was created using [`Weak::new`], this will return 0.
-    strong_count: (self: sync_Weak) -> number,
-    --- Attempts to upgrade the `Weak` pointer to an [`Arc`], delaying
-    --- dropping of the inner value if successful.
-    ---
-    --- Returns [`None`] in the following cases:
-    ---
-    --- 1. The inner value has since been dropped or moved out.
-    ---
-    --- 2. This `Weak` does not point to an allocation.
-    ---
-    --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::Arc;
-    ---
-    --- let five = Arc::new(5);
-    ---
-    --- let weak_five = Arc::downgrade(&five);
-    ---
-    --- let strong_five: Option<Arc<_>> = weak_five.upgrade();
-    --- assert!(strong_five.is_some());
-    ---
-    --- // Destroy all strong pointers.
-    --- drop(strong_five);
-    --- drop(five);
-    ---
-    --- assert!(weak_five.upgrade().is_none());
-    --- ```
-    upgrade: (self: sync_Weak) -> sync_Arc?,
-    --- Gets an approximation of the number of `Weak` pointers pointing to this
-    --- allocation.
-    ---
-    --- If `self` was created using [`Weak::new`], or if there are no remaining
-    --- strong pointers, this will return 0.
-    ---
-    --- # Accuracy
-    ---
-    --- Due to implementation details, the returned value can be off by 1 in
-    --- either direction when other threads are manipulating any `Arc`s or
-    --- `Weak`s pointing to the same allocation.
-    weak_count: (self: sync_Weak) -> number,
-}
-export type sync_Weak = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::sync::Weak", __index: sync_WeakFunctions }))
+export type sync_Weak<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::sync::Weak",
+    ["@T"]: T,
+    __index: {
+        --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+        --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+        --- this function ignores the metadata of  `dyn Trait` pointers.
+        ---
+        --- # Notes
+        ---
+        --- Since this compares pointers it means that `Weak::new()` will equal each
+        --- other, even though they don't point to any allocation.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let first_rc = Arc::new(5);
+        --- let first = Arc::downgrade(&first_rc);
+        --- let second = Arc::downgrade(&first_rc);
+        ---
+        --- assert!(first.ptr_eq(&second));
+        ---
+        --- let third_rc = Arc::new(5);
+        --- let third = Arc::downgrade(&third_rc);
+        ---
+        --- assert!(!first.ptr_eq(&third));
+        --- ```
+        ---
+        --- Comparing `Weak::new`.
+        ---
+        --- ```
+        --- use std::sync::{Arc, Weak};
+        ---
+        --- let first = Weak::new();
+        --- let second = Weak::new();
+        --- assert!(first.ptr_eq(&second));
+        ---
+        --- let third_rc = Arc::new(());
+        --- let third = Arc::downgrade(&third_rc);
+        --- assert!(!first.ptr_eq(&third));
+        --- ```
+        ---
+        --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+        ptr_eq: (self: sync_Weak<T>, other: sync_Weak<T>) -> boolean,
+        --- Gets the number of strong (`Arc`) pointers pointing to this allocation.
+        ---
+        --- If `self` was created using [`Weak::new`], this will return 0.
+        strong_count: (self: sync_Weak<T>) -> number,
+        --- Attempts to upgrade the `Weak` pointer to an [`Arc`], delaying
+        --- dropping of the inner value if successful.
+        ---
+        --- Returns [`None`] in the following cases:
+        ---
+        --- 1. The inner value has since been dropped or moved out.
+        ---
+        --- 2. This `Weak` does not point to an allocation.
+        ---
+        --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::Arc;
+        ---
+        --- let five = Arc::new(5);
+        ---
+        --- let weak_five = Arc::downgrade(&five);
+        ---
+        --- let strong_five: Option<Arc<_>> = weak_five.upgrade();
+        --- assert!(strong_five.is_some());
+        ---
+        --- // Destroy all strong pointers.
+        --- drop(strong_five);
+        --- drop(five);
+        ---
+        --- assert!(weak_five.upgrade().is_none());
+        --- ```
+        upgrade: (self: sync_Weak<T>) -> sync_Arc<T>?,
+        --- Gets an approximation of the number of `Weak` pointers pointing to this
+        --- allocation.
+        ---
+        --- If `self` was created using [`Weak::new`], or if there are no remaining
+        --- strong pointers, this will return 0.
+        ---
+        --- # Accuracy
+        ---
+        --- Due to implementation details, the returned value can be off by 1 in
+        --- either direction when other threads are manipulating any `Arc`s or
+        --- `Weak`s pointing to the same allocation.
+        weak_count: (self: sync_Weak<T>) -> number,
+    },
+}))
 
 export type sync_atomic_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::sync::atomic::Ordering" }))
 
-type sync_mpsc_ReceiverFunctions = {
-    --- Attempts to wait for a value on this receiver, returning an error if the
-    --- corresponding channel has hung up.
-    ---
-    --- This function will always block the current thread if there is no data
-    --- available and it's possible for more data to be sent (at least one sender
-    --- still exists). Once a message is sent to the corresponding [`Sender`]
-    --- (or [`SyncSender`]), this receiver will wake up and return that
-    --- message.
-    ---
-    --- If the corresponding [`Sender`] has disconnected, or it disconnects while
-    --- this call is blocking, this call will wake up and return [`Err`] to
-    --- indicate that no more messages can ever be received on this channel.
-    --- However, since channels are buffered, messages sent before the disconnect
-    --- will still be properly received.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::mpsc;
-    --- use std::thread;
-    ---
-    --- let (send, recv) = mpsc::channel();
-    --- let handle = thread::spawn(move || {
-    ---     send.send(1u8).unwrap();
-    --- });
-    ---
-    --- handle.join().unwrap();
-    ---
-    --- assert_eq!(Ok(1), recv.recv());
-    --- ```
-    ---
-    --- Buffering behavior:
-    ---
-    --- ```
-    --- use std::sync::mpsc;
-    --- use std::thread;
-    --- use std::sync::mpsc::RecvError;
-    ---
-    --- let (send, recv) = mpsc::channel();
-    --- let handle = thread::spawn(move || {
-    ---     send.send(1u8).unwrap();
-    ---     send.send(2).unwrap();
-    ---     send.send(3).unwrap();
-    ---     drop(send);
-    --- });
-    ---
-    --- // wait for the thread to join so we ensure the sender is dropped
-    --- handle.join().unwrap();
-    ---
-    --- assert_eq!(Ok(1), recv.recv());
-    --- assert_eq!(Ok(2), recv.recv());
-    --- assert_eq!(Ok(3), recv.recv());
-    --- assert_eq!(Err(RecvError), recv.recv());
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `recv_error`.
-    recv: (self: sync_mpsc_Receiver) -> any,
-    --- Attempts to wait for a value on this receiver, returning an error if the
-    --- corresponding channel has hung up, or if it waits more than `timeout`.
-    ---
-    --- This function will always block the current thread if there is no data
-    --- available and it's possible for more data to be sent (at least one sender
-    --- still exists). Once a message is sent to the corresponding [`Sender`]
-    --- (or [`SyncSender`]), this receiver will wake up and return that
-    --- message.
-    ---
-    --- If the corresponding [`Sender`] has disconnected, or it disconnects while
-    --- this call is blocking, this call will wake up and return [`Err`] to
-    --- indicate that no more messages can ever be received on this channel.
-    --- However, since channels are buffered, messages sent before the disconnect
-    --- will still be properly received.
-    ---
-    --- # Examples
-    ---
-    --- Successfully receiving value before encountering timeout:
-    ---
-    --- ```no_run
-    --- use std::thread;
-    --- use std::time::Duration;
-    --- use std::sync::mpsc;
-    ---
-    --- let (send, recv) = mpsc::channel();
-    ---
-    --- thread::spawn(move || {
-    ---     send.send('a').unwrap();
-    --- });
-    ---
-    --- assert_eq!(
-    ---     recv.recv_timeout(Duration::from_millis(400)),
-    ---     Ok('a')
-    --- );
-    --- ```
-    ---
-    --- Receiving an error upon reaching timeout:
-    ---
-    --- ```no_run
-    --- use std::thread;
-    --- use std::time::Duration;
-    --- use std::sync::mpsc;
-    ---
-    --- let (send, recv) = mpsc::channel();
-    ---
-    --- thread::spawn(move || {
-    ---     thread::sleep(Duration::from_millis(800));
-    ---     send.send('a').unwrap();
-    --- });
-    ---
-    --- assert_eq!(
-    ---     recv.recv_timeout(Duration::from_millis(400)),
-    ---     Err(mpsc::RecvTimeoutError::Timeout)
-    --- );
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `recv_timeout_error`.
-    recv_timeout: (self: sync_mpsc_Receiver, timeout: time_Duration) -> any,
-    --- Attempts to return a pending value on this receiver without blocking.
-    ---
-    --- This method will never block the caller in order to wait for data to
-    --- become available. Instead, this will always return immediately with a
-    --- possible option of pending data on the channel. (See [`std::sync`] for
-    --- precise guarantees on blocking.)
-    ---
-    --- This is useful for a flavor of "optimistic check" before deciding to
-    --- block on a receiver.
-    ---
-    --- Compared with [`recv`], this function has two failure cases instead of one
-    --- (one for disconnection, one for an empty buffer).
-    ---
-    --- [`recv`]: Self::recv
-    --- [`std::sync`]: ../index.html#blocking-guarantees
-    ---
-    --- # Examples
-    ---
-    --- ```rust
-    --- use std::sync::mpsc::{Receiver, channel};
-    ---
-    --- let (_, receiver): (_, Receiver<i32>) = channel();
-    ---
-    --- assert!(receiver.try_recv().is_err());
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_recv_error`.
-    try_recv: (self: sync_mpsc_Receiver) -> any,
-}
-export type sync_mpsc_Receiver = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Receiver", __index: sync_mpsc_ReceiverFunctions, __iter: (sync_mpsc_Receiver) -> () -> any? }))
+export type sync_mpsc_Receiver<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::mpsc::Receiver",
+    ["@T"]: T,
+    __iter: (sync_mpsc_Receiver<T>) -> () -> T?,
+    __index: {
+        --- Attempts to wait for a value on this receiver, returning an error if the
+        --- corresponding channel has hung up.
+        ---
+        --- This function will always block the current thread if there is no data
+        --- available and it's possible for more data to be sent (at least one sender
+        --- still exists). Once a message is sent to the corresponding [`Sender`]
+        --- (or [`SyncSender`]), this receiver will wake up and return that
+        --- message.
+        ---
+        --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+        --- this call is blocking, this call will wake up and return [`Err`] to
+        --- indicate that no more messages can ever be received on this channel.
+        --- However, since channels are buffered, messages sent before the disconnect
+        --- will still be properly received.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::mpsc;
+        --- use std::thread;
+        ---
+        --- let (send, recv) = mpsc::channel();
+        --- let handle = thread::spawn(move || {
+        ---     send.send(1u8).unwrap();
+        --- });
+        ---
+        --- handle.join().unwrap();
+        ---
+        --- assert_eq!(Ok(1), recv.recv());
+        --- ```
+        ---
+        --- Buffering behavior:
+        ---
+        --- ```
+        --- use std::sync::mpsc;
+        --- use std::thread;
+        --- use std::sync::mpsc::RecvError;
+        ---
+        --- let (send, recv) = mpsc::channel();
+        --- let handle = thread::spawn(move || {
+        ---     send.send(1u8).unwrap();
+        ---     send.send(2).unwrap();
+        ---     send.send(3).unwrap();
+        ---     drop(send);
+        --- });
+        ---
+        --- // wait for the thread to join so we ensure the sender is dropped
+        --- handle.join().unwrap();
+        ---
+        --- assert_eq!(Ok(1), recv.recv());
+        --- assert_eq!(Ok(2), recv.recv());
+        --- assert_eq!(Ok(3), recv.recv());
+        --- assert_eq!(Err(RecvError), recv.recv());
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `recv_error`.
+        recv: (self: sync_mpsc_Receiver<T>) -> T,
+        --- Attempts to wait for a value on this receiver, returning an error if the
+        --- corresponding channel has hung up, or if it waits more than `timeout`.
+        ---
+        --- This function will always block the current thread if there is no data
+        --- available and it's possible for more data to be sent (at least one sender
+        --- still exists). Once a message is sent to the corresponding [`Sender`]
+        --- (or [`SyncSender`]), this receiver will wake up and return that
+        --- message.
+        ---
+        --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+        --- this call is blocking, this call will wake up and return [`Err`] to
+        --- indicate that no more messages can ever be received on this channel.
+        --- However, since channels are buffered, messages sent before the disconnect
+        --- will still be properly received.
+        ---
+        --- # Examples
+        ---
+        --- Successfully receiving value before encountering timeout:
+        ---
+        --- ```no_run
+        --- use std::thread;
+        --- use std::time::Duration;
+        --- use std::sync::mpsc;
+        ---
+        --- let (send, recv) = mpsc::channel();
+        ---
+        --- thread::spawn(move || {
+        ---     send.send('a').unwrap();
+        --- });
+        ---
+        --- assert_eq!(
+        ---     recv.recv_timeout(Duration::from_millis(400)),
+        ---     Ok('a')
+        --- );
+        --- ```
+        ---
+        --- Receiving an error upon reaching timeout:
+        ---
+        --- ```no_run
+        --- use std::thread;
+        --- use std::time::Duration;
+        --- use std::sync::mpsc;
+        ---
+        --- let (send, recv) = mpsc::channel();
+        ---
+        --- thread::spawn(move || {
+        ---     thread::sleep(Duration::from_millis(800));
+        ---     send.send('a').unwrap();
+        --- });
+        ---
+        --- assert_eq!(
+        ---     recv.recv_timeout(Duration::from_millis(400)),
+        ---     Err(mpsc::RecvTimeoutError::Timeout)
+        --- );
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `recv_timeout_error`.
+        recv_timeout: (self: sync_mpsc_Receiver<T>, timeout: time_Duration) -> T,
+        --- Attempts to return a pending value on this receiver without blocking.
+        ---
+        --- This method will never block the caller in order to wait for data to
+        --- become available. Instead, this will always return immediately with a
+        --- possible option of pending data on the channel. (See [`std::sync`] for
+        --- precise guarantees on blocking.)
+        ---
+        --- This is useful for a flavor of "optimistic check" before deciding to
+        --- block on a receiver.
+        ---
+        --- Compared with [`recv`], this function has two failure cases instead of one
+        --- (one for disconnection, one for an empty buffer).
+        ---
+        --- [`recv`]: Self::recv
+        --- [`std::sync`]: ../index.html#blocking-guarantees
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::sync::mpsc::{Receiver, channel};
+        ---
+        --- let (_, receiver): (_, Receiver<i32>) = channel();
+        ---
+        --- assert!(receiver.try_recv().is_err());
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_recv_error`.
+        try_recv: (self: sync_mpsc_Receiver<T>) -> T,
+    },
+}))
 
-type sync_mpsc_SenderFunctions = {
-    --- Attempts to send a value on this channel, returning it back if it could
-    --- not be sent.
-    ---
-    --- A successful send occurs when it is determined that the other end of
-    --- the channel has not hung up already. An unsuccessful send would be one
-    --- where the corresponding receiver has already been deallocated. Note
-    --- that a return value of [`Err`] means that the data will never be
-    --- received, but a return value of [`Ok`] does *not* mean that the data
-    --- will be received. It is possible for the corresponding receiver to
-    --- hang up immediately after this function returns [`Ok`].
-    ---
-    --- This method will never block the caller in order to wait for space to
-    --- become available. (See [`std::sync`] for precise guarantees on blocking.)
-    ---
-    --- [`std::sync`]: ../index.html#blocking-guarantees
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::sync::mpsc::channel;
-    ---
-    --- let (tx, rx) = channel();
-    ---
-    --- // This send is always successful
-    --- tx.send(1).unwrap();
-    ---
-    --- // This send will fail because the receiver is gone
-    --- drop(rx);
-    --- assert_eq!(tx.send(1).unwrap_err().0, 1);
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `send_error`.
-    send: (self: sync_mpsc_Sender, t: any) -> (),
-}
-export type sync_mpsc_Sender = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Sender", __index: sync_mpsc_SenderFunctions }))
+export type sync_mpsc_Sender<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::mpsc::Sender",
+    ["@T"]: T,
+    __index: {
+        --- Attempts to send a value on this channel, returning it back if it could
+        --- not be sent.
+        ---
+        --- A successful send occurs when it is determined that the other end of
+        --- the channel has not hung up already. An unsuccessful send would be one
+        --- where the corresponding receiver has already been deallocated. Note
+        --- that a return value of [`Err`] means that the data will never be
+        --- received, but a return value of [`Ok`] does *not* mean that the data
+        --- will be received. It is possible for the corresponding receiver to
+        --- hang up immediately after this function returns [`Ok`].
+        ---
+        --- This method will never block the caller in order to wait for space to
+        --- become available. (See [`std::sync`] for precise guarantees on blocking.)
+        ---
+        --- [`std::sync`]: ../index.html#blocking-guarantees
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::sync::mpsc::channel;
+        ---
+        --- let (tx, rx) = channel();
+        ---
+        --- // This send is always successful
+        --- tx.send(1).unwrap();
+        ---
+        --- // This send will fail because the receiver is gone
+        --- drop(rx);
+        --- assert_eq!(tx.send(1).unwrap_err().0, 1);
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `send_error`.
+        send: (self: sync_mpsc_Sender<T>, t: T) -> (),
+    },
+}))
 
-type sync_mpsc_SyncSenderFunctions = {
-    --- Sends a value on this synchronous channel.
-    ---
-    --- This function will *block* until space in the internal buffer becomes
-    --- available or a receiver is available to hand off the message to.
-    ---
-    --- Note that a successful send does *not* guarantee that the receiver will
-    --- ever see the data if there is a buffer on this channel. Items may be
-    --- enqueued in the internal buffer for the receiver to receive at a later
-    --- time. If the buffer size is 0, however, the channel becomes a rendezvous
-    --- channel and it guarantees that the receiver has indeed received
-    --- the data if this function returns success.
-    ---
-    --- This function will never panic, but it may return [`Err`] if the
-    --- [`Receiver`] has disconnected and is no longer able to receive
-    --- information.
-    ---
-    --- # Examples
-    ---
-    --- ```rust
-    --- use std::sync::mpsc::sync_channel;
-    --- use std::thread;
-    ---
-    --- // Create a rendezvous sync_channel with buffer size 0
-    --- let (sync_sender, receiver) = sync_channel(0);
-    ---
-    --- thread::spawn(move || {
-    ---    println!("sending message...");
-    ---    sync_sender.send(1).unwrap();
-    ---    // Thread is now blocked until the message is received
-    ---
-    ---    println!("...message received!");
-    --- });
-    ---
-    --- let msg = receiver.recv().unwrap();
-    --- assert_eq!(1, msg);
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `send_error`.
-    send: (self: sync_mpsc_SyncSender, t: any) -> (),
-    --- Attempts to send a value on this channel without blocking.
-    ---
-    --- This method differs from [`send`] by returning immediately if the
-    --- channel's buffer is full or no receiver is waiting to acquire some
-    --- data. Compared with [`send`], this function has two failure cases
-    --- instead of one (one for disconnection, one for a full buffer).
-    ---
-    --- See [`send`] for notes about guarantees of whether the
-    --- receiver has received the data or not if this function is successful.
-    ---
-    --- [`send`]: Self::send
-    ---
-    --- # Examples
-    ---
-    --- ```rust
-    --- use std::sync::mpsc::sync_channel;
-    --- use std::thread;
-    ---
-    --- // Create a sync_channel with buffer size 1
-    --- let (sync_sender, receiver) = sync_channel(1);
-    --- let sync_sender2 = sync_sender.clone();
-    ---
-    --- // First thread owns sync_sender
-    --- let handle1 = thread::spawn(move || {
-    ---     sync_sender.send(1).unwrap();
-    ---     sync_sender.send(2).unwrap();
-    ---     // Thread blocked
-    --- });
-    ---
-    --- // Second thread owns sync_sender2
-    --- let handle2 = thread::spawn(move || {
-    ---     // This will return an error and send
-    ---     // no message if the buffer is full
-    ---     let _ = sync_sender2.try_send(3);
-    --- });
-    ---
-    --- let mut msg;
-    --- msg = receiver.recv().unwrap();
-    --- println!("message {msg} received");
-    ---
-    --- msg = receiver.recv().unwrap();
-    --- println!("message {msg} received");
-    ---
-    --- // Third message may have never been sent
-    --- match receiver.try_recv() {
-    ---     Ok(msg) => println!("message {msg} received"),
-    ---     Err(_) => println!("the third message was never sent"),
-    --- }
-    ---
-    --- // Wait for threads to complete
-    --- handle1.join().unwrap();
-    --- handle2.join().unwrap();
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_send_error`.
-    try_send: (self: sync_mpsc_SyncSender, t: any) -> (),
-}
-export type sync_mpsc_SyncSender = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::SyncSender", __index: sync_mpsc_SyncSenderFunctions }))
+export type sync_mpsc_SyncSender<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::mpsc::SyncSender",
+    ["@T"]: T,
+    __index: {
+        --- Sends a value on this synchronous channel.
+        ---
+        --- This function will *block* until space in the internal buffer becomes
+        --- available or a receiver is available to hand off the message to.
+        ---
+        --- Note that a successful send does *not* guarantee that the receiver will
+        --- ever see the data if there is a buffer on this channel. Items may be
+        --- enqueued in the internal buffer for the receiver to receive at a later
+        --- time. If the buffer size is 0, however, the channel becomes a rendezvous
+        --- channel and it guarantees that the receiver has indeed received
+        --- the data if this function returns success.
+        ---
+        --- This function will never panic, but it may return [`Err`] if the
+        --- [`Receiver`] has disconnected and is no longer able to receive
+        --- information.
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::sync::mpsc::sync_channel;
+        --- use std::thread;
+        ---
+        --- // Create a rendezvous sync_channel with buffer size 0
+        --- let (sync_sender, receiver) = sync_channel(0);
+        ---
+        --- thread::spawn(move || {
+        ---    println!("sending message...");
+        ---    sync_sender.send(1).unwrap();
+        ---    // Thread is now blocked until the message is received
+        ---
+        ---    println!("...message received!");
+        --- });
+        ---
+        --- let msg = receiver.recv().unwrap();
+        --- assert_eq!(1, msg);
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `send_error`.
+        send: (self: sync_mpsc_SyncSender<T>, t: T) -> (),
+        --- Attempts to send a value on this channel without blocking.
+        ---
+        --- This method differs from [`send`] by returning immediately if the
+        --- channel's buffer is full or no receiver is waiting to acquire some
+        --- data. Compared with [`send`], this function has two failure cases
+        --- instead of one (one for disconnection, one for a full buffer).
+        ---
+        --- See [`send`] for notes about guarantees of whether the
+        --- receiver has received the data or not if this function is successful.
+        ---
+        --- [`send`]: Self::send
+        ---
+        --- # Examples
+        ---
+        --- ```rust
+        --- use std::sync::mpsc::sync_channel;
+        --- use std::thread;
+        ---
+        --- // Create a sync_channel with buffer size 1
+        --- let (sync_sender, receiver) = sync_channel(1);
+        --- let sync_sender2 = sync_sender.clone();
+        ---
+        --- // First thread owns sync_sender
+        --- let handle1 = thread::spawn(move || {
+        ---     sync_sender.send(1).unwrap();
+        ---     sync_sender.send(2).unwrap();
+        ---     // Thread blocked
+        --- });
+        ---
+        --- // Second thread owns sync_sender2
+        --- let handle2 = thread::spawn(move || {
+        ---     // This will return an error and send
+        ---     // no message if the buffer is full
+        ---     let _ = sync_sender2.try_send(3);
+        --- });
+        ---
+        --- let mut msg;
+        --- msg = receiver.recv().unwrap();
+        --- println!("message {msg} received");
+        ---
+        --- msg = receiver.recv().unwrap();
+        --- println!("message {msg} received");
+        ---
+        --- // Third message may have never been sent
+        --- match receiver.try_recv() {
+        ---     Ok(msg) => println!("message {msg} received"),
+        ---     Err(_) => println!("the third message was never sent"),
+        --- }
+        ---
+        --- // Wait for threads to complete
+        --- handle1.join().unwrap();
+        --- handle2.join().unwrap();
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_send_error`.
+        try_send: (self: sync_mpsc_SyncSender<T>, t: T) -> (),
+    },
+}))
 
-type sync_mpsc_TrySendErrorFunctions = {
-    --- This [`sync_channel`]'s receiving half has disconnected, so the data could not be
-    --- sent. The data is returned back to the callee in this case.
-    Disconnected: (any) -> sync_mpsc_TrySendError,
-    --- The data could not be sent on the [`sync_channel`] because it would require that
-    --- the callee block to send the data.
-    ---
-    --- If this is a buffered channel, then the buffer is full at this time. If
-    --- this is not a buffered channel, then there is no [`Receiver`] available to
-    --- acquire the data.
-    Full: (any) -> sync_mpsc_TrySendError,
-}
-export type sync_mpsc_TrySendError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::TrySendError", __index: sync_mpsc_TrySendErrorFunctions }))
+export type sync_mpsc_TrySendError<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::sync::mpsc::TrySendError",
+    ["@T"]: T,
+    __index: {
+    },
+}))
 
-type task_PollFunctions = {
-    --- Represents that a value is immediately ready.
-    Ready: (any) -> task_Poll,
-    --- Returns `true` if the poll is a [`Pending`] value.
-    ---
-    --- [`Pending`]: Poll::Pending
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # use core::task::Poll;
-    --- let x: Poll<u32> = Poll::Ready(2);
-    --- assert_eq!(x.is_pending(), false);
-    ---
-    --- let x: Poll<u32> = Poll::Pending;
-    --- assert_eq!(x.is_pending(), true);
-    --- ```
-    is_pending: (self: task_Poll) -> boolean,
-    --- Returns `true` if the poll is a [`Poll::Ready`] value.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # use core::task::Poll;
-    --- let x: Poll<u32> = Poll::Ready(2);
-    --- assert_eq!(x.is_ready(), true);
-    ---
-    --- let x: Poll<u32> = Poll::Pending;
-    --- assert_eq!(x.is_ready(), false);
-    --- ```
-    is_ready: (self: task_Poll) -> boolean,
-}
-export type task_Poll = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::poll::Poll", __index: task_PollFunctions }))
+export type task_Poll<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::task::poll::Poll",
+    ["@T"]: T,
+    __index: {
+        --- Returns `true` if the poll is a [`Pending`] value.
+        ---
+        --- [`Pending`]: Poll::Pending
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- # use core::task::Poll;
+        --- let x: Poll<u32> = Poll::Ready(2);
+        --- assert_eq!(x.is_pending(), false);
+        ---
+        --- let x: Poll<u32> = Poll::Pending;
+        --- assert_eq!(x.is_pending(), true);
+        --- ```
+        is_pending: (self: task_Poll<T>) -> boolean,
+        --- Returns `true` if the poll is a [`Poll::Ready`] value.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- # use core::task::Poll;
+        --- let x: Poll<u32> = Poll::Ready(2);
+        --- assert_eq!(x.is_ready(), true);
+        ---
+        --- let x: Poll<u32> = Poll::Pending;
+        --- assert_eq!(x.is_ready(), false);
+        --- ```
+        is_ready: (self: task_Poll<T>) -> boolean,
+    },
+}))
 
 export type task_RawWakerVTable = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::wake::RawWakerVTable" }))
 
@@ -11531,20 +11284,23 @@ type thread_BuilderFunctions = {
 }
 export type thread_Builder = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::builder::Builder", __index: thread_BuilderFunctions }))
 
-type thread_JoinHandleFunctions = {
-    --- Checks if the associated thread has finished running its main function.
-    ---
-    --- `is_finished` supports implementing a non-blocking join operation, by checking
-    --- `is_finished`, and calling `join` if it returns `true`. This function does not block. To
-    --- block while waiting on the thread to finish, use [`join`][Self::join].
-    ---
-    --- This might return `true` for a brief moment after the thread's main
-    --- function has returned, but before the thread itself has stopped running.
-    --- However, once this returns `true`, [`join`][Self::join] can be expected
-    --- to return quickly, without blocking for any significant amount of time.
-    is_finished: (self: thread_JoinHandle) -> boolean,
-}
-export type thread_JoinHandle = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::thread::join_handle::JoinHandle", __index: thread_JoinHandleFunctions }))
+export type thread_JoinHandle<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::thread::join_handle::JoinHandle",
+    ["@T"]: T,
+    __index: {
+        --- Checks if the associated thread has finished running its main function.
+        ---
+        --- `is_finished` supports implementing a non-blocking join operation, by checking
+        --- `is_finished`, and calling `join` if it returns `true`. This function does not block. To
+        --- block while waiting on the thread to finish, use [`join`][Self::join].
+        ---
+        --- This might return `true` for a brief moment after the thread's main
+        --- function has returned, but before the thread itself has stopped running.
+        --- However, once this returns `true`, [`join`][Self::join] can be expected
+        --- to return quickly, without blocking for any significant amount of time.
+        is_finished: (self: thread_JoinHandle<T>) -> boolean,
+    },
+}))
 
 type thread_ThreadFunctions = {
     --- Gets the thread's unique identifier.
@@ -12375,420 +12131,401 @@ type time_SystemTimeErrorFunctions = {
 }
 export type time_SystemTimeError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTimeError", __index: time_SystemTimeErrorFunctions }))
 
-type vec_VecFunctions = {
-    --- Returns a reference to the underlying allocator.
-    allocator: (self: vec_Vec) -> alloc_Global,
-    --- Moves all the elements of `other` into `self`, leaving `other` empty.
-    ---
-    --- # Panics
-    ---
-    --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 3];
-    --- let mut vec2 = vec![4, 5, 6];
-    --- vec.append(&mut vec2);
-    --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
-    --- assert_eq!(vec2, []);
-    --- ```
-    append: (self: vec_Vec, other: vec_Vec) -> (),
-    --- Returns the total number of elements the vector can hold without
-    --- reallocating.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec: Vec<i32> = Vec::with_capacity(10);
-    --- vec.push(42);
-    --- assert!(vec.capacity() >= 10);
-    --- ```
-    ---
-    --- A vector with zero-sized elements will always have a capacity of usize::MAX:
-    ---
-    --- ```
-    --- #[derive(Clone)]
-    --- struct ZeroSized;
-    ---
-    --- fn main() {
-    ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
-    ---     let v = vec![ZeroSized; 0];
-    ---     assert_eq!(v.capacity(), usize::MAX);
-    --- }
-    --- ```
-    capacity: (self: vec_Vec) -> number,
-    --- Clears the vector, removing all values.
-    ---
-    --- Note that this method has no effect on the allocated capacity
-    --- of the vector.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut v = vec![1, 2, 3];
-    ---
-    --- v.clear();
-    ---
-    --- assert!(v.is_empty());
-    --- ```
-    clear: (self: vec_Vec) -> (),
-    --- Removes consecutive repeated elements in the vector according to the
-    --- [`PartialEq`] trait implementation.
-    ---
-    --- If the vector is sorted, this removes all duplicates.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 2, 3, 2];
-    ---
-    --- vec.dedup();
-    ---
-    --- assert_eq!(vec, [1, 2, 3, 2]);
-    --- ```
-    dedup: (self: vec_Vec) -> (),
-    --- Inserts an element at position `index` within the vector, shifting all
-    --- elements after it to the right.
-    ---
-    --- # Panics
-    ---
-    --- Panics if `index > len`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec!['a', 'b', 'c'];
-    --- vec.insert(1, 'd');
-    --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
-    --- vec.insert(4, 'e');
-    --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
-    --- shifted to the right. In the worst case, all elements are shifted when
-    --- the insertion index is 0.
-    insert: (self: vec_Vec, index: number, element: any) -> (),
-    --- Returns `true` if the vector contains no elements.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut v = Vec::new();
-    --- assert!(v.is_empty());
-    ---
-    --- v.push(1);
-    --- assert!(!v.is_empty());
-    --- ```
-    is_empty: (self: vec_Vec) -> boolean,
-    --- Returns the number of elements in the vector, also referred to
-    --- as its 'length'.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let a = vec![1, 2, 3];
-    --- assert_eq!(a.len(), 3);
-    --- ```
-    len: (self: vec_Vec) -> number,
-    --- Constructs a new, empty `Vec<T>`.
-    ---
-    --- The vector will not allocate until elements are pushed onto it.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- # #![allow(unused_mut)]
-    --- let mut vec: Vec<i32> = Vec::new();
-    --- ```
-    new: () -> vec_Vec,
-    --- Constructs a new, empty `Vec<T, A>`.
-    ---
-    --- The vector will not allocate until elements are pushed onto it.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::alloc::System;
-    ---
-    --- let vec: Vec<i32, System> = Vec::new_in(System);
-    --- ```
-    new_in: (alloc: alloc_Global) -> vec_Vec,
-    --- Removes the last element from a vector and returns it, or [`None`] if it
-    --- is empty.
-    ---
-    --- If you'd like to pop the first element, consider using
-    --- [`VecDeque::pop_front`] instead.
-    ---
-    --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 3];
-    --- assert_eq!(vec.pop(), Some(3));
-    --- assert_eq!(vec, [1, 2]);
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- Takes *O*(1) time.
-    pop: (self: vec_Vec) -> any?,
-    --- Appends an element to the back of a collection.
-    ---
-    --- # Panics
-    ---
-    --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2];
-    --- vec.push(3);
-    --- assert_eq!(vec, [1, 2, 3]);
-    --- ```
-    ---
-    --- # Time complexity
-    ---
-    --- Takes amortized *O*(1) time. If the vector's length would exceed its
-    --- capacity after the push, *O*(*capacity*) time is taken to copy the
-    --- vector's elements to a larger allocation. This expensive operation is
-    --- offset by the *capacity* *O*(1) insertions it allows.
-    push: (self: vec_Vec, value: any) -> (),
-    --- Removes and returns the element at position `index` within the vector,
-    --- shifting all elements after it to the left.
-    ---
-    --- Note: Because this shifts over the remaining elements, it has a
-    --- worst-case performance of *O*(*n*). If you don't need the order of elements
-    --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
-    --- elements from the beginning of the `Vec`, consider using
-    --- [`VecDeque::pop_front`] instead.
-    ---
-    --- [`swap_remove`]: Vec::swap_remove
-    --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
-    ---
-    --- # Panics
-    ---
-    --- Panics if `index` is out of bounds.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut v = vec!['a', 'b', 'c'];
-    --- assert_eq!(v.remove(1), 'b');
-    --- assert_eq!(v, ['a', 'c']);
-    --- ```
-    remove: (self: vec_Vec, index: number) -> any,
-    --- Shrinks the capacity of the vector with a lower bound.
-    ---
-    --- The capacity will remain at least as large as both the length
-    --- and the supplied value.
-    ---
-    --- If the current capacity is less than the lower limit, this is a no-op.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = Vec::with_capacity(10);
-    --- vec.extend([1, 2, 3]);
-    --- assert!(vec.capacity() >= 10);
-    --- vec.shrink_to(4);
-    --- assert!(vec.capacity() >= 4);
-    --- vec.shrink_to(0);
-    --- assert!(vec.capacity() >= 3);
-    --- ```
-    shrink_to: (self: vec_Vec, min_capacity: number) -> (),
-    --- Shrinks the capacity of the vector as much as possible.
-    ---
-    --- The behavior of this method depends on the allocator, which may either shrink the vector
-    --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
-    --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
-    ---
-    --- [`with_capacity`]: Vec::with_capacity
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = Vec::with_capacity(10);
-    --- vec.extend([1, 2, 3]);
-    --- assert!(vec.capacity() >= 10);
-    --- vec.shrink_to_fit();
-    --- assert!(vec.capacity() >= 3);
-    --- ```
-    shrink_to_fit: (self: vec_Vec) -> (),
-    --- Splits the collection into two at the given index.
-    ---
-    --- Returns a newly allocated vector containing the elements in the range
-    --- `[at, len)`. After the call, the original vector will be left containing
-    --- the elements `[0, at)` with its previous capacity unchanged.
-    ---
-    --- - If you want to take ownership of the entire contents and capacity of
-    ---   the vector, see [`mem::take`] or [`mem::replace`].
-    --- - If you don't need the returned vector at all, see [`Vec::truncate`].
-    --- - If you want to take ownership of an arbitrary subslice, or you don't
-    ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
-    ---
-    --- # Panics
-    ---
-    --- Panics if `at > len`.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut vec = vec!['a', 'b', 'c'];
-    --- let vec2 = vec.split_off(1);
-    --- assert_eq!(vec, ['a']);
-    --- assert_eq!(vec2, ['b', 'c']);
-    --- ```
-    split_off: (self: vec_Vec, at: number) -> vec_Vec,
-    --- Removes an element from the vector and returns it.
-    ---
-    --- The removed element is replaced by the last element of the vector.
-    ---
-    --- This does not preserve ordering of the remaining elements, but is *O*(1).
-    --- If you need to preserve the element order, use [`remove`] instead.
-    ---
-    --- [`remove`]: Vec::remove
-    ---
-    --- # Panics
-    ---
-    --- Panics if `index` is out of bounds.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- let mut v = vec!["foo", "bar", "baz", "qux"];
-    ---
-    --- assert_eq!(v.swap_remove(1), "bar");
-    --- assert_eq!(v, ["foo", "qux", "baz"]);
-    ---
-    --- assert_eq!(v.swap_remove(0), "foo");
-    --- assert_eq!(v, ["baz", "qux"]);
-    --- ```
-    swap_remove: (self: vec_Vec, index: number) -> any,
-    --- Shortens the vector, keeping the first `len` elements and dropping
-    --- the rest.
-    ---
-    --- If `len` is greater or equal to the vector's current length, this has
-    --- no effect.
-    ---
-    --- The [`drain`] method can emulate `truncate`, but causes the excess
-    --- elements to be returned instead of dropped.
-    ---
-    --- Note that this method has no effect on the allocated capacity
-    --- of the vector.
-    ---
-    --- # Examples
-    ---
-    --- Truncating a five element vector to two elements:
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 3, 4, 5];
-    --- vec.truncate(2);
-    --- assert_eq!(vec, [1, 2]);
-    --- ```
-    ---
-    --- No truncation occurs when `len` is greater than the vector's current
-    --- length:
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 3];
-    --- vec.truncate(8);
-    --- assert_eq!(vec, [1, 2, 3]);
-    --- ```
-    ---
-    --- Truncating when `len == 0` is equivalent to calling the [`clear`]
-    --- method.
-    ---
-    --- ```
-    --- let mut vec = vec![1, 2, 3];
-    --- vec.truncate(0);
-    --- assert_eq!(vec, []);
-    --- ```
-    ---
-    --- [`clear`]: Vec::clear
-    --- [`drain`]: Vec::drain
-    truncate: (self: vec_Vec, len: number) -> (),
-    --- Tries to reserve capacity for at least `additional` more elements to be inserted
-    --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
-    --- frequent reallocations. After calling `try_reserve`, capacity will be
-    --- greater than or equal to `self.len() + additional` if it returns
-    --- `Ok(())`. Does nothing if capacity is already sufficient. This method
-    --- preserves the contents even if an error occurs.
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::TryReserveError;
-    ---
-    --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
-    ---     let mut output = Vec::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     output.try_reserve(data.len())?;
-    ---
-    ---     // Now we know this can't OOM in the middle of our complex work
-    ---     output.extend(data.iter().map(|&val| {
-    ---         val * 2 + 5 // very complicated
-    ---     }));
-    ---
-    ---     Ok(output)
-    --- }
-    --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve: (self: vec_Vec, additional: number) -> (),
-    --- Tries to reserve the minimum capacity for at least `additional`
-    --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
-    --- this will not deliberately over-allocate to speculatively avoid frequent
-    --- allocations. After calling `try_reserve_exact`, capacity will be greater
-    --- than or equal to `self.len() + additional` if it returns `Ok(())`.
-    --- Does nothing if the capacity is already sufficient.
-    ---
-    --- Note that the allocator may give the collection more space than it
-    --- requests. Therefore, capacity can not be relied upon to be precisely
-    --- minimal. Prefer [`try_reserve`] if future insertions are expected.
-    ---
-    --- [`try_reserve`]: Vec::try_reserve
-    ---
-    --- # Errors
-    ---
-    --- If the capacity overflows, or the allocator reports a failure, then an error
-    --- is returned.
-    ---
-    --- # Examples
-    ---
-    --- ```
-    --- use std::collections::TryReserveError;
-    ---
-    --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
-    ---     let mut output = Vec::new();
-    ---
-    ---     // Pre-reserve the memory, exiting if we can't
-    ---     output.try_reserve_exact(data.len())?;
-    ---
-    ---     // Now we know this can't OOM in the middle of our complex work
-    ---     output.extend(data.iter().map(|&val| {
-    ---         val * 2 + 5 // very complicated
-    ---     }));
-    ---
-    ---     Ok(output)
-    --- }
-    --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
-    --- ```
-    ---
-    --- If it fails, the `code` of the error is `try_reserve_error`.
-    try_reserve_exact: (self: vec_Vec, additional: number) -> (),
-}
-export type vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: vec_VecFunctions, __iter: (vec_Vec) -> () -> any? }))
+export type vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::vec::Vec",
+    ["@T"]: T,
+    __iter: (vec_Vec<T>) -> () -> T?,
+    __index: {
+        --- Returns a reference to the underlying allocator.
+        allocator: (self: vec_Vec<T>) -> alloc_Global,
+        --- Moves all the elements of `other` into `self`, leaving `other` empty.
+        ---
+        --- # Panics
+        ---
+        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- let mut vec2 = vec![4, 5, 6];
+        --- vec.append(&mut vec2);
+        --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
+        --- assert_eq!(vec2, []);
+        --- ```
+        append: (self: vec_Vec<T>, other: vec_Vec<T>) -> (),
+        --- Returns the total number of elements the vector can hold without
+        --- reallocating.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec: Vec<i32> = Vec::with_capacity(10);
+        --- vec.push(42);
+        --- assert!(vec.capacity() >= 10);
+        --- ```
+        ---
+        --- A vector with zero-sized elements will always have a capacity of usize::MAX:
+        ---
+        --- ```
+        --- #[derive(Clone)]
+        --- struct ZeroSized;
+        ---
+        --- fn main() {
+        ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
+        ---     let v = vec![ZeroSized; 0];
+        ---     assert_eq!(v.capacity(), usize::MAX);
+        --- }
+        --- ```
+        capacity: (self: vec_Vec<T>) -> number,
+        --- Clears the vector, removing all values.
+        ---
+        --- Note that this method has no effect on the allocated capacity
+        --- of the vector.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec![1, 2, 3];
+        ---
+        --- v.clear();
+        ---
+        --- assert!(v.is_empty());
+        --- ```
+        clear: (self: vec_Vec<T>) -> (),
+        --- Removes consecutive repeated elements in the vector according to the
+        --- [`PartialEq`] trait implementation.
+        ---
+        --- If the vector is sorted, this removes all duplicates.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 2, 3, 2];
+        ---
+        --- vec.dedup();
+        ---
+        --- assert_eq!(vec, [1, 2, 3, 2]);
+        --- ```
+        dedup: (self: vec_Vec<T>) -> (),
+        --- Inserts an element at position `index` within the vector, shifting all
+        --- elements after it to the right.
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec!['a', 'b', 'c'];
+        --- vec.insert(1, 'd');
+        --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
+        --- vec.insert(4, 'e');
+        --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
+        --- shifted to the right. In the worst case, all elements are shifted when
+        --- the insertion index is 0.
+        insert: (self: vec_Vec<T>, index: number, element: T) -> (),
+        --- Returns `true` if the vector contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = Vec::new();
+        --- assert!(v.is_empty());
+        ---
+        --- v.push(1);
+        --- assert!(!v.is_empty());
+        --- ```
+        is_empty: (self: vec_Vec<T>) -> boolean,
+        --- Returns the number of elements in the vector, also referred to
+        --- as its 'length'.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let a = vec![1, 2, 3];
+        --- assert_eq!(a.len(), 3);
+        --- ```
+        len: (self: vec_Vec<T>) -> number,
+        --- Removes the last element from a vector and returns it, or [`None`] if it
+        --- is empty.
+        ---
+        --- If you'd like to pop the first element, consider using
+        --- [`VecDeque::pop_front`] instead.
+        ---
+        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- assert_eq!(vec.pop(), Some(3));
+        --- assert_eq!(vec, [1, 2]);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes *O*(1) time.
+        pop: (self: vec_Vec<T>) -> T?,
+        --- Appends an element to the back of a collection.
+        ---
+        --- # Panics
+        ---
+        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2];
+        --- vec.push(3);
+        --- assert_eq!(vec, [1, 2, 3]);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes amortized *O*(1) time. If the vector's length would exceed its
+        --- capacity after the push, *O*(*capacity*) time is taken to copy the
+        --- vector's elements to a larger allocation. This expensive operation is
+        --- offset by the *capacity* *O*(1) insertions it allows.
+        push: (self: vec_Vec<T>, value: T) -> (),
+        --- Removes and returns the element at position `index` within the vector,
+        --- shifting all elements after it to the left.
+        ---
+        --- Note: Because this shifts over the remaining elements, it has a
+        --- worst-case performance of *O*(*n*). If you don't need the order of elements
+        --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
+        --- elements from the beginning of the `Vec`, consider using
+        --- [`VecDeque::pop_front`] instead.
+        ---
+        --- [`swap_remove`]: Vec::swap_remove
+        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index` is out of bounds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec!['a', 'b', 'c'];
+        --- assert_eq!(v.remove(1), 'b');
+        --- assert_eq!(v, ['a', 'c']);
+        --- ```
+        remove: (self: vec_Vec<T>, index: number) -> T,
+        --- Shrinks the capacity of the vector with a lower bound.
+        ---
+        --- The capacity will remain at least as large as both the length
+        --- and the supplied value.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = Vec::with_capacity(10);
+        --- vec.extend([1, 2, 3]);
+        --- assert!(vec.capacity() >= 10);
+        --- vec.shrink_to(4);
+        --- assert!(vec.capacity() >= 4);
+        --- vec.shrink_to(0);
+        --- assert!(vec.capacity() >= 3);
+        --- ```
+        shrink_to: (self: vec_Vec<T>, min_capacity: number) -> (),
+        --- Shrinks the capacity of the vector as much as possible.
+        ---
+        --- The behavior of this method depends on the allocator, which may either shrink the vector
+        --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
+        --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
+        ---
+        --- [`with_capacity`]: Vec::with_capacity
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = Vec::with_capacity(10);
+        --- vec.extend([1, 2, 3]);
+        --- assert!(vec.capacity() >= 10);
+        --- vec.shrink_to_fit();
+        --- assert!(vec.capacity() >= 3);
+        --- ```
+        shrink_to_fit: (self: vec_Vec<T>) -> (),
+        --- Splits the collection into two at the given index.
+        ---
+        --- Returns a newly allocated vector containing the elements in the range
+        --- `[at, len)`. After the call, the original vector will be left containing
+        --- the elements `[0, at)` with its previous capacity unchanged.
+        ---
+        --- - If you want to take ownership of the entire contents and capacity of
+        ---   the vector, see [`mem::take`] or [`mem::replace`].
+        --- - If you don't need the returned vector at all, see [`Vec::truncate`].
+        --- - If you want to take ownership of an arbitrary subslice, or you don't
+        ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
+        ---
+        --- # Panics
+        ---
+        --- Panics if `at > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec!['a', 'b', 'c'];
+        --- let vec2 = vec.split_off(1);
+        --- assert_eq!(vec, ['a']);
+        --- assert_eq!(vec2, ['b', 'c']);
+        --- ```
+        split_off: (self: vec_Vec<T>, at: number) -> vec_Vec<T>,
+        --- Removes an element from the vector and returns it.
+        ---
+        --- The removed element is replaced by the last element of the vector.
+        ---
+        --- This does not preserve ordering of the remaining elements, but is *O*(1).
+        --- If you need to preserve the element order, use [`remove`] instead.
+        ---
+        --- [`remove`]: Vec::remove
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index` is out of bounds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec!["foo", "bar", "baz", "qux"];
+        ---
+        --- assert_eq!(v.swap_remove(1), "bar");
+        --- assert_eq!(v, ["foo", "qux", "baz"]);
+        ---
+        --- assert_eq!(v.swap_remove(0), "foo");
+        --- assert_eq!(v, ["baz", "qux"]);
+        --- ```
+        swap_remove: (self: vec_Vec<T>, index: number) -> T,
+        --- Shortens the vector, keeping the first `len` elements and dropping
+        --- the rest.
+        ---
+        --- If `len` is greater or equal to the vector's current length, this has
+        --- no effect.
+        ---
+        --- The [`drain`] method can emulate `truncate`, but causes the excess
+        --- elements to be returned instead of dropped.
+        ---
+        --- Note that this method has no effect on the allocated capacity
+        --- of the vector.
+        ---
+        --- # Examples
+        ---
+        --- Truncating a five element vector to two elements:
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3, 4, 5];
+        --- vec.truncate(2);
+        --- assert_eq!(vec, [1, 2]);
+        --- ```
+        ---
+        --- No truncation occurs when `len` is greater than the vector's current
+        --- length:
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- vec.truncate(8);
+        --- assert_eq!(vec, [1, 2, 3]);
+        --- ```
+        ---
+        --- Truncating when `len == 0` is equivalent to calling the [`clear`]
+        --- method.
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- vec.truncate(0);
+        --- assert_eq!(vec, []);
+        --- ```
+        ---
+        --- [`clear`]: Vec::clear
+        --- [`drain`]: Vec::drain
+        truncate: (self: vec_Vec<T>, len: number) -> (),
+        --- Tries to reserve capacity for at least `additional` more elements to be inserted
+        --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
+        --- frequent reallocations. After calling `try_reserve`, capacity will be
+        --- greater than or equal to `self.len() + additional` if it returns
+        --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+        --- preserves the contents even if an error occurs.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+        ---     let mut output = Vec::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: vec_Vec<T>, additional: number) -> (),
+        --- Tries to reserve the minimum capacity for at least `additional`
+        --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
+        --- this will not deliberately over-allocate to speculatively avoid frequent
+        --- allocations. After calling `try_reserve_exact`, capacity will be greater
+        --- than or equal to `self.len() + additional` if it returns `Ok(())`.
+        --- Does nothing if the capacity is already sufficient.
+        ---
+        --- Note that the allocator may give the collection more space than it
+        --- requests. Therefore, capacity can not be relied upon to be precisely
+        --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+        ---
+        --- [`try_reserve`]: Vec::try_reserve
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+        ---     let mut output = Vec::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve_exact(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve_exact: (self: vec_Vec<T>, additional: number) -> (),
+    },
+}))
 
 --- # The Rust Standard Library
 ---
@@ -13989,7 +13726,143 @@ return (nil :: any) :: {
         --- A pointer type that uniquely owns a heap allocation of type `T`.
         ---
         --- See the [module-level documentation](../../std/boxed/index.html) for more.
-        Box: boxed_BoxFunctions,
+        Box: {
+            --- Returns a reference to the underlying allocator.
+            ---
+            --- Note: this is an associated function, which means that you have
+            --- to call it as `Box::allocator(&b)` instead of `b.allocator()`. This
+            --- is so that there is no conflict with a method on the inner type.
+            allocator: (b: any) -> alloc_Global,
+            --- Consumes the `Box`, returning a wrapped `NonNull` pointer.
+            ---
+            --- The pointer will be properly aligned.
+            ---
+            --- After calling this function, the caller is responsible for the
+            --- memory previously managed by the `Box`. In particular, the
+            --- caller should properly destroy `T` and release the memory, taking
+            --- into account the [memory layout] used by `Box`. The easiest way to
+            --- do this is to convert the `NonNull` pointer back into a `Box` with the
+            --- [`Box::from_non_null`] function, allowing the `Box` destructor to
+            --- perform the cleanup.
+            ---
+            --- While manually deallocating the pointer through [`deallocate`]
+            --- is possible, you must only do this if the pointee's size, as reported by
+            --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+            --- otherwise). See the [memory layout] section for more details.
+            ---
+            --- Note: this is an associated function, which means that you have
+            --- to call it as `Box::into_non_null(b)` instead of `b.into_non_null()`.
+            --- This is so that there is no conflict with a method on the inner type.
+            ---
+            --- # Examples
+            --- Converting the `NonNull` pointer back into a `Box` with [`Box::from_non_null`]
+            --- for automatic cleanup:
+            --- ```
+            --- let x = Box::new(String::from("Hello"));
+            --- let non_null = Box::into_non_null(x);
+            --- let x = unsafe { Box::from_non_null(non_null) };
+            --- ```
+            --- Manual cleanup by explicitly running the destructor and deallocating
+            --- the memory:
+            --- ```
+            --- use std::alloc::{dealloc, Layout};
+            ---
+            --- let x = Box::new(String::from("Hello"));
+            --- let non_null = Box::into_non_null(x);
+            --- unsafe {
+            ---     non_null.drop_in_place();
+            ---     dealloc(non_null.as_ptr().cast::<u8>(), Layout::new::<String>());
+            --- }
+            --- ```
+            --- Note: This is equivalent to the following:
+            --- ```
+            --- let x = Box::new(String::from("Hello"));
+            --- let non_null = Box::into_non_null(x);
+            --- unsafe {
+            ---     drop(Box::from_non_null(non_null));
+            --- }
+            --- ```
+            ---
+            --- [memory layout]: self#memory-layout
+            --- [`deallocate`]: Allocator::deallocate
+            into_non_null: (b: any) -> any,
+            --- Consumes the `Box`, returning a wrapped `NonNull` pointer and the allocator.
+            ---
+            --- The pointer will be properly aligned.
+            ---
+            --- After calling this function, the caller is responsible for the
+            --- memory previously managed by the `Box`. In particular, the
+            --- caller should properly destroy `T` and release the memory, taking
+            --- into account the [memory layout] used by `Box`. The easiest way to
+            --- do this is to convert the `NonNull` pointer back into a `Box` with the
+            --- [`Box::from_non_null_in`] function, allowing the `Box` destructor to
+            --- perform the cleanup.
+            ---
+            --- While manually deallocating the pointer through [`deallocate`]
+            --- is possible, you must only do this if the pointee's size, as reported by
+            --- [`size_of_val`], is non-zero (the `Box` may be a dangling pointer
+            --- otherwise). See the [memory layout] section for more details.
+            ---
+            --- Note: this is an associated function, which means that you have
+            --- to call it as `Box::into_non_null_with_allocator(b)` instead of
+            --- `b.into_non_null_with_allocator()`. This is so that there is no
+            --- conflict with a method on the inner type.
+            ---
+            --- # Examples
+            --- Converting the `NonNull` pointer back into a `Box` with
+            --- [`Box::from_non_null_in`] for automatic cleanup:
+            --- ```
+            --- use std::alloc::System;
+            ---
+            --- let x = Box::new_in(String::from("Hello"), System);
+            --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+            --- let x = unsafe { Box::from_non_null_in(non_null, alloc) };
+            --- ```
+            --- Manual cleanup by explicitly running the destructor and deallocating
+            --- the memory:
+            --- ```
+            --- use std::alloc::{Allocator, Layout, System};
+            ---
+            --- let x = Box::new_in(String::from("Hello"), System);
+            --- let (non_null, alloc) = Box::into_non_null_with_allocator(x);
+            --- unsafe {
+            ---     non_null.drop_in_place();
+            ---     alloc.deallocate(non_null.cast::<u8>(), Layout::new::<String>());
+            --- }
+            --- ```
+            ---
+            --- [memory layout]: self#memory-layout
+            --- [`deallocate`]: Allocator::deallocate
+            into_non_null_with_allocator: (b: any) -> (any, alloc_Global),
+            --- Allocates memory on the heap and then places `x` into it.
+            ---
+            --- This doesn't actually allocate if `T` is zero-sized.
+            --- See the [memory layout] section for more details.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let five = Box::new(5);
+            --- ```
+            ---
+            --- [memory layout]: self#memory-layout
+            new: <T>(x: T) -> boxed_Box<T>,
+            --- Allocates memory in the given allocator then places `x` into it.
+            ---
+            --- This doesn't actually allocate if `T` is zero-sized.
+            --- See the [memory layout] section for more details.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::alloc::System;
+            ---
+            --- let five = Box::new_in(5, System);
+            --- ```
+            ---
+            --- [memory layout]: self#memory-layout
+            new_in: <T>(x: T, alloc: alloc_Global) -> boxed_Box<T>,
+        },
     },
     --- Shareable mutable containers.
     ---
@@ -14278,7 +14151,79 @@ return (nil :: any) :: {
         --- ```
         ---
         --- See the [module-level documentation](self) for more.
-        Cell: cell_CellFunctions,
+        Cell: {
+            --- Unwraps the value, consuming the cell.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::Cell;
+            ---
+            --- let c = Cell::new(5);
+            --- let five = c.into_inner();
+            ---
+            --- assert_eq!(five, 5);
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Creates a new `Cell` containing the given value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::Cell;
+            ---
+            --- let c = Cell::new(5);
+            --- ```
+            new: <T>(value: T) -> cell_Cell<T>,
+            --- Replaces the contained value with `val`, and returns the old contained value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::Cell;
+            ---
+            --- let cell = Cell::new(5);
+            --- assert_eq!(cell.get(), 5);
+            --- assert_eq!(cell.replace(10), 5);
+            --- assert_eq!(cell.get(), 10);
+            --- ```
+            replace: (self: any, val: any) -> any,
+            --- Sets the contained value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::Cell;
+            ---
+            --- let c = Cell::new(5);
+            ---
+            --- c.set(10);
+            --- ```
+            set: (self: any, val: any) -> (),
+            --- Swaps the values of two `Cell`s.
+            ---
+            --- The difference with `std::mem::swap` is that this function doesn't
+            --- require a `&mut` reference.
+            ---
+            --- # Panics
+            ---
+            --- This function will panic if `self` and `other` are different `Cell`s that partially overlap.
+            --- (Using just standard library methods, it is impossible to create such partially overlapping `Cell`s.
+            --- However, unsafe code is allowed to e.g. create two `&Cell<[i32; 2]>` that partially overlap.)
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::Cell;
+            ---
+            --- let c1 = Cell::new(5i32);
+            --- let c2 = Cell::new(10i32);
+            --- c1.swap(&c2);
+            --- assert_eq!(10, c1.get());
+            --- assert_eq!(5, c2.get());
+            --- ```
+            swap: (self: any, other: any) -> (),
+        },
         --- A value which is initialized on the first access.
         ---
         --- For a thread-safe version of this struct, see [`std::sync::LazyLock`].
@@ -14320,7 +14265,48 @@ return (nil :: any) :: {
         --- //   92
         --- //   92
         --- ```
-        LazyCell: cell_LazyCellFunctions,
+        LazyCell: {
+            --- Forces the evaluation of this lazy value and returns a reference to
+            --- the result.
+            ---
+            --- This is equivalent to the `Deref` impl, but is explicit.
+            ---
+            --- # Panics
+            ---
+            --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+            --- panic is propagated to the caller, and the cell becomes poisoned. This will cause all future
+            --- accesses of the cell (via [`force()`] or a dereference) to panic.
+            ---
+            --- [`new()`]: LazyCell::new
+            --- [`force()`]: LazyCell::force
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::LazyCell;
+            ---
+            --- let lazy = LazyCell::new(|| 92);
+            ---
+            --- assert_eq!(LazyCell::force(&lazy), &92);
+            --- assert_eq!(&*lazy, &92);
+            --- ```
+            force: (this: any) -> any,
+            --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+            --- returns `None`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::LazyCell;
+            ---
+            --- let lazy = LazyCell::new(|| 92);
+            ---
+            --- assert_eq!(LazyCell::get(&lazy), None);
+            --- let _ = LazyCell::force(&lazy);
+            --- assert_eq!(LazyCell::get(&lazy), Some(&92));
+            --- ```
+            get: (this: any) -> any?,
+        },
         --- A cell which can nominally be written to only once.
         ---
         --- This allows obtaining a shared `&T` reference to its inner value without copying or replacing
@@ -14351,11 +14337,118 @@ return (nil :: any) :: {
         --- assert_eq!(value, "Hello, World!");
         --- assert!(cell.get().is_some());
         --- ```
-        OnceCell: cell_OnceCellFunctions,
+        OnceCell: {
+            --- Gets the reference to the underlying value.
+            ---
+            --- Returns `None` if the cell is uninitialized.
+            get: (self: any) -> any?,
+            --- Consumes the cell, returning the wrapped value.
+            ---
+            --- Returns `None` if the cell was uninitialized.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::OnceCell;
+            ---
+            --- let cell: OnceCell<String> = OnceCell::new();
+            --- assert_eq!(cell.into_inner(), None);
+            ---
+            --- let cell = OnceCell::new();
+            --- let _ = cell.set("hello".to_owned());
+            --- assert_eq!(cell.into_inner(), Some("hello".to_owned()));
+            --- ```
+            into_inner: (self: any) -> any?,
+            --- Creates a new uninitialized cell.
+            new: () -> cell_OnceCell<any>,
+            --- Takes the value out of this `OnceCell`, moving it back to an uninitialized state.
+            ---
+            --- Has no effect and returns `None` if the `OnceCell` is uninitialized.
+            ---
+            --- Safety is guaranteed by requiring a mutable reference.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::OnceCell;
+            ---
+            --- let mut cell: OnceCell<String> = OnceCell::new();
+            --- assert_eq!(cell.take(), None);
+            ---
+            --- let mut cell = OnceCell::new();
+            --- let _ = cell.set("hello".to_owned());
+            --- assert_eq!(cell.take(), Some("hello".to_owned()));
+            --- assert_eq!(cell.get(), None);
+            --- ```
+            take: (self: any) -> any?,
+        },
         --- A mutable memory location with dynamically checked borrow rules
         ---
         --- See the [module-level documentation](self) for more.
-        RefCell: cell_RefCellFunctions,
+        RefCell: {
+            --- Consumes the `RefCell`, returning the wrapped value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::RefCell;
+            ---
+            --- let c = RefCell::new(5);
+            ---
+            --- let five = c.into_inner();
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Creates a new `RefCell` containing `value`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::RefCell;
+            ---
+            --- let c = RefCell::new(5);
+            --- ```
+            new: <T>(value: T) -> cell_RefCell<T>,
+            --- Replaces the wrapped value with a new one, returning the old value,
+            --- without deinitializing either one.
+            ---
+            --- This function corresponds to [`std::mem::replace`](../mem/fn.replace.html).
+            ---
+            --- # Panics
+            ---
+            --- Panics if the value is currently borrowed.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::RefCell;
+            --- let cell = RefCell::new(5);
+            --- let old_value = cell.replace(6);
+            --- assert_eq!(old_value, 5);
+            --- assert_eq!(cell, RefCell::new(6));
+            --- ```
+            replace: (self: any, t: any) -> any,
+            --- Swaps the wrapped value of `self` with the wrapped value of `other`,
+            --- without deinitializing either one.
+            ---
+            --- This function corresponds to [`std::mem::swap`](../mem/fn.swap.html).
+            ---
+            --- # Panics
+            ---
+            --- Panics if the value in either `RefCell` is currently borrowed, or
+            --- if `self` and `other` point to the same `RefCell`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::RefCell;
+            --- let c = RefCell::new(5);
+            --- let d = RefCell::new(6);
+            --- c.swap(&d);
+            --- assert_eq!(c, RefCell::new(6));
+            --- assert_eq!(d, RefCell::new(5));
+            --- ```
+            swap: (self: any, other: any) -> (),
+        },
         --- The core primitive for interior mutability in Rust.
         ---
         --- If you have a reference `&T`, then normally in Rust the compiler performs optimizations based on
@@ -14519,7 +14612,33 @@ return (nil :: any) :: {
         --- let contents: i32 = x.into_inner();
         --- assert_eq!(contents, 0);
         --- ```
-        UnsafeCell: cell_UnsafeCellFunctions,
+        UnsafeCell: {
+            --- Unwraps the value, consuming the cell.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::UnsafeCell;
+            ---
+            --- let uc = UnsafeCell::new(5);
+            ---
+            --- let five = uc.into_inner();
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Constructs a new instance of `UnsafeCell` which will wrap the specified
+            --- value.
+            ---
+            --- All access to the inner value through `&UnsafeCell<T>` requires `unsafe` code.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cell::UnsafeCell;
+            ---
+            --- let uc = UnsafeCell::new(5);
+            --- ```
+            new: <T>(value: T) -> cell_UnsafeCell<T>,
+        },
     },
     --- Utilities for the `char` primitive type.
     ---
@@ -15205,7 +15324,373 @@ return (nil :: any) :: {
         --- [total order]: https://en.wikipedia.org/wiki/Total_order
         --- [`Cell`]: core::cell::Cell
         --- [`RefCell`]: core::cell::RefCell
-        BTreeMap: collections_BTreeMapFunctions,
+        BTreeMap: {
+            --- Moves all elements from `other` into `self`, leaving `other` empty.
+            ---
+            --- If a key from `other` is already present in `self`, the respective
+            --- value from `self` will be overwritten with the respective value from `other`.
+            --- Similar to [`insert`], though, the key is not overwritten,
+            --- which matters for types that can be `==` without being identical.
+            ---
+            --- [`insert`]: BTreeMap::insert
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- a.insert(1, "a");
+            --- a.insert(2, "b");
+            --- a.insert(3, "c"); // Note: Key (3) also present in b.
+            ---
+            --- let mut b = BTreeMap::new();
+            --- b.insert(3, "d"); // Note: Key (3) also present in a.
+            --- b.insert(4, "e");
+            --- b.insert(5, "f");
+            ---
+            --- a.append(&mut b);
+            ---
+            --- assert_eq!(a.len(), 5);
+            --- assert_eq!(b.len(), 0);
+            ---
+            --- assert_eq!(a[&1], "a");
+            --- assert_eq!(a[&2], "b");
+            --- assert_eq!(a[&3], "d"); // Note: "c" has been overwritten.
+            --- assert_eq!(a[&4], "e");
+            --- assert_eq!(a[&5], "f");
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Clears the map, removing all elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- a.insert(1, "a");
+            --- a.clear();
+            --- assert!(a.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the map contains a value for the specified key.
+            ---
+            --- The key may be any borrowed form of the map's key type, but the ordering
+            --- on the borrowed form *must* match the ordering on the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.contains_key(&1), true);
+            --- assert_eq!(map.contains_key(&2), false);
+            --- ```
+            contains_key: (self: any, key: any) -> boolean,
+            --- Returns the first key-value pair in the map.
+            --- The key in this pair is the minimum key in the map.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- assert_eq!(map.first_key_value(), None);
+            --- map.insert(1, "b");
+            --- map.insert(2, "a");
+            --- assert_eq!(map.first_key_value(), Some((&1, &"b")));
+            --- ```
+            first_key_value: (self: any) -> (any?, any?),
+            --- Returns a reference to the value corresponding to the key.
+            ---
+            --- The key may be any borrowed form of the map's key type, but the ordering
+            --- on the borrowed form *must* match the ordering on the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.get(&1), Some(&"a"));
+            --- assert_eq!(map.get(&2), None);
+            --- ```
+            get: (self: any, key: any) -> any?,
+            --- Returns the key-value pair corresponding to the supplied key. This is
+            --- potentially useful:
+            --- - for key types where non-identical keys can be considered equal;
+            --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+            --- - for getting a reference to a key with the same lifetime as the collection.
+            ---
+            --- The supplied key may be any borrowed form of the map's key type, but the ordering
+            --- on the borrowed form *must* match the ordering on the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::cmp::Ordering;
+            --- use std::collections::BTreeMap;
+            ---
+            --- #[derive(Clone, Copy, Debug)]
+            --- struct S {
+            ---     id: u32,
+            --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+            ---     name: &'static str, // ignored by equality and ordering operations
+            --- }
+            ---
+            --- impl PartialEq for S {
+            ---     fn eq(&self, other: &S) -> bool {
+            ---         self.id == other.id
+            ---     }
+            --- }
+            ---
+            --- impl Eq for S {}
+            ---
+            --- impl PartialOrd for S {
+            ---     fn partial_cmp(&self, other: &S) -> Option<Ordering> {
+            ---         self.id.partial_cmp(&other.id)
+            ---     }
+            --- }
+            ---
+            --- impl Ord for S {
+            ---     fn cmp(&self, other: &S) -> Ordering {
+            ---         self.id.cmp(&other.id)
+            ---     }
+            --- }
+            ---
+            --- let j_a = S { id: 1, name: "Jessica" };
+            --- let j_b = S { id: 1, name: "Jess" };
+            --- let p = S { id: 2, name: "Paul" };
+            --- assert_eq!(j_a, j_b);
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(j_a, "Paris");
+            --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+            --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+            --- assert_eq!(map.get_key_value(&p), None);
+            --- ```
+            get_key_value: (self: any, k: any) -> (any?, any?),
+            --- Inserts a key-value pair into the map.
+            ---
+            --- If the map did not have this key present, `None` is returned.
+            ---
+            --- If the map did have this key present, the value is updated, and the old
+            --- value is returned. The key is not updated, though; this matters for
+            --- types that can be `==` without being identical. See the [module-level
+            --- documentation] for more.
+            ---
+            --- [module-level documentation]: index.html#insert-and-complex-keys
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- assert_eq!(map.insert(37, "a"), None);
+            --- assert_eq!(map.is_empty(), false);
+            ---
+            --- map.insert(37, "b");
+            --- assert_eq!(map.insert(37, "c"), Some("b"));
+            --- assert_eq!(map[&37], "c");
+            --- ```
+            insert: (self: any, key: any, value: any) -> any?,
+            --- Creates a consuming iterator visiting all the keys, in sorted order.
+            --- The map cannot be used after calling this.
+            --- The iterator element type is `K`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- a.insert(2, "b");
+            --- a.insert(1, "a");
+            ---
+            --- let keys: Vec<i32> = a.into_keys().collect();
+            --- assert_eq!(keys, [1, 2]);
+            --- ```
+            into_keys: (self: any) -> any,
+            --- Creates a consuming iterator visiting all the values, in order by key.
+            --- The map cannot be used after calling this.
+            --- The iterator element type is `V`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- a.insert(1, "hello");
+            --- a.insert(2, "goodbye");
+            ---
+            --- let values: Vec<&str> = a.into_values().collect();
+            --- assert_eq!(values, ["hello", "goodbye"]);
+            --- ```
+            into_values: (self: any) -> any,
+            --- Returns `true` if the map contains no elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- assert!(a.is_empty());
+            --- a.insert(1, "a");
+            --- assert!(!a.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the last key-value pair in the map.
+            --- The key in this pair is the maximum key in the map.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "b");
+            --- map.insert(2, "a");
+            --- assert_eq!(map.last_key_value(), Some((&2, &"a")));
+            --- ```
+            last_key_value: (self: any) -> (any?, any?),
+            --- Returns the number of elements in the map.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- assert_eq!(a.len(), 0);
+            --- a.insert(1, "a");
+            --- assert_eq!(a.len(), 1);
+            --- ```
+            len: (self: any) -> number,
+            --- Makes a new, empty `BTreeMap`.
+            ---
+            --- Does not allocate anything on its own.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            ---
+            --- // entries can now be inserted into the empty map
+            --- map.insert(1, "a");
+            --- ```
+            new: () -> collections_BTreeMap<any, any>,
+            --- Removes and returns the first element in the map.
+            --- The key of this element is the minimum key that was in the map.
+            ---
+            --- # Examples
+            ---
+            --- Draining elements in ascending order, while keeping a usable map each iteration.
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- map.insert(2, "b");
+            --- while let Some((key, _val)) = map.pop_first() {
+            ---     assert!(map.iter().all(|(k, _v)| *k > key));
+            --- }
+            --- assert!(map.is_empty());
+            --- ```
+            pop_first: (self: any) -> (any?, any?),
+            --- Removes and returns the last element in the map.
+            --- The key of this element is the maximum key that was in the map.
+            ---
+            --- # Examples
+            ---
+            --- Draining elements in descending order, while keeping a usable map each iteration.
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- map.insert(2, "b");
+            --- while let Some((key, _val)) = map.pop_last() {
+            ---     assert!(map.iter().all(|(k, _v)| *k < key));
+            --- }
+            --- assert!(map.is_empty());
+            --- ```
+            pop_last: (self: any) -> (any?, any?),
+            --- Removes a key from the map, returning the value at the key if the key
+            --- was previously in the map.
+            ---
+            --- The key may be any borrowed form of the map's key type, but the ordering
+            --- on the borrowed form *must* match the ordering on the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.remove(&1), Some("a"));
+            --- assert_eq!(map.remove(&1), None);
+            --- ```
+            remove: (self: any, key: any) -> any?,
+            --- Removes a key from the map, returning the stored key and value if the key
+            --- was previously in the map.
+            ---
+            --- The key may be any borrowed form of the map's key type, but the ordering
+            --- on the borrowed form *must* match the ordering on the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut map = BTreeMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+            --- assert_eq!(map.remove_entry(&1), None);
+            --- ```
+            remove_entry: (self: any, key: any) -> (any?, any?),
+            --- Splits the collection into two at the given key. Returns everything after the given key,
+            --- including the key. If the key is not present, the split will occur at the nearest
+            --- greater key, or return an empty map if no such key exists.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeMap;
+            ---
+            --- let mut a = BTreeMap::new();
+            --- a.insert(1, "a");
+            --- a.insert(2, "b");
+            --- a.insert(3, "c");
+            --- a.insert(17, "d");
+            --- a.insert(41, "e");
+            ---
+            --- let b = a.split_off(&3);
+            ---
+            --- assert_eq!(a.len(), 2);
+            --- assert_eq!(b.len(), 3);
+            ---
+            --- assert_eq!(a[&1], "a");
+            --- assert_eq!(a[&2], "b");
+            ---
+            --- assert_eq!(b[&3], "c");
+            --- assert_eq!(b[&17], "d");
+            --- assert_eq!(b[&41], "e");
+            --- ```
+            split_off: (self: any, key: any) -> any,
+        },
         --- An ordered set based on a B-Tree.
         ---
         --- See [`BTreeMap`]'s documentation for a detailed discussion of this collection's performance
@@ -15261,7 +15746,356 @@ return (nil :: any) :: {
         ---
         --- let set = BTreeSet::from([1, 2, 3]);
         --- ```
-        BTreeSet: collections_BTreeSetFunctions,
+        BTreeSet: {
+            --- Moves all elements from `other` into `self`, leaving `other` empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut a = BTreeSet::new();
+            --- a.insert(1);
+            --- a.insert(2);
+            --- a.insert(3);
+            ---
+            --- let mut b = BTreeSet::new();
+            --- b.insert(3);
+            --- b.insert(4);
+            --- b.insert(5);
+            ---
+            --- a.append(&mut b);
+            ---
+            --- assert_eq!(a.len(), 5);
+            --- assert_eq!(b.len(), 0);
+            ---
+            --- assert!(a.contains(&1));
+            --- assert!(a.contains(&2));
+            --- assert!(a.contains(&3));
+            --- assert!(a.contains(&4));
+            --- assert!(a.contains(&5));
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Clears the set, removing all elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut v = BTreeSet::new();
+            --- v.insert(1);
+            --- v.clear();
+            --- assert!(v.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the set contains an element equal to the value.
+            ---
+            --- The value may be any borrowed form of the set's element type,
+            --- but the ordering on the borrowed form *must* match the
+            --- ordering on the element type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let set = BTreeSet::from([1, 2, 3]);
+            --- assert_eq!(set.contains(&1), true);
+            --- assert_eq!(set.contains(&4), false);
+            --- ```
+            contains: (self: any, value: any) -> boolean,
+            --- Returns a reference to the first element in the set, if any.
+            --- This element is always the minimum of all elements in the set.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            --- assert_eq!(set.first(), None);
+            --- set.insert(1);
+            --- assert_eq!(set.first(), Some(&1));
+            --- set.insert(2);
+            --- assert_eq!(set.first(), Some(&1));
+            --- ```
+            first: (self: any) -> any?,
+            --- Returns a reference to the element in the set, if any, that is equal to
+            --- the value.
+            ---
+            --- The value may be any borrowed form of the set's element type,
+            --- but the ordering on the borrowed form *must* match the
+            --- ordering on the element type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let set = BTreeSet::from([1, 2, 3]);
+            --- assert_eq!(set.get(&2), Some(&2));
+            --- assert_eq!(set.get(&4), None);
+            --- ```
+            get: (self: any, value: any) -> any?,
+            --- Adds a value to the set.
+            ---
+            --- Returns whether the value was newly inserted. That is:
+            ---
+            --- - If the set did not previously contain an equal value, `true` is
+            ---   returned.
+            --- - If the set already contained an equal value, `false` is returned, and
+            ---   the entry is not updated.
+            ---
+            --- See the [module-level documentation] for more.
+            ---
+            --- [module-level documentation]: index.html#insert-and-complex-keys
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            ---
+            --- assert_eq!(set.insert(2), true);
+            --- assert_eq!(set.insert(2), false);
+            --- assert_eq!(set.len(), 1);
+            --- ```
+            insert: (self: any, value: any) -> boolean,
+            --- Returns `true` if `self` has no elements in common with `other`.
+            --- This is equivalent to checking for an empty intersection.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let a = BTreeSet::from([1, 2, 3]);
+            --- let mut b = BTreeSet::new();
+            ---
+            --- assert_eq!(a.is_disjoint(&b), true);
+            --- b.insert(4);
+            --- assert_eq!(a.is_disjoint(&b), true);
+            --- b.insert(1);
+            --- assert_eq!(a.is_disjoint(&b), false);
+            --- ```
+            is_disjoint: (self: any, other: any) -> boolean,
+            --- Returns `true` if the set contains no elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut v = BTreeSet::new();
+            --- assert!(v.is_empty());
+            --- v.insert(1);
+            --- assert!(!v.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns `true` if the set is a subset of another,
+            --- i.e., `other` contains at least all the elements in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let sup = BTreeSet::from([1, 2, 3]);
+            --- let mut set = BTreeSet::new();
+            ---
+            --- assert_eq!(set.is_subset(&sup), true);
+            --- set.insert(2);
+            --- assert_eq!(set.is_subset(&sup), true);
+            --- set.insert(4);
+            --- assert_eq!(set.is_subset(&sup), false);
+            --- ```
+            is_subset: (self: any, other: any) -> boolean,
+            --- Returns `true` if the set is a superset of another,
+            --- i.e., `self` contains at least all the elements in `other`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let sub = BTreeSet::from([1, 2]);
+            --- let mut set = BTreeSet::new();
+            ---
+            --- assert_eq!(set.is_superset(&sub), false);
+            ---
+            --- set.insert(0);
+            --- set.insert(1);
+            --- assert_eq!(set.is_superset(&sub), false);
+            ---
+            --- set.insert(2);
+            --- assert_eq!(set.is_superset(&sub), true);
+            --- ```
+            is_superset: (self: any, other: any) -> boolean,
+            --- Returns a reference to the last element in the set, if any.
+            --- This element is always the maximum of all elements in the set.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            --- assert_eq!(set.last(), None);
+            --- set.insert(1);
+            --- assert_eq!(set.last(), Some(&1));
+            --- set.insert(2);
+            --- assert_eq!(set.last(), Some(&2));
+            --- ```
+            last: (self: any) -> any?,
+            --- Returns the number of elements in the set.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut v = BTreeSet::new();
+            --- assert_eq!(v.len(), 0);
+            --- v.insert(1);
+            --- assert_eq!(v.len(), 1);
+            --- ```
+            len: (self: any) -> number,
+            --- Makes a new, empty `BTreeSet`.
+            ---
+            --- Does not allocate anything on its own.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # #![allow(unused_mut)]
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set: BTreeSet<i32> = BTreeSet::new();
+            --- ```
+            new: () -> collections_BTreeSet<any>,
+            --- Removes the first element from the set and returns it, if any.
+            --- The first element is always the minimum element in the set.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            ---
+            --- set.insert(1);
+            --- while let Some(n) = set.pop_first() {
+            ---     assert_eq!(n, 1);
+            --- }
+            --- assert!(set.is_empty());
+            --- ```
+            pop_first: (self: any) -> any?,
+            --- Removes the last element from the set and returns it, if any.
+            --- The last element is always the maximum element in the set.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            ---
+            --- set.insert(1);
+            --- while let Some(n) = set.pop_last() {
+            ---     assert_eq!(n, 1);
+            --- }
+            --- assert!(set.is_empty());
+            --- ```
+            pop_last: (self: any) -> any?,
+            --- If the set contains an element equal to the value, removes it from the
+            --- set and drops it. Returns whether such an element was present.
+            ---
+            --- The value may be any borrowed form of the set's element type,
+            --- but the ordering on the borrowed form *must* match the
+            --- ordering on the element type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            ---
+            --- set.insert(2);
+            --- assert_eq!(set.remove(&2), true);
+            --- assert_eq!(set.remove(&2), false);
+            --- ```
+            remove: (self: any, value: any) -> boolean,
+            --- Adds a value to the set, replacing the existing element, if any, that is
+            --- equal to the value. Returns the replaced element.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::new();
+            --- set.insert(Vec::<i32>::new());
+            ---
+            --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+            --- set.replace(Vec::with_capacity(10));
+            --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+            --- ```
+            replace: (self: any, value: any) -> any?,
+            --- Splits the collection into two at the value. Returns a new collection
+            --- with all elements greater than or equal to the value.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut a = BTreeSet::new();
+            --- a.insert(1);
+            --- a.insert(2);
+            --- a.insert(3);
+            --- a.insert(17);
+            --- a.insert(41);
+            ---
+            --- let b = a.split_off(&3);
+            ---
+            --- assert_eq!(a.len(), 2);
+            --- assert_eq!(b.len(), 3);
+            ---
+            --- assert!(a.contains(&1));
+            --- assert!(a.contains(&2));
+            ---
+            --- assert!(b.contains(&3));
+            --- assert!(b.contains(&17));
+            --- assert!(b.contains(&41));
+            --- ```
+            split_off: (self: any, value: any) -> any,
+            --- Removes and returns the element in the set, if any, that is equal to
+            --- the value.
+            ---
+            --- The value may be any borrowed form of the set's element type,
+            --- but the ordering on the borrowed form *must* match the
+            --- ordering on the element type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BTreeSet;
+            ---
+            --- let mut set = BTreeSet::from([1, 2, 3]);
+            --- assert_eq!(set.take(&2), Some(2));
+            --- assert_eq!(set.take(&2), None);
+            --- ```
+            take: (self: any, value: any) -> any?,
+        },
         --- A priority queue implemented with a binary heap.
         ---
         --- This will be a max-heap.
@@ -15374,7 +16208,318 @@ return (nil :: any) :: {
         --- [pop]: BinaryHeap::pop
         --- [peek]: BinaryHeap::peek
         --- [peek\_mut]: BinaryHeap::peek_mut
-        BinaryHeap: collections_BinaryHeapFunctions,
+        BinaryHeap: {
+            --- Moves all the elements of `other` into `self`, leaving `other` empty.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            ---
+            --- let mut a = BinaryHeap::from([-10, 1, 2, 3, 3]);
+            --- let mut b = BinaryHeap::from([-20, 5, 43]);
+            ---
+            --- a.append(&mut b);
+            ---
+            --- assert_eq!(a.into_sorted_vec(), [-20, -10, 1, 2, 3, 3, 5, 43]);
+            --- assert!(b.is_empty());
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Returns the number of elements the binary heap can hold without reallocating.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::with_capacity(100);
+            --- assert!(heap.capacity() >= 100);
+            --- heap.push(4);
+            --- ```
+            capacity: (self: any) -> number,
+            --- Drops all items from the binary heap.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::from([1, 3]);
+            ---
+            --- assert!(!heap.is_empty());
+            ---
+            --- heap.clear();
+            ---
+            --- assert!(heap.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Consumes the `BinaryHeap` and returns a vector in sorted
+            --- (ascending) order.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            ---
+            --- let mut heap = BinaryHeap::from([1, 2, 4, 5, 7]);
+            --- heap.push(6);
+            --- heap.push(3);
+            ---
+            --- let vec = heap.into_sorted_vec();
+            --- assert_eq!(vec, [1, 2, 3, 4, 5, 6, 7]);
+            --- ```
+            into_sorted_vec: (self: any) -> any,
+            --- Consumes the `BinaryHeap` and returns the underlying vector
+            --- in arbitrary order.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let heap = BinaryHeap::from([1, 2, 3, 4, 5, 6, 7]);
+            --- let vec = heap.into_vec();
+            ---
+            --- // Will print in some order
+            --- for x in vec {
+            ---     println!("{x}");
+            --- }
+            --- ```
+            into_vec: (self: any) -> any,
+            --- Checks if the binary heap is empty.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::new();
+            ---
+            --- assert!(heap.is_empty());
+            ---
+            --- heap.push(3);
+            --- heap.push(5);
+            --- heap.push(1);
+            ---
+            --- assert!(!heap.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the length of the binary heap.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let heap = BinaryHeap::from([1, 3]);
+            ---
+            --- assert_eq!(heap.len(), 2);
+            --- ```
+            len: (self: any) -> number,
+            --- Creates an empty `BinaryHeap` as a max-heap.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::new();
+            --- heap.push(4);
+            --- ```
+            new: () -> collections_BinaryHeap<any>,
+            --- Returns the greatest item in the binary heap, or `None` if it is empty.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::new();
+            --- assert_eq!(heap.peek(), None);
+            ---
+            --- heap.push(1);
+            --- heap.push(5);
+            --- heap.push(2);
+            --- assert_eq!(heap.peek(), Some(&5));
+            ---
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- Cost is *O*(1) in the worst case.
+            peek: (self: any) -> any?,
+            --- Removes the greatest item from the binary heap and returns it, or `None` if it
+            --- is empty.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::from([1, 3]);
+            ---
+            --- assert_eq!(heap.pop(), Some(3));
+            --- assert_eq!(heap.pop(), Some(1));
+            --- assert_eq!(heap.pop(), None);
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- The worst case cost of `pop` on a heap containing *n* elements is *O*(log(*n*)).
+            pop: (self: any) -> any?,
+            --- Pushes an item onto the binary heap.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap = BinaryHeap::new();
+            --- heap.push(3);
+            --- heap.push(5);
+            --- heap.push(1);
+            ---
+            --- assert_eq!(heap.len(), 3);
+            --- assert_eq!(heap.peek(), Some(&5));
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- The expected cost of `push`, averaged over every possible ordering of
+            --- the elements being pushed, and over a sufficiently large number of
+            --- pushes, is *O*(1). This is the most meaningful cost metric when pushing
+            --- elements that are *not* already in any sorted pattern.
+            ---
+            --- The time complexity degrades if elements are pushed in predominantly
+            --- ascending order. In the worst case, elements are pushed in ascending
+            --- sorted order and the amortized cost per push is *O*(log(*n*)) against a heap
+            --- containing *n* elements.
+            ---
+            --- The worst case cost of a *single* call to `push` is *O*(*n*). The worst case
+            --- occurs when capacity is exhausted and needs a resize. The resize cost
+            --- has been amortized in the previous figures.
+            push: (self: any, item: any) -> (),
+            --- Discards capacity with a lower bound.
+            ---
+            --- The capacity will remain at least as large as both the length
+            --- and the supplied value.
+            ---
+            --- If the current capacity is less than the lower limit, this is a no-op.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+            ---
+            --- assert!(heap.capacity() >= 100);
+            --- heap.shrink_to(10);
+            --- assert!(heap.capacity() >= 10);
+            --- ```
+            shrink_to: (self: any, min_capacity: number) -> (),
+            --- Discards as much additional capacity as possible.
+            ---
+            --- # Examples
+            ---
+            --- Basic usage:
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- let mut heap: BinaryHeap<i32> = BinaryHeap::with_capacity(100);
+            ---
+            --- assert!(heap.capacity() >= 100);
+            --- heap.shrink_to_fit();
+            --- assert!(heap.capacity() == 0);
+            --- ```
+            shrink_to_fit: (self: any) -> (),
+            --- Tries to reserve capacity for at least `additional` elements more than the
+            --- current length. The allocator may reserve more space to speculatively
+            --- avoid frequent allocations. After calling `try_reserve`, capacity will be
+            --- greater than or equal to `self.len() + additional` if it returns
+            --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+            --- preserves the contents even if an error occurs.
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- use std::collections::TryReserveError;
+            ---
+            --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+            ---     let mut heap = BinaryHeap::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     heap.try_reserve(data.len())?;
+            ---
+            ---     // Now we know this can't OOM in the middle of our complex work
+            ---     heap.extend(data.iter());
+            ---
+            ---     Ok(heap.pop())
+            --- }
+            --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve: (self: any, additional: number) -> (),
+            --- Tries to reserve the minimum capacity for at least `additional` elements
+            --- more than the current length. Unlike [`try_reserve`], this will not
+            --- deliberately over-allocate to speculatively avoid frequent allocations.
+            --- After calling `try_reserve_exact`, capacity will be greater than or
+            --- equal to `self.len() + additional` if it returns `Ok(())`.
+            --- Does nothing if the capacity is already sufficient.
+            ---
+            --- Note that the allocator may give the collection more space than it
+            --- requests. Therefore, capacity can not be relied upon to be precisely
+            --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+            ---
+            --- [`try_reserve`]: BinaryHeap::try_reserve
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::BinaryHeap;
+            --- use std::collections::TryReserveError;
+            ---
+            --- fn find_max_slow(data: &[u32]) -> Result<Option<u32>, TryReserveError> {
+            ---     let mut heap = BinaryHeap::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     heap.try_reserve_exact(data.len())?;
+            ---
+            ---     // Now we know this can't OOM in the middle of our complex work
+            ---     heap.extend(data.iter());
+            ---
+            ---     Ok(heap.pop())
+            --- }
+            --- # find_max_slow(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve_exact: (self: any, additional: number) -> (),
+        },
         --- A [hash map] implemented with quadratic probing and SIMD lookup.
         ---
         --- By default, `HashMap` uses a hashing algorithm selected to provide
@@ -15602,7 +16747,358 @@ return (nil :: any) :: {
         --- static RANDOM_MAP: LazyLock<Mutex<HashMap<String, Vec<i32>>>> =
         ---     LazyLock::new(|| Mutex::new(HashMap::new()));
         --- ```
-        HashMap: collections_HashMapFunctions,
+        HashMap: {
+            --- Returns the number of elements the map can hold without reallocating.
+            ---
+            --- This number is a lower bound; the `HashMap<K, V>` might be able to hold
+            --- more, but is guaranteed to be able to hold at least this many.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            --- let map: HashMap<i32, i32> = HashMap::with_capacity(100);
+            --- assert!(map.capacity() >= 100);
+            --- ```
+            capacity: (self: any) -> number,
+            --- Clears the map, removing all key-value pairs. Keeps the allocated memory
+            --- for reuse.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut a = HashMap::new();
+            --- a.insert(1, "a");
+            --- a.clear();
+            --- assert!(a.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the map contains a value for the specified key.
+            ---
+            --- The key may be any borrowed form of the map's key type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map = HashMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.contains_key(&1), true);
+            --- assert_eq!(map.contains_key(&2), false);
+            --- ```
+            contains_key: (self: any, k: any) -> boolean,
+            --- Returns a reference to the value corresponding to the key.
+            ---
+            --- The key may be any borrowed form of the map's key type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map = HashMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.get(&1), Some(&"a"));
+            --- assert_eq!(map.get(&2), None);
+            --- ```
+            get: (self: any, k: any) -> any?,
+            --- Returns the key-value pair corresponding to the supplied key. This is
+            --- potentially useful:
+            --- - for key types where non-identical keys can be considered equal;
+            --- - for getting the `&K` stored key value from a borrowed `&Q` lookup key; or
+            --- - for getting a reference to a key with the same lifetime as the collection.
+            ---
+            --- The supplied key may be any borrowed form of the map's key type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            --- use std::hash::{Hash, Hasher};
+            ---
+            --- #[derive(Clone, Copy, Debug)]
+            --- struct S {
+            ---     id: u32,
+            --- #   #[allow(unused)] // prevents a "field `name` is never read" error
+            ---     name: &'static str, // ignored by equality and hashing operations
+            --- }
+            ---
+            --- impl PartialEq for S {
+            ---     fn eq(&self, other: &S) -> bool {
+            ---         self.id == other.id
+            ---     }
+            --- }
+            ---
+            --- impl Eq for S {}
+            ---
+            --- impl Hash for S {
+            ---     fn hash<H: Hasher>(&self, state: &mut H) {
+            ---         self.id.hash(state);
+            ---     }
+            --- }
+            ---
+            --- let j_a = S { id: 1, name: "Jessica" };
+            --- let j_b = S { id: 1, name: "Jess" };
+            --- let p = S { id: 2, name: "Paul" };
+            --- assert_eq!(j_a, j_b);
+            ---
+            --- let mut map = HashMap::new();
+            --- map.insert(j_a, "Paris");
+            --- assert_eq!(map.get_key_value(&j_a), Some((&j_a, &"Paris")));
+            --- assert_eq!(map.get_key_value(&j_b), Some((&j_a, &"Paris"))); // the notable case
+            --- assert_eq!(map.get_key_value(&p), None);
+            --- ```
+            get_key_value: (self: any, k: any) -> (any?, any?),
+            --- Inserts a key-value pair into the map.
+            ---
+            --- If the map did not have this key present, [`None`] is returned.
+            ---
+            --- If the map did have this key present, the value is updated, and the old
+            --- value is returned. The key is not updated, though; this matters for
+            --- types that can be `==` without being identical. See the [module-level
+            --- documentation] for more.
+            ---
+            --- [module-level documentation]: crate::collections#insert-and-complex-keys
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map = HashMap::new();
+            --- assert_eq!(map.insert(37, "a"), None);
+            --- assert_eq!(map.is_empty(), false);
+            ---
+            --- map.insert(37, "b");
+            --- assert_eq!(map.insert(37, "c"), Some("b"));
+            --- assert_eq!(map[&37], "c");
+            --- ```
+            insert: (self: any, k: any, v: any) -> any?,
+            --- Creates a consuming iterator visiting all the keys in arbitrary order.
+            --- The map cannot be used after calling this.
+            --- The iterator element type is `K`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let map = HashMap::from([
+            ---     ("a", 1),
+            ---     ("b", 2),
+            ---     ("c", 3),
+            --- ]);
+            ---
+            --- let mut vec: Vec<&str> = map.into_keys().collect();
+            --- // The `IntoKeys` iterator produces keys in arbitrary order, so the
+            --- // keys must be sorted to test them against a sorted array.
+            --- vec.sort_unstable();
+            --- assert_eq!(vec, ["a", "b", "c"]);
+            --- ```
+            ---
+            --- # Performance
+            ---
+            --- In the current implementation, iterating over keys takes O(capacity) time
+            --- instead of O(len) because it internally visits empty buckets too.
+            into_keys: (self: any) -> any,
+            --- Creates a consuming iterator visiting all the values in arbitrary order.
+            --- The map cannot be used after calling this.
+            --- The iterator element type is `V`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let map = HashMap::from([
+            ---     ("a", 1),
+            ---     ("b", 2),
+            ---     ("c", 3),
+            --- ]);
+            ---
+            --- let mut vec: Vec<i32> = map.into_values().collect();
+            --- // The `IntoValues` iterator produces values in arbitrary order, so
+            --- // the values must be sorted to test them against a sorted array.
+            --- vec.sort_unstable();
+            --- assert_eq!(vec, [1, 2, 3]);
+            --- ```
+            ---
+            --- # Performance
+            ---
+            --- In the current implementation, iterating over values takes O(capacity) time
+            --- instead of O(len) because it internally visits empty buckets too.
+            into_values: (self: any) -> any,
+            --- Returns `true` if the map contains no elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut a = HashMap::new();
+            --- assert!(a.is_empty());
+            --- a.insert(1, "a");
+            --- assert!(!a.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the number of elements in the map.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut a = HashMap::new();
+            --- assert_eq!(a.len(), 0);
+            --- a.insert(1, "a");
+            --- assert_eq!(a.len(), 1);
+            --- ```
+            len: (self: any) -> number,
+            --- Creates an empty `HashMap`.
+            ---
+            --- The hash map is initially created with a capacity of 0, so it will not allocate until it
+            --- is first inserted into.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            --- let mut map: HashMap<&str, i32> = HashMap::new();
+            --- ```
+            new: () -> collections_HashMap<any, any>,
+            --- Removes a key from the map, returning the value at the key if the key
+            --- was previously in the map.
+            ---
+            --- The key may be any borrowed form of the map's key type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map = HashMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.remove(&1), Some("a"));
+            --- assert_eq!(map.remove(&1), None);
+            --- ```
+            remove: (self: any, k: any) -> any?,
+            --- Removes a key from the map, returning the stored key and value if the
+            --- key was previously in the map.
+            ---
+            --- The key may be any borrowed form of the map's key type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the key type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- # fn main() {
+            --- let mut map = HashMap::new();
+            --- map.insert(1, "a");
+            --- assert_eq!(map.remove_entry(&1), Some((1, "a")));
+            --- assert_eq!(map.remove(&1), None);
+            --- # }
+            --- ```
+            remove_entry: (self: any, k: any) -> (any?, any?),
+            --- Shrinks the capacity of the map with a lower limit. It will drop
+            --- down no lower than the supplied limit while maintaining the internal rules
+            --- and possibly leaving some space in accordance with the resize policy.
+            ---
+            --- If the current capacity is less than the lower limit, this is a no-op.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+            --- map.insert(1, 2);
+            --- map.insert(3, 4);
+            --- assert!(map.capacity() >= 100);
+            --- map.shrink_to(10);
+            --- assert!(map.capacity() >= 10);
+            --- map.shrink_to(0);
+            --- assert!(map.capacity() >= 2);
+            --- ```
+            shrink_to: (self: any, min_capacity: number) -> (),
+            --- Shrinks the capacity of the map as much as possible. It will drop
+            --- down as much as possible while maintaining the internal rules
+            --- and possibly leaving some space in accordance with the resize policy.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map: HashMap<i32, i32> = HashMap::with_capacity(100);
+            --- map.insert(1, 2);
+            --- map.insert(3, 4);
+            --- assert!(map.capacity() >= 100);
+            --- map.shrink_to_fit();
+            --- assert!(map.capacity() >= 2);
+            --- ```
+            shrink_to_fit: (self: any) -> (),
+            --- Tries to reserve capacity for at least `additional` more elements to be inserted
+            --- in the `HashMap`. The collection may reserve more space to speculatively
+            --- avoid frequent reallocations. After calling `try_reserve`,
+            --- capacity will be greater than or equal to `self.len() + additional` if
+            --- it returns `Ok(())`.
+            --- Does nothing if capacity is already sufficient.
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            ---
+            --- let mut map: HashMap<&str, isize> = HashMap::new();
+            --- map.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve: (self: any, additional: number) -> (),
+            --- Creates an empty `HashMap` which will use the given hash builder to hash
+            --- keys.
+            ---
+            --- The created map has the default initial capacity.
+            ---
+            --- Warning: `hash_builder` is normally randomly generated, and
+            --- is designed to allow HashMaps to be resistant to attacks that
+            --- cause many collisions and very poor performance. Setting it
+            --- manually using this function can expose a DoS attack vector.
+            ---
+            --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
+            --- the `HashMap` to be useful, see its documentation for details.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashMap;
+            --- use std::hash::RandomState;
+            ---
+            --- let s = RandomState::new();
+            --- let mut map = HashMap::with_hasher(s);
+            --- map.insert(1, 2);
+            --- ```
+            with_hasher: (hash_builder: hash_RandomState) -> collections_HashMap<any, any>,
+        },
         --- A [hash set] implemented as a `HashMap` where the value is `()`.
         ---
         --- As with the [`HashMap`] type, a `HashSet` requires that the elements
@@ -15712,7 +17208,313 @@ return (nil :: any) :: {
         --- static SET: Mutex<HashSet<String, BuildHasherDefault<DefaultHasher>>> =
         ---     Mutex::new(HashSet::with_hasher(BuildHasherDefault::new()));
         --- ```
-        HashSet: collections_HashSetFunctions,
+        HashSet: {
+            --- Returns the number of elements the set can hold without reallocating.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            --- let set: HashSet<i32> = HashSet::with_capacity(100);
+            --- assert!(set.capacity() >= 100);
+            --- ```
+            capacity: (self: any) -> number,
+            --- Clears the set, removing all values.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut v = HashSet::new();
+            --- v.insert(1);
+            --- v.clear();
+            --- assert!(v.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the set contains a value.
+            ---
+            --- The value may be any borrowed form of the set's value type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the value type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let set = HashSet::from([1, 2, 3]);
+            --- assert_eq!(set.contains(&1), true);
+            --- assert_eq!(set.contains(&4), false);
+            --- ```
+            contains: (self: any, value: any) -> boolean,
+            --- Returns a reference to the value in the set, if any, that is equal to the given value.
+            ---
+            --- The value may be any borrowed form of the set's value type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the value type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let set = HashSet::from([1, 2, 3]);
+            --- assert_eq!(set.get(&2), Some(&2));
+            --- assert_eq!(set.get(&4), None);
+            --- ```
+            get: (self: any, value: any) -> any?,
+            --- Adds a value to the set.
+            ---
+            --- Returns whether the value was newly inserted. That is:
+            ---
+            --- - If the set did not previously contain this value, `true` is returned.
+            --- - If the set already contained this value, `false` is returned,
+            ---   and the set is not modified: original value is not replaced,
+            ---   and the value passed as argument is dropped.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::new();
+            ---
+            --- assert_eq!(set.insert(2), true);
+            --- assert_eq!(set.insert(2), false);
+            --- assert_eq!(set.len(), 1);
+            --- ```
+            insert: (self: any, value: any) -> boolean,
+            --- Returns `true` if `self` has no elements in common with `other`.
+            --- This is equivalent to checking for an empty intersection.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let a = HashSet::from([1, 2, 3]);
+            --- let mut b = HashSet::new();
+            ---
+            --- assert_eq!(a.is_disjoint(&b), true);
+            --- b.insert(4);
+            --- assert_eq!(a.is_disjoint(&b), true);
+            --- b.insert(1);
+            --- assert_eq!(a.is_disjoint(&b), false);
+            --- ```
+            is_disjoint: (self: any, other: any) -> boolean,
+            --- Returns `true` if the set contains no elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut v = HashSet::new();
+            --- assert!(v.is_empty());
+            --- v.insert(1);
+            --- assert!(!v.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns `true` if the set is a subset of another,
+            --- i.e., `other` contains at least all the values in `self`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let sup = HashSet::from([1, 2, 3]);
+            --- let mut set = HashSet::new();
+            ---
+            --- assert_eq!(set.is_subset(&sup), true);
+            --- set.insert(2);
+            --- assert_eq!(set.is_subset(&sup), true);
+            --- set.insert(4);
+            --- assert_eq!(set.is_subset(&sup), false);
+            --- ```
+            is_subset: (self: any, other: any) -> boolean,
+            --- Returns `true` if the set is a superset of another,
+            --- i.e., `self` contains at least all the values in `other`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let sub = HashSet::from([1, 2]);
+            --- let mut set = HashSet::new();
+            ---
+            --- assert_eq!(set.is_superset(&sub), false);
+            ---
+            --- set.insert(0);
+            --- set.insert(1);
+            --- assert_eq!(set.is_superset(&sub), false);
+            ---
+            --- set.insert(2);
+            --- assert_eq!(set.is_superset(&sub), true);
+            --- ```
+            is_superset: (self: any, other: any) -> boolean,
+            --- Returns the number of elements in the set.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut v = HashSet::new();
+            --- assert_eq!(v.len(), 0);
+            --- v.insert(1);
+            --- assert_eq!(v.len(), 1);
+            --- ```
+            len: (self: any) -> number,
+            --- Creates an empty `HashSet`.
+            ---
+            --- The hash set is initially created with a capacity of 0, so it will not allocate until it
+            --- is first inserted into.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            --- let set: HashSet<i32> = HashSet::new();
+            --- ```
+            new: () -> collections_HashSet<any>,
+            --- Removes a value from the set. Returns whether the value was
+            --- present in the set.
+            ---
+            --- The value may be any borrowed form of the set's value type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the value type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::new();
+            ---
+            --- set.insert(2);
+            --- assert_eq!(set.remove(&2), true);
+            --- assert_eq!(set.remove(&2), false);
+            --- ```
+            remove: (self: any, value: any) -> boolean,
+            --- Adds a value to the set, replacing the existing value, if any, that is equal to the given
+            --- one. Returns the replaced value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::new();
+            --- set.insert(Vec::<i32>::new());
+            ---
+            --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 0);
+            --- set.replace(Vec::with_capacity(10));
+            --- assert_eq!(set.get(&[][..]).unwrap().capacity(), 10);
+            --- ```
+            replace: (self: any, value: any) -> any?,
+            --- Shrinks the capacity of the set with a lower limit. It will drop
+            --- down no lower than the supplied limit while maintaining the internal rules
+            --- and possibly leaving some space in accordance with the resize policy.
+            ---
+            --- If the current capacity is less than the lower limit, this is a no-op.
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::with_capacity(100);
+            --- set.insert(1);
+            --- set.insert(2);
+            --- assert!(set.capacity() >= 100);
+            --- set.shrink_to(10);
+            --- assert!(set.capacity() >= 10);
+            --- set.shrink_to(0);
+            --- assert!(set.capacity() >= 2);
+            --- ```
+            shrink_to: (self: any, min_capacity: number) -> (),
+            --- Shrinks the capacity of the set as much as possible. It will drop
+            --- down as much as possible while maintaining the internal rules
+            --- and possibly leaving some space in accordance with the resize policy.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::with_capacity(100);
+            --- set.insert(1);
+            --- set.insert(2);
+            --- assert!(set.capacity() >= 100);
+            --- set.shrink_to_fit();
+            --- assert!(set.capacity() >= 2);
+            --- ```
+            shrink_to_fit: (self: any) -> (),
+            --- Removes and returns the value in the set, if any, that is equal to the given one.
+            ---
+            --- The value may be any borrowed form of the set's value type, but
+            --- [`Hash`] and [`Eq`] on the borrowed form *must* match those for
+            --- the value type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            ---
+            --- let mut set = HashSet::from([1, 2, 3]);
+            --- assert_eq!(set.take(&2), Some(2));
+            --- assert_eq!(set.take(&2), None);
+            --- ```
+            take: (self: any, value: any) -> any?,
+            --- Tries to reserve capacity for at least `additional` more elements to be inserted
+            --- in the `HashSet`. The collection may reserve more space to speculatively
+            --- avoid frequent reallocations. After calling `try_reserve`,
+            --- capacity will be greater than or equal to `self.len() + additional` if
+            --- it returns `Ok(())`.
+            --- Does nothing if capacity is already sufficient.
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            --- let mut set: HashSet<i32> = HashSet::new();
+            --- set.try_reserve(10).expect("why is the test harness OOMing on a handful of bytes?");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve: (self: any, additional: number) -> (),
+            --- Creates a new empty hash set which will use the given hasher to hash
+            --- keys.
+            ---
+            --- The hash set is also created with the default initial capacity.
+            ---
+            --- Warning: `hasher` is normally randomly generated, and
+            --- is designed to allow `HashSet`s to be resistant to attacks that
+            --- cause many collisions and very poor performance. Setting it
+            --- manually using this function can expose a DoS attack vector.
+            ---
+            --- The `hash_builder` passed should implement the [`BuildHasher`] trait for
+            --- the `HashSet` to be useful, see its documentation for details.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            --- use std::hash::RandomState;
+            ---
+            --- let s = RandomState::new();
+            --- let mut set = HashSet::with_hasher(s);
+            --- set.insert(2);
+            --- ```
+            with_hasher: (hasher: hash_RandomState) -> collections_HashSet<any>,
+        },
         --- A doubly-linked list with owned nodes.
         ---
         --- The `LinkedList` allows pushing and popping elements at either end
@@ -15731,7 +17533,256 @@ return (nil :: any) :: {
         ---
         --- [`Vec`]: crate::vec::Vec
         --- [`VecDeque`]: super::vec_deque::VecDeque
-        LinkedList: collections_LinkedListFunctions,
+        LinkedList: {
+            --- Moves all elements from `other` to the end of the list.
+            ---
+            --- This reuses all the nodes from `other` and moves them into `self`. After
+            --- this operation, `other` becomes empty.
+            ---
+            --- This operation should compute in *O*(1) time and *O*(1) memory.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut list1 = LinkedList::new();
+            --- list1.push_back('a');
+            ---
+            --- let mut list2 = LinkedList::new();
+            --- list2.push_back('b');
+            --- list2.push_back('c');
+            ---
+            --- list1.append(&mut list2);
+            ---
+            --- let mut iter = list1.iter();
+            --- assert_eq!(iter.next(), Some(&'a'));
+            --- assert_eq!(iter.next(), Some(&'b'));
+            --- assert_eq!(iter.next(), Some(&'c'));
+            --- assert!(iter.next().is_none());
+            ---
+            --- assert!(list2.is_empty());
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Provides a reference to the back element, or `None` if the list is
+            --- empty.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            --- assert_eq!(dl.back(), None);
+            ---
+            --- dl.push_back(1);
+            --- assert_eq!(dl.back(), Some(&1));
+            --- ```
+            back: (self: any) -> any?,
+            --- Removes all elements from the `LinkedList`.
+            ---
+            --- This operation should compute in *O*(*n*) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            ---
+            --- dl.push_front(2);
+            --- dl.push_front(1);
+            --- assert_eq!(dl.len(), 2);
+            --- assert_eq!(dl.front(), Some(&1));
+            ---
+            --- dl.clear();
+            --- assert_eq!(dl.len(), 0);
+            --- assert_eq!(dl.front(), None);
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the `LinkedList` contains an element equal to the
+            --- given value.
+            ---
+            --- This operation should compute linearly in *O*(*n*) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut list: LinkedList<u32> = LinkedList::new();
+            ---
+            --- list.push_back(0);
+            --- list.push_back(1);
+            --- list.push_back(2);
+            ---
+            --- assert_eq!(list.contains(&0), true);
+            --- assert_eq!(list.contains(&10), false);
+            --- ```
+            contains: (self: any, x: any) -> boolean,
+            --- Provides a reference to the front element, or `None` if the list is
+            --- empty.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            --- assert_eq!(dl.front(), None);
+            ---
+            --- dl.push_front(1);
+            --- assert_eq!(dl.front(), Some(&1));
+            --- ```
+            front: (self: any) -> any?,
+            --- Returns `true` if the `LinkedList` is empty.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            --- assert!(dl.is_empty());
+            ---
+            --- dl.push_front("foo");
+            --- assert!(!dl.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the length of the `LinkedList`.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            ---
+            --- dl.push_front(2);
+            --- assert_eq!(dl.len(), 1);
+            ---
+            --- dl.push_front(1);
+            --- assert_eq!(dl.len(), 2);
+            ---
+            --- dl.push_back(3);
+            --- assert_eq!(dl.len(), 3);
+            --- ```
+            len: (self: any) -> number,
+            --- Creates an empty `LinkedList`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let list: LinkedList<u32> = LinkedList::new();
+            --- ```
+            new: () -> collections_LinkedList<any>,
+            --- Removes the last element from a list and returns it, or `None` if
+            --- it is empty.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut d = LinkedList::new();
+            --- assert_eq!(d.pop_back(), None);
+            --- d.push_back(1);
+            --- d.push_back(3);
+            --- assert_eq!(d.pop_back(), Some(3));
+            --- ```
+            pop_back: (self: any) -> any?,
+            --- Removes the first element and returns it, or `None` if the list is
+            --- empty.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut d = LinkedList::new();
+            --- assert_eq!(d.pop_front(), None);
+            ---
+            --- d.push_front(1);
+            --- d.push_front(3);
+            --- assert_eq!(d.pop_front(), Some(3));
+            --- assert_eq!(d.pop_front(), Some(1));
+            --- assert_eq!(d.pop_front(), None);
+            --- ```
+            pop_front: (self: any) -> any?,
+            --- Adds an element to the back of the list.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut d = LinkedList::new();
+            --- d.push_back(1);
+            --- d.push_back(3);
+            --- assert_eq!(3, *d.back().unwrap());
+            --- ```
+            push_back: (self: any, elt: any) -> (),
+            --- Adds an element to the front of the list.
+            ---
+            --- This operation should compute in *O*(1) time.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut dl = LinkedList::new();
+            ---
+            --- dl.push_front(2);
+            --- assert_eq!(dl.front().unwrap(), &2);
+            ---
+            --- dl.push_front(1);
+            --- assert_eq!(dl.front().unwrap(), &1);
+            --- ```
+            push_front: (self: any, elt: any) -> (),
+            --- Splits the list into two at the given index. Returns everything after the given index,
+            --- including the index.
+            ---
+            --- This operation should compute in *O*(*n*) time.
+            ---
+            --- # Panics
+            ---
+            --- Panics if `at > len`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::LinkedList;
+            ---
+            --- let mut d = LinkedList::new();
+            ---
+            --- d.push_front(1);
+            --- d.push_front(2);
+            --- d.push_front(3);
+            ---
+            --- let mut split = d.split_off(2);
+            ---
+            --- assert_eq!(split.pop_front(), Some(1));
+            --- assert_eq!(split.pop_front(), None);
+            --- ```
+            split_off: (self: any, at: number) -> any,
+        },
         --- A double-ended queue implemented with a growable ring buffer.
         ---
         --- The "default" usage of this type as a queue is to use [`push_back`] to add to
@@ -15758,7 +17809,585 @@ return (nil :: any) :: {
         --- [`extend`]: VecDeque::extend
         --- [`append`]: VecDeque::append
         --- [`make_contiguous`]: VecDeque::make_contiguous
-        VecDeque: collections_VecDequeFunctions,
+        VecDeque: {
+            --- Moves all the elements of `other` into `self`, leaving `other` empty.
+            ---
+            --- # Panics
+            ---
+            --- Panics if the new number of elements in self overflows a `usize`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf: VecDeque<_> = [1, 2].into();
+            --- let mut buf2: VecDeque<_> = [3, 4].into();
+            --- buf.append(&mut buf2);
+            --- assert_eq!(buf, [1, 2, 3, 4]);
+            --- assert_eq!(buf2, []);
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Provides a reference to the back element, or `None` if the deque is
+            --- empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut d = VecDeque::new();
+            --- assert_eq!(d.back(), None);
+            ---
+            --- d.push_back(1);
+            --- d.push_back(2);
+            --- assert_eq!(d.back(), Some(&2));
+            --- ```
+            back: (self: any) -> any?,
+            --- Returns the number of elements the deque can hold without
+            --- reallocating.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let buf: VecDeque<i32> = VecDeque::with_capacity(10);
+            --- assert!(buf.capacity() >= 10);
+            --- ```
+            capacity: (self: any) -> number,
+            --- Clears the deque, removing all values.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut deque = VecDeque::new();
+            --- deque.push_back(1);
+            --- deque.clear();
+            --- assert!(deque.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Returns `true` if the deque contains an element equal to the
+            --- given value.
+            ---
+            --- This operation is *O*(*n*).
+            ---
+            --- Note that if you have a sorted `VecDeque`, [`binary_search`] may be faster.
+            ---
+            --- [`binary_search`]: VecDeque::binary_search
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut deque: VecDeque<u32> = VecDeque::new();
+            ---
+            --- deque.push_back(0);
+            --- deque.push_back(1);
+            ---
+            --- assert_eq!(deque.contains(&1), true);
+            --- assert_eq!(deque.contains(&10), false);
+            --- ```
+            contains: (self: any, x: any) -> boolean,
+            --- Provides a reference to the front element, or `None` if the deque is
+            --- empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut d = VecDeque::new();
+            --- assert_eq!(d.front(), None);
+            ---
+            --- d.push_back(1);
+            --- d.push_back(2);
+            --- assert_eq!(d.front(), Some(&1));
+            --- ```
+            front: (self: any) -> any?,
+            --- Provides a reference to the element at the given index.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_back(3);
+            --- buf.push_back(4);
+            --- buf.push_back(5);
+            --- buf.push_back(6);
+            --- assert_eq!(buf.get(1), Some(&4));
+            --- ```
+            get: (self: any, index: number) -> any?,
+            --- Inserts an element at `index` within the deque, shifting all elements
+            --- with indices greater than or equal to `index` towards the back.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Panics
+            ---
+            --- Panics if `index` is strictly greater than the deque's length.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut vec_deque = VecDeque::new();
+            --- vec_deque.push_back('a');
+            --- vec_deque.push_back('b');
+            --- vec_deque.push_back('c');
+            --- assert_eq!(vec_deque, &['a', 'b', 'c']);
+            ---
+            --- vec_deque.insert(1, 'd');
+            --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c']);
+            ---
+            --- vec_deque.insert(4, 'e');
+            --- assert_eq!(vec_deque, &['a', 'd', 'b', 'c', 'e']);
+            --- ```
+            insert: (self: any, index: number, value: any) -> (),
+            --- Returns `true` if the deque is empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut deque = VecDeque::new();
+            --- assert!(deque.is_empty());
+            --- deque.push_front(1);
+            --- assert!(!deque.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the number of elements in the deque.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut deque = VecDeque::new();
+            --- assert_eq!(deque.len(), 0);
+            --- deque.push_back(1);
+            --- assert_eq!(deque.len(), 1);
+            --- ```
+            len: (self: any) -> number,
+            --- Creates an empty deque.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let deque: VecDeque<u32> = VecDeque::new();
+            --- ```
+            new: () -> collections_VecDeque<any>,
+            --- Removes the last element from the deque and returns it, or `None` if
+            --- it is empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- assert_eq!(buf.pop_back(), None);
+            --- buf.push_back(1);
+            --- buf.push_back(3);
+            --- assert_eq!(buf.pop_back(), Some(3));
+            --- ```
+            pop_back: (self: any) -> any?,
+            --- Removes the first element and returns it, or `None` if the deque is
+            --- empty.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut d = VecDeque::new();
+            --- d.push_back(1);
+            --- d.push_back(2);
+            ---
+            --- assert_eq!(d.pop_front(), Some(1));
+            --- assert_eq!(d.pop_front(), Some(2));
+            --- assert_eq!(d.pop_front(), None);
+            --- ```
+            pop_front: (self: any) -> any?,
+            --- Appends an element to the back of the deque.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_back(1);
+            --- buf.push_back(3);
+            --- assert_eq!(3, *buf.back().unwrap());
+            --- ```
+            push_back: (self: any, value: any) -> (),
+            --- Prepends an element to the deque.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut d = VecDeque::new();
+            --- d.push_front(1);
+            --- d.push_front(2);
+            --- assert_eq!(d.front(), Some(&2));
+            --- ```
+            push_front: (self: any, value: any) -> (),
+            --- Removes and returns the element at `index` from the deque.
+            --- Whichever end is closer to the removal point will be moved to make
+            --- room, and all the affected elements will be moved to new positions.
+            --- Returns `None` if `index` is out of bounds.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_back('a');
+            --- buf.push_back('b');
+            --- buf.push_back('c');
+            --- assert_eq!(buf, ['a', 'b', 'c']);
+            ---
+            --- assert_eq!(buf.remove(1), Some('b'));
+            --- assert_eq!(buf, ['a', 'c']);
+            --- ```
+            remove: (self: any, index: number) -> any?,
+            --- Shortens the deque, keeping the last `len` elements and dropping
+            --- the rest.
+            ---
+            --- If `len` is greater or equal to the deque's current length, this has
+            --- no effect.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_front(5);
+            --- buf.push_front(10);
+            --- buf.push_front(15);
+            --- assert_eq!(buf, [15, 10, 5]);
+            --- assert_eq!(buf.as_slices(), (&[15, 10, 5][..], &[][..]));
+            --- buf.retain_back(1);
+            --- assert_eq!(buf.as_slices(), (&[5][..], &[][..]));
+            --- ```
+            retain_back: (self: any, len: number) -> (),
+            --- Rotates the double-ended queue `n` places to the left.
+            ---
+            --- Equivalently,
+            --- - Rotates item `n` into the first position.
+            --- - Pops the first `n` items and pushes them to the end.
+            --- - Rotates `len() - n` places to the right.
+            ---
+            --- # Panics
+            ---
+            --- If `n` is greater than `len()`. Note that `n == len()`
+            --- does _not_ panic and is a no-op rotation.
+            ---
+            --- # Complexity
+            ---
+            --- Takes `*O*(min(n, len() - n))` time and no extra space.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf: VecDeque<_> = (0..10).collect();
+            ---
+            --- buf.rotate_left(3);
+            --- assert_eq!(buf, [3, 4, 5, 6, 7, 8, 9, 0, 1, 2]);
+            ---
+            --- for i in 1..10 {
+            ---     assert_eq!(i * 3 % 10, buf[0]);
+            ---     buf.rotate_left(3);
+            --- }
+            --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            --- ```
+            rotate_left: (self: any, n: number) -> (),
+            --- Rotates the double-ended queue `n` places to the right.
+            ---
+            --- Equivalently,
+            --- - Rotates the first item into position `n`.
+            --- - Pops the last `n` items and pushes them to the front.
+            --- - Rotates `len() - n` places to the left.
+            ---
+            --- # Panics
+            ---
+            --- If `n` is greater than `len()`. Note that `n == len()`
+            --- does _not_ panic and is a no-op rotation.
+            ---
+            --- # Complexity
+            ---
+            --- Takes `*O*(min(n, len() - n))` time and no extra space.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf: VecDeque<_> = (0..10).collect();
+            ---
+            --- buf.rotate_right(3);
+            --- assert_eq!(buf, [7, 8, 9, 0, 1, 2, 3, 4, 5, 6]);
+            ---
+            --- for i in 1..10 {
+            ---     assert_eq!(0, buf[i * 3 % 10]);
+            ---     buf.rotate_right(3);
+            --- }
+            --- assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            --- ```
+            rotate_right: (self: any, n: number) -> (),
+            --- Shrinks the capacity of the deque with a lower bound.
+            ---
+            --- The capacity will remain at least as large as both the length
+            --- and the supplied value.
+            ---
+            --- If the current capacity is less than the lower limit, this is a no-op.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::with_capacity(15);
+            --- buf.extend(0..4);
+            --- assert_eq!(buf.capacity(), 15);
+            --- buf.shrink_to(6);
+            --- assert!(buf.capacity() >= 6);
+            --- buf.shrink_to(0);
+            --- assert!(buf.capacity() >= 4);
+            --- ```
+            shrink_to: (self: any, min_capacity: number) -> (),
+            --- Shrinks the capacity of the deque as much as possible.
+            ---
+            --- It will drop down as close as possible to the length but the allocator may still inform the
+            --- deque that there is space for a few more elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::with_capacity(15);
+            --- buf.extend(0..4);
+            --- assert_eq!(buf.capacity(), 15);
+            --- buf.shrink_to_fit();
+            --- assert!(buf.capacity() >= 4);
+            --- ```
+            shrink_to_fit: (self: any) -> (),
+            --- Splits the deque into two at the given index.
+            ---
+            --- Returns a newly allocated `VecDeque`. `self` contains elements `[0, at)`,
+            --- and the returned deque contains elements `[at, len)`.
+            ---
+            --- Note that the capacity of `self` does not change.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Panics
+            ---
+            --- Panics if `at > len`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf: VecDeque<_> = ['a', 'b', 'c'].into();
+            --- let buf2 = buf.split_off(1);
+            --- assert_eq!(buf, ['a']);
+            --- assert_eq!(buf2, ['b', 'c']);
+            --- ```
+            split_off: (self: any, at: number) -> any,
+            --- Swaps elements at indices `i` and `j`.
+            ---
+            --- `i` and `j` may be equal.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Panics
+            ---
+            --- Panics if either index is out of bounds.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_back(3);
+            --- buf.push_back(4);
+            --- buf.push_back(5);
+            --- assert_eq!(buf, [3, 4, 5]);
+            --- buf.swap(0, 2);
+            --- assert_eq!(buf, [5, 4, 3]);
+            --- ```
+            swap: (self: any, i: number, j: number) -> (),
+            --- Removes an element from anywhere in the deque and returns it,
+            --- replacing it with the last element.
+            ---
+            --- This does not preserve ordering, but is *O*(1).
+            ---
+            --- Returns `None` if `index` is out of bounds.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- assert_eq!(buf.swap_remove_back(0), None);
+            --- buf.push_back(1);
+            --- buf.push_back(2);
+            --- buf.push_back(3);
+            --- assert_eq!(buf, [1, 2, 3]);
+            ---
+            --- assert_eq!(buf.swap_remove_back(0), Some(1));
+            --- assert_eq!(buf, [3, 2]);
+            --- ```
+            swap_remove_back: (self: any, index: number) -> any?,
+            --- Removes an element from anywhere in the deque and returns it,
+            --- replacing it with the first element.
+            ---
+            --- This does not preserve ordering, but is *O*(1).
+            ---
+            --- Returns `None` if `index` is out of bounds.
+            ---
+            --- Element at index 0 is the front of the queue.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- assert_eq!(buf.swap_remove_front(0), None);
+            --- buf.push_back(1);
+            --- buf.push_back(2);
+            --- buf.push_back(3);
+            --- assert_eq!(buf, [1, 2, 3]);
+            ---
+            --- assert_eq!(buf.swap_remove_front(2), Some(3));
+            --- assert_eq!(buf, [2, 1]);
+            --- ```
+            swap_remove_front: (self: any, index: number) -> any?,
+            --- Shortens the deque, keeping the first `len` elements and dropping
+            --- the rest.
+            ---
+            --- If `len` is greater or equal to the deque's current length, this has
+            --- no effect.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::VecDeque;
+            ---
+            --- let mut buf = VecDeque::new();
+            --- buf.push_back(5);
+            --- buf.push_back(10);
+            --- buf.push_back(15);
+            --- assert_eq!(buf, [5, 10, 15]);
+            --- buf.truncate(1);
+            --- assert_eq!(buf, [5]);
+            --- ```
+            truncate: (self: any, len: number) -> (),
+            --- Tries to reserve capacity for at least `additional` more elements to be inserted
+            --- in the given deque. The collection may reserve more space to speculatively avoid
+            --- frequent reallocations. After calling `try_reserve`, capacity will be
+            --- greater than or equal to `self.len() + additional` if it returns
+            --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+            --- preserves the contents even if an error occurs.
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::TryReserveError;
+            --- use std::collections::VecDeque;
+            ---
+            --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+            ---     let mut output = VecDeque::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     output.try_reserve(data.len())?;
+            ---
+            ---     // Now we know this can't OOM in the middle of our complex work
+            ---     output.extend(data.iter().map(|&val| {
+            ---         val * 2 + 5 // very complicated
+            ---     }));
+            ---
+            ---     Ok(output)
+            --- }
+            --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve: (self: any, additional: number) -> (),
+            --- Tries to reserve the minimum capacity for at least `additional` more elements to
+            --- be inserted in the given deque. After calling `try_reserve_exact`,
+            --- capacity will be greater than or equal to `self.len() + additional` if
+            --- it returns `Ok(())`. Does nothing if the capacity is already sufficient.
+            ---
+            --- Note that the allocator may give the collection more space than it
+            --- requests. Therefore, capacity can not be relied upon to be precisely
+            --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+            ---
+            --- [`try_reserve`]: VecDeque::try_reserve
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows `usize`, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::TryReserveError;
+            --- use std::collections::VecDeque;
+            ---
+            --- fn process_data(data: &[u32]) -> Result<VecDeque<u32>, TryReserveError> {
+            ---     let mut output = VecDeque::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     output.try_reserve_exact(data.len())?;
+            ---
+            ---     // Now we know this can't OOM(Out-Of-Memory) in the middle of our complex work
+            ---     output.extend(data.iter().map(|&val| {
+            ---         val * 2 + 5 // very complicated
+            ---     }));
+            ---
+            ---     Ok(output)
+            --- }
+            --- # process_data(&[1, 2, 3]).expect("reserving capacity for 12 bytes should never fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve_exact: (self: any, additional: number) -> (),
+        },
     },
     --- Traits for conversions between types.
     ---
@@ -18272,7 +20901,23 @@ return (nil :: any) :: {
         ---
         --- This `struct` is created by [`ready()`]. See its
         --- documentation for more.
-        Ready: future_ReadyFunctions,
+        Ready: {
+            --- Consumes the `Ready`, returning the wrapped value.
+            ---
+            --- # Panics
+            ---
+            --- Will panic if this [`Ready`] was already polled to completion.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::future;
+            ---
+            --- let a = future::ready(1);
+            --- assert_eq!(a.into_inner(), 1);
+            --- ```
+            into_inner: (self: any) -> any,
+        },
         --- Creates a future which never resolves, representing a computation that never
         --- finishes.
         ---
@@ -18287,7 +20932,7 @@ return (nil :: any) :: {
         --- unreachable!();
         --- # }
         --- ```
-        pending: () -> future_Pending,
+        pending: () -> future_Pending<any>,
         --- Creates a future that is immediately ready with a value.
         ---
         --- Futures created through this function are functionally similar to those
@@ -18304,7 +20949,7 @@ return (nil :: any) :: {
         --- assert_eq!(a.await, 1);
         --- # }
         --- ```
-        ready: (t: any) -> future_Ready,
+        ready: <T>(t: T) -> future_Ready<T>,
     },
     --- Generic hashing support.
     ---
@@ -18434,7 +21079,10 @@ return (nil :: any) :: {
         --- [`HashMap`]: ../../std/collections/struct.HashMap.html
         --- [`HashSet`]: ../../std/collections/struct.HashSet.html
         --- [zero-sized]: https://doc.rust-lang.org/nomicon/exotic-sizes.html#zero-sized-types-zsts
-        BuildHasherDefault: hash_BuildHasherDefaultFunctions,
+        BuildHasherDefault: {
+            --- Creates a new BuildHasherDefault for Hasher `H`.
+            new: () -> hash_BuildHasherDefault<any>,
+        },
         --- The default [`Hasher`] used by [`RandomState`].
         ---
         --- The internal algorithm is not specified, and so it and its hashes should
@@ -19143,14 +21791,140 @@ return (nil :: any) :: {
         ---     Ok(())
         --- }
         --- ```
-        BufReader: io_BufReaderFunctions,
+        BufReader: {
+            --- Returns a reference to the internally buffered data.
+            ---
+            --- Unlike [`fill_buf`], this will not attempt to fill the buffer if it is empty.
+            ---
+            --- [`fill_buf`]: BufRead::fill_buf
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io::{BufReader, BufRead};
+            --- use std::fs::File;
+            ---
+            --- fn main() -> std::io::Result<()> {
+            ---     let f = File::open("log.txt")?;
+            ---     let mut reader = BufReader::new(f);
+            ---     assert!(reader.buffer().is_empty());
+            ---
+            ---     if reader.fill_buf()?.len() > 0 {
+            ---         assert!(!reader.buffer().is_empty());
+            ---     }
+            ---     Ok(())
+            --- }
+            --- ```
+            buffer: (self: any) -> string,
+            --- Returns the number of bytes the internal buffer can hold at once.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io::{BufReader, BufRead};
+            --- use std::fs::File;
+            ---
+            --- fn main() -> std::io::Result<()> {
+            ---     let f = File::open("log.txt")?;
+            ---     let mut reader = BufReader::new(f);
+            ---
+            ---     let capacity = reader.capacity();
+            ---     let buffer = reader.fill_buf()?;
+            ---     assert!(buffer.len() <= capacity);
+            ---     Ok(())
+            --- }
+            --- ```
+            capacity: (self: any) -> number,
+            --- Gets a reference to the underlying reader.
+            ---
+            --- It is inadvisable to directly read from the underlying reader.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io::BufReader;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> std::io::Result<()> {
+            ---     let f1 = File::open("log.txt")?;
+            ---     let reader = BufReader::new(f1);
+            ---
+            ---     let f2 = reader.get_ref();
+            ---     Ok(())
+            --- }
+            --- ```
+            get_ref: (self: any) -> any,
+            --- Unwraps this `BufReader<R>`, returning the underlying reader.
+            ---
+            --- Note that any leftover data in the internal buffer is lost. Therefore,
+            --- a following read from the underlying reader may lead to data loss.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io::BufReader;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> std::io::Result<()> {
+            ---     let f1 = File::open("log.txt")?;
+            ---     let reader = BufReader::new(f1);
+            ---
+            ---     let f2 = reader.into_inner();
+            ---     Ok(())
+            --- }
+            --- ```
+            into_inner: (self: any) -> any,
+        },
         --- Adapter to chain together two readers.
         ---
         --- This struct is generally created by calling [`chain`] on a reader.
         --- Please see the documentation of [`chain`] for more details.
         ---
         --- [`chain`]: ../../std/io/trait.Read.html#method.chain
-        Chain: io_ChainFunctions,
+        Chain: {
+            --- Gets references to the underlying readers in this `Chain`.
+            ---
+            --- Care should be taken to avoid modifying the internal I/O state of the
+            --- underlying readers as doing so may corrupt the internal state of this
+            --- `Chain`.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let mut foo_file = File::open("foo.txt")?;
+            ---     let mut bar_file = File::open("bar.txt")?;
+            ---
+            ---     let chain = foo_file.chain(bar_file);
+            ---     let (foo_file, bar_file) = chain.get_ref();
+            ---     Ok(())
+            --- }
+            --- ```
+            get_ref: (self: any) -> (any, any),
+            --- Consumes the `Chain`, returning the wrapped readers.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let mut foo_file = File::open("foo.txt")?;
+            ---     let mut bar_file = File::open("bar.txt")?;
+            ---
+            ---     let chain = foo_file.chain(bar_file);
+            ---     let (foo_file, bar_file) = chain.into_inner();
+            ---     Ok(())
+            --- }
+            --- ```
+            into_inner: (self: any) -> (any, any),
+        },
         --- A `Cursor` wraps an in-memory buffer and provides it with a
         --- [`Seek`] implementation.
         ---
@@ -19219,7 +21993,92 @@ return (nil :: any) :: {
         ---     assert_eq!(&buff.get_ref()[5..15], &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         --- }
         --- ```
-        Cursor: io_CursorFunctions,
+        Cursor: {
+            --- Gets a reference to the underlying value in this cursor.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::io::Cursor;
+            ---
+            --- let buff = Cursor::new(Vec::new());
+            --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+            --- # force_inference(&buff);
+            ---
+            --- let reference = buff.get_ref();
+            --- ```
+            get_ref: (self: any) -> any,
+            --- Consumes this cursor, returning the underlying value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::io::Cursor;
+            ---
+            --- let buff = Cursor::new(Vec::new());
+            --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+            --- # force_inference(&buff);
+            ---
+            --- let vec = buff.into_inner();
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Creates a new cursor wrapping the provided underlying in-memory buffer.
+            ---
+            --- Cursor initial position is `0` even if underlying buffer (e.g., [`Vec`])
+            --- is not empty. So writing to cursor starts with overwriting [`Vec`]
+            --- content, not with appending to it.
+            ---
+            --- [`Vec`]: ../../alloc/vec/struct.Vec.html
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::io::Cursor;
+            ---
+            --- let buff = Cursor::new(Vec::new());
+            --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
+            --- # force_inference(&buff);
+            --- ```
+            new: <T>(inner: T) -> io_Cursor<T>,
+            --- Returns the current position of this cursor.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::io::Cursor;
+            --- use std::io::prelude::*;
+            --- use std::io::SeekFrom;
+            ---
+            --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+            ---
+            --- assert_eq!(buff.position(), 0);
+            ---
+            --- buff.seek(SeekFrom::Current(2)).unwrap();
+            --- assert_eq!(buff.position(), 2);
+            ---
+            --- buff.seek(SeekFrom::Current(-1)).unwrap();
+            --- assert_eq!(buff.position(), 1);
+            --- ```
+            position: (self: any) -> u64,
+            --- Sets the position of this cursor.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::io::Cursor;
+            ---
+            --- let mut buff = Cursor::new(vec![1, 2, 3, 4, 5]);
+            ---
+            --- assert_eq!(buff.position(), 0);
+            ---
+            --- buff.set_position(2);
+            --- assert_eq!(buff.position(), 2);
+            ---
+            --- buff.set_position(4);
+            --- assert_eq!(buff.position(), 4);
+            --- ```
+            set_position: (self: any, pos: number | u64) -> (),
+        },
         --- The error type for I/O operations of the [`Read`][Read], [`Write`][Write], [`Seek`][Seek], and
         --- associated traits.
         ---
@@ -19256,7 +22115,77 @@ return (nil :: any) :: {
         ---     }
         --- };
         --- ```
-        IntoInnerError: io_IntoInnerErrorFunctions,
+        IntoInnerError: {
+            --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+            --- [`BufWriter::into_inner()`] to fail.  Unlike `error`, this can be used to
+            --- obtain ownership of the underlying error.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- use std::io::{BufWriter, ErrorKind, Write};
+            ---
+            --- let mut not_enough_space = [0u8; 10];
+            --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+            --- write!(stream, "this cannot be actually written").unwrap();
+            --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+            --- let err = into_inner_err.into_error();
+            --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+            --- ```
+            into_error: (self: any) -> io_Error,
+            --- Returns the buffered writer instance which generated the error.
+            ---
+            --- The returned object can be used for error recovery, such as
+            --- re-inspecting the buffer.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io::BufWriter;
+            --- use std::net::TcpStream;
+            ---
+            --- # #[expect(unused_mut)]
+            --- let mut stream = BufWriter::new(TcpStream::connect("127.0.0.1:34254").unwrap());
+            ---
+            --- // do stuff with the stream
+            ---
+            --- // we want to get our `TcpStream` back, so let's try:
+            ---
+            --- let stream = match stream.into_inner() {
+            ---     Ok(s) => s,
+            ---     Err(e) => {
+            ---         // Here, e is an IntoInnerError, let's re-examine the buffer:
+            ---         let buffer = e.into_inner();
+            ---
+            ---         // do stuff to try to recover
+            ---
+            ---         // afterwards, let's just return the stream
+            ---         buffer.into_inner().unwrap()
+            ---     }
+            --- };
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Consumes the [`IntoInnerError`] and returns the error which caused the call to
+            --- [`BufWriter::into_inner()`] to fail, and the underlying writer.
+            ---
+            --- This can be used to simply obtain ownership of the underlying error; it can also be used for
+            --- advanced error recovery.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- use std::io::{BufWriter, ErrorKind, Write};
+            ---
+            --- let mut not_enough_space = [0u8; 10];
+            --- let mut stream = BufWriter::new(not_enough_space.as_mut());
+            --- write!(stream, "this cannot be actually written").unwrap();
+            --- let into_inner_err = stream.into_inner().expect_err("now we discover it's too small");
+            --- let (err, recovered_writer) = into_inner_err.into_parts();
+            --- assert_eq!(err.kind(), ErrorKind::WriteZero);
+            --- assert_eq!(recovered_writer.buffer(), b"t be actually written");
+            --- ```
+            into_parts: (self: any) -> (io_Error, any),
+        },
         --- Read end of an anonymous pipe.
         PipeReader: io_PipeReaderFunctions,
         --- Write end of an anonymous pipe.
@@ -19311,7 +22240,106 @@ return (nil :: any) :: {
         --- Please see the documentation of [`take`] for more details.
         ---
         --- [`take`]: ../../std/io/trait.Read.html#method.take
-        Take: io_TakeFunctions,
+        Take: {
+            --- Gets a reference to the underlying reader.
+            ---
+            --- Care should be taken to avoid modifying the internal I/O state of the
+            --- underlying reader as doing so may corrupt the internal limit of this
+            --- `Take`.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let mut file = File::open("foo.txt")?;
+            ---
+            ---     let mut buffer = [0; 5];
+            ---     let mut handle = file.take(5);
+            ---     handle.read(&mut buffer)?;
+            ---
+            ---     let file = handle.get_ref();
+            ---     Ok(())
+            --- }
+            --- ```
+            get_ref: (self: any) -> any,
+            --- Consumes the `Take`, returning the wrapped reader.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let mut file = File::open("foo.txt")?;
+            ---
+            ---     let mut buffer = [0; 5];
+            ---     let mut handle = file.take(5);
+            ---     handle.read(&mut buffer)?;
+            ---
+            ---     let file = handle.into_inner();
+            ---     Ok(())
+            --- }
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Returns the number of bytes that can be read before this instance will
+            --- return EOF.
+            ---
+            --- # Note
+            ---
+            --- This instance may reach `EOF` after reading fewer bytes than indicated by
+            --- this method if the underlying [`Read`] instance reaches EOF.
+            ---
+            --- [`Read`]: ../../std/io/trait.Read.html
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let f = File::open("foo.txt")?;
+            ---
+            ---     // read at most five bytes
+            ---     let handle = f.take(5);
+            ---
+            ---     println!("limit: {}", handle.limit());
+            ---     Ok(())
+            --- }
+            --- ```
+            limit: (self: any) -> u64,
+            --- Sets the number of bytes that can be read before this instance will
+            --- return EOF. This is the same as constructing a new `Take` instance, so
+            --- the amount of bytes read and the previous limit value don't matter when
+            --- calling this method.
+            ---
+            --- # Examples
+            ---
+            --- ```no_run
+            --- use std::io;
+            --- use std::io::prelude::*;
+            --- use std::fs::File;
+            ---
+            --- fn main() -> io::Result<()> {
+            ---     let f = File::open("foo.txt")?;
+            ---
+            ---     // read at most five bytes
+            ---     let mut handle = f.take(5);
+            ---     handle.set_limit(10);
+            ---
+            ---     assert_eq!(handle.limit(), 10);
+            ---     Ok(())
+            --- }
+            --- ```
+            set_limit: (self: any, limit: number | u64) -> (),
+        },
         --- Error returned for the buffered data from `BufWriter::into_parts`, when the underlying
         --- writer has previously panicked.  Contains the (possibly partly written) buffered data.
         ---
@@ -20020,7 +23048,7 @@ return (nil :: any) :: {
         ---
         --- assert_eq!(None, nope.next());
         --- ```
-        empty: () -> iter_Empty,
+        empty: () -> iter_Empty<any>,
         --- Creates an iterator that yields an element exactly once.
         ---
         --- This is commonly used to adapt a single value into a [`chain()`] of other
@@ -20073,7 +23101,7 @@ return (nil :: any) :: {
         --- }
         --- # std::io::Result::Ok(())
         --- ```
-        once: (value: any) -> iter_Once,
+        once: <T>(value: T) -> iter_Once<T>,
         --- Creates a new iterator that endlessly repeats a single element.
         ---
         --- The `repeat()` function repeats a single value over and over again.
@@ -20131,7 +23159,7 @@ return (nil :: any) :: {
         --- // ... and now we're done
         --- assert_eq!(None, four_fours.next());
         --- ```
-        ["repeat"]: (elt: any) -> iter_Repeat,
+        ["repeat"]: <T>(elt: T) -> iter_Repeat<T>,
         --- Creates a new iterator that repeats a single element a given number of times.
         ---
         --- The `repeat_n()` function repeats a single value exactly `n` times.
@@ -20183,7 +23211,7 @@ return (nil :: any) :: {
         --- // ... and now we're done
         --- assert_eq!(None, it.next());
         --- ```
-        repeat_n: (element: any, count: number) -> iter_RepeatN,
+        repeat_n: <T>(element: T, count: number) -> iter_RepeatN<T>,
     },
     --- Basic functions for dealing with memory, values, and types.
     ---
@@ -20359,7 +23387,35 @@ return (nil :: any) :: {
         --- [`mem::zeroed`]: crate::mem::zeroed
         --- [`MaybeUninit<T>`]: crate::mem::MaybeUninit
         --- [`MaybeUninit`]: crate::mem::MaybeUninit
-        ManuallyDrop: mem_ManuallyDropFunctions,
+        ManuallyDrop: {
+            --- Extracts the value from the `ManuallyDrop` container.
+            ---
+            --- This allows the value to be dropped again.
+            ---
+            --- # Examples
+            ---
+            --- ```rust
+            --- use std::mem::ManuallyDrop;
+            --- let x = ManuallyDrop::new(Box::new(()));
+            --- let _: Box<()> = ManuallyDrop::into_inner(x); // This drops the `Box`.
+            --- ```
+            into_inner: (slot: any) -> any,
+            --- Wrap a value to be manually dropped.
+            ---
+            --- # Examples
+            ---
+            --- ```rust
+            --- use std::mem::ManuallyDrop;
+            --- let mut x = ManuallyDrop::new(String::from("Hello World!"));
+            --- x.truncate(5); // You can still safely operate on the value
+            --- assert_eq!(*x, "Hello");
+            --- // But `Drop` will not be run here
+            --- # // FIXME(https://github.com/rust-lang/miri/issues/3670):
+            --- # // use -Zmiri-disable-leak-check instead of unleaking in tests meant to leak.
+            --- # let _ = ManuallyDrop::into_inner(x);
+            --- ```
+            new: <T>(value: T) -> mem_ManuallyDrop<T>,
+        },
         --- A wrapper type to construct uninitialized instances of `T`.
         ---
         --- # Initialization invariant
@@ -20702,7 +23758,84 @@ return (nil :: any) :: {
         ---
         --- [bytes]: ../../reference/memory-model.html#bytes
         --- [provenance]: crate::ptr#provenance
-        MaybeUninit: mem_MaybeUninitFunctions,
+        MaybeUninit: {
+            --- Creates a new `MaybeUninit<T>` initialized with the given value.
+            --- It is safe to call [`assume_init`] on the return value of this function.
+            ---
+            --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+            --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- use std::mem::MaybeUninit;
+            ---
+            --- let v: MaybeUninit<Vec<u8>> = MaybeUninit::new(vec![42]);
+            --- # // Prevent leaks for Miri
+            --- # unsafe { let _ = MaybeUninit::assume_init(v); }
+            --- ```
+            ---
+            --- [`assume_init`]: MaybeUninit::assume_init
+            new: <T>(val: T) -> mem_MaybeUninit<T>,
+            --- Creates a new `MaybeUninit<T>` in an uninitialized state.
+            ---
+            --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+            --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+            ---
+            --- See the [type-level documentation][MaybeUninit] for some examples.
+            ---
+            --- # Example
+            ---
+            --- ```
+            --- use std::mem::MaybeUninit;
+            ---
+            --- let v: MaybeUninit<String> = MaybeUninit::uninit();
+            --- ```
+            uninit: () -> mem_MaybeUninit<any>,
+            --- Creates a new `MaybeUninit<T>` in an uninitialized state, with the memory being
+            --- filled with `0` bytes. It depends on `T` whether that already makes for
+            --- proper initialization. For example, `MaybeUninit<usize>::zeroed()` is initialized,
+            --- but `MaybeUninit<&'static i32>::zeroed()` is not because references must not
+            --- be null.
+            ---
+            --- Note that if `T` has padding bytes, those bytes are *not* preserved when the
+            --- `MaybeUninit<T>` value is returned from this function, so those bytes are not
+            --- guaranteed to be zeroed.
+            ---
+            --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
+            --- It is your responsibility to make sure `T` gets dropped if it got initialized.
+            ---
+            --- # Example
+            ---
+            --- Correct usage of this function: initializing a struct with zero, where all
+            --- fields of the struct can hold the bit-pattern 0 as a valid value.
+            ---
+            --- ```rust
+            --- use std::mem::MaybeUninit;
+            ---
+            --- let x = MaybeUninit::<(u8, bool)>::zeroed();
+            --- let x = unsafe { x.assume_init() };
+            --- assert_eq!(x, (0, false));
+            --- ```
+            ---
+            --- This can be used in const contexts, such as to indicate the end of static arrays for
+            --- plugin registration.
+            ---
+            --- *Incorrect* usage of this function: calling `x.zeroed().assume_init()`
+            --- when `0` is not a valid bit-pattern for the type:
+            ---
+            --- ```rust,no_run
+            --- use std::mem::MaybeUninit;
+            ---
+            --- enum NotZero { One = 1, Two = 2 }
+            ---
+            --- let x = MaybeUninit::<(u8, NotZero)>::zeroed();
+            --- let x = unsafe { x.assume_init() };
+            --- // Inside a pair, we create a `NotZero` that does not have a valid discriminant.
+            --- // This is undefined behavior. ⚠️
+            --- ```
+            zeroed: () -> mem_MaybeUninit<any>,
+        },
         --- Returns the [ABI]-required minimum alignment of the type of the value that `val` points to, in
         --- bytes.
         ---
@@ -21544,7 +24677,12 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [`BTreeMap::range`]: ../../std/collections/btree_map/struct.BTreeMap.html#method.range
-        Bound: ops_BoundFunctions,
+        Bound: {
+            --- An exclusive bound.
+            Excluded: <T>(T) -> ops_Bound<T>,
+            --- An inclusive bound.
+            Included: <T>(T) -> ops_Bound<T>,
+        },
         --- Used to tell an operation whether it should exit early or go on as usual.
         ---
         --- This is used when exposing things (like graph traversals or visitors) where
@@ -21623,7 +24761,44 @@ return (nil :: any) :: {
         ---
         --- [`Break`]: ControlFlow::Break
         --- [`Continue`]: ControlFlow::Continue
-        ControlFlow: ops_ControlFlowFunctions,
+        ControlFlow: {
+            --- Exit the operation without running subsequent phases.
+            Break: <B>(B) -> ops_ControlFlow<B>,
+            --- Converts the `ControlFlow` into an `Option` which is `Some` if the
+            --- `ControlFlow` was `Break` and `None` otherwise.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ops::ControlFlow;
+            ---
+            --- assert_eq!(ControlFlow::<&str, i32>::Break("Stop right there!").break_value(), Some("Stop right there!"));
+            --- assert_eq!(ControlFlow::<&str, i32>::Continue(3).break_value(), None);
+            --- ```
+            break_value: (self: any) -> any?,
+            --- Returns `true` if this is a `Break` variant.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ops::ControlFlow;
+            ---
+            --- assert!(ControlFlow::<&str, i32>::Break("Stop right there!").is_break());
+            --- assert!(!ControlFlow::<&str, i32>::Continue(3).is_break());
+            --- ```
+            is_break: (self: any) -> boolean,
+            --- Returns `true` if this is a `Continue` variant.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ops::ControlFlow;
+            ---
+            --- assert!(!ControlFlow::<&str, i32>::Break("Stop right there!").is_continue());
+            --- assert!(ControlFlow::<&str, i32>::Continue(3).is_continue());
+            --- ```
+            is_continue: (self: any) -> boolean,
+        },
         --- A (half-open) range bounded inclusively below and exclusively above
         --- (`start..end`).
         ---
@@ -21652,7 +24827,45 @@ return (nil :: any) :: {
         --- assert_eq!(arr[1.. 3], [   1, 2      ]); // This is a `Range`
         --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
         --- ```
-        Range: ops_RangeFunctions,
+        Range: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(!(3..5).contains(&2));
+            --- assert!( (3..5).contains(&3));
+            --- assert!( (3..5).contains(&4));
+            --- assert!(!(3..5).contains(&5));
+            ---
+            --- assert!(!(3..3).contains(&3));
+            --- assert!(!(3..2).contains(&3));
+            ---
+            --- assert!( (0.0..1.0).contains(&0.5));
+            --- assert!(!(0.0..1.0).contains(&f32::NAN));
+            --- assert!(!(0.0..f32::NAN).contains(&0.5));
+            --- assert!(!(f32::NAN..1.0).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+            --- Returns `true` if the range contains no items.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(!(3..5).is_empty());
+            --- assert!( (3..3).is_empty());
+            --- assert!( (3..2).is_empty());
+            --- ```
+            ---
+            --- The range is empty if either side is incomparable:
+            ---
+            --- ```
+            --- assert!(!(3.0..5.0).is_empty());
+            --- assert!( (3.0..f32::NAN).is_empty());
+            --- assert!( (f32::NAN..5.0).is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+        },
         --- A range only bounded inclusively below (`start..`).
         ---
         --- The `RangeFrom` `start..` contains all values with `x >= start`.
@@ -21686,7 +24899,22 @@ return (nil :: any) :: {
         --- assert_eq!(arr[1.. 3], [   1, 2      ]);
         --- assert_eq!(arr[1..=3], [   1, 2, 3   ]);
         --- ```
-        RangeFrom: ops_RangeFromFunctions,
+        RangeFrom: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(!(3..).contains(&2));
+            --- assert!( (3..).contains(&3));
+            --- assert!( (3..).contains(&1_000_000_000));
+            ---
+            --- assert!( (0.0..).contains(&0.5));
+            --- assert!(!(0.0..).contains(&f32::NAN));
+            --- assert!(!(f32::NAN..).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+        },
         --- A range bounded inclusively below and above (`start..=end`).
         ---
         --- The `RangeInclusive` `start..=end` contains all values with `x >= start`
@@ -21717,7 +24945,124 @@ return (nil :: any) :: {
         --- assert_eq!(arr[1.. 3], [   1, 2      ]);
         --- assert_eq!(arr[1..=3], [   1, 2, 3   ]); // This is a `RangeInclusive`
         --- ```
-        RangeInclusive: ops_RangeInclusiveFunctions,
+        RangeInclusive: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(!(3..=5).contains(&2));
+            --- assert!( (3..=5).contains(&3));
+            --- assert!( (3..=5).contains(&4));
+            --- assert!( (3..=5).contains(&5));
+            --- assert!(!(3..=5).contains(&6));
+            ---
+            --- assert!( (3..=3).contains(&3));
+            --- assert!(!(3..=2).contains(&3));
+            ---
+            --- assert!( (0.0..=1.0).contains(&1.0));
+            --- assert!(!(0.0..=1.0).contains(&f32::NAN));
+            --- assert!(!(0.0..=f32::NAN).contains(&0.0));
+            --- assert!(!(f32::NAN..=1.0).contains(&1.0));
+            --- ```
+            ---
+            --- This method always returns `false` after iteration has finished:
+            ---
+            --- ```
+            --- let mut r = 3..=5;
+            --- assert!(r.contains(&3) && r.contains(&5));
+            --- for _ in r.by_ref() {}
+            --- // Precise field values are unspecified here
+            --- assert!(!r.contains(&3) && !r.contains(&5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+            --- Returns the upper bound of the range (inclusive).
+            ---
+            --- When using an inclusive range for iteration, the values of [`start()`]
+            --- and `end()` are unspecified after the iteration ended. To determine
+            --- whether the inclusive range is empty, use the [`is_empty()`] method
+            --- instead of comparing `start() > end()`.
+            ---
+            --- Note: the value returned by this method is unspecified after the range
+            --- has been iterated to exhaustion.
+            ---
+            --- [`start()`]: RangeInclusive::start
+            --- [`is_empty()`]: RangeInclusive::is_empty
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((3..=5).end(), &5);
+            --- ```
+            ["end"]: (self: any) -> any,
+            --- Destructures the `RangeInclusive` into (lower bound, upper (inclusive) bound).
+            ---
+            --- Note: the value returned by this method is unspecified after the range
+            --- has been iterated to exhaustion.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((3..=5).into_inner(), (3, 5));
+            --- ```
+            into_inner: (self: any) -> (any, any),
+            --- Returns `true` if the range contains no items.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!(!(3..=5).is_empty());
+            --- assert!(!(3..=3).is_empty());
+            --- assert!( (3..=2).is_empty());
+            --- ```
+            ---
+            --- The range is empty if either side is incomparable:
+            ---
+            --- ```
+            --- assert!(!(3.0..=5.0).is_empty());
+            --- assert!( (3.0..=f32::NAN).is_empty());
+            --- assert!( (f32::NAN..=5.0).is_empty());
+            --- ```
+            ---
+            --- This method returns `true` after iteration has finished:
+            ---
+            --- ```
+            --- let mut r = 3..=5;
+            --- for _ in r.by_ref() {}
+            --- // Precise field values are unspecified here
+            --- assert!(r.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Creates a new inclusive range. Equivalent to writing `start..=end`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ops::RangeInclusive;
+            ---
+            --- assert_eq!(3..=5, RangeInclusive::new(3, 5));
+            --- ```
+            new: <Idx>(start: Idx, Idx) -> ops_RangeInclusive<Idx>,
+            --- Returns the lower bound of the range (inclusive).
+            ---
+            --- When using an inclusive range for iteration, the values of `start()` and
+            --- [`end()`] are unspecified after the iteration ended. To determine
+            --- whether the inclusive range is empty, use the [`is_empty()`] method
+            --- instead of comparing `start() > end()`.
+            ---
+            --- Note: the value returned by this method is unspecified after the range
+            --- has been iterated to exhaustion.
+            ---
+            --- [`end()`]: RangeInclusive::end
+            --- [`is_empty()`]: RangeInclusive::is_empty
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert_eq!((3..=5).start(), &3);
+            --- ```
+            start: (self: any) -> any,
+        },
         --- A range only bounded exclusively above (`..end`).
         ---
         --- The `RangeTo` `..end` contains all values with `x < end`.
@@ -21756,7 +25101,22 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [slicing index]: crate::slice::SliceIndex
-        RangeTo: ops_RangeToFunctions,
+        RangeTo: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!( (..5).contains(&-1_000_000_000));
+            --- assert!( (..5).contains(&4));
+            --- assert!(!(..5).contains(&5));
+            ---
+            --- assert!( (..1.0).contains(&0.5));
+            --- assert!(!(..1.0).contains(&f32::NAN));
+            --- assert!(!(..f32::NAN).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+        },
         --- A range only bounded inclusively above (`..=end`).
         ---
         --- The `RangeToInclusive` `..=end` contains all values with `x <= end`.
@@ -21795,7 +25155,22 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [slicing index]: crate::slice::SliceIndex
-        RangeToInclusive: ops_RangeToInclusiveFunctions,
+        RangeToInclusive: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!( (..=5).contains(&-1_000_000_000));
+            --- assert!( (..=5).contains(&5));
+            --- assert!(!(..=5).contains(&6));
+            ---
+            --- assert!( (..=1.0).contains(&1.0));
+            --- assert!(!(..=1.0).contains(&f32::NAN));
+            --- assert!(!(..=f32::NAN).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+        },
     },
     --- Optional values.
     ---
@@ -43678,7 +47053,109 @@ return (nil :: any) :: {
         --- [`PhantomData`]: crate::marker::PhantomData
         --- [`UnsafeCell<T>`]: crate::cell::UnsafeCell
         --- [null pointer optimization]: crate::option#representation
-        NonNull: ptr_NonNullFunctions,
+        NonNull: {
+            --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
+            --- `align`.
+            ---
+            --- If it is not possible to align the pointer, the implementation returns
+            --- `usize::MAX`.
+            ---
+            --- The offset is expressed in number of `T` elements, and not bytes.
+            ---
+            --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
+            --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
+            --- the returned offset is correct in all terms other than alignment.
+            ---
+            --- When this is called during compile-time evaluation (which is unstable), the implementation
+            --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
+            --- actual alignment of pointers is not known yet during compile-time, so an offset with
+            --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
+            --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
+            --- known, so the execution has to be correct for either choice. It is therefore impossible to
+            --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
+            --- for unstable APIs.)
+            ---
+            --- # Panics
+            ---
+            --- The function panics if `align` is not a power-of-two.
+            ---
+            --- # Examples
+            ---
+            --- Accessing adjacent `u8` as `u16`
+            ---
+            --- ```
+            --- use std::ptr::NonNull;
+            ---
+            --- # unsafe {
+            --- let x = [5_u8, 6, 7, 8, 9];
+            --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
+            --- let offset = ptr.align_offset(align_of::<u16>());
+            ---
+            --- if offset < x.len() - 1 {
+            ---     let u16_ptr = ptr.add(offset).cast::<u16>();
+            ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
+            --- } else {
+            ---     // while the pointer can be aligned via `offset`, it would point
+            ---     // outside the allocation
+            --- }
+            --- # }
+            --- ```
+            align_offset: (self: any, align: number) -> number,
+            --- Casts to a pointer of another type.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ptr::NonNull;
+            ---
+            --- let mut x = 0u32;
+            --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
+            ---
+            --- let casted_ptr = ptr.cast::<i8>();
+            --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
+            --- ```
+            cast: (self: any) -> ptr_NonNull<any>,
+            --- Creates a new `NonNull` that is dangling, but well-aligned.
+            ---
+            --- This is useful for initializing types which lazily allocate, like
+            --- `Vec::new` does.
+            ---
+            --- Note that the address of the returned pointer may potentially
+            --- be that of a valid pointer, which means this must not be used
+            --- as a "not yet initialized" sentinel value.
+            --- Types that lazily allocate must track initialization by some other means.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ptr::NonNull;
+            ---
+            --- let ptr = NonNull::<u32>::dangling();
+            --- // Important: don't try to access the value of `ptr` without
+            --- // initializing it first! The pointer is not null but isn't valid either!
+            --- ```
+            dangling: () -> ptr_NonNull<any>,
+            --- Converts a reference to a `NonNull` pointer.
+            from_ref: <T>(r: T) -> ptr_NonNull<T>,
+            --- Returns whether the pointer is properly aligned for `T`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::ptr::NonNull;
+            ---
+            --- // On some platforms, the alignment of i32 is less than 4.
+            --- #[repr(align(4))]
+            --- struct AlignedI32(i32);
+            ---
+            --- let data = AlignedI32(42);
+            --- let ptr = NonNull::<AlignedI32>::from(&data);
+            ---
+            --- assert!(ptr.is_aligned());
+            --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
+            --- ```
+            is_aligned: (self: any) -> boolean,
+        },
     },
     --- # Replacement range types
     ---
@@ -43719,7 +47196,51 @@ return (nil :: any) :: {
         ---
         --- It is planned that the syntax `start..end` will construct this
         --- type in a future edition, but it does not do so today.
-        Range: range_RangeFunctions,
+        Range: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use core::range::Range;
+            ---
+            --- assert!(!Range::from(3..5).contains(&2));
+            --- assert!( Range::from(3..5).contains(&3));
+            --- assert!( Range::from(3..5).contains(&4));
+            --- assert!(!Range::from(3..5).contains(&5));
+            ---
+            --- assert!(!Range::from(3..3).contains(&3));
+            --- assert!(!Range::from(3..2).contains(&3));
+            ---
+            --- assert!( Range::from(0.0..1.0).contains(&0.5));
+            --- assert!(!Range::from(0.0..1.0).contains(&f32::NAN));
+            --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
+            --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+            --- Returns `true` if the range contains no items.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use core::range::Range;
+            ---
+            --- assert!(!Range::from(3..5).is_empty());
+            --- assert!( Range::from(3..3).is_empty());
+            --- assert!( Range::from(3..2).is_empty());
+            --- ```
+            ---
+            --- The range is empty if either side is incomparable:
+            ---
+            --- ```
+            --- use core::range::Range;
+            ---
+            --- assert!(!Range::from(3.0..5.0).is_empty());
+            --- assert!( Range::from(3.0..f32::NAN).is_empty());
+            --- assert!( Range::from(f32::NAN..5.0).is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+        },
         --- A range only bounded inclusively below.
         ---
         --- The `RangeFrom` contains all values with `x >= start`.
@@ -43747,7 +47268,24 @@ return (nil :: any) :: {
         ---
         --- It is planned that the syntax  `start..` will construct this
         --- type in a future edition, but it does not do so today.
-        RangeFrom: range_RangeFromFunctions,
+        RangeFrom: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use core::range::RangeFrom;
+            ---
+            --- assert!(!RangeFrom::from(3..).contains(&2));
+            --- assert!( RangeFrom::from(3..).contains(&3));
+            --- assert!( RangeFrom::from(3..).contains(&1_000_000_000));
+            ---
+            --- assert!( RangeFrom::from(0.0..).contains(&0.5));
+            --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
+            --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+        },
         --- A range bounded inclusively below and above.
         ---
         --- The `RangeInclusive` contains all values with `x >= start`
@@ -43766,7 +47304,52 @@ return (nil :: any) :: {
         ---
         --- It is planned that the syntax  `start..=last` will construct this
         --- type in a future edition, but it does not do so today.
-        RangeInclusive: range_RangeInclusiveFunctions,
+        RangeInclusive: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use core::range::RangeInclusive;
+            ---
+            --- assert!(!RangeInclusive::from(3..=5).contains(&2));
+            --- assert!( RangeInclusive::from(3..=5).contains(&3));
+            --- assert!( RangeInclusive::from(3..=5).contains(&4));
+            --- assert!( RangeInclusive::from(3..=5).contains(&5));
+            --- assert!(!RangeInclusive::from(3..=5).contains(&6));
+            ---
+            --- assert!( RangeInclusive::from(3..=3).contains(&3));
+            --- assert!(!RangeInclusive::from(3..=2).contains(&3));
+            ---
+            --- assert!( RangeInclusive::from(0.0..=1.0).contains(&1.0));
+            --- assert!(!RangeInclusive::from(0.0..=1.0).contains(&f32::NAN));
+            --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
+            --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+            --- Returns `true` if the range contains no items.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use core::range::RangeInclusive;
+            ---
+            --- assert!(!RangeInclusive::from(3..=5).is_empty());
+            --- assert!(!RangeInclusive::from(3..=3).is_empty());
+            --- assert!( RangeInclusive::from(3..=2).is_empty());
+            --- ```
+            ---
+            --- The range is empty if either side is incomparable:
+            ---
+            --- ```
+            --- use core::range::RangeInclusive;
+            ---
+            --- assert!(!RangeInclusive::from(3.0..=5.0).is_empty());
+            --- assert!( RangeInclusive::from(3.0..=f32::NAN).is_empty());
+            --- assert!( RangeInclusive::from(f32::NAN..=5.0).is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+        },
         --- A range only bounded inclusively above.
         ---
         --- The `RangeToInclusive` contains all values with `x <= last`.
@@ -43809,7 +47392,22 @@ return (nil :: any) :: {
         ---
         --- It is planned that the syntax  `..=last` will construct this
         --- type in a future edition, but it does not do so today.
-        RangeToInclusive: range_RangeToInclusiveFunctions,
+        RangeToInclusive: {
+            --- Returns `true` if `item` is contained in the range.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- assert!( (..=5).contains(&-1_000_000_000));
+            --- assert!( (..=5).contains(&5));
+            --- assert!(!(..=5).contains(&6));
+            ---
+            --- assert!( (..=1.0).contains(&1.0));
+            --- assert!(!(..=1.0).contains(&f32::NAN));
+            --- assert!(!(..=f32::NAN).contains(&0.5));
+            --- ```
+            contains: (self: any, item: any) -> boolean,
+        },
     },
     --- Single-threaded reference-counting pointers. 'Rc' stands for 'Reference
     --- Counted'.
@@ -44062,7 +47660,132 @@ return (nil :: any) :: {
         --- `value.get_mut()`. This avoids conflicts with methods of the inner type `T`.
         ---
         --- [get_mut]: Rc::get_mut
-        Rc: rc_RcFunctions,
+        Rc: {
+            --- Creates a new [`Weak`] pointer to this allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            ---
+            --- let weak_five = Rc::downgrade(&five);
+            --- ```
+            downgrade: (this: any) -> any,
+            --- Returns the inner value, if the `Rc` has exactly one strong reference.
+            ---
+            --- Otherwise, [`None`] is returned and the `Rc` is dropped.
+            ---
+            --- This will succeed even if there are outstanding weak references.
+            ---
+            --- If `Rc::into_inner` is called on every clone of this `Rc`,
+            --- it is guaranteed that exactly one of the calls returns the inner value.
+            --- This means in particular that the inner value is not dropped.
+            ---
+            --- [`Rc::try_unwrap`] is conceptually similar to `Rc::into_inner`.
+            --- And while they are meant for different use-cases, `Rc::into_inner(this)`
+            --- is in fact equivalent to <code>[Rc::try_unwrap]\(this).[ok][Result::ok]()</code>.
+            --- (Note that the same kind of equivalence does **not** hold true for
+            --- [`Arc`](crate::sync::Arc), due to race conditions that do not apply to `Rc`!)
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let x = Rc::new(3);
+            --- assert_eq!(Rc::into_inner(x), Some(3));
+            ---
+            --- let x = Rc::new(4);
+            --- let y = Rc::clone(&x);
+            ---
+            --- assert_eq!(Rc::into_inner(y), None);
+            --- assert_eq!(Rc::into_inner(x), Some(4));
+            --- ```
+            into_inner: (this: any) -> any?,
+            --- Constructs a new `Rc<T>`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            --- ```
+            new: <T>(value: T) -> rc_Rc<T>,
+            --- Returns `true` if the two `Rc`s point to the same allocation in a vein similar to
+            --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            --- let same_five = Rc::clone(&five);
+            --- let other_five = Rc::new(5);
+            ---
+            --- assert!(Rc::ptr_eq(&five, &same_five));
+            --- assert!(!Rc::ptr_eq(&five, &other_five));
+            --- ```
+            ptr_eq: (this: any, other: any) -> boolean,
+            --- Gets the number of strong (`Rc`) pointers to this allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            --- let _also_five = Rc::clone(&five);
+            ---
+            --- assert_eq!(2, Rc::strong_count(&five));
+            --- ```
+            strong_count: (this: any) -> number,
+            --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+            --- clone.
+            ---
+            --- Assuming `rc_t` is of type `Rc<T>`, this function is functionally equivalent to
+            --- `(*rc_t).clone()`, but will avoid cloning the inner value where possible.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # use std::{ptr, rc::Rc};
+            --- let inner = String::from("test");
+            --- let ptr = inner.as_ptr();
+            ---
+            --- let rc = Rc::new(inner);
+            --- let inner = Rc::unwrap_or_clone(rc);
+            --- // The inner value was not cloned
+            --- assert!(ptr::eq(ptr, inner.as_ptr()));
+            ---
+            --- let rc = Rc::new(inner);
+            --- let rc2 = rc.clone();
+            --- let inner = Rc::unwrap_or_clone(rc);
+            --- // Because there were 2 references, we had to clone the inner value.
+            --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+            --- // `rc2` is the last reference, so when we unwrap it we get back
+            --- // the original `String`.
+            --- let inner = Rc::unwrap_or_clone(rc2);
+            --- assert!(ptr::eq(ptr, inner.as_ptr()));
+            --- ```
+            unwrap_or_clone: (this: any) -> any,
+            --- Gets the number of [`Weak`] pointers to this allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            --- let _weak_five = Rc::downgrade(&five);
+            ---
+            --- assert_eq!(1, Rc::weak_count(&five));
+            --- ```
+            weak_count: (this: any) -> number,
+        },
         --- `Weak` is a version of [`Rc`] that holds a non-owning reference to the
         --- managed allocation.
         ---
@@ -44085,7 +47808,100 @@ return (nil :: any) :: {
         --- The typical way to obtain a `Weak` pointer is to call [`Rc::downgrade`].
         ---
         --- [`upgrade`]: Weak::upgrade
-        Weak: rc_WeakFunctions,
+        Weak: {
+            --- Constructs a new `Weak<T>`, without allocating any memory.
+            --- Calling [`upgrade`] on the return value always gives [`None`].
+            ---
+            --- [`upgrade`]: Weak::upgrade
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Weak;
+            ---
+            --- let empty: Weak<i64> = Weak::new();
+            --- assert!(empty.upgrade().is_none());
+            --- ```
+            new: () -> rc_Weak<any>,
+            --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+            --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+            --- this function ignores the metadata of  `dyn Trait` pointers.
+            ---
+            --- # Notes
+            ---
+            --- Since this compares pointers it means that `Weak::new()` will equal each
+            --- other, even though they don't point to any allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let first_rc = Rc::new(5);
+            --- let first = Rc::downgrade(&first_rc);
+            --- let second = Rc::downgrade(&first_rc);
+            ---
+            --- assert!(first.ptr_eq(&second));
+            ---
+            --- let third_rc = Rc::new(5);
+            --- let third = Rc::downgrade(&third_rc);
+            ---
+            --- assert!(!first.ptr_eq(&third));
+            --- ```
+            ---
+            --- Comparing `Weak::new`.
+            ---
+            --- ```
+            --- use std::rc::{Rc, Weak};
+            ---
+            --- let first = Weak::new();
+            --- let second = Weak::new();
+            --- assert!(first.ptr_eq(&second));
+            ---
+            --- let third_rc = Rc::new(());
+            --- let third = Rc::downgrade(&third_rc);
+            --- assert!(!first.ptr_eq(&third));
+            --- ```
+            ptr_eq: (self: any, other: any) -> boolean,
+            --- Gets the number of strong (`Rc`) pointers pointing to this allocation.
+            ---
+            --- If `self` was created using [`Weak::new`], this will return 0.
+            strong_count: (self: any) -> number,
+            --- Attempts to upgrade the `Weak` pointer to an [`Rc`], delaying
+            --- dropping of the inner value if successful.
+            ---
+            --- Returns [`None`] in the following cases:
+            ---
+            --- 1. The inner value has since been dropped or moved out.
+            ---
+            --- 2. This `Weak` does not point to an allocation.
+            ---
+            --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::rc::Rc;
+            ---
+            --- let five = Rc::new(5);
+            ---
+            --- let weak_five = Rc::downgrade(&five);
+            ---
+            --- let strong_five: Option<Rc<_>> = weak_five.upgrade();
+            --- assert!(strong_five.is_some());
+            ---
+            --- // Destroy all strong pointers.
+            --- drop(strong_five);
+            --- drop(five);
+            ---
+            --- assert!(weak_five.upgrade().is_none());
+            --- ```
+            upgrade: (self: any) -> any?,
+            --- Gets the number of `Weak` pointers pointing to this allocation.
+            ---
+            --- If no strong pointers remain, this will return zero.
+            weak_count: (self: any) -> number,
+        },
     },
     --- Utilities for the `str` primitive type.
     ---
@@ -45039,7 +48855,216 @@ return (nil :: any) :: {
         --- counting in general.
         ---
         --- [rc_examples]: crate::rc#examples
-        Arc: sync_ArcFunctions,
+        Arc: {
+            --- Creates a new [`Weak`] pointer to this allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            ---
+            --- let weak_five = Arc::downgrade(&five);
+            --- ```
+            downgrade: (this: any) -> any,
+            --- Returns the inner value, if the `Arc` has exactly one strong reference.
+            ---
+            --- Otherwise, [`None`] is returned and the `Arc` is dropped.
+            ---
+            --- This will succeed even if there are outstanding weak references.
+            ---
+            --- If `Arc::into_inner` is called on every clone of this `Arc`,
+            --- it is guaranteed that exactly one of the calls returns the inner value.
+            --- This means in particular that the inner value is not dropped.
+            ---
+            --- [`Arc::try_unwrap`] is conceptually similar to `Arc::into_inner`, but it
+            --- is meant for different use-cases. If used as a direct replacement
+            --- for `Arc::into_inner` anyway, such as with the expression
+            --- <code>[Arc::try_unwrap]\(this).[ok][Result::ok]()</code>, then it does
+            --- **not** give the same guarantee as described in the previous paragraph.
+            --- For more information, see the examples below and read the documentation
+            --- of [`Arc::try_unwrap`].
+            ---
+            --- # Examples
+            ---
+            --- Minimal example demonstrating the guarantee that `Arc::into_inner` gives.
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let x = Arc::new(3);
+            --- let y = Arc::clone(&x);
+            ---
+            --- // Two threads calling `Arc::into_inner` on both clones of an `Arc`:
+            --- let x_thread = std::thread::spawn(|| Arc::into_inner(x));
+            --- let y_thread = std::thread::spawn(|| Arc::into_inner(y));
+            ---
+            --- let x_inner_value = x_thread.join().unwrap();
+            --- let y_inner_value = y_thread.join().unwrap();
+            ---
+            --- // One of the threads is guaranteed to receive the inner value:
+            --- assert!(matches!(
+            ---     (x_inner_value, y_inner_value),
+            ---     (None, Some(3)) | (Some(3), None)
+            --- ));
+            --- // The result could also be `(None, None)` if the threads called
+            --- // `Arc::try_unwrap(x).ok()` and `Arc::try_unwrap(y).ok()` instead.
+            --- ```
+            ---
+            --- A more practical example demonstrating the need for `Arc::into_inner`:
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- // Definition of a simple singly linked list using `Arc`:
+            --- #[derive(Clone)]
+            --- struct LinkedList<T>(Option<Arc<Node<T>>>);
+            --- struct Node<T>(T, Option<Arc<Node<T>>>);
+            ---
+            --- // Dropping a long `LinkedList<T>` relying on the destructor of `Arc`
+            --- // can cause a stack overflow. To prevent this, we can provide a
+            --- // manual `Drop` implementation that does the destruction in a loop:
+            --- impl<T> Drop for LinkedList<T> {
+            ---     fn drop(&mut self) {
+            ---         let mut link = self.0.take();
+            ---         while let Some(arc_node) = link.take() {
+            ---             if let Some(Node(_value, next)) = Arc::into_inner(arc_node) {
+            ---                 link = next;
+            ---             }
+            ---         }
+            ---     }
+            --- }
+            ---
+            --- // Implementation of `new` and `push` omitted
+            --- impl<T> LinkedList<T> {
+            ---     /* ... */
+            --- #   fn new() -> Self {
+            --- #       LinkedList(None)
+            --- #   }
+            --- #   fn push(&mut self, x: T) {
+            --- #       self.0 = Some(Arc::new(Node(x, self.0.take())));
+            --- #   }
+            --- }
+            ---
+            --- // The following code could have still caused a stack overflow
+            --- // despite the manual `Drop` impl if that `Drop` impl had used
+            --- // `Arc::try_unwrap(arc).ok()` instead of `Arc::into_inner(arc)`.
+            ---
+            --- // Create a long list and clone it
+            --- let mut x = LinkedList::new();
+            --- let size = 100000;
+            --- # let size = if cfg!(miri) { 100 } else { size };
+            --- for i in 0..size {
+            ---     x.push(i); // Adds i to the front of x
+            --- }
+            --- let y = x.clone();
+            ---
+            --- // Drop the clones in parallel
+            --- let x_thread = std::thread::spawn(|| drop(x));
+            --- let y_thread = std::thread::spawn(|| drop(y));
+            --- x_thread.join().unwrap();
+            --- y_thread.join().unwrap();
+            --- ```
+            into_inner: (this: any) -> any?,
+            --- Constructs a new `Arc<T>`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            --- ```
+            new: <T>(data: T) -> sync_Arc<T>,
+            --- Returns `true` if the two `Arc`s point to the same allocation in a vein similar to
+            --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            --- let same_five = Arc::clone(&five);
+            --- let other_five = Arc::new(5);
+            ---
+            --- assert!(Arc::ptr_eq(&five, &same_five));
+            --- assert!(!Arc::ptr_eq(&five, &other_five));
+            --- ```
+            ---
+            --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+            ptr_eq: (this: any, other: any) -> boolean,
+            --- Gets the number of strong (`Arc`) pointers to this allocation.
+            ---
+            --- # Safety
+            ---
+            --- This method by itself is safe, but using it correctly requires extra care.
+            --- Another thread can change the strong count at any time,
+            --- including potentially between calling this method and acting on the result.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            --- let _also_five = Arc::clone(&five);
+            ---
+            --- // This assertion is deterministic because we haven't shared
+            --- // the `Arc` between threads.
+            --- assert_eq!(2, Arc::strong_count(&five));
+            --- ```
+            strong_count: (this: any) -> number,
+            --- If we have the only reference to `T` then unwrap it. Otherwise, clone `T` and return the
+            --- clone.
+            ---
+            --- Assuming `arc_t` is of type `Arc<T>`, this function is functionally equivalent to
+            --- `(*arc_t).clone()`, but will avoid cloning the inner value where possible.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # use std::{ptr, sync::Arc};
+            --- let inner = String::from("test");
+            --- let ptr = inner.as_ptr();
+            ---
+            --- let arc = Arc::new(inner);
+            --- let inner = Arc::unwrap_or_clone(arc);
+            --- // The inner value was not cloned
+            --- assert!(ptr::eq(ptr, inner.as_ptr()));
+            ---
+            --- let arc = Arc::new(inner);
+            --- let arc2 = arc.clone();
+            --- let inner = Arc::unwrap_or_clone(arc);
+            --- // Because there were 2 references, we had to clone the inner value.
+            --- assert!(!ptr::eq(ptr, inner.as_ptr()));
+            --- // `arc2` is the last reference, so when we unwrap it we get back
+            --- // the original `String`.
+            --- let inner = Arc::unwrap_or_clone(arc2);
+            --- assert!(ptr::eq(ptr, inner.as_ptr()));
+            --- ```
+            unwrap_or_clone: (this: any) -> any,
+            --- Gets the number of [`Weak`] pointers to this allocation.
+            ---
+            --- # Safety
+            ---
+            --- This method by itself is safe, but using it correctly requires extra care.
+            --- Another thread can change the weak count at any time,
+            --- including potentially between calling this method and acting on the result.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            --- let _weak_five = Arc::downgrade(&five);
+            ---
+            --- // This assertion is deterministic because we haven't shared
+            --- // the `Arc` or `Weak` between threads.
+            --- assert_eq!(1, Arc::weak_count(&five));
+            --- ```
+            weak_count: (this: any) -> number,
+        },
         --- A barrier enables multiple threads to synchronize the beginning
         --- of some computation.
         ---
@@ -45175,7 +49200,49 @@ return (nil :: any) :: {
         ---     println!("{}", *data.number);
         --- }
         --- ```
-        LazyLock: sync_LazyLockFunctions,
+        LazyLock: {
+            --- Forces the evaluation of this lazy value and returns a reference to
+            --- result. This is equivalent to the `Deref` impl, but is explicit.
+            ---
+            --- This method will block the calling thread if another initialization
+            --- routine is currently running.
+            ---
+            --- # Panics
+            ---
+            --- If the initialization closure panics (the one that is passed to the [`new()`] method), the
+            --- panic is propagated to the caller, and the lock becomes poisoned. This will cause all future
+            --- accesses of the lock (via [`force()`] or a dereference) to panic.
+            ---
+            --- [`new()`]: LazyLock::new
+            --- [`force()`]: LazyLock::force
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::LazyLock;
+            ---
+            --- let lazy = LazyLock::new(|| 92);
+            ---
+            --- assert_eq!(LazyLock::force(&lazy), &92);
+            --- assert_eq!(&*lazy, &92);
+            --- ```
+            force: (this: any) -> any,
+            --- Returns a reference to the value if initialized. Otherwise (if uninitialized or poisoned),
+            --- returns `None`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::LazyLock;
+            ---
+            --- let lazy = LazyLock::new(|| 92);
+            ---
+            --- assert_eq!(LazyLock::get(&lazy), None);
+            --- let _ = LazyLock::force(&lazy);
+            --- assert_eq!(LazyLock::get(&lazy), Some(&92));
+            --- ```
+            get: (this: any) -> any?,
+        },
         --- A mutual exclusion primitive useful for protecting shared data
         ---
         --- This mutex will block threads waiting for the lock to become available. The
@@ -45390,7 +49457,91 @@ return (nil :: any) :: {
         ---
         --- assert_eq!(*res_mutex.lock().unwrap(), 800);
         --- ```
-        Mutex: sync_MutexFunctions,
+        Mutex: {
+            --- Clear the poisoned state from a mutex.
+            ---
+            --- If the mutex is poisoned, it will remain poisoned until this function is called. This
+            --- allows recovering from a poisoned state and marking that it has recovered. For example, if
+            --- the value is overwritten by a known-good value, then the mutex can be marked as
+            --- un-poisoned. Or possibly, the value could be inspected to determine if it is in a
+            --- consistent state, and if so the poison is removed.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::{Arc, Mutex};
+            --- use std::thread;
+            ---
+            --- let mutex = Arc::new(Mutex::new(0));
+            --- let c_mutex = Arc::clone(&mutex);
+            ---
+            --- let _ = thread::spawn(move || {
+            ---     let _lock = c_mutex.lock().unwrap();
+            ---     panic!(); // the mutex gets poisoned
+            --- }).join();
+            ---
+            --- assert_eq!(mutex.is_poisoned(), true);
+            --- let x = mutex.lock().unwrap_or_else(|mut e| {
+            ---     **e.get_mut() = 1;
+            ---     mutex.clear_poison();
+            ---     e.into_inner()
+            --- });
+            --- assert_eq!(mutex.is_poisoned(), false);
+            --- assert_eq!(*x, 1);
+            --- ```
+            clear_poison: (self: any) -> (),
+            --- Consumes this mutex, returning the underlying data.
+            ---
+            --- # Errors
+            ---
+            --- If another user of this mutex panicked while holding the mutex, then
+            --- this call will return an error containing the underlying data
+            --- instead.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Mutex;
+            ---
+            --- let mutex = Mutex::new(0);
+            --- assert_eq!(mutex.into_inner().unwrap(), 0);
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `poison_error`.
+            into_inner: (self: any) -> any,
+            --- Determines whether the mutex is poisoned.
+            ---
+            --- If another thread is active, the mutex can still become poisoned at any
+            --- time. You should not trust a `false` value for program correctness
+            --- without additional synchronization.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::{Arc, Mutex};
+            --- use std::thread;
+            ---
+            --- let mutex = Arc::new(Mutex::new(0));
+            --- let c_mutex = Arc::clone(&mutex);
+            ---
+            --- let _ = thread::spawn(move || {
+            ---     let _lock = c_mutex.lock().unwrap();
+            ---     panic!(); // the mutex gets poisoned
+            --- }).join();
+            --- assert_eq!(mutex.is_poisoned(), true);
+            --- ```
+            is_poisoned: (self: any) -> boolean,
+            --- Creates a new mutex in an unlocked state ready for use.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Mutex;
+            ---
+            --- let mutex = Mutex::new(0);
+            --- ```
+            new: <T>(t: T) -> sync_Mutex<T>,
+        },
         --- A low-level synchronization primitive for one-time global execution.
         ---
         --- Previously this was the only "execute once" synchronization in `std`.
@@ -45515,7 +49666,71 @@ return (nil :: any) :: {
         --- }
         ---
         --- ```
-        OnceLock: sync_OnceLockFunctions,
+        OnceLock: {
+            --- Gets the reference to the underlying value.
+            ---
+            --- Returns `None` if the cell is uninitialized, or being initialized.
+            --- This method never blocks.
+            get: (self: any) -> any?,
+            --- Consumes the `OnceLock`, returning the wrapped value. Returns
+            --- `None` if the cell was uninitialized.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::OnceLock;
+            ---
+            --- let cell: OnceLock<String> = OnceLock::new();
+            --- assert_eq!(cell.into_inner(), None);
+            ---
+            --- let cell = OnceLock::new();
+            --- cell.set("hello".to_string()).unwrap();
+            --- assert_eq!(cell.into_inner(), Some("hello".to_string()));
+            --- ```
+            into_inner: (self: any) -> any?,
+            --- Creates a new uninitialized cell.
+            new: () -> sync_OnceLock<any>,
+            --- Takes the value out of this `OnceLock`, moving it back to an uninitialized state.
+            ---
+            --- Has no effect and returns `None` if the `OnceLock` was uninitialized.
+            ---
+            --- Since this method borrows the `OnceLock` mutably, it is statically guaranteed that
+            --- no active borrows to the `OnceLock` exist, including from other threads.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::OnceLock;
+            ---
+            --- let mut cell: OnceLock<String> = OnceLock::new();
+            --- assert_eq!(cell.take(), None);
+            ---
+            --- let mut cell = OnceLock::new();
+            --- cell.set("hello".to_string()).unwrap();
+            --- assert_eq!(cell.take(), Some("hello".to_string()));
+            --- assert_eq!(cell.get(), None);
+            --- ```
+            take: (self: any) -> any?,
+            --- Blocks the current thread until the cell is initialized.
+            ---
+            --- # Example
+            ---
+            --- Waiting for a computation on another thread to finish:
+            --- ```rust
+            --- use std::thread;
+            --- use std::sync::OnceLock;
+            ---
+            --- let value = OnceLock::new();
+            ---
+            --- thread::scope(|s| {
+            ---     s.spawn(|| value.set(1 + 1));
+            ---
+            ---     let result = value.wait();
+            ---     assert_eq!(result, &2);
+            --- })
+            --- ```
+            wait: (self: any) -> any,
+        },
         --- State yielded to [`Once::call_once_force()`]’s closure parameter. The state
         --- can be used to query the poison status of the [`Once`].
         OnceState: sync_OnceStateFunctions,
@@ -45552,7 +49767,43 @@ return (nil :: any) :: {
         --- ```
         --- [`Mutex`]: crate::sync::Mutex
         --- [`RwLock`]: crate::sync::RwLock
-        PoisonError: sync_PoisonErrorFunctions,
+        PoisonError: {
+            --- Reaches into this error indicating that a lock is poisoned, returning a
+            --- reference to the associated data.
+            get_ref: (self: any) -> any,
+            --- Consumes this error indicating that a lock is poisoned, returning the
+            --- associated data.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::HashSet;
+            --- use std::sync::{Arc, Mutex};
+            --- use std::thread;
+            ---
+            --- let mutex = Arc::new(Mutex::new(HashSet::new()));
+            ---
+            --- // poison the mutex
+            --- let c_mutex = Arc::clone(&mutex);
+            --- let _ = thread::spawn(move || {
+            ---     let mut data = c_mutex.lock().unwrap();
+            ---     data.insert(10);
+            ---     panic!();
+            --- }).join();
+            ---
+            --- let p_err = mutex.lock().unwrap_err();
+            --- let data = p_err.into_inner();
+            --- println!("recovered {} items", data.len());
+            --- ```
+            into_inner: (self: any) -> any,
+            --- Creates a `PoisonError`.
+            ---
+            --- This is generally created by methods like [`Mutex::lock`](crate::sync::Mutex::lock)
+            --- or [`RwLock::read`](crate::sync::RwLock::read).
+            ---
+            --- This method may panic if std was built with `panic="abort"`.
+            new: <T>(data: T) -> sync_PoisonError<T>,
+        },
         --- A reader-writer lock
         ---
         --- This type of lock allows a number of readers or at most one writer at any
@@ -45634,7 +49885,96 @@ return (nil :: any) :: {
         --- ```
         ---
         --- [`Mutex`]: super::Mutex
-        RwLock: sync_RwLockFunctions,
+        RwLock: {
+            --- Clear the poisoned state from a lock.
+            ---
+            --- If the lock is poisoned, it will remain poisoned until this function is called. This allows
+            --- recovering from a poisoned state and marking that it has recovered. For example, if the
+            --- value is overwritten by a known-good value, then the lock can be marked as un-poisoned. Or
+            --- possibly, the value could be inspected to determine if it is in a consistent state, and if
+            --- so the poison is removed.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::{Arc, RwLock};
+            --- use std::thread;
+            ---
+            --- let lock = Arc::new(RwLock::new(0));
+            --- let c_lock = Arc::clone(&lock);
+            ---
+            --- let _ = thread::spawn(move || {
+            ---     let _lock = c_lock.write().unwrap();
+            ---     panic!(); // the lock gets poisoned
+            --- }).join();
+            ---
+            --- assert_eq!(lock.is_poisoned(), true);
+            --- let guard = lock.write().unwrap_or_else(|mut e| {
+            ---     **e.get_mut() = 1;
+            ---     lock.clear_poison();
+            ---     e.into_inner()
+            --- });
+            --- assert_eq!(lock.is_poisoned(), false);
+            --- assert_eq!(*guard, 1);
+            --- ```
+            clear_poison: (self: any) -> (),
+            --- Consumes this `RwLock`, returning the underlying data.
+            ---
+            --- # Errors
+            ---
+            --- This function will return an error containing the underlying data if
+            --- the `RwLock` is poisoned. An `RwLock` is poisoned whenever a writer
+            --- panics while holding an exclusive lock. An error will only be returned
+            --- if the lock would have otherwise been acquired.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::RwLock;
+            ---
+            --- let lock = RwLock::new(String::new());
+            --- {
+            ---     let mut s = lock.write().unwrap();
+            ---     *s = "modified".to_owned();
+            --- }
+            --- assert_eq!(lock.into_inner().unwrap(), "modified");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `poison_error`.
+            into_inner: (self: any) -> any,
+            --- Determines whether the lock is poisoned.
+            ---
+            --- If another thread is active, the lock can still become poisoned at any
+            --- time. You should not trust a `false` value for program correctness
+            --- without additional synchronization.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::{Arc, RwLock};
+            --- use std::thread;
+            ---
+            --- let lock = Arc::new(RwLock::new(0));
+            --- let c_lock = Arc::clone(&lock);
+            ---
+            --- let _ = thread::spawn(move || {
+            ---     let _lock = c_lock.write().unwrap();
+            ---     panic!(); // the lock gets poisoned
+            --- }).join();
+            --- assert_eq!(lock.is_poisoned(), true);
+            --- ```
+            is_poisoned: (self: any) -> boolean,
+            --- Creates a new instance of an `RwLock<T>` which is unlocked.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::RwLock;
+            ---
+            --- let lock = RwLock::new(5);
+            --- ```
+            new: <T>(t: T) -> sync_RwLock<T>,
+        },
         --- An enumeration of possible errors associated with a [`TryLockResult`] which
         --- can occur while trying to acquire a lock, from the [`try_lock`] method on a
         --- [`Mutex`] or the [`try_read`] and [`try_write`] methods on an [`RwLock`].
@@ -45644,7 +49984,11 @@ return (nil :: any) :: {
         --- [`try_write`]: crate::sync::RwLock::try_write
         --- [`Mutex`]: crate::sync::Mutex
         --- [`RwLock`]: crate::sync::RwLock
-        TryLockError: sync_TryLockErrorFunctions,
+        TryLockError: {
+            --- The lock could not be acquired because another thread failed while holding
+            --- the lock.
+            Poisoned: <T>(sync_PoisonError<T>) -> sync_TryLockError<T>,
+        },
         --- A type indicating whether a timed wait on a condition variable returned
         --- due to a time out or not.
         ---
@@ -45674,7 +50018,110 @@ return (nil :: any) :: {
         --- The typical way to obtain a `Weak` pointer is to call [`Arc::downgrade`].
         ---
         --- [`upgrade`]: Weak::upgrade
-        Weak: sync_WeakFunctions,
+        Weak: {
+            --- Constructs a new `Weak<T>`, without allocating any memory.
+            --- Calling [`upgrade`] on the return value always gives [`None`].
+            ---
+            --- [`upgrade`]: Weak::upgrade
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Weak;
+            ---
+            --- let empty: Weak<i64> = Weak::new();
+            --- assert!(empty.upgrade().is_none());
+            --- ```
+            new: () -> sync_Weak<any>,
+            --- Returns `true` if the two `Weak`s point to the same allocation similar to [`ptr::eq`], or if
+            --- both don't point to any allocation (because they were created with `Weak::new()`). However,
+            --- this function ignores the metadata of  `dyn Trait` pointers.
+            ---
+            --- # Notes
+            ---
+            --- Since this compares pointers it means that `Weak::new()` will equal each
+            --- other, even though they don't point to any allocation.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let first_rc = Arc::new(5);
+            --- let first = Arc::downgrade(&first_rc);
+            --- let second = Arc::downgrade(&first_rc);
+            ---
+            --- assert!(first.ptr_eq(&second));
+            ---
+            --- let third_rc = Arc::new(5);
+            --- let third = Arc::downgrade(&third_rc);
+            ---
+            --- assert!(!first.ptr_eq(&third));
+            --- ```
+            ---
+            --- Comparing `Weak::new`.
+            ---
+            --- ```
+            --- use std::sync::{Arc, Weak};
+            ---
+            --- let first = Weak::new();
+            --- let second = Weak::new();
+            --- assert!(first.ptr_eq(&second));
+            ---
+            --- let third_rc = Arc::new(());
+            --- let third = Arc::downgrade(&third_rc);
+            --- assert!(!first.ptr_eq(&third));
+            --- ```
+            ---
+            --- [`ptr::eq`]: core::ptr::eq "ptr::eq"
+            ptr_eq: (self: any, other: any) -> boolean,
+            --- Gets the number of strong (`Arc`) pointers pointing to this allocation.
+            ---
+            --- If `self` was created using [`Weak::new`], this will return 0.
+            strong_count: (self: any) -> number,
+            --- Attempts to upgrade the `Weak` pointer to an [`Arc`], delaying
+            --- dropping of the inner value if successful.
+            ---
+            --- Returns [`None`] in the following cases:
+            ---
+            --- 1. The inner value has since been dropped or moved out.
+            ---
+            --- 2. This `Weak` does not point to an allocation.
+            ---
+            --- 3. The owning reference this `Weak` is associated with is either not fully-constructed or does not allow an upgrade.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::sync::Arc;
+            ---
+            --- let five = Arc::new(5);
+            ---
+            --- let weak_five = Arc::downgrade(&five);
+            ---
+            --- let strong_five: Option<Arc<_>> = weak_five.upgrade();
+            --- assert!(strong_five.is_some());
+            ---
+            --- // Destroy all strong pointers.
+            --- drop(strong_five);
+            --- drop(five);
+            ---
+            --- assert!(weak_five.upgrade().is_none());
+            --- ```
+            upgrade: (self: any) -> any?,
+            --- Gets an approximation of the number of `Weak` pointers pointing to this
+            --- allocation.
+            ---
+            --- If `self` was created using [`Weak::new`], or if there are no remaining
+            --- strong pointers, this will return 0.
+            ---
+            --- # Accuracy
+            ---
+            --- Due to implementation details, the returned value can be off by 1 in
+            --- either direction when other threads are manipulating any `Arc`s or
+            --- `Weak`s pointing to the same allocation.
+            weak_count: (self: any) -> number,
+        },
         --- Atomic types
         ---
         --- Atomic types provide primitive shared-memory communication between
@@ -46303,7 +50750,151 @@ return (nil :: any) :: {
             --- println!("Waiting...");
             --- println!("{}", recv.recv().unwrap()); // Received after 2 seconds
             --- ```
-            Receiver: sync_mpsc_ReceiverFunctions,
+            Receiver: {
+                --- Attempts to wait for a value on this receiver, returning an error if the
+                --- corresponding channel has hung up.
+                ---
+                --- This function will always block the current thread if there is no data
+                --- available and it's possible for more data to be sent (at least one sender
+                --- still exists). Once a message is sent to the corresponding [`Sender`]
+                --- (or [`SyncSender`]), this receiver will wake up and return that
+                --- message.
+                ---
+                --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+                --- this call is blocking, this call will wake up and return [`Err`] to
+                --- indicate that no more messages can ever be received on this channel.
+                --- However, since channels are buffered, messages sent before the disconnect
+                --- will still be properly received.
+                ---
+                --- # Examples
+                ---
+                --- ```
+                --- use std::sync::mpsc;
+                --- use std::thread;
+                ---
+                --- let (send, recv) = mpsc::channel();
+                --- let handle = thread::spawn(move || {
+                ---     send.send(1u8).unwrap();
+                --- });
+                ---
+                --- handle.join().unwrap();
+                ---
+                --- assert_eq!(Ok(1), recv.recv());
+                --- ```
+                ---
+                --- Buffering behavior:
+                ---
+                --- ```
+                --- use std::sync::mpsc;
+                --- use std::thread;
+                --- use std::sync::mpsc::RecvError;
+                ---
+                --- let (send, recv) = mpsc::channel();
+                --- let handle = thread::spawn(move || {
+                ---     send.send(1u8).unwrap();
+                ---     send.send(2).unwrap();
+                ---     send.send(3).unwrap();
+                ---     drop(send);
+                --- });
+                ---
+                --- // wait for the thread to join so we ensure the sender is dropped
+                --- handle.join().unwrap();
+                ---
+                --- assert_eq!(Ok(1), recv.recv());
+                --- assert_eq!(Ok(2), recv.recv());
+                --- assert_eq!(Ok(3), recv.recv());
+                --- assert_eq!(Err(RecvError), recv.recv());
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `recv_error`.
+                recv: (self: any) -> any,
+                --- Attempts to wait for a value on this receiver, returning an error if the
+                --- corresponding channel has hung up, or if it waits more than `timeout`.
+                ---
+                --- This function will always block the current thread if there is no data
+                --- available and it's possible for more data to be sent (at least one sender
+                --- still exists). Once a message is sent to the corresponding [`Sender`]
+                --- (or [`SyncSender`]), this receiver will wake up and return that
+                --- message.
+                ---
+                --- If the corresponding [`Sender`] has disconnected, or it disconnects while
+                --- this call is blocking, this call will wake up and return [`Err`] to
+                --- indicate that no more messages can ever be received on this channel.
+                --- However, since channels are buffered, messages sent before the disconnect
+                --- will still be properly received.
+                ---
+                --- # Examples
+                ---
+                --- Successfully receiving value before encountering timeout:
+                ---
+                --- ```no_run
+                --- use std::thread;
+                --- use std::time::Duration;
+                --- use std::sync::mpsc;
+                ---
+                --- let (send, recv) = mpsc::channel();
+                ---
+                --- thread::spawn(move || {
+                ---     send.send('a').unwrap();
+                --- });
+                ---
+                --- assert_eq!(
+                ---     recv.recv_timeout(Duration::from_millis(400)),
+                ---     Ok('a')
+                --- );
+                --- ```
+                ---
+                --- Receiving an error upon reaching timeout:
+                ---
+                --- ```no_run
+                --- use std::thread;
+                --- use std::time::Duration;
+                --- use std::sync::mpsc;
+                ---
+                --- let (send, recv) = mpsc::channel();
+                ---
+                --- thread::spawn(move || {
+                ---     thread::sleep(Duration::from_millis(800));
+                ---     send.send('a').unwrap();
+                --- });
+                ---
+                --- assert_eq!(
+                ---     recv.recv_timeout(Duration::from_millis(400)),
+                ---     Err(mpsc::RecvTimeoutError::Timeout)
+                --- );
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `recv_timeout_error`.
+                recv_timeout: (self: any, timeout: time_Duration) -> any,
+                --- Attempts to return a pending value on this receiver without blocking.
+                ---
+                --- This method will never block the caller in order to wait for data to
+                --- become available. Instead, this will always return immediately with a
+                --- possible option of pending data on the channel. (See [`std::sync`] for
+                --- precise guarantees on blocking.)
+                ---
+                --- This is useful for a flavor of "optimistic check" before deciding to
+                --- block on a receiver.
+                ---
+                --- Compared with [`recv`], this function has two failure cases instead of one
+                --- (one for disconnection, one for an empty buffer).
+                ---
+                --- [`recv`]: Self::recv
+                --- [`std::sync`]: ../index.html#blocking-guarantees
+                ---
+                --- # Examples
+                ---
+                --- ```rust
+                --- use std::sync::mpsc::{Receiver, channel};
+                ---
+                --- let (_, receiver): (_, Receiver<i32>) = channel();
+                ---
+                --- assert!(receiver.try_recv().is_err());
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `try_recv_error`.
+                try_recv: (self: any) -> any,
+            },
             --- The sending-half of Rust's asynchronous [`channel`] type.
             ---
             --- Messages can be sent through this channel with [`send`].
@@ -46337,7 +50928,41 @@ return (nil :: any) :: {
             ---
             --- assert_eq!(3, msg + msg2);
             --- ```
-            Sender: sync_mpsc_SenderFunctions,
+            Sender: {
+                --- Attempts to send a value on this channel, returning it back if it could
+                --- not be sent.
+                ---
+                --- A successful send occurs when it is determined that the other end of
+                --- the channel has not hung up already. An unsuccessful send would be one
+                --- where the corresponding receiver has already been deallocated. Note
+                --- that a return value of [`Err`] means that the data will never be
+                --- received, but a return value of [`Ok`] does *not* mean that the data
+                --- will be received. It is possible for the corresponding receiver to
+                --- hang up immediately after this function returns [`Ok`].
+                ---
+                --- This method will never block the caller in order to wait for space to
+                --- become available. (See [`std::sync`] for precise guarantees on blocking.)
+                ---
+                --- [`std::sync`]: ../index.html#blocking-guarantees
+                ---
+                --- # Examples
+                ---
+                --- ```
+                --- use std::sync::mpsc::channel;
+                ---
+                --- let (tx, rx) = channel();
+                ---
+                --- // This send is always successful
+                --- tx.send(1).unwrap();
+                ---
+                --- // This send will fail because the receiver is gone
+                --- drop(rx);
+                --- assert_eq!(tx.send(1).unwrap_err().0, 1);
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `send_error`.
+                send: (self: any, t: any) -> (),
+            },
             --- The sending-half of Rust's synchronous [`sync_channel`] type.
             ---
             --- Messages can be sent through this channel with [`send`] or [`try_send`].
@@ -46384,12 +51009,119 @@ return (nil :: any) :: {
             ---
             --- println!("message {msg} received");
             --- ```
-            SyncSender: sync_mpsc_SyncSenderFunctions,
+            SyncSender: {
+                --- Sends a value on this synchronous channel.
+                ---
+                --- This function will *block* until space in the internal buffer becomes
+                --- available or a receiver is available to hand off the message to.
+                ---
+                --- Note that a successful send does *not* guarantee that the receiver will
+                --- ever see the data if there is a buffer on this channel. Items may be
+                --- enqueued in the internal buffer for the receiver to receive at a later
+                --- time. If the buffer size is 0, however, the channel becomes a rendezvous
+                --- channel and it guarantees that the receiver has indeed received
+                --- the data if this function returns success.
+                ---
+                --- This function will never panic, but it may return [`Err`] if the
+                --- [`Receiver`] has disconnected and is no longer able to receive
+                --- information.
+                ---
+                --- # Examples
+                ---
+                --- ```rust
+                --- use std::sync::mpsc::sync_channel;
+                --- use std::thread;
+                ---
+                --- // Create a rendezvous sync_channel with buffer size 0
+                --- let (sync_sender, receiver) = sync_channel(0);
+                ---
+                --- thread::spawn(move || {
+                ---    println!("sending message...");
+                ---    sync_sender.send(1).unwrap();
+                ---    // Thread is now blocked until the message is received
+                ---
+                ---    println!("...message received!");
+                --- });
+                ---
+                --- let msg = receiver.recv().unwrap();
+                --- assert_eq!(1, msg);
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `send_error`.
+                send: (self: any, t: any) -> (),
+                --- Attempts to send a value on this channel without blocking.
+                ---
+                --- This method differs from [`send`] by returning immediately if the
+                --- channel's buffer is full or no receiver is waiting to acquire some
+                --- data. Compared with [`send`], this function has two failure cases
+                --- instead of one (one for disconnection, one for a full buffer).
+                ---
+                --- See [`send`] for notes about guarantees of whether the
+                --- receiver has received the data or not if this function is successful.
+                ---
+                --- [`send`]: Self::send
+                ---
+                --- # Examples
+                ---
+                --- ```rust
+                --- use std::sync::mpsc::sync_channel;
+                --- use std::thread;
+                ---
+                --- // Create a sync_channel with buffer size 1
+                --- let (sync_sender, receiver) = sync_channel(1);
+                --- let sync_sender2 = sync_sender.clone();
+                ---
+                --- // First thread owns sync_sender
+                --- let handle1 = thread::spawn(move || {
+                ---     sync_sender.send(1).unwrap();
+                ---     sync_sender.send(2).unwrap();
+                ---     // Thread blocked
+                --- });
+                ---
+                --- // Second thread owns sync_sender2
+                --- let handle2 = thread::spawn(move || {
+                ---     // This will return an error and send
+                ---     // no message if the buffer is full
+                ---     let _ = sync_sender2.try_send(3);
+                --- });
+                ---
+                --- let mut msg;
+                --- msg = receiver.recv().unwrap();
+                --- println!("message {msg} received");
+                ---
+                --- msg = receiver.recv().unwrap();
+                --- println!("message {msg} received");
+                ---
+                --- // Third message may have never been sent
+                --- match receiver.try_recv() {
+                ---     Ok(msg) => println!("message {msg} received"),
+                ---     Err(_) => println!("the third message was never sent"),
+                --- }
+                ---
+                --- // Wait for threads to complete
+                --- handle1.join().unwrap();
+                --- handle2.join().unwrap();
+                --- ```
+                ---
+                --- If it fails, the `code` of the error is `try_send_error`.
+                try_send: (self: any, t: any) -> (),
+            },
             --- This enumeration is the list of the possible error outcomes for the
             --- [`try_send`] method.
             ---
             --- [`try_send`]: SyncSender::try_send
-            TrySendError: sync_mpsc_TrySendErrorFunctions,
+            TrySendError: {
+                --- This [`sync_channel`]'s receiving half has disconnected, so the data could not be
+                --- sent. The data is returned back to the callee in this case.
+                Disconnected: <T>(T) -> sync_mpsc_TrySendError<T>,
+                --- The data could not be sent on the [`sync_channel`] because it would require that
+                --- the callee block to send the data.
+                ---
+                --- If this is a buffered channel, then the buffer is full at this time. If
+                --- this is not a buffered channel, then there is no [`Receiver`] available to
+                --- acquire the data.
+                Full: <T>(T) -> sync_mpsc_TrySendError<T>,
+            },
             --- Creates a new asynchronous channel, returning the sender/receiver halves.
             ---
             --- All data sent on the [`Sender`] will become available on the [`Receiver`] in
@@ -46428,7 +51160,7 @@ return (nil :: any) :: {
             --- // Let's see what that answer was
             --- println!("{:?}", receiver.recv().unwrap());
             --- ```
-            channel: () -> (sync_mpsc_Sender, sync_mpsc_Receiver),
+            channel: () -> (sync_mpsc_Sender<any>, sync_mpsc_Receiver<any>),
             --- Creates a new synchronous, bounded channel.
             ---
             --- All data sent on the [`SyncSender`] will become available on the [`Receiver`]
@@ -46472,7 +51204,7 @@ return (nil :: any) :: {
             --- assert_eq!(receiver.recv().unwrap(), 1);
             --- assert_eq!(receiver.recv().unwrap(), 2);
             --- ```
-            sync_channel: (bound: number) -> (sync_mpsc_SyncSender, sync_mpsc_Receiver),
+            sync_channel: (bound: number) -> (sync_mpsc_SyncSender<any>, sync_mpsc_Receiver<any>),
         },
     },
     --- Types and Traits for working with asynchronous tasks.
@@ -46481,7 +51213,38 @@ return (nil :: any) :: {
         --- scheduled to receive a wakeup instead.
         ---
         --- This is returned by [`Future::poll`](core::future::Future::poll).
-        Poll: task_PollFunctions,
+        Poll: {
+            --- Represents that a value is immediately ready.
+            Ready: <T>(T) -> task_Poll<T>,
+            --- Returns `true` if the poll is a [`Pending`] value.
+            ---
+            --- [`Pending`]: Poll::Pending
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # use core::task::Poll;
+            --- let x: Poll<u32> = Poll::Ready(2);
+            --- assert_eq!(x.is_pending(), false);
+            ---
+            --- let x: Poll<u32> = Poll::Pending;
+            --- assert_eq!(x.is_pending(), true);
+            --- ```
+            is_pending: (self: any) -> boolean,
+            --- Returns `true` if the poll is a [`Poll::Ready`] value.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # use core::task::Poll;
+            --- let x: Poll<u32> = Poll::Ready(2);
+            --- assert_eq!(x.is_ready(), true);
+            ---
+            --- let x: Poll<u32> = Poll::Pending;
+            --- assert_eq!(x.is_ready(), false);
+            --- ```
+            is_ready: (self: any) -> boolean,
+        },
         --- A `Waker` is a handle for waking up a task by notifying its executor that it
         --- is ready to be run.
         ---
@@ -46768,7 +51531,19 @@ return (nil :: any) :: {
         ---
         --- [`thread::Builder::spawn`]: super::Builder::spawn
         --- [`thread::spawn`]: super::spawn
-        JoinHandle: thread_JoinHandleFunctions,
+        JoinHandle: {
+            --- Checks if the associated thread has finished running its main function.
+            ---
+            --- `is_finished` supports implementing a non-blocking join operation, by checking
+            --- `is_finished`, and calling `join` if it returns `true`. This function does not block. To
+            --- block while waiting on the thread to finish, use [`join`][Self::join].
+            ---
+            --- This might return `true` for a brief moment after the thread's main
+            --- function has returned, but before the thread itself has stopped running.
+            --- However, once this returns `true`, [`join`][Self::join] can be expected
+            --- to return quickly, without blocking for any significant amount of time.
+            is_finished: (self: any) -> boolean,
+        },
         --- A handle to a thread.
         ---
         --- Threads are represented via the `Thread` type, which you can get in one of
@@ -47753,6 +52528,418 @@ return (nil :: any) :: {
         --- [`MaybeUninit`]: core::mem::MaybeUninit
         --- [owned slice]: Box
         --- [`into_boxed_slice`]: Vec::into_boxed_slice
-        Vec: vec_VecFunctions,
+        Vec: {
+            --- Returns a reference to the underlying allocator.
+            allocator: (self: any) -> alloc_Global,
+            --- Moves all the elements of `other` into `self`, leaving `other` empty.
+            ---
+            --- # Panics
+            ---
+            --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 3];
+            --- let mut vec2 = vec![4, 5, 6];
+            --- vec.append(&mut vec2);
+            --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
+            --- assert_eq!(vec2, []);
+            --- ```
+            append: (self: any, other: any) -> (),
+            --- Returns the total number of elements the vector can hold without
+            --- reallocating.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec: Vec<i32> = Vec::with_capacity(10);
+            --- vec.push(42);
+            --- assert!(vec.capacity() >= 10);
+            --- ```
+            ---
+            --- A vector with zero-sized elements will always have a capacity of usize::MAX:
+            ---
+            --- ```
+            --- #[derive(Clone)]
+            --- struct ZeroSized;
+            ---
+            --- fn main() {
+            ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
+            ---     let v = vec![ZeroSized; 0];
+            ---     assert_eq!(v.capacity(), usize::MAX);
+            --- }
+            --- ```
+            capacity: (self: any) -> number,
+            --- Clears the vector, removing all values.
+            ---
+            --- Note that this method has no effect on the allocated capacity
+            --- of the vector.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut v = vec![1, 2, 3];
+            ---
+            --- v.clear();
+            ---
+            --- assert!(v.is_empty());
+            --- ```
+            clear: (self: any) -> (),
+            --- Removes consecutive repeated elements in the vector according to the
+            --- [`PartialEq`] trait implementation.
+            ---
+            --- If the vector is sorted, this removes all duplicates.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 2, 3, 2];
+            ---
+            --- vec.dedup();
+            ---
+            --- assert_eq!(vec, [1, 2, 3, 2]);
+            --- ```
+            dedup: (self: any) -> (),
+            --- Inserts an element at position `index` within the vector, shifting all
+            --- elements after it to the right.
+            ---
+            --- # Panics
+            ---
+            --- Panics if `index > len`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec!['a', 'b', 'c'];
+            --- vec.insert(1, 'd');
+            --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
+            --- vec.insert(4, 'e');
+            --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
+            --- shifted to the right. In the worst case, all elements are shifted when
+            --- the insertion index is 0.
+            insert: (self: any, index: number, element: any) -> (),
+            --- Returns `true` if the vector contains no elements.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut v = Vec::new();
+            --- assert!(v.is_empty());
+            ---
+            --- v.push(1);
+            --- assert!(!v.is_empty());
+            --- ```
+            is_empty: (self: any) -> boolean,
+            --- Returns the number of elements in the vector, also referred to
+            --- as its 'length'.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let a = vec![1, 2, 3];
+            --- assert_eq!(a.len(), 3);
+            --- ```
+            len: (self: any) -> number,
+            --- Constructs a new, empty `Vec<T>`.
+            ---
+            --- The vector will not allocate until elements are pushed onto it.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- # #![allow(unused_mut)]
+            --- let mut vec: Vec<i32> = Vec::new();
+            --- ```
+            new: () -> vec_Vec<any>,
+            --- Constructs a new, empty `Vec<T, A>`.
+            ---
+            --- The vector will not allocate until elements are pushed onto it.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::alloc::System;
+            ---
+            --- let vec: Vec<i32, System> = Vec::new_in(System);
+            --- ```
+            new_in: (alloc: alloc_Global) -> vec_Vec<any>,
+            --- Removes the last element from a vector and returns it, or [`None`] if it
+            --- is empty.
+            ---
+            --- If you'd like to pop the first element, consider using
+            --- [`VecDeque::pop_front`] instead.
+            ---
+            --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 3];
+            --- assert_eq!(vec.pop(), Some(3));
+            --- assert_eq!(vec, [1, 2]);
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- Takes *O*(1) time.
+            pop: (self: any) -> any?,
+            --- Appends an element to the back of a collection.
+            ---
+            --- # Panics
+            ---
+            --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2];
+            --- vec.push(3);
+            --- assert_eq!(vec, [1, 2, 3]);
+            --- ```
+            ---
+            --- # Time complexity
+            ---
+            --- Takes amortized *O*(1) time. If the vector's length would exceed its
+            --- capacity after the push, *O*(*capacity*) time is taken to copy the
+            --- vector's elements to a larger allocation. This expensive operation is
+            --- offset by the *capacity* *O*(1) insertions it allows.
+            push: (self: any, value: any) -> (),
+            --- Removes and returns the element at position `index` within the vector,
+            --- shifting all elements after it to the left.
+            ---
+            --- Note: Because this shifts over the remaining elements, it has a
+            --- worst-case performance of *O*(*n*). If you don't need the order of elements
+            --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
+            --- elements from the beginning of the `Vec`, consider using
+            --- [`VecDeque::pop_front`] instead.
+            ---
+            --- [`swap_remove`]: Vec::swap_remove
+            --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+            ---
+            --- # Panics
+            ---
+            --- Panics if `index` is out of bounds.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut v = vec!['a', 'b', 'c'];
+            --- assert_eq!(v.remove(1), 'b');
+            --- assert_eq!(v, ['a', 'c']);
+            --- ```
+            remove: (self: any, index: number) -> any,
+            --- Shrinks the capacity of the vector with a lower bound.
+            ---
+            --- The capacity will remain at least as large as both the length
+            --- and the supplied value.
+            ---
+            --- If the current capacity is less than the lower limit, this is a no-op.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = Vec::with_capacity(10);
+            --- vec.extend([1, 2, 3]);
+            --- assert!(vec.capacity() >= 10);
+            --- vec.shrink_to(4);
+            --- assert!(vec.capacity() >= 4);
+            --- vec.shrink_to(0);
+            --- assert!(vec.capacity() >= 3);
+            --- ```
+            shrink_to: (self: any, min_capacity: number) -> (),
+            --- Shrinks the capacity of the vector as much as possible.
+            ---
+            --- The behavior of this method depends on the allocator, which may either shrink the vector
+            --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
+            --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
+            ---
+            --- [`with_capacity`]: Vec::with_capacity
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = Vec::with_capacity(10);
+            --- vec.extend([1, 2, 3]);
+            --- assert!(vec.capacity() >= 10);
+            --- vec.shrink_to_fit();
+            --- assert!(vec.capacity() >= 3);
+            --- ```
+            shrink_to_fit: (self: any) -> (),
+            --- Splits the collection into two at the given index.
+            ---
+            --- Returns a newly allocated vector containing the elements in the range
+            --- `[at, len)`. After the call, the original vector will be left containing
+            --- the elements `[0, at)` with its previous capacity unchanged.
+            ---
+            --- - If you want to take ownership of the entire contents and capacity of
+            ---   the vector, see [`mem::take`] or [`mem::replace`].
+            --- - If you don't need the returned vector at all, see [`Vec::truncate`].
+            --- - If you want to take ownership of an arbitrary subslice, or you don't
+            ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
+            ---
+            --- # Panics
+            ---
+            --- Panics if `at > len`.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut vec = vec!['a', 'b', 'c'];
+            --- let vec2 = vec.split_off(1);
+            --- assert_eq!(vec, ['a']);
+            --- assert_eq!(vec2, ['b', 'c']);
+            --- ```
+            split_off: (self: any, at: number) -> any,
+            --- Removes an element from the vector and returns it.
+            ---
+            --- The removed element is replaced by the last element of the vector.
+            ---
+            --- This does not preserve ordering of the remaining elements, but is *O*(1).
+            --- If you need to preserve the element order, use [`remove`] instead.
+            ---
+            --- [`remove`]: Vec::remove
+            ---
+            --- # Panics
+            ---
+            --- Panics if `index` is out of bounds.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- let mut v = vec!["foo", "bar", "baz", "qux"];
+            ---
+            --- assert_eq!(v.swap_remove(1), "bar");
+            --- assert_eq!(v, ["foo", "qux", "baz"]);
+            ---
+            --- assert_eq!(v.swap_remove(0), "foo");
+            --- assert_eq!(v, ["baz", "qux"]);
+            --- ```
+            swap_remove: (self: any, index: number) -> any,
+            --- Shortens the vector, keeping the first `len` elements and dropping
+            --- the rest.
+            ---
+            --- If `len` is greater or equal to the vector's current length, this has
+            --- no effect.
+            ---
+            --- The [`drain`] method can emulate `truncate`, but causes the excess
+            --- elements to be returned instead of dropped.
+            ---
+            --- Note that this method has no effect on the allocated capacity
+            --- of the vector.
+            ---
+            --- # Examples
+            ---
+            --- Truncating a five element vector to two elements:
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 3, 4, 5];
+            --- vec.truncate(2);
+            --- assert_eq!(vec, [1, 2]);
+            --- ```
+            ---
+            --- No truncation occurs when `len` is greater than the vector's current
+            --- length:
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 3];
+            --- vec.truncate(8);
+            --- assert_eq!(vec, [1, 2, 3]);
+            --- ```
+            ---
+            --- Truncating when `len == 0` is equivalent to calling the [`clear`]
+            --- method.
+            ---
+            --- ```
+            --- let mut vec = vec![1, 2, 3];
+            --- vec.truncate(0);
+            --- assert_eq!(vec, []);
+            --- ```
+            ---
+            --- [`clear`]: Vec::clear
+            --- [`drain`]: Vec::drain
+            truncate: (self: any, len: number) -> (),
+            --- Tries to reserve capacity for at least `additional` more elements to be inserted
+            --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
+            --- frequent reallocations. After calling `try_reserve`, capacity will be
+            --- greater than or equal to `self.len() + additional` if it returns
+            --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+            --- preserves the contents even if an error occurs.
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::TryReserveError;
+            ---
+            --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+            ---     let mut output = Vec::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     output.try_reserve(data.len())?;
+            ---
+            ---     // Now we know this can't OOM in the middle of our complex work
+            ---     output.extend(data.iter().map(|&val| {
+            ---         val * 2 + 5 // very complicated
+            ---     }));
+            ---
+            ---     Ok(output)
+            --- }
+            --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve: (self: any, additional: number) -> (),
+            --- Tries to reserve the minimum capacity for at least `additional`
+            --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
+            --- this will not deliberately over-allocate to speculatively avoid frequent
+            --- allocations. After calling `try_reserve_exact`, capacity will be greater
+            --- than or equal to `self.len() + additional` if it returns `Ok(())`.
+            --- Does nothing if the capacity is already sufficient.
+            ---
+            --- Note that the allocator may give the collection more space than it
+            --- requests. Therefore, capacity can not be relied upon to be precisely
+            --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+            ---
+            --- [`try_reserve`]: Vec::try_reserve
+            ---
+            --- # Errors
+            ---
+            --- If the capacity overflows, or the allocator reports a failure, then an error
+            --- is returned.
+            ---
+            --- # Examples
+            ---
+            --- ```
+            --- use std::collections::TryReserveError;
+            ---
+            --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+            ---     let mut output = Vec::new();
+            ---
+            ---     // Pre-reserve the memory, exiting if we can't
+            ---     output.try_reserve_exact(data.len())?;
+            ---
+            ---     // Now we know this can't OOM in the middle of our complex work
+            ---     output.extend(data.iter().map(|&val| {
+            ---         val * 2 + 5 // very complicated
+            ---     }));
+            ---
+            ---     Ok(output)
+            --- }
+            --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+            --- ```
+            ---
+            --- If it fails, the `code` of the error is `try_reserve_error`.
+            try_reserve_exact: (self: any, additional: number) -> (),
+        },
     },
 }

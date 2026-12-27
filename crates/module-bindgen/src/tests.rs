@@ -176,19 +176,22 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
         };
         bindings[0].result = Type {
             rust: "_".to_owned(),
-            luau: LuauType::Held(HeldType {
-                path: (*path).to_owned(),
-                hidden_on: Systems::new(),
-                item_count: 0,
-                definitions: BTreeMap::from([(
-                    Definition {
-                        crate_name: "dep".to_owned(),
-                        crate_id: None,
-                        path: (*definition).to_owned(),
-                    },
-                    systems.clone(),
-                )]),
-            }),
+            luau: LuauType::Held(
+                HeldType {
+                    path: (*path).to_owned(),
+                    hidden_on: Systems::new(),
+                    parameters: Vec::new(),
+                    definitions: BTreeMap::from([(
+                        Definition {
+                            crate_name: "dep".to_owned(),
+                            crate_id: None,
+                            path: (*definition).to_owned(),
+                        },
+                        systems.clone(),
+                    )]),
+                },
+                Vec::new(),
+            ),
         };
     }
     plan
@@ -559,7 +562,7 @@ fn a_type_with_other_parameters_on_another_system_is_refused() {
     let on_linux = plan_with_types("linux", &functions);
     let mut on_windows = plan_with_types("windows", &functions);
     for of in on_windows.each_held_type_mut() {
-        of.item_count = 1;
+        of.parameters = vec!["T".to_owned()];
     }
     let error = Plan::merge([on_linux, on_windows]).err();
     assert_eq!(
