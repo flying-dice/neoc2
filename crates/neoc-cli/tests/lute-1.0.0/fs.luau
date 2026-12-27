@@ -243,7 +243,8 @@ end
 for _, mode in { "4755", "2755", "1777", "444", "640" } do
 	local copy = `{root}/copy{mode}`
 	put(copy, "longer than text")
-	put(file, "text")
+	-- With content, Linux takes the 4 and the 2 away again, unless the administrator copies it.
+	put(file, if #mode == 4 then "" else "text")
 	run("chmod", mode, file)
 	run("touch", "-d", "2001-02-03 04:05:06.789 UTC", file)
 	show(`copy with {mode}`, function()

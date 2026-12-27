@@ -17,6 +17,7 @@ pub(crate) fn words(error: &io::Error) -> String {
             io::ErrorKind::FileTooLarge => "file too large".into(),
             io::ErrorKind::IsADirectory => "illegal operation on a directory".into(),
             io::ErrorKind::NotADirectory => "not a directory".into(),
+            io::ErrorKind::UnexpectedEof => "end of file".into(),
             _ => error.to_string(),
         },
     }

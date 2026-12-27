@@ -21,8 +21,8 @@ Feature: Run my Lute project
   [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
   `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
-  cannot wait: while a module loads, or in a metamethod. Lute does what was asked in a metamethod all the same, and gives its result to
-  whatever the script waits for next. Here it is only the error.
+  cannot wait: while a module loads, or in a metamethod. That is an error, but what was asked happens all the same, and in a metamethod its result goes to
+  whatever the script waits for next. A script that catches such an error should not wait for anything afterwards.
 
   Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, loaded sources and options of `compile` in `@lute/luau`, line by line, with
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it.

@@ -100,14 +100,17 @@ fn read_all_within(file: &fs::File, size: usize) -> io::Result<Vec<u8>> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with an `a`.
 pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let file = handles::get(handle)?;
-    let contents = contents.to_owned();
+    let mut copy = Vec::new();
+    let room = copy.try_reserve_exact(contents.len());
+    room.map_err(|_| Error::NotEnoughMemory)?;
+    copy.extend_from_slice(contents);
     let written = on_a_thread(move || {
         let mut file = &*file;
         // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
-        if contents.is_empty() {
-            return file.write(&contents).map(drop);
+        if copy.is_empty() {
+            return file.write(&copy).map(drop);
         }
-        file.write_all(&contents)
+        file.write_all(&copy)
     });
     written.await.map_err(Error::Writing)
 }
@@ -152,6 +155,9 @@ pub async fn exists(path: &[u8]) -> Result<bool, Error> {
 /// `file`, `dir`, `fifo`, `socket`, `char`, `block` or `unknown`, for what a link leads to.
 pub async fn file_type(path: &[u8]) -> Result<String, Error> {
     with_path(platform::path_to_look_up(path), |path| {
+        if platform::is_null_device(path) {
+            return Ok("char".to_owned());
+        }
         let found = fs::metadata(path)?;
         Ok(platform::type_label(found.file_type()).to_owned())
     })
@@ -163,6 +169,10 @@ pub async fn file_type(path: &[u8]) -> Result<String, Error> {
 /// with numbers: the seconds since 1970, below 0 for one before that, and the nanoseconds after that second.
 pub async fn metadata(path: &[u8]) -> Result<((String, f64), (bool, Vec<String>)), Error> {
     with_path(platform::path_to_look_up(path), |path| {
+        if platform::is_null_device(path) {
+            let never = vec!["0".to_owned(); 6];
+            return Ok((("char".to_owned(), 0.0), (false, never)));
+        }
         let found = fs::metadata(path)?;
         let times = [
             platform::creation_time(&found),
