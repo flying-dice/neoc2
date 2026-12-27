@@ -2,6 +2,7 @@
 // under the MIT license, see `vendor/lute/LICENSE`. Lute's own `type.cpp` makes the tables from the types, see `serialize.cpp`. This differs from Lute in these points:
 //
 // - What Luau's checker takes counts for the memory of the script, see `native_memory.h`.
+// - The time limit of a script also ends the checker.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`. Lute crashes.
 // - A `.config.luau` that does not end, or takes too much memory, is left out. Lute goes on for ever.
 // - After 500,000 types in a result, one that is in it already is the same table again. Lute makes another copy of it, until the memory is full.
@@ -9,7 +10,9 @@
 // - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -19,6 +22,7 @@
 #include "Luau/Ast.h"
 #include "Luau/BuiltinDefinitions.h"
 #include "Luau/BytecodeBuilder.h"
+#include "Luau/Cancellation.h"
 #include "Luau/Compiler.h"
 #include "Luau/Config.h"
 #include "Luau/ConfigResolver.h"
@@ -246,7 +250,7 @@ private:
     mutable std::unordered_map<std::string, Luau::Config> configurations;
 };
 
-static int typeOfModule(lua_State* L, const lute_ModuleFiles& files)
+static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seconds)
 {
     std::string path = luaL_checkstring(L, 1);
 
@@ -254,14 +258,33 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files)
     ConfigurationFiles configurationFiles(L, files);
     Luau::FrontendOptions options;
     options.retainFullTypeGraphs = true;
+    // Luau looks at it before each statement.
+    if (std::isfinite(seconds))
+    {
+        options.moduleTimeLimitSec = seconds;
+        options.cancellationToken = std::make_shared<Luau::FrontendCancellationToken>();
+    }
+    Clock::time_point start = Clock::now();
+    auto isTooLate = [start, seconds]
+    {
+        return std::chrono::duration<double>(Clock::now() - start).count() > seconds;
+    };
     // The types that Lute 1.0.0 returns are those of the old solver.
     Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFinder, &configurationFiles, options);
     Luau::registerBuiltinGlobals(frontend, frontend.globals);
     Luau::freeze(frontend.globals.globalTypes);
+    // The limit is for each module. When it is over, no further one is checked.
+    frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr&, bool)
+    {
+        if (isTooLate())
+            options.cancellationToken->cancel();
+    };
 
     frontend.check(path);
 
-    if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
+    if (isTooLate())
+        lua_pushnil(L); // The script ends as soon as it goes on.
+    else if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
         writeTypes(L, module->returnType);
     else
         lua_pushnil(L);
@@ -271,14 +294,14 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files)
 } // namespace
 
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
-extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles files, lute_NativeMemory memory)
+extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles files, lute_NativeMemory memory, double seconds)
 {
     return withNativeMemory(
         L,
         memory,
-        [&files](lua_State* L)
+        [&files, seconds](lua_State* L)
         {
-            return typeOfModule(L, files);
+            return typeOfModule(L, files, seconds);
         }
     );
 }

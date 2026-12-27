@@ -547,6 +547,20 @@ fn size_text(size: usize) -> String {
     }
 }
 
+/// How long the script on `l` may still take. Infinite without a limit.
+///
+/// # Safety
+/// As [`limiter_of`].
+pub(crate) unsafe fn seconds_left(l: *mut lua_State) -> f64 {
+    // SAFETY: as above.
+    let deadline = unsafe { limiter_of(l) }.deadline();
+    deadline.map_or(f64::INFINITY, |deadline| {
+        deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+    })
+}
+
 /// Ends the time of the script that runs on `l`, as if its limit had just passed.
 ///
 /// # Safety

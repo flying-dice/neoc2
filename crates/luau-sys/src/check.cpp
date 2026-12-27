@@ -199,7 +199,7 @@ CHECK(lute_load, int (*)(lua_State*));
 CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*));
-CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory));
+CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory, double));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

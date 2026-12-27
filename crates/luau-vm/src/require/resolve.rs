@@ -13,7 +13,7 @@ use super::{
     Navigator, configuration, configure, count_alias, go_to_named_script, module_path::ModulePath,
     path_of, with_navigator, write_name,
 };
-use crate::{state::raise, tags::light::NAVIGATOR_KEY};
+use crate::{limits::seconds_left, state::raise, tags::light::NAVIGATOR_KEY};
 
 /// The place in the registry of the navigator of `require`. Its address is the key, which no script has.
 static NAVIGATOR: u8 = 0;
@@ -54,7 +54,7 @@ pub(crate) unsafe fn type_of_module(l: *mut lua_State, memory: lute_NativeMemory
             is_file,
             prepare_configuration: configuration::limit_and_prepare,
         };
-        lute_type_of_module(l, files, memory)
+        lute_type_of_module(l, files, memory, seconds_left(l))
     }
 }
 
