@@ -146,19 +146,26 @@ impl<'a> SignaturePrinter<'a> {
         name.to_owned()
     }
 
+    fn name_of_argument(&self, luau: &LuauType) -> String {
+        match luau {
+            // `luau-vm` takes whole numbers here too.
+            LuauType::U64 | LuauType::I64 => format!("number | {}", self.name_of(luau)),
+            LuauType::Optional(inside) if matches!(**inside, LuauType::U64 | LuauType::I64) => {
+                format!("({})?", self.name_of_argument(inside))
+            }
+            _ => self.name_of(luau),
+        }
+    }
+
     /// Luau checks a script for all systems at once. So if they only differ in what a call gives, it gives one of
     /// several types, or `...any` if the number of results differs too. And if some take 64-bit integers where others take
-    /// numbers, it takes what all of them do.
+    /// numbers, it takes what all of them do. For any other difference there are several signatures. Luau takes the first one that
+    /// fits, so where several fit the same call, each gives what any of them does.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
-        fn kind(parameter: &Parameter) -> &LuauType {
-            match &parameter.of.luau {
-                LuauType::U64 | LuauType::I64 => &LuauType::Number,
-                other => other,
-            }
-        }
-        let mut calls: Vec<(Vec<&LuauType>, Vec<&Binding>)> = Vec::new();
+        let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
         for (binding, _) in signatures {
-            let kinds: Vec<_> = binding.parameters.iter().map(kind).collect();
+            let types = binding.parameters.iter();
+            let kinds: Vec<_> = types.map(|parameter| kind(&parameter.of.luau)).collect();
             match calls.iter_mut().find(|(others, _)| *others == kinds) {
                 Some((_, bindings)) => bindings.push(binding),
                 None => calls.push((kinds, vec![binding])),
@@ -166,13 +173,26 @@ impl<'a> SignaturePrinter<'a> {
         }
         let calls = calls.iter();
         calls
-            .map(|(kinds, bindings)| self.merged_signature(kinds, bindings))
+            .map(|(kinds, bindings)| {
+                let others = signatures.iter().map(|(other, _)| *other);
+                let with_same_calls = others.filter(|other| {
+                    let mut own = bindings.iter();
+                    own.any(|one| one.shares_a_call_with(other))
+                });
+                self.merged_signature(kinds, bindings, &with_same_calls.collect::<Vec<_>>())
+            })
             .collect()
     }
 
-    /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ become a
-    /// union. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
-    fn merged_signature(&self, kinds: &[&LuauType], bindings: &[&Binding]) -> String {
+    /// One signature for all of these bindings. A parameter whose types differ gets its kind, and results that differ, also from those
+    /// of `with_same_calls`, become a union. `bindings` is not empty, and each binding has one parameter for each of `kinds`.
+    /// `with_same_calls` has all of `bindings` too.
+    fn merged_signature(
+        &self,
+        kinds: &[LuauType],
+        bindings: &[&Binding],
+        with_same_calls: &[&Binding],
+    ) -> String {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
             let of = &parameter.of.luau;
@@ -183,7 +203,7 @@ impl<'a> SignaturePrinter<'a> {
                 parameter.of.luau = kinds[place].clone();
             }
         }
-        if bindings
+        if with_same_calls
             .iter()
             .all(|one| one.result.luau == merged.result.luau)
         {
@@ -192,7 +212,7 @@ impl<'a> SignaturePrinter<'a> {
         format!(
             "{} -> {}",
             self.parameters(&merged),
-            self.merged_result(bindings)
+            self.merged_result(with_same_calls)
         )
     }
 
@@ -242,16 +262,20 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     fn parameter(&self, parameter: &Parameter) -> String {
-        let of = self.name_of(&parameter.of.luau);
-        let of = match parameter.of.luau {
-            // `luau-vm` takes whole numbers here too.
-            LuauType::U64 | LuauType::I64 => format!("number | {of}"),
-            _ => of,
-        };
+        let of = self.name_of_argument(&parameter.of.luau);
         match &parameter.name {
             Some(name) if is_luau_name(name) => format!("{name}: {of}"),
             _ => of,
         }
+    }
+}
+
+/// The type itself, or that of ordinary numbers for a 64-bit integer.
+fn kind(luau: &LuauType) -> LuauType {
+    match luau {
+        LuauType::U64 | LuauType::I64 => LuauType::Number,
+        LuauType::Optional(inside) => LuauType::Optional(Box::new(kind(inside))),
+        other => other.clone(),
     }
 }
 

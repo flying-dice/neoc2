@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
+//! Such a one borrows texts, which a table in Luau's registry keeps until the call has finished, and gets copies of the rest: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -7,6 +7,7 @@
 
 use std::{
     any::Any,
+    collections::HashMap,
     ffi::c_int,
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -19,7 +20,7 @@ use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 use crate::{
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State},
+    state::{Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -27,8 +28,9 @@ use crate::{
 /// `'call`. One that is a `Function` for every such lifetime cannot keep what it borrows.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, and whole numbers of up to 64 \
-            bits, and of a type of your own `&T`, `&mut T` or `luau_vm::Object<T>`",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 \
+            bits, a `Vec` of `&str` or `&[u8]`, of a type of your own `&T`, `&mut T` or \
+            `luau_vm::Object<T>`, and an `Option` of one of these",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its \
             arguments, whole numbers of up to 64 bits, a `Vec` of `String` or `Vec<u8>`, an `Object`, or a \
             `Result` of one of these and an error with a `luau_vm::ErrorCode`",
@@ -110,7 +112,7 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
-/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// An [`Argument`] that an async function can take too. `wait_for_call` has Luau keep it until the call has finished, so it stays valid until
 /// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
     /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
@@ -119,7 +121,7 @@ pub trait AsyncArgument: Argument {
     /// Reads the argument, as [`Argument::hold`] does.
     ///
     /// # Safety
-    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    /// What this returns may only be in the future that the running call of Luau gives to `wait_for_call`.
     unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
@@ -470,10 +472,55 @@ macro_rules! async_by_reference {
     };
 }
 
+/// For texts in a table. Reading makes a copy of that, which is kept as the other arguments are, whatever the script does with its own meanwhile.
+macro_rules! async_texts_in_table {
+    ($Type:ty) => {
+        impl AsyncArgument for Vec<&$Type> {
+            type Kept = Vec<KeptText<$Type>>;
+
+            unsafe fn keep(state: &State<'_>, argument: c_int) -> Vec<KeptText<$Type>> {
+                // First, so that a list with something else in it is not copied.
+                let texts = Self::hold(state, argument);
+                // SAFETY: `hold` raises an error if it is no table. The copy has the same texts, so they stay where they are.
+                unsafe { state.replace_table_by_copy(argument) };
+                let mut kept = Vec::new();
+                state.expect_memory(kept.try_reserve_exact(texts.len()));
+                // SAFETY: the texts are in the argument, and the rest is as for this function.
+                kept.extend(texts.into_iter().map(|text| unsafe { KeptText::new(text) }));
+                kept
+            }
+
+            fn lend_kept(kept: &Vec<KeptText<$Type>>) -> Vec<&$Type> {
+                let mut texts = Vec::new();
+                // A panic of the call is an error in the script, and without memory `collect` would end the program.
+                let reserved = texts.try_reserve_exact(kept.len());
+                reserved.expect("not enough memory");
+                texts.extend(kept.iter().map(KeptText::get));
+                texts
+            }
+        }
+    };
+}
+
+impl<T: AsyncArgument> AsyncArgument for Option<T> {
+    type Kept = Option<T::Kept>;
+
+    unsafe fn keep(state: &State<'_>, argument: c_int) -> Option<T::Kept> {
+        // SAFETY: as for this function.
+        (!state.is_missing(argument)).then(|| unsafe { T::keep(state, argument) })
+    }
+
+    fn lend_kept(kept: &Option<T::Kept>) -> Option<T::During<'_>> {
+        kept.as_ref().map(T::lend_kept)
+    }
+}
+
 async_by_copy!(f64);
 async_by_copy!(bool);
 async_by_reference!(str);
 async_by_reference!([u8]);
+async_texts_in_table!(str);
+async_texts_in_table!([u8]);
 
 impl Argument for f64 {
     type During<'call> = f64;
@@ -556,6 +603,80 @@ impl Argument for &[u8] {
     }
 }
 
+impl Argument for Vec<&[u8]> {
+    type During<'call> = Vec<&'call [u8]>;
+    type Held<'state> = Vec<&'state [u8]>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state [u8]> {
+        state.texts(argument, |_, text| text)
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&[u8]>) -> Vec<&'call [u8]> {
+        mem::take(held)
+    }
+}
+
+impl Argument for Vec<&str> {
+    type During<'call> = Vec<&'call str>;
+    type Held<'state> = Vec<&'state str>;
+
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_table(argument)
+    }
+
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Vec<&'state str> {
+        /// Checking such a text again takes no longer than looking it up.
+        const SHORT: usize = 256;
+
+        // A table can name the same text at each place, and to check a long one so often would take hours.
+        let mut known_texts: HashMap<_, &'state str> = HashMap::new();
+        state.texts(argument, |place, text| {
+            let check = || {
+                str::from_utf8(text).unwrap_or_else(|_| {
+                    state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+                })
+            };
+            if text.len() <= SHORT {
+                check()
+            } else {
+                state.expect_memory(known_texts.try_reserve(1));
+                known_texts.entry(text.as_ptr()).or_insert_with(check)
+            }
+        })
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Vec<&str>) -> Vec<&'call str> {
+        mem::take(held)
+    }
+}
+
+/// What a script can leave out.
+impl<T: Argument> Argument for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    type Held<'state> = Option<T::Held<'state>>;
+
+    #[inline]
+    fn fits(state: &State<'_>, argument: c_int) -> bool {
+        state.is_missing(argument) || T::fits(state, argument)
+    }
+
+    #[inline]
+    fn hold<'state>(state: &State<'state>, argument: c_int) -> Option<T::Held<'state>> {
+        (!state.is_missing(argument)).then(|| T::hold(state, argument))
+    }
+
+    #[inline]
+    fn lend<'call>(held: &'call mut Option<T::Held<'_>>) -> Option<T::During<'call>> {
+        held.as_mut().map(T::lend)
+    }
+}
+
 impl Value for f64 {
     type During<'call> = f64;
 
@@ -628,13 +749,7 @@ pub struct Copied(pub(crate) Option<Vec<u8>>);
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
-    let text = text.as_ref();
-    let mut copy = Vec::new();
-    let has_room = copy.try_reserve_exact(text.len()).is_ok();
-    Copied(has_room.then(|| {
-        copy.extend_from_slice(text);
-        copy
-    }))
+    Copied(try_copy(text.as_ref()))
 }
 
 impl Value for Copied {

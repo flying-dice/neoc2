@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    collections::TryReserveError,
     ffi::{CStr, c_int, c_void},
     marker::PhantomData,
     mem, process, ptr, slice,
@@ -15,8 +16,9 @@ use crate::{
     integer::{Integer, Kind},
     memory,
     object::{self, Content, Stored},
+    place::line_of_caller,
     schedule::{Call, Finish},
-    tasks::{finish_wait_for_call, wait_for_call},
+    tasks::{coroutine_of_results, wait_for_call},
     time::{self, Timespec},
 };
 
@@ -94,6 +96,76 @@ impl<'call> State<'call> {
         }
     }
 
+    /// Whether a script passed `nil`, or nothing at all.
+    #[inline]
+    pub(crate) fn is_missing(&self, argument: c_int) -> bool {
+        matches!(self.luau_type(argument), LUA_TNONE | LUA_TNIL)
+    }
+
+    /// The texts in a table at the places from 1 to its length, `rawlen` in Luau, so without a metamethod. Anything else at one of them, also `nil`,
+    /// is an error. Other keys do not count. `read` makes the result of each, and gets its place too.
+    pub(crate) fn texts<T>(
+        &self,
+        argument: c_int,
+        mut read: impl FnMut(c_int, &'call [u8]) -> T,
+    ) -> Vec<T> {
+        if !self.is_table(argument) {
+            self.refuse_type(argument, c"table");
+        }
+        // SAFETY: it is a table.
+        let count = unsafe { lua_objlen(self.0, argument) };
+        let mut results = Vec::new();
+        self.expect_memory(results.try_reserve_exact(count as usize));
+        results.extend((1..=count).map(|place| read(place, self.text_in_table(argument, place))));
+        results
+    }
+
+    /// Puts a copy in place of a list that a script passed, so that it cannot change what a call has read from there. The copy only has the
+    /// items, because a table can have room for many more.
+    ///
+    /// # Safety
+    /// The argument must be a table.
+    pub(crate) unsafe fn replace_table_by_copy(&self, argument: c_int) {
+        // SAFETY: it is a table, and the call has room for two more values.
+        unsafe {
+            let count = lua_objlen(self.0, argument);
+            lua_createtable(self.0, count, 0);
+            for place in 1..=count {
+                lua_rawgeti(self.0, argument, place);
+                lua_rawseti(self.0, -2, place);
+            }
+            lua_replace(self.0, argument);
+        }
+    }
+
+    /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
+    pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
+        if reserved.is_err() {
+            self.raise("not enough memory");
+        }
+    }
+
+    /// The argument must be a table.
+    fn text_in_table(&self, argument: c_int, place: c_int) -> &'call [u8] {
+        // SAFETY: it is a table, and the call has room for this one value.
+        if unsafe { lua_rawgeti(self.0, argument, place) } != LUA_TSTRING {
+            // SAFETY: the value is there, and Luau's names of types are texts that end in 0.
+            let found = unsafe { CStr::from_ptr(luaL_typename(self.0, -1)) };
+            let found = found.to_string_lossy();
+            self.refuse(
+                argument,
+                &format!("string expected at {place}, got {found}"),
+            )
+        }
+        // SAFETY: it is a text. No script changes the table while the call has it, so the table keeps the text, which never
+        // moves or changes, until the call ends. Even a table with weak values does, because Luau counts texts as values.
+        unsafe {
+            let text = bytes_at(self.0, -1);
+            lua_settop(self.0, -2);
+            text
+        }
+    }
+
     /// Nothing if it is something else. Unlike `number`, it does not take a text for a number.
     #[inline]
     pub(crate) fn number_only(&self, argument: c_int) -> Option<f64> {
@@ -119,6 +191,11 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn is_text(&self, argument: c_int) -> bool {
         self.luau_type(argument) == LUA_TSTRING
+    }
+
+    #[inline]
+    pub(crate) fn is_table(&self, argument: c_int) -> bool {
+        self.luau_type(argument) == LUA_TTABLE
     }
 
     #[inline]
@@ -472,11 +549,54 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
                 ptr::fn_addr_eq(function, show_coded_error as lua_CFunction)
             }) {
                 lua_getupvalue(l, -1, 1);
-                text = Some(bytes_at(l, -1).to_vec());
+                text = Some(copy_of_error(bytes_at(l, -1)));
             }
         }
         lua_settop(l, top);
         text
+    }
+}
+
+/// What takes the place of an error that there is no memory for. Luau's words.
+pub(crate) const NO_MEMORY: &str = "not enough memory";
+
+/// A script can raise a text that is so long that the system has no memory for a copy.
+fn copy_of_error(text: &[u8]) -> Vec<u8> {
+    try_copy(text).unwrap_or_else(|| NO_MEMORY.into())
+}
+
+/// The same as [`try_copy`].
+pub(crate) fn try_copy_text(text: &str) -> Option<String> {
+    let mut copy = String::new();
+    copy.try_reserve_exact(text.len()).ok()?;
+    copy.push_str(text);
+    Some(copy)
+}
+
+/// Nothing if there is no memory for it. What a script has can be of any size.
+pub(crate) fn try_copy(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(bytes.len()).ok()?;
+    copy.extend_from_slice(bytes);
+    Some(copy)
+}
+
+/// What scripts and people are told of an error, as in Lute: a text, also a number. Errors of Rust functions are texts in Lute. Here they are tables, of which this returns what they show.
+///
+/// # Safety
+/// `l` must be running a call, with room for a few values. The index must be positive.
+pub(crate) unsafe fn text_of_error(l: *mut lua_State, index: c_int) -> Option<Vec<u8>> {
+    // SAFETY: as above.
+    unsafe {
+        match lua_type(l, index) {
+            // Puts the text of a number in its place.
+            LUA_TSTRING | LUA_TNUMBER => {
+                luaL_checklstring(l, index, &mut 0);
+                Some(copy_of_error(bytes_at(l, index)))
+            }
+            LUA_TTABLE => text_of_coded_error(l, index),
+            _ => None,
+        }
     }
 }
 
@@ -512,14 +632,17 @@ pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
     }
 }
 
-/// Pushes a message after the line of the script that made the running call.
+/// Pushes a message after the line of the script that made the running call, or that waits for what this returns.
 ///
 /// # Safety
 /// `l` must be running a call, with room for two values.
 unsafe fn push_with_place(l: *mut lua_State, message: &str) {
     // SAFETY: as above.
     unsafe {
-        luaL_where(l, 1);
+        match coroutine_of_results(l) {
+            Some(coroutine) => push_text(l, &line_of_caller(coroutine)),
+            None => luaL_where(l, 1),
+        }
         push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
@@ -533,7 +656,8 @@ pub(crate) unsafe fn text_at(l: *mut lua_State, index: c_int) -> String {
 }
 
 /// # Safety
-/// There must be a string at this index of `l`, which must stay there while the bytes are in use.
+/// There must be a string at this index of `l`. Something that Luau's collector sees, such as this index or a table that is
+/// in use, must have it while the bytes are in use.
 pub(crate) unsafe fn bytes_at<'a>(l: *mut lua_State, index: c_int) -> &'a [u8] {
     let mut size = 0;
     // SAFETY: it is a string, so this neither changes it nor returns null.
@@ -553,7 +677,7 @@ fn check_index(argument: c_int) {
 pub(crate) struct NativeFunction {
     /// Runs when a script calls the function.
     pub call: lua_CFunction,
-    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never does.
+    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never suspends it, or if what the coroutine is resumed with are its results, as for async functions.
     pub resume: Option<lua_Continuation>,
 }
 
@@ -580,7 +704,7 @@ where
     forget_function(function);
     NativeFunction {
         call: start::<F>,
-        resume: Some(finish_wait_for_call),
+        resume: None,
     }
 }
 

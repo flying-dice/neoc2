@@ -69,6 +69,7 @@ pub const LUA_GLOBALSINDEX: c_int = -10002;
 pub const FIRST_UPVALUE: c_int = LUA_GLOBALSINDEX - 1;
 pub const LUA_MINSTACK: c_int = 20;
 pub const LUA_OK: c_int = 0;
+/// There is no value at this index.
 pub const LUA_TNONE: c_int = -1;
 pub const LUA_TNIL: c_int = 0;
 pub const LUA_TBOOLEAN: c_int = 1;
@@ -90,6 +91,10 @@ pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 
+/// For [`resume_other`]. `stacks.cpp` has both too.
+pub const RESUME_WITH_ERROR: c_int = -1;
+pub const RESUME_WITHOUT_MEMORY: c_int = -2;
+
 mod require;
 pub use require::*;
 
@@ -101,6 +106,19 @@ unsafe extern "C-unwind" {
     /// # Safety
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
+    /// From `stacks.cpp`: gives `other` room for as many more values, even if it has as many as a script may have. Raises an error on `l` if there is no memory for that.
+    ///
+    /// # Safety
+    /// `l` must be running a protected call. `other` must be alive, and of the same VM.
+    pub fn make_room_on_other(l: *mut lua_State, other: *mut lua_State, size: c_int);
+
+    /// From `stacks.cpp`: resumes `other` as `lua_resume` does, or as `lua_resumeerror` for [`RESUME_WITH_ERROR`]. Returns [`RESUME_WITHOUT_MEMORY`] if there is none
+    /// to tell that it cannot be resumed, where those would raise an error that belongs to `other`.
+    ///
+    /// # Safety
+    /// Both must be alive and of the same VM, and `from` must be running a call, which waits meanwhile. `other` must have as many values as `arguments` on top of its stack,
+    /// or its error for [`RESUME_WITH_ERROR`]. It need not be suspended: then it does not run, and gets a text on top that says so.
+    pub fn resume_other(other: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;
@@ -128,6 +146,7 @@ unsafe extern "C-unwind" {
     pub fn lua_getuserdatametatable(l: *mut lua_State, tag: c_int);
     pub fn lua_hasfinalizers(l: *mut lua_State) -> c_int;
     pub fn lua_insert(l: *mut lua_State, index: c_int);
+    pub fn lua_isthreadreset(l: *mut lua_State) -> c_int;
     pub fn lua_isyieldable(l: *mut lua_State) -> c_int;
     pub fn lua_mainthread(l: *mut lua_State) -> *mut lua_State;
     pub fn lua_lightuserdatatag(l: *mut lua_State, index: c_int) -> c_int;
@@ -148,6 +167,12 @@ unsafe extern "C-unwind" {
     ) -> *mut c_void;
     pub fn lua_objlen(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_pcall(l: *mut lua_State, arguments: c_int, results: c_int, handler: c_int) -> c_int;
+    pub fn lua_pcallyieldable(
+        l: *mut lua_State,
+        arguments: c_int,
+        results: c_int,
+        handler: c_int,
+    ) -> c_int;
     pub fn lua_pushboolean(l: *mut lua_State, boolean: c_int);
     pub fn lua_pushcclosurek(
         l: *mut lua_State,
@@ -176,6 +201,7 @@ unsafe extern "C-unwind" {
     ) -> c_int;
     pub fn lua_rawiter(l: *mut lua_State, table_index: c_int, place: c_int) -> c_int;
     pub fn lua_rawset(l: *mut lua_State, table_index: c_int);
+    pub fn lua_rawsetfield(l: *mut lua_State, table_index: c_int, name: *const c_char);
     pub fn lua_rawseti(l: *mut lua_State, table_index: c_int, key: c_int);
     pub fn lua_rawsetptagged(l: *mut lua_State, table_index: c_int, key: *mut c_void, tag: c_int);
     pub fn lua_ref(l: *mut lua_State, index: c_int) -> c_int;
@@ -191,6 +217,7 @@ unsafe extern "C-unwind" {
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);
+    pub fn lua_stackdepth(l: *mut lua_State) -> c_int;
     pub fn lua_toboolean(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_tobuffer(l: *mut lua_State, index: c_int, size: *mut usize) -> *mut c_void;
     pub fn lua_tocfunction(l: *mut lua_State, index: c_int) -> Option<lua_CFunction>;
@@ -253,11 +280,6 @@ unsafe extern "C-unwind" {
 unsafe extern "C" {
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
-    /// From `continuation.cpp`: what Luau calls when the C function at this index can go on. Nothing if there is another value, or a function without that.
-    ///
-    /// # Safety
-    /// `l` must be alive, and the index one that it allows.
-    pub fn continuation_at(l: *mut lua_State, index: c_int) -> Option<lua_Continuation>;
     /// From C, for what `luau_compile` and `realloc` return.
     pub fn free(memory: *mut c_void);
     pub fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;

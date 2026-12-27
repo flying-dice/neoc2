@@ -1,66 +1,53 @@
-//! Calls on their way to another VM, which the caller can take back.
+//! Calls on their way to another VM.
 
 use std::{
-    collections::BTreeMap,
+    collections::{TryReserveError, VecDeque},
     mem,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
     task::{Context, Waker},
 };
 
 pub(super) struct Queue<T>(Mutex<State<T>>);
 
 struct State<T> {
-    /// By number, so that the first has come first.
-    waiting: BTreeMap<u64, T>,
-    next: u64,
+    waiting: VecDeque<T>,
     is_closed: bool,
     /// What wakes the VM that takes them.
     waker: Option<Waker>,
 }
 
-/// Takes a call out of the queue when this is dropped, if it is still there.
-pub(super) struct Withdrawal<T> {
-    queue: Arc<Queue<T>>,
-    number: u64,
-}
-
 impl<T> Queue<T> {
     pub fn new() -> Self {
         Self(Mutex::new(State {
-            waiting: BTreeMap::new(),
-            next: 0,
+            waiting: VecDeque::new(),
             is_closed: false,
             waker: None,
         }))
     }
 
-    /// Drops it if the queue is closed.
-    pub fn add(self: &Arc<Self>, item: T) -> Option<Withdrawal<T>> {
+    /// Drops it if the queue is closed. Fails if there is no memory for it: those whose callers were closed pile up while the other VM is busy.
+    pub fn add(&self, item: T) -> Result<(), TryReserveError> {
         let mut state = self.lock();
         if state.is_closed {
-            return None;
+            return Ok(());
         }
-        let number = state.next;
-        state.next += 1;
-        state.waiting.insert(number, item);
+        state.waiting.try_reserve(1)?;
+        state.waiting.push_back(item);
         if let Some(waker) = state.waker.take() {
             waker.wake();
         }
-        drop(state);
-        let queue = self.clone();
-        Some(Withdrawal { queue, number })
+        Ok(())
     }
 
-    /// Whether one waits. If not, the next one wakes the caller.
+    /// Whether one waits, or none can come any more. If not, the caller is woken once that changes.
     pub fn poll_waiting(&self, context: &Context) -> bool {
         let mut state = self.lock();
         state.waker = Some(context.waker().clone());
-        !state.waiting.is_empty()
+        state.is_closed || !state.waiting.is_empty()
     }
 
     pub fn take(&self) -> Option<T> {
-        let first = self.lock().waiting.pop_first();
-        first.map(|(_, item)| item)
+        self.lock().waiting.pop_front()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -72,6 +59,9 @@ impl<T> Queue<T> {
         let mut state = self.lock();
         state.is_closed = true;
         let waiting = mem::take(&mut state.waiting);
+        if let Some(waker) = state.waker.take() {
+            waker.wake();
+        }
         drop(state);
         // Without the lock, because this can wake callers.
         drop(waiting);
@@ -82,38 +72,26 @@ impl<T> Queue<T> {
     }
 }
 
-impl<T> Drop for Withdrawal<T> {
-    fn drop(&mut self) {
-        let item = self.queue.lock().waiting.remove(&self.number);
-        // Without the lock, because it can be large.
-        drop(item);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn it_keeps_nothing_that_was_taken_back() {
-        let queue = Arc::new(Queue::new());
+    fn it_gives_what_came_first_and_keeps_nothing_once_closed() {
+        let queue = Queue::new();
         let context = Context::from_waker(Waker::noop());
         assert!(!queue.poll_waiting(&context));
-        let pears = queue.add("pears");
-        let plums = queue.add("plums");
-        let figs = queue.add("figs");
-        drop(pears);
-        assert_eq!(queue.lock().waiting.len(), 2);
+        queue.add("pears").unwrap();
+        queue.add("plums").unwrap();
         assert!(queue.poll_waiting(&context));
+        assert_eq!(queue.take(), Some("pears"));
         assert_eq!(queue.take(), Some("plums"));
-        drop(plums);
-        assert_eq!(queue.take(), Some("figs"));
         assert_eq!(queue.take(), None);
-        drop(figs);
 
-        let _kept = queue.add("pears");
+        queue.add("figs").unwrap();
         queue.close();
-        assert_eq!(queue.lock().waiting.len(), 0);
-        assert!(queue.add("plums").is_none());
+        queue.add("figs").unwrap();
+        assert_eq!(queue.take(), None);
+        assert!(queue.poll_waiting(&context));
     }
 }

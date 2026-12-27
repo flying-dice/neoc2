@@ -11,10 +11,12 @@ Feature: Run a module in another VM
   Anything else is an error, such as a function, or a table that contains itself. So is a copy of more than 1 GiB, where a value counts each time that it occurs.
 
   This follows Lute's main branch where that has corrected version 1.0.0: a call returns only its results, not its arguments too, and an error in a call is one for
-  its caller.
+  its caller. If the last argument or result is `nil`, some are lost, as in both: as many arrive as Luau says that a table of them has. So
+  `1, nil` arrives as `1`, and `1, nil, nil, 4, nil` too.
 
-  The other VM ends, with all that it still does, once nothing can call it any more. That is when Luau collects the functions, or when the script ends.
-  Only a function of Rust, or one of Luau's own that takes long, can hold that up.
+  Once nothing can call the other VM any more, it ends as a script does: when nothing that it has started is left to do. Nothing can call it when Luau has collected
+  the functions, or when the script has ended. neoc waits for all of them before it exits by itself, so a loop without an end in one keeps neoc running, as in Lute.
+  An error that nothing in it catches is told at once, and does not change the status of the script.
 
   neoc sets no limit to how many VMs there are. A program that hosts the VM and limits its scripts cannot offer this to them.
 
@@ -28,8 +30,7 @@ Feature: Run a module in another VM
         price = function(fruit, count) return fruit, count * 3 end,
         sell = function() sold += 1 return sold end,
         fail = function() error("no pears") end,
-        wait = function() task.wait(60) end,
-        work = function() while true do end end,
+        close = function() task.delay(0.1, print, "closed") end,
       }
       """
 
@@ -95,20 +96,42 @@ Feature: Run a module in another VM
       1
       """
 
-  Scenario: A script ends, whatever the other VMs do
+  Scenario Outline: What the other VM has started goes on to its end
     Given a file `main.luau` containing:
       """
-      local task, vm = require("@lute/task"), require("@lute/vm")
-      for _, name in { "wait", "work" } do
-        local caller = task.spawn(vm.create("./shop")[name])
-        task.wait(0.05)
-        task.defer(coroutine.close, caller)
-      end
-      print("closed")
+      local shop = require("@lute/vm").create("./shop")
+      print("open")
+      shop.close()
+      <end>
       """
     When I run `neoc main.luau`
-    Then stdout is "closed"
-    And it exits with status 0
+    Then stdout is:
+      """
+      open
+      closed
+      """
+    And it exits with status <status>
+
+    Examples:
+      | end               | status |
+      |                   | 0      |
+      | error("no pears") | 1      |
+
+  Scenario: An error that nothing in the other VM catches is told
+    Given a file `later.luau` containing:
+      """
+      local task = require("@lute/task")
+      return { fail = function() task.delay(0.1, function() error("no pears") end) end }
+      """
+    And a file `main.luau` containing:
+      """
+      require("@lute/vm").create("./later").fail()
+      print("open")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 0
+    And stdout is "open"
+    And stderr contains "later.luau:2: no pears"
 
   Scenario: A module that does not load is an error of `create`
     Given a file `broken.luau` containing:

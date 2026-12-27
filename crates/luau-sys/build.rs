@@ -60,9 +60,9 @@ fn main() {
         .files([
             "src/check.cpp",
             "src/compile.cpp",
-            "src/continuation.cpp",
             "src/finalizers.cpp",
             "src/native_memory.cpp",
+            "src/stacks.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",
         ])
