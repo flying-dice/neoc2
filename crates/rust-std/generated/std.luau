@@ -41,6 +41,9 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+--- What a script can put into a container of Rust.
+type item = boolean | number | string | u64 | i64
+
 export type alloc_Global = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::alloc::Global" }))
 
 type alloc_LayoutFunctions = {
@@ -247,6 +250,92 @@ type backtrace_BacktraceFunctions = {
 export type backtrace_Backtrace = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::Backtrace", __index: backtrace_BacktraceFunctions }))
 
 export type backtrace_BacktraceStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::BacktraceStatus" }))
+
+export type ptr_NonNull<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "core::ptr::non_null::NonNull",
+    ["@T"]: T,
+    __index: {
+        --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
+        --- `align`.
+        ---
+        --- If it is not possible to align the pointer, the implementation returns
+        --- `usize::MAX`.
+        ---
+        --- The offset is expressed in number of `T` elements, and not bytes.
+        ---
+        --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
+        --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
+        --- the returned offset is correct in all terms other than alignment.
+        ---
+        --- When this is called during compile-time evaluation (which is unstable), the implementation
+        --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
+        --- actual alignment of pointers is not known yet during compile-time, so an offset with
+        --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
+        --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
+        --- known, so the execution has to be correct for either choice. It is therefore impossible to
+        --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
+        --- for unstable APIs.)
+        ---
+        --- # Panics
+        ---
+        --- The function panics if `align` is not a power-of-two.
+        ---
+        --- # Examples
+        ---
+        --- Accessing adjacent `u8` as `u16`
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- # unsafe {
+        --- let x = [5_u8, 6, 7, 8, 9];
+        --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
+        --- let offset = ptr.align_offset(align_of::<u16>());
+        ---
+        --- if offset < x.len() - 1 {
+        ---     let u16_ptr = ptr.add(offset).cast::<u16>();
+        ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
+        --- } else {
+        ---     // while the pointer can be aligned via `offset`, it would point
+        ---     // outside the allocation
+        --- }
+        --- # }
+        --- ```
+        align_offset: (self: ptr_NonNull<T>, align: number) -> number,
+        --- Casts to a pointer of another type.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- let mut x = 0u32;
+        --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
+        ---
+        --- let casted_ptr = ptr.cast::<i8>();
+        --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
+        --- ```
+        cast: (self: ptr_NonNull<T>) -> any,
+        --- Returns whether the pointer is properly aligned for `T`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::ptr::NonNull;
+        ---
+        --- // On some platforms, the alignment of i32 is less than 4.
+        --- #[repr(align(4))]
+        --- struct AlignedI32(i32);
+        ---
+        --- let data = AlignedI32(42);
+        --- let ptr = NonNull::<AlignedI32>::from(&data);
+        ---
+        --- assert!(ptr.is_aligned());
+        --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
+        --- ```
+        is_aligned: (self: ptr_NonNull<T>) -> boolean,
+    },
+}))
 
 export type boxed_Box<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "alloc::boxed::Box",
@@ -742,6 +831,18 @@ type cmp_OrderingFunctions = {
     ["then"]: (self: cmp_Ordering, other: cmp_Ordering) -> cmp_Ordering,
 }
 export type cmp_Ordering = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::cmp::Ordering", __index: cmp_OrderingFunctions }))
+
+export type collections_btree_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::map::IntoKeys",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
+
+export type collections_btree_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::map::IntoValues",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
 
 export type collections_BTreeMap<K, V> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "alloc::collections::btree::map::BTreeMap",
@@ -1445,6 +1546,402 @@ export type collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+export type vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::vec::Vec",
+    ["@T"]: T,
+    __iter: (vec_Vec<T>) -> () -> T?,
+    __index: {
+        --- Returns a reference to the underlying allocator.
+        allocator: (self: vec_Vec<T>) -> alloc_Global,
+        --- Moves all the elements of `other` into `self`, leaving `other` empty.
+        ---
+        --- # Panics
+        ---
+        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- let mut vec2 = vec![4, 5, 6];
+        --- vec.append(&mut vec2);
+        --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
+        --- assert_eq!(vec2, []);
+        --- ```
+        append: (self: vec_Vec<T>, other: vec_Vec<T>) -> (),
+        --- Returns the total number of elements the vector can hold without
+        --- reallocating.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec: Vec<i32> = Vec::with_capacity(10);
+        --- vec.push(42);
+        --- assert!(vec.capacity() >= 10);
+        --- ```
+        ---
+        --- A vector with zero-sized elements will always have a capacity of usize::MAX:
+        ---
+        --- ```
+        --- #[derive(Clone)]
+        --- struct ZeroSized;
+        ---
+        --- fn main() {
+        ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
+        ---     let v = vec![ZeroSized; 0];
+        ---     assert_eq!(v.capacity(), usize::MAX);
+        --- }
+        --- ```
+        capacity: (self: vec_Vec<T>) -> number,
+        --- Clears the vector, removing all values.
+        ---
+        --- Note that this method has no effect on the allocated capacity
+        --- of the vector.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec![1, 2, 3];
+        ---
+        --- v.clear();
+        ---
+        --- assert!(v.is_empty());
+        --- ```
+        clear: (self: vec_Vec<T>) -> (),
+        --- Removes consecutive repeated elements in the vector according to the
+        --- [`PartialEq`] trait implementation.
+        ---
+        --- If the vector is sorted, this removes all duplicates.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 2, 3, 2];
+        ---
+        --- vec.dedup();
+        ---
+        --- assert_eq!(vec, [1, 2, 3, 2]);
+        --- ```
+        dedup: (self: vec_Vec<T>) -> (),
+        --- Inserts an element at position `index` within the vector, shifting all
+        --- elements after it to the right.
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec!['a', 'b', 'c'];
+        --- vec.insert(1, 'd');
+        --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
+        --- vec.insert(4, 'e');
+        --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
+        --- shifted to the right. In the worst case, all elements are shifted when
+        --- the insertion index is 0.
+        insert: (self: vec_Vec<T>, index: number, element: T) -> (),
+        --- Returns `true` if the vector contains no elements.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = Vec::new();
+        --- assert!(v.is_empty());
+        ---
+        --- v.push(1);
+        --- assert!(!v.is_empty());
+        --- ```
+        is_empty: (self: vec_Vec<T>) -> boolean,
+        --- Returns the number of elements in the vector, also referred to
+        --- as its 'length'.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let a = vec![1, 2, 3];
+        --- assert_eq!(a.len(), 3);
+        --- ```
+        len: (self: vec_Vec<T>) -> number,
+        --- Removes the last element from a vector and returns it, or [`None`] if it
+        --- is empty.
+        ---
+        --- If you'd like to pop the first element, consider using
+        --- [`VecDeque::pop_front`] instead.
+        ---
+        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- assert_eq!(vec.pop(), Some(3));
+        --- assert_eq!(vec, [1, 2]);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes *O*(1) time.
+        pop: (self: vec_Vec<T>) -> T?,
+        --- Appends an element to the back of a collection.
+        ---
+        --- # Panics
+        ---
+        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2];
+        --- vec.push(3);
+        --- assert_eq!(vec, [1, 2, 3]);
+        --- ```
+        ---
+        --- # Time complexity
+        ---
+        --- Takes amortized *O*(1) time. If the vector's length would exceed its
+        --- capacity after the push, *O*(*capacity*) time is taken to copy the
+        --- vector's elements to a larger allocation. This expensive operation is
+        --- offset by the *capacity* *O*(1) insertions it allows.
+        push: (self: vec_Vec<T>, value: T) -> (),
+        --- Removes and returns the element at position `index` within the vector,
+        --- shifting all elements after it to the left.
+        ---
+        --- Note: Because this shifts over the remaining elements, it has a
+        --- worst-case performance of *O*(*n*). If you don't need the order of elements
+        --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
+        --- elements from the beginning of the `Vec`, consider using
+        --- [`VecDeque::pop_front`] instead.
+        ---
+        --- [`swap_remove`]: Vec::swap_remove
+        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index` is out of bounds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec!['a', 'b', 'c'];
+        --- assert_eq!(v.remove(1), 'b');
+        --- assert_eq!(v, ['a', 'c']);
+        --- ```
+        remove: (self: vec_Vec<T>, index: number) -> T,
+        --- Shrinks the capacity of the vector with a lower bound.
+        ---
+        --- The capacity will remain at least as large as both the length
+        --- and the supplied value.
+        ---
+        --- If the current capacity is less than the lower limit, this is a no-op.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = Vec::with_capacity(10);
+        --- vec.extend([1, 2, 3]);
+        --- assert!(vec.capacity() >= 10);
+        --- vec.shrink_to(4);
+        --- assert!(vec.capacity() >= 4);
+        --- vec.shrink_to(0);
+        --- assert!(vec.capacity() >= 3);
+        --- ```
+        shrink_to: (self: vec_Vec<T>, min_capacity: number) -> (),
+        --- Shrinks the capacity of the vector as much as possible.
+        ---
+        --- The behavior of this method depends on the allocator, which may either shrink the vector
+        --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
+        --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
+        ---
+        --- [`with_capacity`]: Vec::with_capacity
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = Vec::with_capacity(10);
+        --- vec.extend([1, 2, 3]);
+        --- assert!(vec.capacity() >= 10);
+        --- vec.shrink_to_fit();
+        --- assert!(vec.capacity() >= 3);
+        --- ```
+        shrink_to_fit: (self: vec_Vec<T>) -> (),
+        --- Splits the collection into two at the given index.
+        ---
+        --- Returns a newly allocated vector containing the elements in the range
+        --- `[at, len)`. After the call, the original vector will be left containing
+        --- the elements `[0, at)` with its previous capacity unchanged.
+        ---
+        --- - If you want to take ownership of the entire contents and capacity of
+        ---   the vector, see [`mem::take`] or [`mem::replace`].
+        --- - If you don't need the returned vector at all, see [`Vec::truncate`].
+        --- - If you want to take ownership of an arbitrary subslice, or you don't
+        ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
+        ---
+        --- # Panics
+        ---
+        --- Panics if `at > len`.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut vec = vec!['a', 'b', 'c'];
+        --- let vec2 = vec.split_off(1);
+        --- assert_eq!(vec, ['a']);
+        --- assert_eq!(vec2, ['b', 'c']);
+        --- ```
+        split_off: (self: vec_Vec<T>, at: number) -> vec_Vec<T>,
+        --- Removes an element from the vector and returns it.
+        ---
+        --- The removed element is replaced by the last element of the vector.
+        ---
+        --- This does not preserve ordering of the remaining elements, but is *O*(1).
+        --- If you need to preserve the element order, use [`remove`] instead.
+        ---
+        --- [`remove`]: Vec::remove
+        ---
+        --- # Panics
+        ---
+        --- Panics if `index` is out of bounds.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- let mut v = vec!["foo", "bar", "baz", "qux"];
+        ---
+        --- assert_eq!(v.swap_remove(1), "bar");
+        --- assert_eq!(v, ["foo", "qux", "baz"]);
+        ---
+        --- assert_eq!(v.swap_remove(0), "foo");
+        --- assert_eq!(v, ["baz", "qux"]);
+        --- ```
+        swap_remove: (self: vec_Vec<T>, index: number) -> T,
+        --- Shortens the vector, keeping the first `len` elements and dropping
+        --- the rest.
+        ---
+        --- If `len` is greater or equal to the vector's current length, this has
+        --- no effect.
+        ---
+        --- The [`drain`] method can emulate `truncate`, but causes the excess
+        --- elements to be returned instead of dropped.
+        ---
+        --- Note that this method has no effect on the allocated capacity
+        --- of the vector.
+        ---
+        --- # Examples
+        ---
+        --- Truncating a five element vector to two elements:
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3, 4, 5];
+        --- vec.truncate(2);
+        --- assert_eq!(vec, [1, 2]);
+        --- ```
+        ---
+        --- No truncation occurs when `len` is greater than the vector's current
+        --- length:
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- vec.truncate(8);
+        --- assert_eq!(vec, [1, 2, 3]);
+        --- ```
+        ---
+        --- Truncating when `len == 0` is equivalent to calling the [`clear`]
+        --- method.
+        ---
+        --- ```
+        --- let mut vec = vec![1, 2, 3];
+        --- vec.truncate(0);
+        --- assert_eq!(vec, []);
+        --- ```
+        ---
+        --- [`clear`]: Vec::clear
+        --- [`drain`]: Vec::drain
+        truncate: (self: vec_Vec<T>, len: number) -> (),
+        --- Tries to reserve capacity for at least `additional` more elements to be inserted
+        --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
+        --- frequent reallocations. After calling `try_reserve`, capacity will be
+        --- greater than or equal to `self.len() + additional` if it returns
+        --- `Ok(())`. Does nothing if capacity is already sufficient. This method
+        --- preserves the contents even if an error occurs.
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+        ---     let mut output = Vec::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve: (self: vec_Vec<T>, additional: number) -> (),
+        --- Tries to reserve the minimum capacity for at least `additional`
+        --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
+        --- this will not deliberately over-allocate to speculatively avoid frequent
+        --- allocations. After calling `try_reserve_exact`, capacity will be greater
+        --- than or equal to `self.len() + additional` if it returns `Ok(())`.
+        --- Does nothing if the capacity is already sufficient.
+        ---
+        --- Note that the allocator may give the collection more space than it
+        --- requests. Therefore, capacity can not be relied upon to be precisely
+        --- minimal. Prefer [`try_reserve`] if future insertions are expected.
+        ---
+        --- [`try_reserve`]: Vec::try_reserve
+        ---
+        --- # Errors
+        ---
+        --- If the capacity overflows, or the allocator reports a failure, then an error
+        --- is returned.
+        ---
+        --- # Examples
+        ---
+        --- ```
+        --- use std::collections::TryReserveError;
+        ---
+        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
+        ---     let mut output = Vec::new();
+        ---
+        ---     // Pre-reserve the memory, exiting if we can't
+        ---     output.try_reserve_exact(data.len())?;
+        ---
+        ---     // Now we know this can't OOM in the middle of our complex work
+        ---     output.extend(data.iter().map(|&val| {
+        ---         val * 2 + 5 // very complicated
+        ---     }));
+        ---
+        ---     Ok(output)
+        --- }
+        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
+        --- ```
+        ---
+        --- If it fails, the `code` of the error is `try_reserve_error`.
+        try_reserve_exact: (self: vec_Vec<T>, additional: number) -> (),
+    },
+}))
+
 export type collections_BinaryHeap<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "alloc::collections::binary_heap::BinaryHeap",
     ["@T"]: T,
@@ -1749,6 +2246,18 @@ export type collections_BinaryHeap<T> = typeof(setmetatable({} :: {}, {} :: {
         --- If it fails, the `code` of the error is `try_reserve_error`.
         try_reserve_exact: (self: collections_BinaryHeap<T>, additional: number) -> (),
     },
+}))
+
+export type collections_hash_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::map::IntoKeys",
+    ["@K"]: K,
+    ["@V"]: V,
+}))
+
+export type collections_hash_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "std::collections::hash::map::IntoValues",
+    ["@K"]: K,
+    ["@V"]: V,
 }))
 
 export type collections_HashMap<K, V> = typeof(setmetatable({} :: {}, {} :: {
@@ -3170,30 +3679,6 @@ export type collections_VecDeque<T> = typeof(setmetatable({} :: {}, {} :: {
         --- If it fails, the `code` of the error is `try_reserve_error`.
         try_reserve_exact: (self: collections_VecDeque<T>, additional: number) -> (),
     },
-}))
-
-export type collections_btree_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "alloc::collections::btree::map::IntoKeys",
-    ["@K"]: K,
-    ["@V"]: V,
-}))
-
-export type collections_btree_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "alloc::collections::btree::map::IntoValues",
-    ["@K"]: K,
-    ["@V"]: V,
-}))
-
-export type collections_hash_map_IntoKeys<K, V> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "std::collections::hash::map::IntoKeys",
-    ["@K"]: K,
-    ["@V"]: V,
-}))
-
-export type collections_hash_map_IntoValues<K, V> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "std::collections::hash::map::IntoValues",
-    ["@K"]: K,
-    ["@V"]: V,
 }))
 
 export type env_Args = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::env::Args" }))
@@ -7565,7 +8050,7 @@ export type ops_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(0.0..f32::NAN).contains(&0.5));
         --- assert!(!(f32::NAN..1.0).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_Range<Idx>, item: U) -> boolean,
+        contains: <U>(self: ops_Range<Idx>, item: U & item) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -7604,7 +8089,7 @@ export type ops_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(0.0..).contains(&f32::NAN));
         --- assert!(!(f32::NAN..).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeFrom<Idx>, item: U) -> boolean,
+        contains: <U>(self: ops_RangeFrom<Idx>, item: U & item) -> boolean,
     },
 }))
 
@@ -7641,7 +8126,7 @@ export type ops_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- // Precise field values are unspecified here
         --- assert!(!r.contains(&3) && !r.contains(&5));
         --- ```
-        contains: <U>(self: ops_RangeInclusive<Idx>, item: U) -> boolean,
+        contains: <U>(self: ops_RangeInclusive<Idx>, item: U & item) -> boolean,
         --- Returns the upper bound of the range (inclusive).
         ---
         --- When using an inclusive range for iteration, the values of [`start()`]
@@ -7738,7 +8223,7 @@ export type ops_RangeTo<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..1.0).contains(&f32::NAN));
         --- assert!(!(..f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeTo<Idx>, item: U) -> boolean,
+        contains: <U>(self: ops_RangeTo<Idx>, item: U & item) -> boolean,
     },
 }))
 
@@ -7759,7 +8244,7 @@ export type ops_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..=1.0).contains(&f32::NAN));
         --- assert!(!(..=f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeToInclusive<Idx>, item: U) -> boolean,
+        contains: <U>(self: ops_RangeToInclusive<Idx>, item: U & item) -> boolean,
     },
 }))
 
@@ -9343,92 +9828,6 @@ type process_StdioFunctions = {
 }
 export type process_Stdio = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::process::Stdio", __index: process_StdioFunctions }))
 
-export type ptr_NonNull<T> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "core::ptr::non_null::NonNull",
-    ["@T"]: T,
-    __index: {
-        --- Computes the offset that needs to be applied to the pointer in order to make it aligned to
-        --- `align`.
-        ---
-        --- If it is not possible to align the pointer, the implementation returns
-        --- `usize::MAX`.
-        ---
-        --- The offset is expressed in number of `T` elements, and not bytes.
-        ---
-        --- There are no guarantees whatsoever that offsetting the pointer will not overflow or go
-        --- beyond the allocation that the pointer points into. It is up to the caller to ensure that
-        --- the returned offset is correct in all terms other than alignment.
-        ---
-        --- When this is called during compile-time evaluation (which is unstable), the implementation
-        --- may return `usize::MAX` in cases where that can never happen at runtime. This is because the
-        --- actual alignment of pointers is not known yet during compile-time, so an offset with
-        --- guaranteed alignment can sometimes not be computed. For example, a buffer declared as `[u8;
-        --- N]` might be allocated at an odd or an even address, but at compile-time this is not yet
-        --- known, so the execution has to be correct for either choice. It is therefore impossible to
-        --- find an offset that is guaranteed to be 2-aligned. (This behavior is subject to change, as usual
-        --- for unstable APIs.)
-        ---
-        --- # Panics
-        ---
-        --- The function panics if `align` is not a power-of-two.
-        ---
-        --- # Examples
-        ---
-        --- Accessing adjacent `u8` as `u16`
-        ---
-        --- ```
-        --- use std::ptr::NonNull;
-        ---
-        --- # unsafe {
-        --- let x = [5_u8, 6, 7, 8, 9];
-        --- let ptr = NonNull::new(x.as_ptr() as *mut u8).unwrap();
-        --- let offset = ptr.align_offset(align_of::<u16>());
-        ---
-        --- if offset < x.len() - 1 {
-        ---     let u16_ptr = ptr.add(offset).cast::<u16>();
-        ---     assert!(u16_ptr.read() == u16::from_ne_bytes([5, 6]) || u16_ptr.read() == u16::from_ne_bytes([6, 7]));
-        --- } else {
-        ---     // while the pointer can be aligned via `offset`, it would point
-        ---     // outside the allocation
-        --- }
-        --- # }
-        --- ```
-        align_offset: (self: ptr_NonNull<T>, align: number) -> number,
-        --- Casts to a pointer of another type.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- use std::ptr::NonNull;
-        ---
-        --- let mut x = 0u32;
-        --- let ptr = NonNull::new(&mut x as *mut _).expect("pointer should not be null");
-        ---
-        --- let casted_ptr = ptr.cast::<i8>();
-        --- let raw_ptr: *mut i8 = casted_ptr.as_ptr();
-        --- ```
-        cast: (self: ptr_NonNull<T>) -> any,
-        --- Returns whether the pointer is properly aligned for `T`.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- use std::ptr::NonNull;
-        ---
-        --- // On some platforms, the alignment of i32 is less than 4.
-        --- #[repr(align(4))]
-        --- struct AlignedI32(i32);
-        ---
-        --- let data = AlignedI32(42);
-        --- let ptr = NonNull::<AlignedI32>::from(&data);
-        ---
-        --- assert!(ptr.is_aligned());
-        --- assert!(!NonNull::new(ptr.as_ptr().wrapping_byte_add(1)).unwrap().is_aligned());
-        --- ```
-        is_aligned: (self: ptr_NonNull<T>) -> boolean,
-    },
-}))
-
 export type range_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "core::range::Range",
     ["@Idx"]: Idx,
@@ -9453,7 +9852,7 @@ export type range_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
         --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
         --- ```
-        contains: <U>(self: range_Range<Idx>, item: U) -> boolean,
+        contains: <U>(self: range_Range<Idx>, item: U & item) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -9498,7 +9897,7 @@ export type range_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
         --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
         --- ```
-        contains: <U>(self: range_RangeFrom<Idx>, item: U) -> boolean,
+        contains: <U>(self: range_RangeFrom<Idx>, item: U & item) -> boolean,
     },
 }))
 
@@ -9527,7 +9926,7 @@ export type range_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
         --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
         --- ```
-        contains: <U>(self: range_RangeInclusive<Idx>, item: U) -> boolean,
+        contains: <U>(self: range_RangeInclusive<Idx>, item: U & item) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -9570,7 +9969,7 @@ export type range_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..=1.0).contains(&f32::NAN));
         --- assert!(!(..=f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: range_RangeToInclusive<Idx>, item: U) -> boolean,
+        contains: <U>(self: range_RangeToInclusive<Idx>, item: U & item) -> boolean,
     },
 }))
 
@@ -12131,402 +12530,6 @@ type time_SystemTimeErrorFunctions = {
 }
 export type time_SystemTimeError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTimeError", __index: time_SystemTimeErrorFunctions }))
 
-export type vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "alloc::vec::Vec",
-    ["@T"]: T,
-    __iter: (vec_Vec<T>) -> () -> T?,
-    __index: {
-        --- Returns a reference to the underlying allocator.
-        allocator: (self: vec_Vec<T>) -> alloc_Global,
-        --- Moves all the elements of `other` into `self`, leaving `other` empty.
-        ---
-        --- # Panics
-        ---
-        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 3];
-        --- let mut vec2 = vec![4, 5, 6];
-        --- vec.append(&mut vec2);
-        --- assert_eq!(vec, [1, 2, 3, 4, 5, 6]);
-        --- assert_eq!(vec2, []);
-        --- ```
-        append: (self: vec_Vec<T>, other: vec_Vec<T>) -> (),
-        --- Returns the total number of elements the vector can hold without
-        --- reallocating.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec: Vec<i32> = Vec::with_capacity(10);
-        --- vec.push(42);
-        --- assert!(vec.capacity() >= 10);
-        --- ```
-        ---
-        --- A vector with zero-sized elements will always have a capacity of usize::MAX:
-        ---
-        --- ```
-        --- #[derive(Clone)]
-        --- struct ZeroSized;
-        ---
-        --- fn main() {
-        ---     assert_eq!(std::mem::size_of::<ZeroSized>(), 0);
-        ---     let v = vec![ZeroSized; 0];
-        ---     assert_eq!(v.capacity(), usize::MAX);
-        --- }
-        --- ```
-        capacity: (self: vec_Vec<T>) -> number,
-        --- Clears the vector, removing all values.
-        ---
-        --- Note that this method has no effect on the allocated capacity
-        --- of the vector.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut v = vec![1, 2, 3];
-        ---
-        --- v.clear();
-        ---
-        --- assert!(v.is_empty());
-        --- ```
-        clear: (self: vec_Vec<T>) -> (),
-        --- Removes consecutive repeated elements in the vector according to the
-        --- [`PartialEq`] trait implementation.
-        ---
-        --- If the vector is sorted, this removes all duplicates.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 2, 3, 2];
-        ---
-        --- vec.dedup();
-        ---
-        --- assert_eq!(vec, [1, 2, 3, 2]);
-        --- ```
-        dedup: (self: vec_Vec<T>) -> (),
-        --- Inserts an element at position `index` within the vector, shifting all
-        --- elements after it to the right.
-        ---
-        --- # Panics
-        ---
-        --- Panics if `index > len`.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec!['a', 'b', 'c'];
-        --- vec.insert(1, 'd');
-        --- assert_eq!(vec, ['a', 'd', 'b', 'c']);
-        --- vec.insert(4, 'e');
-        --- assert_eq!(vec, ['a', 'd', 'b', 'c', 'e']);
-        --- ```
-        ---
-        --- # Time complexity
-        ---
-        --- Takes *O*([`Vec::len`]) time. All items after the insertion index must be
-        --- shifted to the right. In the worst case, all elements are shifted when
-        --- the insertion index is 0.
-        insert: (self: vec_Vec<T>, index: number, element: T) -> (),
-        --- Returns `true` if the vector contains no elements.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut v = Vec::new();
-        --- assert!(v.is_empty());
-        ---
-        --- v.push(1);
-        --- assert!(!v.is_empty());
-        --- ```
-        is_empty: (self: vec_Vec<T>) -> boolean,
-        --- Returns the number of elements in the vector, also referred to
-        --- as its 'length'.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let a = vec![1, 2, 3];
-        --- assert_eq!(a.len(), 3);
-        --- ```
-        len: (self: vec_Vec<T>) -> number,
-        --- Removes the last element from a vector and returns it, or [`None`] if it
-        --- is empty.
-        ---
-        --- If you'd like to pop the first element, consider using
-        --- [`VecDeque::pop_front`] instead.
-        ---
-        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 3];
-        --- assert_eq!(vec.pop(), Some(3));
-        --- assert_eq!(vec, [1, 2]);
-        --- ```
-        ---
-        --- # Time complexity
-        ---
-        --- Takes *O*(1) time.
-        pop: (self: vec_Vec<T>) -> T?,
-        --- Appends an element to the back of a collection.
-        ---
-        --- # Panics
-        ---
-        --- Panics if the new capacity exceeds `isize::MAX` _bytes_.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2];
-        --- vec.push(3);
-        --- assert_eq!(vec, [1, 2, 3]);
-        --- ```
-        ---
-        --- # Time complexity
-        ---
-        --- Takes amortized *O*(1) time. If the vector's length would exceed its
-        --- capacity after the push, *O*(*capacity*) time is taken to copy the
-        --- vector's elements to a larger allocation. This expensive operation is
-        --- offset by the *capacity* *O*(1) insertions it allows.
-        push: (self: vec_Vec<T>, value: T) -> (),
-        --- Removes and returns the element at position `index` within the vector,
-        --- shifting all elements after it to the left.
-        ---
-        --- Note: Because this shifts over the remaining elements, it has a
-        --- worst-case performance of *O*(*n*). If you don't need the order of elements
-        --- to be preserved, use [`swap_remove`] instead. If you'd like to remove
-        --- elements from the beginning of the `Vec`, consider using
-        --- [`VecDeque::pop_front`] instead.
-        ---
-        --- [`swap_remove`]: Vec::swap_remove
-        --- [`VecDeque::pop_front`]: crate::collections::VecDeque::pop_front
-        ---
-        --- # Panics
-        ---
-        --- Panics if `index` is out of bounds.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut v = vec!['a', 'b', 'c'];
-        --- assert_eq!(v.remove(1), 'b');
-        --- assert_eq!(v, ['a', 'c']);
-        --- ```
-        remove: (self: vec_Vec<T>, index: number) -> T,
-        --- Shrinks the capacity of the vector with a lower bound.
-        ---
-        --- The capacity will remain at least as large as both the length
-        --- and the supplied value.
-        ---
-        --- If the current capacity is less than the lower limit, this is a no-op.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = Vec::with_capacity(10);
-        --- vec.extend([1, 2, 3]);
-        --- assert!(vec.capacity() >= 10);
-        --- vec.shrink_to(4);
-        --- assert!(vec.capacity() >= 4);
-        --- vec.shrink_to(0);
-        --- assert!(vec.capacity() >= 3);
-        --- ```
-        shrink_to: (self: vec_Vec<T>, min_capacity: number) -> (),
-        --- Shrinks the capacity of the vector as much as possible.
-        ---
-        --- The behavior of this method depends on the allocator, which may either shrink the vector
-        --- in-place or reallocate. The resulting vector might still have some excess capacity, just as
-        --- is the case for [`with_capacity`]. See [`Allocator::shrink`] for more details.
-        ---
-        --- [`with_capacity`]: Vec::with_capacity
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = Vec::with_capacity(10);
-        --- vec.extend([1, 2, 3]);
-        --- assert!(vec.capacity() >= 10);
-        --- vec.shrink_to_fit();
-        --- assert!(vec.capacity() >= 3);
-        --- ```
-        shrink_to_fit: (self: vec_Vec<T>) -> (),
-        --- Splits the collection into two at the given index.
-        ---
-        --- Returns a newly allocated vector containing the elements in the range
-        --- `[at, len)`. After the call, the original vector will be left containing
-        --- the elements `[0, at)` with its previous capacity unchanged.
-        ---
-        --- - If you want to take ownership of the entire contents and capacity of
-        ---   the vector, see [`mem::take`] or [`mem::replace`].
-        --- - If you don't need the returned vector at all, see [`Vec::truncate`].
-        --- - If you want to take ownership of an arbitrary subslice, or you don't
-        ---   necessarily want to store the removed items in a vector, see [`Vec::drain`].
-        ---
-        --- # Panics
-        ---
-        --- Panics if `at > len`.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut vec = vec!['a', 'b', 'c'];
-        --- let vec2 = vec.split_off(1);
-        --- assert_eq!(vec, ['a']);
-        --- assert_eq!(vec2, ['b', 'c']);
-        --- ```
-        split_off: (self: vec_Vec<T>, at: number) -> vec_Vec<T>,
-        --- Removes an element from the vector and returns it.
-        ---
-        --- The removed element is replaced by the last element of the vector.
-        ---
-        --- This does not preserve ordering of the remaining elements, but is *O*(1).
-        --- If you need to preserve the element order, use [`remove`] instead.
-        ---
-        --- [`remove`]: Vec::remove
-        ---
-        --- # Panics
-        ---
-        --- Panics if `index` is out of bounds.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- let mut v = vec!["foo", "bar", "baz", "qux"];
-        ---
-        --- assert_eq!(v.swap_remove(1), "bar");
-        --- assert_eq!(v, ["foo", "qux", "baz"]);
-        ---
-        --- assert_eq!(v.swap_remove(0), "foo");
-        --- assert_eq!(v, ["baz", "qux"]);
-        --- ```
-        swap_remove: (self: vec_Vec<T>, index: number) -> T,
-        --- Shortens the vector, keeping the first `len` elements and dropping
-        --- the rest.
-        ---
-        --- If `len` is greater or equal to the vector's current length, this has
-        --- no effect.
-        ---
-        --- The [`drain`] method can emulate `truncate`, but causes the excess
-        --- elements to be returned instead of dropped.
-        ---
-        --- Note that this method has no effect on the allocated capacity
-        --- of the vector.
-        ---
-        --- # Examples
-        ---
-        --- Truncating a five element vector to two elements:
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 3, 4, 5];
-        --- vec.truncate(2);
-        --- assert_eq!(vec, [1, 2]);
-        --- ```
-        ---
-        --- No truncation occurs when `len` is greater than the vector's current
-        --- length:
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 3];
-        --- vec.truncate(8);
-        --- assert_eq!(vec, [1, 2, 3]);
-        --- ```
-        ---
-        --- Truncating when `len == 0` is equivalent to calling the [`clear`]
-        --- method.
-        ---
-        --- ```
-        --- let mut vec = vec![1, 2, 3];
-        --- vec.truncate(0);
-        --- assert_eq!(vec, []);
-        --- ```
-        ---
-        --- [`clear`]: Vec::clear
-        --- [`drain`]: Vec::drain
-        truncate: (self: vec_Vec<T>, len: number) -> (),
-        --- Tries to reserve capacity for at least `additional` more elements to be inserted
-        --- in the given `Vec<T>`. The collection may reserve more space to speculatively avoid
-        --- frequent reallocations. After calling `try_reserve`, capacity will be
-        --- greater than or equal to `self.len() + additional` if it returns
-        --- `Ok(())`. Does nothing if capacity is already sufficient. This method
-        --- preserves the contents even if an error occurs.
-        ---
-        --- # Errors
-        ---
-        --- If the capacity overflows, or the allocator reports a failure, then an error
-        --- is returned.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- use std::collections::TryReserveError;
-        ---
-        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
-        ---     let mut output = Vec::new();
-        ---
-        ---     // Pre-reserve the memory, exiting if we can't
-        ---     output.try_reserve(data.len())?;
-        ---
-        ---     // Now we know this can't OOM in the middle of our complex work
-        ---     output.extend(data.iter().map(|&val| {
-        ---         val * 2 + 5 // very complicated
-        ---     }));
-        ---
-        ---     Ok(output)
-        --- }
-        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
-        --- ```
-        ---
-        --- If it fails, the `code` of the error is `try_reserve_error`.
-        try_reserve: (self: vec_Vec<T>, additional: number) -> (),
-        --- Tries to reserve the minimum capacity for at least `additional`
-        --- elements to be inserted in the given `Vec<T>`. Unlike [`try_reserve`],
-        --- this will not deliberately over-allocate to speculatively avoid frequent
-        --- allocations. After calling `try_reserve_exact`, capacity will be greater
-        --- than or equal to `self.len() + additional` if it returns `Ok(())`.
-        --- Does nothing if the capacity is already sufficient.
-        ---
-        --- Note that the allocator may give the collection more space than it
-        --- requests. Therefore, capacity can not be relied upon to be precisely
-        --- minimal. Prefer [`try_reserve`] if future insertions are expected.
-        ---
-        --- [`try_reserve`]: Vec::try_reserve
-        ---
-        --- # Errors
-        ---
-        --- If the capacity overflows, or the allocator reports a failure, then an error
-        --- is returned.
-        ---
-        --- # Examples
-        ---
-        --- ```
-        --- use std::collections::TryReserveError;
-        ---
-        --- fn process_data(data: &[u32]) -> Result<Vec<u32>, TryReserveError> {
-        ---     let mut output = Vec::new();
-        ---
-        ---     // Pre-reserve the memory, exiting if we can't
-        ---     output.try_reserve_exact(data.len())?;
-        ---
-        ---     // Now we know this can't OOM in the middle of our complex work
-        ---     output.extend(data.iter().map(|&val| {
-        ---         val * 2 + 5 // very complicated
-        ---     }));
-        ---
-        ---     Ok(output)
-        --- }
-        --- # process_data(&[1, 2, 3]).expect("this test needs 12 bytes, so it shouldn't fail");
-        --- ```
-        ---
-        --- If it fails, the `code` of the error is `try_reserve_error`.
-        try_reserve_exact: (self: vec_Vec<T>, additional: number) -> (),
-    },
-}))
-
 --- # The Rust Standard Library
 ---
 --- The Rust Standard Library is the foundation of portable Rust software, a
@@ -13846,7 +13849,7 @@ return (nil :: any) :: {
             --- ```
             ---
             --- [memory layout]: self#memory-layout
-            new: <T>(x: T) -> boxed_Box<T>,
+            new: <T>(x: T & item) -> boxed_Box<T>,
             --- Allocates memory in the given allocator then places `x` into it.
             ---
             --- This doesn't actually allocate if `T` is zero-sized.
@@ -13861,7 +13864,7 @@ return (nil :: any) :: {
             --- ```
             ---
             --- [memory layout]: self#memory-layout
-            new_in: <T>(x: T, alloc: alloc_Global) -> boxed_Box<T>,
+            new_in: <T>(x: T & item, alloc: alloc_Global) -> boxed_Box<T>,
         },
     },
     --- Shareable mutable containers.
@@ -14174,7 +14177,7 @@ return (nil :: any) :: {
             ---
             --- let c = Cell::new(5);
             --- ```
-            new: <T>(value: T) -> cell_Cell<T>,
+            new: <T>(value: T & item) -> cell_Cell<T>,
             --- Replaces the contained value with `val`, and returns the old contained value.
             ---
             --- # Examples
@@ -14407,7 +14410,7 @@ return (nil :: any) :: {
             ---
             --- let c = RefCell::new(5);
             --- ```
-            new: <T>(value: T) -> cell_RefCell<T>,
+            new: <T>(value: T & item) -> cell_RefCell<T>,
             --- Replaces the wrapped value with a new one, returning the old value,
             --- without deinitializing either one.
             ---
@@ -14637,7 +14640,7 @@ return (nil :: any) :: {
             ---
             --- let uc = UnsafeCell::new(5);
             --- ```
-            new: <T>(value: T) -> cell_UnsafeCell<T>,
+            new: <T>(value: T & item) -> cell_UnsafeCell<T>,
         },
     },
     --- Utilities for the `char` primitive type.
@@ -20949,7 +20952,7 @@ return (nil :: any) :: {
         --- assert_eq!(a.await, 1);
         --- # }
         --- ```
-        ready: <T>(t: T) -> future_Ready<T>,
+        ready: <T>(t: T & item) -> future_Ready<T>,
     },
     --- Generic hashing support.
     ---
@@ -22039,7 +22042,7 @@ return (nil :: any) :: {
             --- # fn force_inference(_: &Cursor<Vec<u8>>) {}
             --- # force_inference(&buff);
             --- ```
-            new: <T>(inner: T) -> io_Cursor<T>,
+            new: <T>(inner: T & item) -> io_Cursor<T>,
             --- Returns the current position of this cursor.
             ---
             --- # Examples
@@ -23101,7 +23104,7 @@ return (nil :: any) :: {
         --- }
         --- # std::io::Result::Ok(())
         --- ```
-        once: <T>(value: T) -> iter_Once<T>,
+        once: <T>(value: T & item) -> iter_Once<T>,
         --- Creates a new iterator that endlessly repeats a single element.
         ---
         --- The `repeat()` function repeats a single value over and over again.
@@ -23159,7 +23162,7 @@ return (nil :: any) :: {
         --- // ... and now we're done
         --- assert_eq!(None, four_fours.next());
         --- ```
-        ["repeat"]: <T>(elt: T) -> iter_Repeat<T>,
+        ["repeat"]: <T>(elt: T & item) -> iter_Repeat<T>,
         --- Creates a new iterator that repeats a single element a given number of times.
         ---
         --- The `repeat_n()` function repeats a single value exactly `n` times.
@@ -23211,7 +23214,7 @@ return (nil :: any) :: {
         --- // ... and now we're done
         --- assert_eq!(None, it.next());
         --- ```
-        repeat_n: <T>(element: T, count: number) -> iter_RepeatN<T>,
+        repeat_n: <T>(element: T & item, count: number) -> iter_RepeatN<T>,
     },
     --- Basic functions for dealing with memory, values, and types.
     ---
@@ -23414,7 +23417,7 @@ return (nil :: any) :: {
             --- # // use -Zmiri-disable-leak-check instead of unleaking in tests meant to leak.
             --- # let _ = ManuallyDrop::into_inner(x);
             --- ```
-            new: <T>(value: T) -> mem_ManuallyDrop<T>,
+            new: <T>(value: T & item) -> mem_ManuallyDrop<T>,
         },
         --- A wrapper type to construct uninitialized instances of `T`.
         ---
@@ -23776,7 +23779,7 @@ return (nil :: any) :: {
             --- ```
             ---
             --- [`assume_init`]: MaybeUninit::assume_init
-            new: <T>(val: T) -> mem_MaybeUninit<T>,
+            new: <T>(val: T & item) -> mem_MaybeUninit<T>,
             --- Creates a new `MaybeUninit<T>` in an uninitialized state.
             ---
             --- Note that dropping a `MaybeUninit<T>` will never call `T`'s drop code.
@@ -24679,9 +24682,9 @@ return (nil :: any) :: {
         --- [`BTreeMap::range`]: ../../std/collections/btree_map/struct.BTreeMap.html#method.range
         Bound: {
             --- An exclusive bound.
-            Excluded: <T>(T) -> ops_Bound<T>,
+            Excluded: <T>(T & item) -> ops_Bound<T>,
             --- An inclusive bound.
-            Included: <T>(T) -> ops_Bound<T>,
+            Included: <T>(T & item) -> ops_Bound<T>,
         },
         --- Used to tell an operation whether it should exit early or go on as usual.
         ---
@@ -24763,7 +24766,7 @@ return (nil :: any) :: {
         --- [`Continue`]: ControlFlow::Continue
         ControlFlow: {
             --- Exit the operation without running subsequent phases.
-            Break: <B>(B) -> ops_ControlFlow<B>,
+            Break: <B>(B & item) -> ops_ControlFlow<B>,
             --- Converts the `ControlFlow` into an `Option` which is `Some` if the
             --- `ControlFlow` was `Break` and `None` otherwise.
             ---
@@ -25042,7 +25045,7 @@ return (nil :: any) :: {
             ---
             --- assert_eq!(3..=5, RangeInclusive::new(3, 5));
             --- ```
-            new: <Idx>(start: Idx, Idx) -> ops_RangeInclusive<Idx>,
+            new: <Idx>(start: Idx & item, Idx & item) -> ops_RangeInclusive<Idx>,
             --- Returns the lower bound of the range (inclusive).
             ---
             --- When using an inclusive range for iteration, the values of `start()` and
@@ -47136,7 +47139,7 @@ return (nil :: any) :: {
             --- ```
             dangling: () -> ptr_NonNull<any>,
             --- Converts a reference to a `NonNull` pointer.
-            from_ref: <T>(r: T) -> ptr_NonNull<T>,
+            from_ref: <T>(r: T & item) -> ptr_NonNull<T>,
             --- Returns whether the pointer is properly aligned for `T`.
             ---
             --- # Examples
@@ -47713,7 +47716,7 @@ return (nil :: any) :: {
             ---
             --- let five = Rc::new(5);
             --- ```
-            new: <T>(value: T) -> rc_Rc<T>,
+            new: <T>(value: T & item) -> rc_Rc<T>,
             --- Returns `true` if the two `Rc`s point to the same allocation in a vein similar to
             --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
             ---
@@ -48974,7 +48977,7 @@ return (nil :: any) :: {
             ---
             --- let five = Arc::new(5);
             --- ```
-            new: <T>(data: T) -> sync_Arc<T>,
+            new: <T>(data: T & item) -> sync_Arc<T>,
             --- Returns `true` if the two `Arc`s point to the same allocation in a vein similar to
             --- [`ptr::eq`]. This function ignores the metadata of  `dyn Trait` pointers.
             ---
@@ -49540,7 +49543,7 @@ return (nil :: any) :: {
             ---
             --- let mutex = Mutex::new(0);
             --- ```
-            new: <T>(t: T) -> sync_Mutex<T>,
+            new: <T>(t: T & item) -> sync_Mutex<T>,
         },
         --- A low-level synchronization primitive for one-time global execution.
         ---
@@ -49802,7 +49805,7 @@ return (nil :: any) :: {
             --- or [`RwLock::read`](crate::sync::RwLock::read).
             ---
             --- This method may panic if std was built with `panic="abort"`.
-            new: <T>(data: T) -> sync_PoisonError<T>,
+            new: <T>(data: T & item) -> sync_PoisonError<T>,
         },
         --- A reader-writer lock
         ---
@@ -49973,7 +49976,7 @@ return (nil :: any) :: {
             ---
             --- let lock = RwLock::new(5);
             --- ```
-            new: <T>(t: T) -> sync_RwLock<T>,
+            new: <T>(t: T & item) -> sync_RwLock<T>,
         },
         --- An enumeration of possible errors associated with a [`TryLockResult`] which
         --- can occur while trying to acquire a lock, from the [`try_lock`] method on a
@@ -51113,14 +51116,14 @@ return (nil :: any) :: {
             TrySendError: {
                 --- This [`sync_channel`]'s receiving half has disconnected, so the data could not be
                 --- sent. The data is returned back to the callee in this case.
-                Disconnected: <T>(T) -> sync_mpsc_TrySendError<T>,
+                Disconnected: <T>(T & item) -> sync_mpsc_TrySendError<T>,
                 --- The data could not be sent on the [`sync_channel`] because it would require that
                 --- the callee block to send the data.
                 ---
                 --- If this is a buffered channel, then the buffer is full at this time. If
                 --- this is not a buffered channel, then there is no [`Receiver`] available to
                 --- acquire the data.
-                Full: <T>(T) -> sync_mpsc_TrySendError<T>,
+                Full: <T>(T & item) -> sync_mpsc_TrySendError<T>,
             },
             --- Creates a new asynchronous channel, returning the sender/receiver halves.
             ---
@@ -51215,7 +51218,7 @@ return (nil :: any) :: {
         --- This is returned by [`Future::poll`](core::future::Future::poll).
         Poll: {
             --- Represents that a value is immediately ready.
-            Ready: <T>(T) -> task_Poll<T>,
+            Ready: <T>(T & item) -> task_Poll<T>,
             --- Returns `true` if the poll is a [`Pending`] value.
             ---
             --- [`Pending`]: Poll::Pending

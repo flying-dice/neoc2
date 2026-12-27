@@ -41,6 +41,9 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+--- What a script can put into a container of Rust.
+type item = boolean | number | string | u64 | i64
+
 export type hidden_by_constructors_Shape = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "paths::hidden_by_constructors::Shape" }))
 
 export type hides_variants_Shape = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "paths::hides_variants::Shape" }))

@@ -291,6 +291,7 @@ Feature: Check scripts against a crate
       Examples:
         | mistake                                                   |
         | mine:put(5, 5)                                            |
+        | print(mine, shop.pears({}, 3))                            |
         | mine:put("pears", "three")                                |
         | mine:count(5)                                             |
         | mine:push("pears", 3)                                     |

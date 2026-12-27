@@ -267,6 +267,8 @@ fn read_line(
         }
         path.pop();
     } else if of != "{" {
+        // That is no other signature, but what a parameter must also be.
+        let of = of.replace(" & item", "");
         let signatures = of.split(" & ");
         let signatures = signatures.map(without_names).collect();
         functions.push((path.join("::"), signatures));

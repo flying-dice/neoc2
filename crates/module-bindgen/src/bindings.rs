@@ -64,6 +64,11 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
     let Some((of, held_on)) = &entry.held_type else {
         return format!("{indentation}{none}");
     };
+    // A function can give the type where it has no table.
+    let held_on: Systems = held_on.intersection(&entry.table_on).cloned().collect();
+    if held_on.is_empty() {
+        return format!("{indentation}{none}");
+    }
     let mut others = held_on.clone();
     let mut object_types: Vec<(Systems, String)> = Vec::new();
     for (systems, entries) in &entry.loops {
@@ -84,7 +89,7 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
             None => text += &format!("{indentation}{some}"),
         }
     }
-    if let Some(condition) = condition(held_on, &entry.table_on) {
+    if let Some(condition) = condition(&held_on, &entry.table_on) {
         text += &format!("{indentation}#[cfg(not({condition}))] {none}");
     }
     text

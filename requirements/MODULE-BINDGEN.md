@@ -215,6 +215,9 @@ that a script has thrown away can pile up until memory runs out:
 - A type with parameters has them in Luau too: `local ages: std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a type
   at the variable, the types of the key and the value are `any`, since nothing in `new()` says what they are. For a script it is best to call the
   methods on the value: the ones in the table of the module, as in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
+  If two types lead back to each other, the one with parameters is `any` where the other one gives it.
+- What a script puts into a container has to be a boolean, a number, a text, a `u64` or an `i64`. If nothing says what is in it, as after `new()`, the
+  checker takes anything, and what does not fit is an error when the script runs.
 - Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
   otherwise. For all other types, both are fine.
 

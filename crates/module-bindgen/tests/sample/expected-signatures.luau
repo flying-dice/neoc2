@@ -41,6 +41,53 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+--- What a script can put into a container of Rust.
+type item = boolean | number | string | u64 | i64
+
+export type circles_Queue<Item> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Queue",
+    ["@Item"]: Item,
+    __index: {
+        next: (self: circles_Queue<Item>) -> Item?,
+    },
+}))
+
+type circles_AmountFunctions = {
+    chain: <T>(self: circles_Amount, one: T & item) -> any,
+}
+export type circles_Amount = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::circles::Amount", __index: circles_AmountFunctions }))
+
+export type circles_Chain<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Chain",
+    ["@T"]: T,
+    __index: {
+        add: (self: circles_Chain<T>, one: T) -> (),
+        count: (self: circles_Chain<T>) -> circles_Count,
+        queue: (self: circles_Chain<T>) -> circles_Queue<T>,
+        total: (self: circles_Chain<T>) -> circles_Amount,
+    },
+}))
+
+type circles_CountFunctions = {
+    chain: <T>(self: circles_Count, one: T & item) -> any,
+}
+export type circles_Count = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::circles::Count", __index: circles_CountFunctions }))
+
+export type circles_Rows<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Rows",
+    ["@T"]: T,
+    __iter: (circles_Rows<T>) -> () -> T?,
+    __index: {
+    },
+}))
+
+export type std_collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::set::BTreeSet",
+    ["@T"]: T,
+    __iter: any,
+    __index: any,
+}))
+
 export type containers_Bag<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::Bag",
     ["@T"]: T,
@@ -57,7 +104,7 @@ export type containers_Bag<T> = typeof(setmetatable({} :: {}, {} :: {
         --- The trait demands an order.
         is_named: (self: containers_Bag<T>, T) -> boolean,
         --- It is `T`, which nothing orders.
-        keep: <K>(self: containers_Bag<T>, any, any) -> (),
+        keep: <K>(self: containers_Bag<T>, std_collections_BTreeSet<K>, any) -> (),
     },
 }))
 
@@ -233,13 +280,6 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
-export type std_collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "alloc::collections::btree::set::BTreeSet",
-    ["@T"]: T,
-    __iter: any,
-    __index: any,
-}))
-
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any, __iter: any }))
 
 export type std_vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
@@ -276,6 +316,27 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is `http_parse_error`.
         two: ((number, any) -> number) & ((string, any) -> string),
     },
+    --- Luau's old checker refuses types that lead back to each other with other parameters.
+    circles: {
+        Amount: circles_AmountFunctions,
+        Chain: {
+            add: (self: any, one: any) -> (),
+            count: (self: any) -> circles_Count,
+            new: () -> circles_Chain<any>,
+            queue: (self: any) -> any,
+            total: (self: any) -> circles_Amount,
+        },
+        --- Its name comes behind that of the chain, and that of `Amount` before it.
+        Count: circles_CountFunctions,
+        --- It leads nowhere, so all others know what is in it. The parameter has another name than theirs.
+        Queue: {
+            next: (self: any) -> any?,
+        },
+        --- The default is what the loop gives, and Luau does not know its name.
+        Rows: {
+            new: () -> circles_Rows<any>,
+        },
+    },
     --- Types with parameters, for which the script chooses.
     containers: {
         --- What compares or hashes takes no NaN, however the condition says it.
@@ -306,7 +367,7 @@ return (nil :: any) :: {
             ["and"]: ((self: any, other: number) -> number) & ((self: any, other: string) -> string),
             first: (self: any) -> (any?, any?),
             --- The order of the parameters makes no difference.
-            from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
+            from_value: <V, K>(value: V & item, key: K & item) -> containers_Pairs<K, V>,
             get: (self: any, key: any) -> any?,
             --- A script passes the key itself, or `nil`.
             get_or_first: (self: any, key: any?) -> any?,
@@ -324,21 +385,21 @@ return (nil :: any) :: {
         },
         --- The default has another parameter in it, so a script passes a number or `nil` as the second argument.
         Pick: {
-            new: <T>(value: T, other: any?) -> containers_Pick<T>,
+            new: <T>(value: T & item, other: any?) -> containers_Pick<T>,
         },
         --- The bindings have the default.
         WithDefault: {
             into_inner: (self: any) -> any,
-            new: <T>(value: T) -> containers_WithDefault<T>,
+            new: <T>(value: T & item) -> containers_WithDefault<T>,
         },
         --- The default is only a `u8` once rustc has looked up what it stands for.
         WithMeta: {
-            new: <T>(value: T) -> containers_WithMeta<T>,
+            new: <T>(value: T & item) -> containers_WithMeta<T>,
         },
         --- The text in the default lives for ever, and the reference to the value for the call.
         WithText: {
             get: (self: any) -> any,
-            new: <T>(value: T) -> containers_WithText<T>,
+            new: <T>(value: T & item) -> containers_WithText<T>,
         },
         change_list: <T>(std_vec_Vec<T>, std_collections_BTreeSet<T>) -> (),
         --- It does nothing with the value but take it, so that can be anything.
@@ -346,9 +407,9 @@ return (nil :: any) :: {
         --- It could do something with it, so that is a number or a text.
         close_a_copy: ((number) -> ()) & ((string) -> ()),
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
-        is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
+        is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2 & item) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
-        list: <T>(first: T) -> std_vec_Vec<T>,
+        list: <T>(first: T & item) -> std_vec_Vec<T>,
         --- What it gives is a `Vec` that the script holds, so it takes one too, and no table.
         turned: <T>(list: std_vec_Vec<T>) -> std_vec_Vec<T>,
     },
