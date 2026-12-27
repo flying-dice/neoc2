@@ -3,6 +3,8 @@
 
 use std::{collections::HashMap, env, fs, path::Path, process::Command};
 
+use tempfile::TempDir;
+
 const DIR: &str = "tests/lute-1.0.0";
 
 #[test]
@@ -25,6 +27,18 @@ fn generated_trees_are_those_of_lute() {
     compare("luau-trees");
 }
 
+#[test]
+fn modules_are_found_as_in_lute() {
+    compare("luau-resolve");
+}
+
+/// Lute follows links on Windows.
+#[cfg(unix)]
+#[test]
+fn modules_behind_links_are_missing_as_in_lute() {
+    compare("luau-resolve-links");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]
@@ -37,6 +51,19 @@ fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["-A", &format!("{name}.luau")]).current_dir(&dir);
+    let temporary = TempDir::new().unwrap();
+    // The folder of a package, because no configuration above one counts.
+    let folder = temporary
+        .path()
+        .join(neoc_packages::folder_of("lute/reference@v1.0.0"));
+    fs::create_dir_all(&folder).unwrap();
+    assert!(
+        cfg!(windows) || !folder.to_string_lossy().contains('\\'),
+        "Lute would read the `\\` in {folder:?} as a `/`"
+    );
+    for variable in ["TMPDIR", "TMP", "TEMP"] {
+        neoc.env(variable, &folder);
+    }
     let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");

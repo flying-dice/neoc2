@@ -1,6 +1,7 @@
 //! `require`, on Luau's own library for it. That one knows the rules for paths and aliases. This
-//! says which file belongs to which module, and runs it. What a path means is up to the host's
-//! [`Files`], so nothing here takes one apart as a text.
+//! says which file belongs to which module, and runs it. What a path means to `require` is up to the
+//! host's [`Files`], so nothing takes one apart as a text for it. Only `module_path.rs` does, as Lute,
+//! for `resolveModule`.
 
 use std::{
     borrow::Cow,
@@ -11,14 +12,17 @@ use std::{
 };
 
 mod configuration;
+mod module_path;
 mod navigator;
+mod resolve;
 #[cfg(test)]
 mod tests;
 
 use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
-use navigator::{ModuleSource, path_of};
+use navigator::{ModuleSource, path_from_bytes, path_of};
+pub(crate) use resolve::{keep_navigator, resolve_module};
 
 use crate::{
     integer::add_types,
@@ -46,7 +50,9 @@ pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
     ///
-    /// A script can choose any text as `name` with [`luau_functions`](crate::luau_functions): it gives one to `load`, and what it loads can call `require`.
+    /// A script can choose any text as `name` with [`luau_functions`](crate::luau_functions): through `resolveModule`, and
+    /// through the name that it gives to `load`, if what it loads calls `require`. As in Lute, `resolveModule` also gives scripts
+    /// whole paths.
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
@@ -59,6 +65,11 @@ pub trait Files {
     fn real_path(&self, file: &Path) -> Option<PathBuf>;
 
     fn is_directory(&self, path: &Path) -> bool;
+
+    /// Whether the path itself is a symbolic link, wherever that leads to. Lute's `resolveModule` takes these for missing.
+    fn is_link(&self, _path: &Path) -> bool {
+        false
+    }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>>;
 
@@ -286,11 +297,24 @@ unsafe extern "C-unwind" fn reset(
     script: *const c_char,
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
+    unsafe { go_to_named_script(context, script, Navigator::start_at_script) }
+}
+
+/// Has the navigator go to the script with this name, in one of the ways that it has for that.
+///
+/// # Safety
+/// As for [`with_navigator`] and [`script_name`].
+unsafe fn go_to_named_script(
+    context: *mut c_void,
+    script: *const c_char,
+    go_to_script: fn(&mut Navigator, &Path) -> NavigateResult,
+) -> NavigateResult {
+    // SAFETY: as above.
     unsafe {
         let Some(name) = script_name(script) else {
             return NAVIGATE_NOT_FOUND;
         };
-        with_navigator(context, |navigator| navigator.start_at_script(&name))
+        with_navigator(context, |navigator| go_to_script(navigator, &name))
     }
 }
 
@@ -319,10 +343,22 @@ unsafe extern "C-unwind" fn to_alias_override(
         let Ok(name) = CStr::from_ptr(name).to_str() else {
             return NAVIGATE_NOT_FOUND;
         };
-        if !with_navigator(context, Navigator::try_count_alias) {
+        count_alias(l, context, MAX_ALIASES);
+        with_navigator(context, |navigator| navigator.go_to_alias(name))
+    }
+}
+
+/// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
+const MAX_ALIASES: usize = 100;
+
+/// # Safety
+/// As for [`with_navigator`], and `l` must be running a protected call.
+unsafe fn count_alias(l: *mut lua_State, context: *mut c_void, most: usize) {
+    // SAFETY: as above.
+    unsafe {
+        if !with_navigator(context, |navigator| navigator.count_alias() <= most) {
             raise(l, "too many aliases that name another alias");
         }
-        with_navigator(context, |navigator| navigator.go_to_alias(name))
     }
 }
 

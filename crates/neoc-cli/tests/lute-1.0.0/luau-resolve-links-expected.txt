@@ -1,0 +1,5 @@
+./link from @ROOT/shop/main.luau => could not resolve child component "link"
+./linked from @ROOT/shop/main.luau => could not resolve child component "linked"
+./linked/plums from @ROOT/shop/main.luau => could not resolve child component "linked"
+@self from @ROOT/shop/link.luau => could not reset to requiring context
+@near from @ROOT/settings/sub/main.luau => ROOT/settings/sub

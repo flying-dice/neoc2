@@ -150,6 +150,10 @@ impl Files for FilesAndLibrary {
         }
     }
 
+    fn is_link(&self, path: &Path) -> bool {
+        !has_library_prefix(path) && self.start_directory.is_link(path)
+    }
+
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
         if has_library_prefix(file) {
             let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
