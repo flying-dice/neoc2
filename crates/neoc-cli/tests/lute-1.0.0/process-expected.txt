@@ -77,15 +77,15 @@ system with the shell "no such shell" => {1="false" 2="Failed to spawn process: 
 system with the shell "" => {1="true" 2={exitcode="0" ok="true" stderr="" stdout="pears\n"}}
 system with the shell {} => {1="false" 2="invalid argument #-1 to 'system' (string expected, got table)"}
 system with the shell "/bin/echo" => {1="true" 2={exitcode="0" ok="true" stderr="" stdout="-c echo pears\n"}}
-process.env no_text_as_name => {1="false" 2="process.luau:180: invalid argument #2 to '__index' (string expected, got table)"}
+process.env no_text_as_name => {1="false" 2="process.luau:184: invalid argument #2 to '__index' (string expected, got table)"}
 process.env a_long_value => {1="true" 2="5000"}
 process.env a_number => {1="true" 2="6"}
-process.env a_name_with_an_equals_sign => {1="false" 2="process.luau:149: Failed to set environment variable: invalid argument"}
-process.env no_text_as_new_name => {1="false" 2="process.luau:183: invalid argument #2 to '__newindex' (string expected, got table)"}
-process.env no_text => {1="false" 2="process.luau:177: invalid argument #3 to '__newindex' (string expected, got table)"}
+process.env a_name_with_an_equals_sign => {1="false" 2="process.luau:153: Failed to set environment variable: invalid argument"}
+process.env no_text_as_new_name => {1="false" 2="process.luau:187: invalid argument #2 to '__newindex' (string expected, got table)"}
+process.env no_text => {1="false" 2="process.luau:181: invalid argument #3 to '__newindex' (string expected, got table)"}
 process.env an_empty_shell => {1="true" 2="false" 3="Failed to spawn process: no such file or directory"}
 process.env nothing_there => {1="true"}
-process.env an_empty_name => {1="false" 2="process.luau:168: Failed to set environment variable: invalid argument"}
+process.env an_empty_name => {1="false" 2="process.luau:172: Failed to set environment variable: invalid argument"}
 process.env a_shell_with_a_long_path => {1="true" 2={exitcode="0" ok="true" stderr="" stdout="pears\n"}}
 process.env a_program_sees_it => {1="true" 2="3\n" 3="\n"}
 exit({}) => {1="false" 2="invalid argument #1 to 'exit' (number expected, got table)"}
