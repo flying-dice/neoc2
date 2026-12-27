@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/crypto`. Buffers cross to Rust as texts.
 local crypto = require("@rust/lute").crypto
 local native = require("@neoc/crypto")

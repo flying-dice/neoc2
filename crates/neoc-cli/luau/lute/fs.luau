@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/fs`. Lute's `copy`, `stat` and `watch` are not built yet.
 local fs = require("@rust/lute").fs
 local errors = require("@internal/errors")

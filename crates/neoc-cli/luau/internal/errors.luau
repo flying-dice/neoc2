@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- For the files in `luau/lute`. An error of the crate `lute` is a table with a code, but one of `@lute` is a text, as in Lute.
 
 -- For a function that waits for the system. As in Lute, no error of it has the line of the script in front.
