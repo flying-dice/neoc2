@@ -1,12 +1,14 @@
 -- Prints what `@lute/fs` gives in each mode, for each kind of file, for wrong arguments and at odd places, a line for each.
 -- `fs-expected.txt` is what Lute 1.0.0 printed, `fs-differences.txt` where neoc differs, and `lute_reference.rs` compares. To make
--- `fs-expected.txt` again, with Lute 1.0.0 for Linux on x86-64:
---   lute fs.luau >fs-expected.txt
+-- `fs-expected.txt` again, with Lute 1.0.0 for Linux on x86-64, run it in a new folder, because it makes `5` and `7` there and removes them:
+--   folder=$(mktemp -d) && cp fs.luau "$folder" && (cd "$folder" && lute fs.luau) >fs-expected.txt
 -- Never copy to `/dev/null` or another device here: Lute removes the target when a copy fails, which root may do.
 local fs = require("@lute/fs")
 local process = require("@lute/process")
 local system = require("@lute/system")
 local task = require("@lute/task")
+
+assert(not fs.exists("5") and not fs.exists("7"), "Run this in a new folder: it removes `5` and `7`.")
 
 local root = `{system.tmpdir()}/neoc_fs_{math.random(2 ^ 30)}`
 local as_pattern = string.gsub(root, "%p", "%%%0")
