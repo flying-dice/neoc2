@@ -2,13 +2,36 @@ include:
   # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
   - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
 
+# The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
+# own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
+default:
+  before_script:
+    - &limits ulimit -d 4000000
+
+variables:
+  CARGO_BUILD_JOBS: 4
+  RUST_TEST_THREADS: 4
+
+barricade:
+  timeout: 1h
+
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
+  timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
+    # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
+    # cargo builds only what depends on these, as on a developer's machine.
+    GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
+    CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
+    RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
+    - *limits
+    # Cargo never removes what it no longer uses.
+    - if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
     - apt-get update && apt-get install --yes --no-install-recommends valgrind
     - rustup toolchain install --no-self-update
 
@@ -27,13 +50,19 @@ test:
     - cargo test --workspace
     - cargo test --package luau-vm --lib --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
 
+# Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.
 cost:
   extends: .rust
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
   script:
     - bash bench/check.sh
 
 # GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
 code-quality-base:
+  timeout: 5m
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:

@@ -1,5 +1,39 @@
 # Working on neoc
 
+## Test only what your change affects, and let Barricade see it first
+
+1. **While you work, run only the tests that your change can affect**, and after a failure only what failed. Never `cargo test --workspace`: CI runs
+   all tests on every merge request, so main stays protected without it. If no file changed since a run passed, do not run it again.
+2. **When those pass, have [Barricade](.claude/skills/barricade/SKILL.md) clear the proposed change**, before you raise a merge request and before
+   every later push. Answer or fix its findings, run the affected tests again, and repeat until it approves.
+3. **Then push once.** Gather what is left to do into that push, since each one costs a whole pipeline. While reviews and pipelines run, go on with
+   the next piece of work.
+
+| You changed | Run |
+|---|---|
+| Only text: `*.md`, `decisions/`, `docs/`, `.journal/` | nothing |
+| `crates/luau-vm`, `crates/luau-sys` | `cargo test -p luau-vm --lib MODULE`, and the scenarios of what changed |
+| The same, in `unsafe` code or in what owns memory | also the job `test`'s Valgrind command, with `MODULE` before its `--` |
+| `crates/lute` | `cargo test -p lute`, and `cargo test -p neoc-cli --test NAME` for the test that uses it |
+| What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
+| `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
+| `crates/module-bindgen` | `cargo test -p module-bindgen --test reports`, and `--test committed`, and the scenarios of what changed |
+| `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module` | `cargo test -p` that crate |
+| A `.feature` file | its scenarios |
+
+- **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen` or `neoc-install` for the
+  features with that tag, and `neoc-cli` for all others. The name also finds scenarios with `@next`, which fail because they are not built yet.
+  If you do not know what a change affects, run the tests of the crate, and no more.
+- **Speed is checked only when a change asks for it.** Start the job `cost` when you think that the change may have slowed neoc: in how a call, an
+  object, a string or the start of a script works, or in how neoc is built. It counts instructions, also on your machine with `bash bench/check.sh`.
+  No merge request waits for it, and nobody starts it by habit. Start it right after the push, so that Barricade waits for the result.
+- **Format and lint:** `cargo fmt`, and `cargo clippy -p CRATE --all-targets -- -D warnings`.
+- **Keep the build files**, so that builds stay incremental: one clone per piece of work, and no `cargo clean` between runs. A full `target` takes
+  over 6 GB. When less than 15 GB are free (`df -h .`), delete the clones and worktrees that you no longer need, then `debug/incremental` in the folder that
+  cargo builds into, which is `/home/dev/target` in the dev container.
+
+## Rules
+
 - **What to build:** [requirements](requirements/). Only what is under "Now". Whatever changes what neoc does, or how it is
   used, goes into the [features](requirements/features/) first: also what a review, a consultation or a decision brings up. Not built yet: `@next`.
 - **Established approaches first.** Do not solve a problem with a new pattern when one in the wild works well. Before a major change or any
@@ -9,7 +43,6 @@
 - **Build, test and count instructions in the [dev container](.devcontainer/README.md):** start it as described there, then
   `devcontainer exec --workspace-folder . COMMAND`. Edit files and use Git on the computer itself, in a clone or worktree of your own. If neoc needs
   another tool, add it to the Dockerfile.
-- **Before a push, run CI's checks** in the dev container: what the jobs `test` and `cost` in [.gitlab-ci.yml](.gitlab-ci.yml) run.
 - **Prefer instruction counts to times:** `bash bench/check.sh` gives the same in every x86-64 dev container, however busy the computer is.
 - **Do not report times from a shared computer.** CI does not time anything until benchmarks have a computer of their own. To find out why something
   is slow, use [the scripts in benchmarks](benchmarks/README.md) before you guess.
@@ -17,8 +50,7 @@
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
 - **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
   change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
-- **Barricade reviews last,** once `test` and `cost` have passed. The [barricade skill](.claude/skills/barricade/SKILL.md) says how to
-  act on its findings, and how to get a review before you push, which saves a pipeline on a larger change.
+- **In the pipeline, Barricade reviews last,** once all jobs that have started are over.
 - **When a second review round finds something again,** do not fix remark by remark. Put the findings of all rounds side by side, name the kind of
   mistake they share, and look for a design that rules it out: remove what keeps raising them, leave it to the compiler or a library, make the wrong
   state impossible to write, keep each fact in one place, or let it fail where it goes wrong.
