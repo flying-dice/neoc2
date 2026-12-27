@@ -11,7 +11,7 @@ const FILL_MEMORY: &str = r#"
 local std = require("@rust/std")
 local texts = {}
 while true do
-    local fits, text = pcall(string.rep, "x", 50_000_000 + #texts)
+    local fits, text = pcall(string.rep, "x", 10_000_000 + #texts)
     if not fits then break end
     table.insert(texts, text)
 end
@@ -113,7 +113,7 @@ print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000, (pca
 }
 
 fn printed_with_full_memory(script: &str) -> String {
-    printed_with(1_000_000, &format!("{FILL_MEMORY}{script}"))
+    printed_with(200_000, &format!("{FILL_MEMORY}{script}"))
 }
 
 /// The memory is in kilobytes.
