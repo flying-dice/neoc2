@@ -277,25 +277,26 @@ mod tests {
     /// Lute makes a copy of a type for each way that leads to it. For these nine types that is far more than 10 GB.
     #[test]
     fn types_that_contain_each_other_do_not_fill_the_memory() {
-        let mut fruit = String::from("--!strict\n");
-        for own in 0..9 {
-            let others = (0..9).filter(|&other| other != own);
-            let fields: String = others
-                .map(|other| format!("f{other}: T{other}?, "))
-                .collect();
-            fruit += &format!("type T{own} = {{ {fields} }}\n");
-        }
-        // The fields are written by their names.
-        fruit += "type Price = { price: number }
-            local first: T0, plain: Price, other: Price = {}, { price = 1 }, { price = 2 }
-            return { a = first, b = other, c = setmetatable(plain, { __index = plain }), d = other }";
-        let small = "--!strict\nlocal plain = { price = 1 } return { b = plain, d = plain }";
-        let files = [
-            ("/shop/fruit.luau", &*fruit.leak()),
-            ("/shop/small.luau", small),
-        ];
+        static FRUIT: LazyLock<String> = LazyLock::new(|| {
+            let mut fruit = String::from("--!strict\n");
+            for own in 0..9 {
+                let others = (0..9).filter(|&other| other != own);
+                let fields: String = others
+                    .map(|other| format!("f{other}: T{other}?, "))
+                    .collect();
+                fruit += &format!("type T{own} = {{ {fields} }}\n");
+            }
+            // The fields are written by their names.
+            fruit + "type Price = { price: number }
+                local first: T0, plain: Price, other: Price = {}, { price = 1 }, { price = 2 }
+                return { a = first, b = other, c = setmetatable(plain, { __index = plain }), d = other }"
+        });
+        const SMALL: &str =
+            "--!strict\nlocal plain = { price = 1 } return { b = plain, d = plain }";
+        static FILES: LazyLock<[(&str, &str); 2]> =
+            LazyLock::new(|| [("/shop/fruit.luau", &FRUIT), ("/shop/small.luau", SMALL)]);
         run_with(
-            Box::leak(Box::new(files)),
+            &*FILES,
             "local fruit = luau.typeofModule('/shop/fruit.luau').head[1].properties
             assert(gcinfo() < 200_000)
             assert(fruit.a.read.properties.f1.read)
@@ -310,22 +311,26 @@ mod tests {
     /// Each of these lines takes Luau's checker long.
     #[test]
     fn a_time_limit_ends_the_checker() {
-        let union = |field: &str| {
-            let tables = (0..400).map(|n| format!("{{ {field}{n}: number, same: string }}"));
-            tables.collect::<Vec<_>>().join(" | ")
-        };
-        let types = format!("type A = {}\ntype B = {}\n", union("a"), union("a"));
-        let lines = "y = x\n".repeat(400);
-        let slow = format!("{types}local x: A, y: B = nil :: any, nil :: any\n{lines}return y");
-        let first = format!("--!strict\nlocal other = require('./second')\n{slow}");
-        let second = format!("--!strict\n{slow}");
-        let files = [
-            ("/shop/first.luau", &*first.leak()),
-            ("/shop/second.luau", &*second.leak()),
-        ];
+        static MODULES: LazyLock<[String; 2]> = LazyLock::new(|| {
+            let tables = (0..400).map(|n| format!("{{ a{n}: number, same: string }}"));
+            let union = tables.collect::<Vec<_>>().join(" | ");
+            let lines = "y = x\n".repeat(400);
+            let slow = format!(
+                "type A = {union}\ntype B = {union}
+                local x: A, y: B = nil :: any, nil :: any\n{lines}return y"
+            );
+            [
+                format!("--!strict\nlocal other = require('./second')\n{slow}"),
+                format!("--!strict\n{slow}"),
+            ]
+        });
+        static FILES: LazyLock<[(&str, &str); 2]> = LazyLock::new(|| {
+            let [first, second] = &*MODULES;
+            [("/shop/first.luau", first), ("/shop/second.luau", second)]
+        });
         let mut vm = Vm::new().unwrap();
-        let files = Listed(Box::leak(Box::new(files)));
-        vm.add_require(files, &[LUAU], Everything).unwrap();
+        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+            .unwrap();
         vm.limit(time_limit(Duration::from_millis(500)));
         let start = Instant::now();
         let script = b"require('@test/luau').typeofModule('/shop/first.luau') while true do end";
