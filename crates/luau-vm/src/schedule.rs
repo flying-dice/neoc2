@@ -6,7 +6,8 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, TryReserveError, VecDeque},
+    cmp::{Ordering, Reverse},
+    collections::{BinaryHeap, HashMap, TryReserveError, VecDeque, binary_heap::PeekMut},
     ffi::c_int,
     future::poll_fn,
     io,
@@ -123,12 +124,47 @@ impl StartedCall {
     }
 }
 
+/// Of two for the same moment, the one that was scheduled first comes first.
+type Moment = (Instant, usize);
+
+struct Timer {
+    moment: Reverse<Moment>,
+    waited: EndedWait,
+}
+
+impl Timer {
+    fn time(&self) -> Instant {
+        self.moment.0.0
+    }
+}
+
+/// A [`BinaryHeap`] gives the greatest first, which is the earliest here.
+impl Ord for Timer {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.moment.cmp(&other.moment)
+    }
+}
+
+impl PartialOrd for Timer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Timer {
+    fn eq(&self, other: &Self) -> bool {
+        self.moment == other.moment
+    }
+}
+
+impl Eq for Timer {}
+
+/// A script can make each of these lists as long as it likes, with one coroutine. So they only grow after a `reserve` function has asked for memory.
 #[derive(Default)]
 pub(crate) struct Schedule {
     turns: VecDeque<Turn>,
-    /// Of two for the same moment, the one that was scheduled first comes first.
-    timers: BTreeMap<(Instant, usize), EndedWait>,
-    calls: BTreeMap<usize, WaitingCall>,
+    timers: BinaryHeap<Timer>,
+    calls: HashMap<usize, WaitingCall>,
     /// Those of `calls` that have not started.
     new_calls: Vec<(usize, Call)>,
     /// The last number that a timer or call got in this schedule.
@@ -149,13 +185,19 @@ impl Schedule {
         self.turns.is_empty() && self.timers.is_empty() && self.calls.is_empty()
     }
 
-    /// Before each [`Self::add`]. A script can give one coroutine as many turns as it likes.
+    /// Before each [`Self::add`].
     pub fn reserve_turn(&mut self) -> Result<(), TryReserveError> {
         self.turns.try_reserve(1)
     }
 
-    /// Before each [`Self::add_after`]. Calls whose coroutines were closed pile up until the script waits.
+    /// Before each [`Self::add_at`].
+    pub fn reserve_timer(&mut self) -> Result<(), TryReserveError> {
+        self.timers.try_reserve(1)
+    }
+
+    /// Before each [`Self::add_after`].
     pub fn reserve_call(&mut self) -> Result<(), TryReserveError> {
+        self.calls.try_reserve(1)?;
         self.new_calls.try_reserve(1)
     }
 
@@ -166,8 +208,8 @@ impl Schedule {
 
     /// Resumes it at this time, or as soon after as it can.
     pub fn add_at(&mut self, time: Instant, waited: EndedWait) {
-        let number = self.next_number();
-        self.timers.insert((time, number), waited);
+        let moment = Reverse((time, self.next_number()));
+        self.timers.push(Timer { moment, waited });
     }
 
     /// Resumes it once the call has finished. The call starts in the next [`Self::take_ended_waits`].
@@ -219,7 +261,7 @@ impl Schedule {
         } else if !self.is_empty() {
             // For the one that ends this wait.
             ready.try_reserve(1)?;
-            let next_time = self.timers.first_key_value().map(|((time, _), _)| *time);
+            let next_time = self.timers.peek().map(Timer::time);
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Background {
                 runtime, receiver, ..
@@ -259,11 +301,11 @@ impl Schedule {
             return Ok(());
         }
         let now = Instant::now();
-        while let Some(timer) = self.timers.first_entry()
-            && timer.key().0 <= now
+        while let Some(timer) = self.timers.peek_mut()
+            && timer.time() <= now
         {
             match due.try_reserve(1) {
-                Ok(()) => due.push(timer.remove()),
+                Ok(()) => due.push(PeekMut::pop(timer).waited),
                 Err(error) if due.is_empty() => return Err(error.into()),
                 Err(_) => break,
             }
@@ -277,8 +319,8 @@ impl Schedule {
         for turn in self.turns {
             release(turn.reference);
         }
-        for waited in self.timers.into_values() {
-            release(waited.into_reference());
+        for timer in self.timers {
+            release(timer.waited.into_reference());
         }
         for (_, call) in self.new_calls {
             drop_quietly(call);
@@ -376,6 +418,7 @@ mod tests {
         schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
         let mut references = Vec::new();
         schedule.end(|reference| references.push(reference));
+        references.sort_unstable();
         assert_eq!(references, [1, 2, 3, 4, 5, 6]);
     }
 }

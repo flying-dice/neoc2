@@ -9,11 +9,11 @@ use std::{
 
 use luau_sys::*;
 
-use super::{add_turn, check_not_stopped, with_tasks, within_limits};
+use super::{add_turn, check_not_stopped, reserve, with_tasks, within_limits};
 use crate::{
     place::running_c_function,
-    schedule::{Call, Coroutine, EndedWait, Finish, ResumeWith, Turn, WaitResult},
-    state::{NO_MEMORY, finish_call, raise},
+    schedule::{Call, Coroutine, EndedWait, Finish, ResumeWith, Schedule, Turn, WaitResult},
+    state::finish_call,
     typed::drop_quietly,
     vm::{Error, protect},
 };
@@ -44,10 +44,7 @@ impl<T: ?Sized> KeptText<T> {
 pub(crate) unsafe fn wait_for_call(l: *mut lua_State, call: Call) -> c_int {
     // SAFETY: as above. Luau gives each call room for a few values.
     unsafe {
-        if with_tasks(l, |tasks| tasks.schedule.reserve_call()).is_err() {
-            lua_settop(l, 0);
-            raise(l, NO_MEMORY);
-        }
+        reserve(l, Schedule::reserve_call);
         let reference = reference_with_arguments(l);
         lua_settop(l, 0);
         with_tasks(l, |tasks| tasks.schedule.add_after(call, l, reference));

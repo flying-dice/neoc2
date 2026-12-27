@@ -147,14 +147,18 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
     assert_eq!(errors, "");
 }
 
-/// Millions of them, until the list cannot grow.
+/// Millions of them, until Luau or the list of `neoc` cannot grow.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
-    let main = "local waits = coroutine.create(function() while true do coroutine.yield() end end)
-        local ok, problem = pcall(function() while true do task.defer(waits) end end)
-        assert(not ok and problem == 'not enough memory', problem)";
-    assert_eq!(errors_without_memory("return {}", main), "");
+    for add in ["task.defer(waits)", "task.delay(3600, waits)"] {
+        let main = format!(
+            "local waits = coroutine.create(function() while true do coroutine.yield() end end)
+            local ok, problem = pcall(function() while true do {add} end end)
+            assert(not ok and string.find(problem, 'not enough memory$'), problem)"
+        );
+        assert_eq!(errors_without_memory("return {}", &main), "", "{add}");
+    }
 }
 
 /// Runs a script that has `task` and the functions of another module in `other`, with 3 GB of memory. It must reach its end.

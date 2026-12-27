@@ -8,6 +8,7 @@
 //! happens there, and values are then moved to the coroutine, which never raises.
 
 use std::{
+    collections::TryReserveError,
     ffi::{CStr, c_int},
     io::{self, Write},
     mem, ptr,
@@ -528,7 +529,7 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let expected = "task.defer: Expected a thread or function as the first argument.";
-        reserve_turn(l);
+        reserve(l, Schedule::reserve_turn);
         let prepared = give_arguments(l, 1, expected, IfRunning::Copy);
         let turn = Turn {
             coroutine: prepared.coroutine,
@@ -540,14 +541,17 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     1
 }
 
-/// Raises an error if there is no memory for one turn more.
+/// Raises an error if there is no memory for one more of what the function of [`Schedule`] makes room for.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn reserve_turn(l: *mut lua_State) {
+unsafe fn reserve(
+    l: *mut lua_State,
+    make_room: impl FnOnce(&mut Schedule) -> Result<(), TryReserveError>,
+) {
     // SAFETY: as above.
     unsafe {
-        if with_tasks(l, |tasks| tasks.schedule.reserve_turn()).is_err() {
+        if with_tasks(l, |tasks| make_room(&mut tasks.schedule)).is_err() {
             raise(l, NO_MEMORY);
         }
     }
@@ -559,7 +563,7 @@ unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
         if lua_gettop(l) != 0 {
             raise(l, "task.deferSelf does not take any arguments");
         }
-        reserve_turn(l);
+        reserve(l, Schedule::reserve_turn);
         let turn = Turn {
             coroutine: l,
             reference: reference_to_running(l),
@@ -580,6 +584,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
         let expected = "can only pass threads or functions to task.spawn";
+        reserve(l, Schedule::reserve_timer);
         let prepared = give_arguments(l, 2, expected, IfRunning::Keep);
         let waited = EndedWait {
             coroutine: prepared.coroutine,
@@ -600,6 +605,7 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
         // As in Lute, a value that is no time and no userdata is a time of 0.
         let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         lua_settop(l, 0);
+        reserve(l, Schedule::reserve_timer);
         let now = Instant::now();
         let waited = EndedWait {
             coroutine: l,
@@ -714,6 +720,7 @@ unsafe fn give_arguments(
         // What is below stays as in Lute, where it counts for how many values another coroutine can give to this one meanwhile.
         let place = lua_gettop(l);
         // `coroutine.resume` would drop them anyway, but expects its own values at fixed places when it runs what the coroutine that it has resumed left for its end.
+        // In Lute they count towards the 8,000 values that its stack may have, so several turns together can be refused there and are not here.
         let stays = coroutine == l && if_running == IfRunning::Keep;
         if !stays && !is_in_coroutine_resume(l, coroutine) {
             let count = place - first;
