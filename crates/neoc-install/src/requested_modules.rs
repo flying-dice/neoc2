@@ -62,12 +62,17 @@ fn requested_modules(files: &Files) -> Result<Vec<String>, Error> {
     modules.ok_or_else(|| format!("`allow` in its `{FILE}` is not a list of modules"))
 }
 
-/// `None` for what cannot be a name. A text with spaces in it could look like a sentence of neoc.
+/// `None` for what `--allow` never takes. A text with spaces in it could look like a sentence of neoc, and `-A` would allow everything.
 fn name_in(value: &CstNode) -> Option<String> {
     let name = value.as_string_lit()?.decoded_value().ok()?;
-    let is_name = (1..=LONGEST_NAME).contains(&name.len())
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"@/_-.".contains(&byte));
+    let (rest, others) = match name.strip_prefix('@') {
+        Some(rest) => (rest, "/_-."),
+        None => (name.as_str(), "_-."),
+    };
+    let is_name = (1..=LONGEST_NAME).contains(&rest.len())
+        && !rest.starts_with('-')
+        && rest
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || others.contains(letter));
     is_name.then_some(name)
 }

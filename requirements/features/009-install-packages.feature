@@ -440,6 +440,8 @@ Feature: Install packages
         | { "allow": "@lute/fs" }                 | `allow` in its `neoc.json` is not a list of modules |
         | { "allow": [1] }                        | `allow` in its `neoc.json` is not a list of modules |
         | { "allow": ["@lute/fs. All is well"] } | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": ["-A"] }                    | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": ["example/plums"] }         | `allow` in its `neoc.json` is not a list of modules |
         | { "allow": [], "allow": ["@lute/fs"] } | its `neoc.json` has `allow` twice                   |
 
     Scenario: After 20 modules, the line says that there are more
