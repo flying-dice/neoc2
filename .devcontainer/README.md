@@ -8,7 +8,7 @@ Needs Docker, and in a new clone or worktree first `git submodule update --init`
 
 ```sh
 devcontainer up --workspace-folder .                               # starts it, or finds the one that runs
-devcontainer exec --workspace-folder . cargo test --workspace
+devcontainer exec --workspace-folder . cargo test -p luau-vm --lib
 ```
 
 Cargo builds into `/home/dev/target` in the container, so what you build on your computer stays apart.

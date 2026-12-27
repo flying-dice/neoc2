@@ -72,8 +72,8 @@ pub struct Function {
     pub parameters: List<u32>,
     /// The [kind] of what it returns, if it neither fails nor panics.
     pub result: u32,
-    /// What else `neoc` must know to call it. Zero: there is nothing yet. `neoc` refuses a bit that it does not know, so one can also
-    /// say that `call` is a function of another type.
+    /// The [flags](flag) that hold for it, added up. `neoc` refuses a bit that it does not know, so one can also say that `call` is a
+    /// function of another type.
     pub flags: u32,
     pub call: Call,
 }
@@ -121,6 +121,13 @@ pub struct Data {
 pub struct NamedData {
     pub name: Text,
     pub value: Data,
+}
+
+/// What else `neoc` must know to call a function. A bit that has a meaning here keeps it.
+pub mod flag {
+    /// It can take long. `neoc` calls it on another thread, and the script's other coroutines go on. If something stops the script, the
+    /// function goes on, but one that has not started is not called any more. The end of `neoc` ends it wherever it is. `neoc` may call `free` of the result on yet another thread.
+    pub const ON_THREAD: u32 = 1;
 }
 
 /// What a value is. A number that has a meaning here keeps it.
