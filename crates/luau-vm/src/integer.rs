@@ -281,7 +281,11 @@ fn less_than(state: State<'_>) -> Returned<'_> {
 }
 
 fn to_text(state: State<'_>) -> Returned<'_> {
-    let text = this(&state).value.to_string();
+    let text = match state.integer(1) {
+        Some(integer) => integer.value.to_string(),
+        // All light userdata share this metatable, also those that are no integers, such as the keys of the locals in a tree of `@lute/luau`.
+        None => (state.text_of_light_userdata(1)).unwrap_or_else(|| refuse_this(&state)),
+    };
     state.return_text(text.as_bytes())
 }
 
@@ -296,5 +300,9 @@ fn to_number(state: State<'_>) -> Returned<'_> {
 
 /// The integer that a method was called on.
 fn this(state: &State<'_>) -> Integer {
-    (state.integer(1)).unwrap_or_else(|| state.refuse_type(1, c"u64 or i64"))
+    (state.integer(1)).unwrap_or_else(|| refuse_this(state))
+}
+
+fn refuse_this(state: &State<'_>) -> ! {
+    state.refuse_type(1, c"u64 or i64")
 }

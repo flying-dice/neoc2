@@ -106,7 +106,7 @@ unsafe fn line_of(l: *mut lua_State) -> Option<Vec<u8>> {
         .map_while(|level| unsafe { function_at(l, level) })
         .find_map(|function| match function {
             Function::Luau { line } => Some(line),
-            Function::C => None,
+            Function::LuauWithoutLines | Function::C => None,
         })
 }
 
@@ -149,6 +149,8 @@ pub(crate) unsafe fn running_c_function(l: *mut lua_State) -> Option<lua_CFuncti
 enum Function {
     /// The line as `file:12: `. The name of a file can be any bytes.
     Luau { line: Vec<u8> },
+    /// From source that a script has compiled with `debuglevel = 0`.
+    LuauWithoutLines,
     /// Or Rust.
     C,
 }
@@ -166,9 +168,11 @@ unsafe fn function_at(l: *mut lua_State, level: c_int) -> Option<Function> {
             return None;
         }
         let function = function.assume_init_ref();
-        // As `luaL_where` does: -1 is a function in C. 0 would be Luau code compiled without lines, which ours never is.
-        if function.currentline <= 0 {
-            return Some(Function::C);
+        // As for `luaL_where`, the place is the one of the caller if there is no line here.
+        match function.currentline {
+            ..0 => return Some(Function::C),
+            0 => return Some(Function::LuauWithoutLines),
+            1.. => {}
         }
         let mut line = CStr::from_ptr(function.short_src).to_bytes().to_vec();
         line.extend(format!(":{}: ", function.currentline).bytes());

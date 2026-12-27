@@ -150,7 +150,8 @@ Feature: Use a native module
     coroutine that called one, as with every call that waits. If a limit or `exit` ends it before, one that has not started yet is not called any
     more. The end of `neoc` ends all of them wherever they are.
 
-    A script can call one only where it can wait. That is not while a module loads, in a metamethod, or in a function for `table.sort` or `string.gsub`.
+    A script can call one only where it can wait. That is not in a metamethod such as `__index`, or in a function for `table.sort` or `string.gsub`, where it does not run.
+    If a module calls one while it loads, `require` fails, as for all that waits. As in Lute, the call and the rest of the module still run.
 
     Background:
       Given these functions of the module can take long:

@@ -3,13 +3,17 @@ Feature: Keep a script within limits
   I want to limit the time and memory of a script that my program runs
   So that one script cannot hold up my program, or take the memory of everything beside it
 
-  There is no limit unless the program sets one. The `neoc` command line sets none.
+  There is no limit unless the program sets one, but for Luau's parser and compiler, see below. The `neoc` command line sets none.
 
   Time is what a clock on the wall shows, for one run of a script, also while the script waits. Memory is what the VM holds while a
-  script runs, with what scripts have made and Luau's own libraries. What a script no longer uses counts until it is collected, so a limit needs
+  script runs, with what scripts have made and Luau's own libraries. What Luau's parser and compiler take for a script that calls them with
+  `@lute/luau` counts too, until they are done. What a script no longer uses counts until it is collected, so a limit needs
   room above what a script keeps. `decisions/2026-12-25-stop-a-script-at-its-limits.md` has figures.
 
-  A script that goes over a limit stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that
+  Luau's parser and compiler get at most 1 GiB for the scripts of one thread, also without a limit. More is the error `not enough memory`, which
+  a script can catch. If the program has set a smaller limit for the memory of the script, that one comes first and stops the script for good.
+
+  A script that goes over a limit that the program has set stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that
   watches it stops the script, so the script can go on for as long as the operating system takes to wake that thread.
   It gets no time to clean up, while destructors in Rust run. Until it stops, a Rust function that is an error handler or a metamethod of the script
   may still run. A script that ends by itself, but after its time, has failed too.
@@ -25,7 +29,7 @@ Feature: Keep a script within limits
 
   The memory limit does not count these:
   - what a Rust function holds in memory of its own
-  - what it takes to compile the script, and its native code
+  - what it takes to compile the script itself, and its native code
   - a `.config.luau` beside the script, which runs in a VM of its own
 
   Scenario: A script that never ends is stopped

@@ -55,8 +55,8 @@ impl Module {
     /// function goes on, and nobody gets the result. If it has not started by then, because all threads are busy, it never does. The end of
     /// `neoc`, such as with `exit`, ends it wherever it is. So write a file under another name first, and rename it when it is complete.
     ///
-    /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait, so a call from there is
-    /// an error.
+    /// A metamethod such as `__index` and the function given to `table.sort` or `string.gsub` cannot wait, so a call from there is an error, and the
+    /// function does not run. If a module calls it while it loads, `require` fails, but the function and the rest of the module still run.
     ///
     /// ```
     /// # use neoc_module::Module;
