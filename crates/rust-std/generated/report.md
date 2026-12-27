@@ -17544,12 +17544,12 @@
 - associated function `std::cell::CovariantUnsafeCell::new`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - associated function `std::cell::CovariantUnsafeCell::raw_get`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - struct `std::cell::LazyCell`: a table
-- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, F>) -> &T`
+- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, fn() -> Item>) -> &T`
 - associated function `std::cell::LazyCell::force_mut`: not available: it gives `&mut T`
-- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, F>) -> Option<&T>`
+- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, fn() -> Item>) -> Option<&T>`
 - associated function `std::cell::LazyCell::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::cell::LazyCell::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::cell::LazyCell::new`: not available: it takes `F`
+- associated function `std::cell::LazyCell::new`: not available: it takes `fn() -> Item`
 - struct `std::cell::OnceCell`: a table
 - method `std::cell::OnceCell::get`: offered as `(&OnceCell<T>) -> Option<&T>`
 - method `std::cell::OnceCell::get_mut`: not available: it gives `Option<&mut T>`
@@ -30247,14 +30247,14 @@
 - method `std::sync::Condvar::wait_timeout_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - method `std::sync::Condvar::wait_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - struct `std::sync::LazyLock`: a table
-- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, F>) -> &T`
+- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, fn() -> Item>) -> &T`
 - associated function `std::sync::LazyLock::force_mut`: not available: it gives `&mut T`
-- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, F>) -> Option<&T>`
+- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, fn() -> Item>) -> Option<&T>`
 - associated function `std::sync::LazyLock::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::sync::LazyLock::get_unchecked`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::get_unchecked_mut`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::sync::LazyLock::new`: not available: it takes `F`
+- associated function `std::sync::LazyLock::new`: not available: it takes `fn() -> Item`
 - type alias `std::sync::LockResult`: not available: scripts only get functions
 - struct `std::sync::MappedMutexGuard`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::MappedMutexGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)

@@ -2,20 +2,20 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 192 | 127 |
+| all | 197 | 130 |
 | associated constant | 0 | 2 |
-| associated function | 14 | 9 |
-| associated type | 0 | 8 |
+| associated function | 15 | 9 |
+| associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
 | function | 82 | 63 |
-| method | 29 | 9 |
+| method | 31 | 9 |
 | module | 14 | 0 |
 | static | 0 | 3 |
-| struct | 40 | 0 |
-| trait | 0 | 11 |
+| struct | 42 | 0 |
+| trait | 0 | 12 |
 | type alias | 2 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
@@ -77,6 +77,9 @@
 - associated function `signatures::containers::Clock::new`: not available: it gives `containers::hidden::Clock`
 - struct `signatures::containers::Copied`: a table
 - associated function `signatures::containers::Copied::new`: not available: `Item: Copy` does not hold
+- struct `signatures::containers::Index`: a table
+- method `signatures::containers::Index::has`: offered as `(&signatures::containers::Index<K, V>, &<signatures::containers::Index<K, V> as Parts>::Key) -> bool`
+- method `signatures::containers::Index::put`: offered as `(&mut signatures::containers::Index<K, V>, K, <signatures::containers::Index<K, V> as Parts>::Value) -> ()`
 - trait `signatures::containers::Meta`: not available: scripts only get functions
 - associated type `signatures::containers::Meta::Output`: not available: scripts only get functions
 - trait `signatures::containers::Name`: not available: scripts only get functions
@@ -93,6 +96,11 @@
 - method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<K, V>, Option<K>, V) -> ()`
 - method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
 - method `signatures::containers::Pairs::turned`: offered as `(Pairs<K, V>) -> Pairs<V, K>`
+- trait `signatures::containers::Parts`: not available: scripts only get functions
+- associated type `signatures::containers::Parts::Key`: not available: scripts only get functions
+- associated type `signatures::containers::Parts::Value`: not available: scripts only get functions
+- struct `signatures::containers::Pick`: a table
+- associated function `signatures::containers::Pick::new`: offered as `(T, Option<Item>) -> Pick<T, Option<Item>>`
 - trait `signatures::containers::Second`: not available: scripts only get functions
 - associated type `signatures::containers::Second::Out`: not available: scripts only get functions
 - struct `signatures::containers::Two`: a table

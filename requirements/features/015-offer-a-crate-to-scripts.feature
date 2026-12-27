@@ -52,6 +52,12 @@ Feature: Offer a crate to scripts
           pub fn is_before(&self, one: Option<K>, other: Option<K>) -> bool where Option<K>: Ord { one < other }
           pub fn is_below<W>(&self, one: K, other: &Stock<K, W>) -> bool where W: PartialOrd<K> { other.0.values().any(|other| *other > one) }
       }
+      pub trait Parts { type Key: Ord; type Value; }
+      impl<K: Ord, V> Parts for Stock<K, V> { type Key = K; type Value = V; }
+      impl<K, V> Stock<K, V> where Self: Parts<Key = K, Value = V>, <Self as Parts>::Key: Ord {
+          pub fn has(&self, name: &<Self as Parts>::Key) -> bool { self.0.contains_key(name) }
+          pub fn keep(&mut self, name: K, count: <Self as Parts>::Value) { self.0.insert(name, count); }
+      }
       pub trait Name: Ord {}
       impl<T: Ord> Name for T {}
       impl<K: Name, V> Stock<K, V> { pub fn put_named(&mut self, name: K, count: V) { self.0.insert(name, count); } }
@@ -159,12 +165,15 @@ Feature: Offer a crate to scripts
       stock:put(5, "five")
       print(stock:first())
       print(stock:count_or_first("pears"), stock:count_or_first(nil))
+      stock:keep("nothing", 0 / 0)
+      print(stock:count("nothing"))
       """
     Then it prints:
       """
       nil	3	true	nil
       5	five
       true	five
+      nan
       """
 
   Scenario Outline: NaN as a key and a table as a value are errors
@@ -181,6 +190,8 @@ Feature: Offer a crate to scripts
       | call                  | error |
       | put(0 / 0, 3)         | NaN   |
       | put_if_some(0 / 0, 3) | NaN   |
+      | has(0 / 0)            | NaN   |
+      | keep(0 / 0, 3)        | NaN   |
       | count_or_first(0 / 0) | NaN   |
       | put_named(0 / 0, 3)   | NaN   |
       | is_before(1, 0 / 0)   | NaN   |

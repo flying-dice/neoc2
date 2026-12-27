@@ -23,8 +23,8 @@
 - method `std::cell::Cell::replace`: offered as `(&Cell<T>, T) -> T`
 - method `std::cell::Cell::set`: offered as `(&Cell<T>, T) -> ()`
 - method `std::cell::Cell::swap`: offered as `(&Cell<T>, &Cell<T>) -> ()`
-- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, F>) -> &T`
-- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, F>) -> Option<&T>`
+- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, fn() -> Item>) -> &T`
+- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, fn() -> Item>) -> Option<&T>`
 - method `std::cell::OnceCell::get`: offered as `(&OnceCell<T>) -> Option<&T>`
 - method `std::cell::OnceCell::into_inner`: offered as `(OnceCell<T>) -> Option<T>`
 - associated function `std::cell::OnceCell::new`: offered as `() -> OnceCell<T>`
@@ -1717,8 +1717,8 @@
 - associated function `std::sync::Condvar::new`: offered as `() -> std::sync::Condvar`
 - method `std::sync::Condvar::notify_all`: offered as `(&std::sync::Condvar) -> ()`
 - method `std::sync::Condvar::notify_one`: offered as `(&std::sync::Condvar) -> ()`
-- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, F>) -> &T`
-- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, F>) -> Option<&T>`
+- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, fn() -> Item>) -> &T`
+- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, fn() -> Item>) -> Option<&T>`
 - method `std::sync::Mutex::clear_poison`: offered as `(&std::sync::Mutex<T>) -> ()`
 - method `std::sync::Mutex::into_inner`: offered as `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`
 - method `std::sync::Mutex::is_poisoned`: offered as `(&std::sync::Mutex<T>) -> bool`

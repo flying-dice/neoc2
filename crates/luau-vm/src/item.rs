@@ -12,7 +12,8 @@ use std::{
 use crate::{
     integer::{Integer, whole},
     object::{self, Object, Taker},
-    state::{Returned, State},
+    room::has_room,
+    state::{NO_MEMORY, Returned, State},
     typed::{Argument, Value, copied},
 };
 
@@ -56,19 +57,13 @@ enum Scalar {
     Text(Rc<Vec<u8>>),
 }
 
-/// `Rc::new` ends the program without memory for the counts and the `Vec`, and in stable Rust nothing else makes an `Rc`. So room for
-/// that is there before the text is copied, and is free again just before `Rc::new` asks for as much.
+/// `Rc::new` ends the program without memory for the counts and the `Vec`, and in stable Rust nothing else makes an `Rc`. So this
+/// asks for room first.
 fn shared(state: &State<'_>, text: &[u8]) -> Rc<Vec<u8>> {
-    let mut room = Vec::<usize>::new();
-    let counts = 2;
-    if room
-        .try_reserve_exact(counts + size_of::<Vec<u8>>() / size_of::<usize>())
-        .is_err()
-    {
-        state.raise("not enough memory");
-    }
     let text = copied(text).or_raise(state);
-    drop(room);
+    if !has_room(size_of::<Vec<u8>>() + 2 * size_of::<usize>()) {
+        state.raise(NO_MEMORY);
+    }
     Rc::new(text)
 }
 

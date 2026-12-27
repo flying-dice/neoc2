@@ -58,6 +58,12 @@ type containers_BagFunctions = {
 }
 export type containers_Bag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Bag", __index: containers_BagFunctions }))
 
+type containers_IndexFunctions = {
+    has: (self: containers_Index, key: any) -> boolean,
+    put: (self: containers_Index, key: any, value: any) -> (),
+}
+export type containers_Index = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Index", __index: containers_IndexFunctions }))
+
 type containers_OnlyDefaultFunctions = {
     new: () -> containers_OnlyDefault,
 }
@@ -80,6 +86,11 @@ type containers_PairsFunctions = {
     turned: (self: containers_Pairs) -> containers_Pairs,
 }
 export type containers_Pairs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pairs", __index: containers_PairsFunctions }))
+
+type containers_PickFunctions = {
+    new: (value: any, other: any?) -> containers_Pick,
+}
+export type containers_Pick = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pick", __index: containers_PickFunctions }))
 
 type containers_WithDefaultFunctions = {
     into_inner: (self: containers_WithDefault) -> any,
@@ -220,9 +231,13 @@ return (nil :: any) :: {
     containers: {
         --- What compares or hashes takes no NaN, however the condition says it.
         Bag: containers_BagFunctions,
+        --- Only its keys are in an order, and both conditions say so in terms of another type.
+        Index: containers_IndexFunctions,
         --- No argument says what `S` is, so the binding has to name the type with its default.
         OnlyDefault: containers_OnlyDefaultFunctions,
         Pairs: containers_PairsFunctions,
+        --- The default has another parameter in it, so a script passes a number or `nil` as the second argument.
+        Pick: containers_PickFunctions,
         --- The bindings have the default.
         WithDefault: containers_WithDefaultFunctions,
         --- The default is only a `u8` once rustc has looked up what it stands for.

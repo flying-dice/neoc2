@@ -160,10 +160,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Box",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"into_non_null", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::boxed::Box::into_non_null(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"into_non_null_with_allocator", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| { let (one, other) = ::std::boxed::Box::into_non_null_with_allocator(a0.into_inner()); (::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::alloc::Global>::new(other)) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new(a0))),
-                        ::luau_vm::Offer::new(c"new_in", |a0: ::luau_vm::Item, a1: &::std::alloc::Global| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new(::std::boxed::Box::new_in(a0, *a1))),
+                        ::luau_vm::Offer::new(c"into_non_null", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::boxed::Box::into_non_null(a0.into_inner()) })),
+                        ::luau_vm::Offer::new(c"into_non_null_with_allocator", |a0: ::luau_vm::Object<::std::boxed::Box<::luau_vm::Item>>| { let (one, other) = { ::luau_vm::room_for_parts(); ::std::boxed::Box::into_non_null_with_allocator(a0.into_inner()) }; (::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::alloc::Global>::new(other)) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::boxed::Box::new(a0) })),
+                        ::luau_vm::Offer::new(c"new_in", |a0: ::luau_vm::Item, a1: &::std::alloc::Global| ::luau_vm::Object::<::std::boxed::Box<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::boxed::Box::new_in(a0, *a1) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::boxed::Box<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -208,9 +208,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"Cell",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::Cell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::Cell::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::Cell<::luau_vm::Item>>::new(::std::cell::Cell::new(a0))),
-                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { ::std::cell::Cell::replace(a0, a1) }),
-                        ::luau_vm::Offer::new(c"set", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::cell::Cell::set(a0, a1) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::Cell<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::cell::Cell::new(a0) })),
+                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { { ::luau_vm::room_for_parts(); ::std::cell::Cell::replace(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"set", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_parts(); ::std::cell::Cell::set(a0, a1) } }),
                         ::luau_vm::Offer::new(c"swap", |a0: &::std::cell::Cell<::luau_vm::Item>, a1: &::std::cell::Cell<::luau_vm::Item>| -> () { ::std::cell::Cell::swap(a0, a1) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::Cell<::luau_vm::Item>>()),
@@ -240,7 +240,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `&mut T`", names: "force_mut" },
                         ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
-                        ::luau_vm::Refused { reason: "it takes `F`", names: "new" },
+                        ::luau_vm::Refused { reason: "it takes `fn() -> Item`", names: "new" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -248,7 +248,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"get", |a0: &::std::cell::OnceCell<::luau_vm::Item>| ::std::option::Option::map(::std::cell::OnceCell::get(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::OnceCell<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::cell::OnceCell::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::cell::OnceCell<::luau_vm::Item>>::new(::std::cell::OnceCell::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::cell::OnceCell<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::cell::OnceCell::new() })),
                         ::luau_vm::Offer::new(c"take", |a0: &mut ::std::cell::OnceCell<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::cell::OnceCell::take(a0) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::OnceCell<::luau_vm::Item>>()),
@@ -268,8 +268,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"RefCell",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::RefCell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::RefCell::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::RefCell<::luau_vm::Item>>::new(::std::cell::RefCell::new(a0))),
-                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::RefCell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { ::std::cell::RefCell::replace(a0, a1) }),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::RefCell<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::cell::RefCell::new(a0) })),
+                        ::luau_vm::Offer::new(c"replace", |a0: &::std::cell::RefCell<::luau_vm::Item>, a1: ::luau_vm::Item| -> ::luau_vm::Item { { ::luau_vm::room_for_parts(); ::std::cell::RefCell::replace(a0, a1) } }),
                         ::luau_vm::Offer::new(c"swap", |a0: &::std::cell::RefCell<::luau_vm::Item>, a1: &::std::cell::RefCell<::luau_vm::Item>| -> () { ::std::cell::RefCell::swap(a0, a1) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::RefCell<::luau_vm::Item>>()),
@@ -290,7 +290,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"UnsafeCell",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::cell::UnsafeCell<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::cell::UnsafeCell::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::UnsafeCell<::luau_vm::Item>>::new(::std::cell::UnsafeCell::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::cell::UnsafeCell<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::cell::UnsafeCell::new(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::cell::UnsafeCell<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -387,24 +387,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"BTreeMap",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::BTreeMap::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::collections::BTreeMap::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::BTreeMap::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains_key", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeMap::contains_key(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"first_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeMap::first_key_value(a0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"first_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::first_key_value(a0) }, |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
                         ::luau_vm::Offer::new(c"get", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeMap::get(a0, &a1.0), ::std::clone::Clone::clone)),
-                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeMap::get_key_value(a0, &a1.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeMap::insert(a0, a1.0, a2) }),
-                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::into_keys(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::into_values(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::get_key_value(a0, &a1.0) }, |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_one(a0); ::std::collections::BTreeMap::insert(a0, a1.0, a2) } }),
+                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::into_keys(a0.into_inner()) })),
+                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::btree_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::into_values(a0.into_inner()) })),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> bool { ::std::collections::BTreeMap::is_empty(a0) }),
-                        ::luau_vm::Offer::new(c"last_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeMap::last_key_value(a0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"last_key_value", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::last_key_value(a0) }, |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::std::collections::BTreeMap::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::new())),
-                        ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::pop_first(a0) }),
-                        ::luau_vm::Offer::new(c"pop_last", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::pop_last(a0) }),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::new() })),
+                        ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { { ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::pop_first(a0) } }),
+                        ::luau_vm::Offer::new(c"pop_last", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { { ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::pop_last(a0) } }),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeMap::remove(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::BTreeMap::remove_entry(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::BTreeMap::split_off(a0, &a1.0))),
+                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { { ::luau_vm::room_for_parts(); ::std::collections::BTreeMap::remove_entry(a0, &a1.0) } }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_copy(a0); ::std::collections::BTreeMap::split_off(a0, &a1.0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::BTreeMap<::luau_vm::Item, ::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -429,24 +429,24 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"BTreeSet",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> () { ::std::collections::BTreeSet::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::collections::BTreeSet::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> () { ::std::collections::BTreeSet::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::contains(a0, &a1.0) }),
                         ::luau_vm::Offer::new(c"first", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeSet::first(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"get", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::BTreeSet::get(a0, &a1.0), ::std::clone::Clone::clone)),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::insert(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { { ::luau_vm::room_for_one(a0); ::std::collections::BTreeSet::insert(a0, a1.0) } }),
                         ::luau_vm::Offer::new(c"is_disjoint", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_disjoint(a0, a1) }),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"is_subset", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_subset(a0, a1) }),
                         ::luau_vm::Offer::new(c"is_superset", |a0: &::std::collections::BTreeSet<::luau_vm::Item>, a1: &::std::collections::BTreeSet<::luau_vm::Item>| -> bool { ::std::collections::BTreeSet::is_superset(a0, a1) }),
                         ::luau_vm::Offer::new(c"last", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BTreeSet::last(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BTreeSet<::luau_vm::Item>| -> usize { ::std::collections::BTreeSet::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new(::std::collections::BTreeSet::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BTreeSet::new() })),
                         ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::pop_first(a0) }),
                         ::luau_vm::Offer::new(c"pop_last", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::pop_last(a0) }),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::BTreeSet::remove(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::replace(a0, a1.0) }),
-                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new(::std::collections::BTreeSet::split_off(a0, &a1.0))),
+                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_one(a0); ::std::collections::BTreeSet::replace(a0, a1.0) } }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::luau_vm::Object::<::std::collections::BTreeSet<::luau_vm::Item>>::new({ ::luau_vm::room_for_copy(a0); ::std::collections::BTreeSet::split_off(a0, &a1.0) })),
                         ::luau_vm::Offer::new(c"take", |a0: &mut ::std::collections::BTreeSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BTreeSet::take(a0, &a1.0) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::BTreeSet<::luau_vm::Item>>()),
@@ -468,19 +468,19 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"BinaryHeap",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::collections::BinaryHeap::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> usize { ::std::collections::BinaryHeap::capacity(a0) }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::clear(a0) }),
-                        ::luau_vm::Offer::new(c"into_sorted_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::collections::BinaryHeap::into_sorted_vec(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"into_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::collections::BinaryHeap::into_vec(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"into_sorted_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BinaryHeap::into_sorted_vec(a0.into_inner()) })),
+                        ::luau_vm::Offer::new(c"into_vec", |a0: ::luau_vm::Object<::std::collections::BinaryHeap<::luau_vm::Item>>| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BinaryHeap::into_vec(a0.into_inner()) })),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> bool { ::std::collections::BinaryHeap::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| -> usize { ::std::collections::BinaryHeap::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BinaryHeap<::luau_vm::Item>>::new(::std::collections::BinaryHeap::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::BinaryHeap<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::BinaryHeap::new() })),
                         ::luau_vm::Offer::new(c"peek", |a0: &::std::collections::BinaryHeap<::luau_vm::Item>| ::std::option::Option::map(::std::collections::BinaryHeap::peek(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"pop", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::BinaryHeap::pop(a0) }),
-                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: ::luau_vm::Key| -> () { ::std::collections::BinaryHeap::push(a0, a1.0) }),
-                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| -> () { ::std::collections::BinaryHeap::shrink_to(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { ::std::collections::BinaryHeap::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: ::luau_vm::Key| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::BinaryHeap::push(a0, a1.0) } }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::BinaryHeap::shrink_to(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::BinaryHeap::shrink_to_fit(a0) } }),
                         ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::BinaryHeap::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
                         ::luau_vm::Offer::new(c"try_reserve_exact", |a0: &mut ::std::collections::BinaryHeap<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::BinaryHeap::try_reserve_exact(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
                     ],
@@ -509,19 +509,19 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::HashMap::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains_key", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashMap::contains_key(a0, &a1.0) }),
                         ::luau_vm::Offer::new(c"get", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashMap::get(a0, &a1.0), ::std::clone::Clone::clone)),
-                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashMap::get_key_value(a0, &a1.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashMap::insert(a0, a1.0, a2) }),
-                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::into_keys(a0.into_inner()))),
-                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::into_values(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"get_key_value", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::collections::HashMap::get_key_value(a0, &a1.0) }, |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_one(a0); ::std::collections::HashMap::insert(a0, a1.0, a2) } }),
+                        ::luau_vm::Offer::new(c"into_keys", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoKeys<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashMap::into_keys(a0.into_inner()) })),
+                        ::luau_vm::Offer::new(c"into_values", |a0: ::luau_vm::Object<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>| ::luau_vm::Object::<::std::collections::hash_map::IntoValues<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashMap::into_values(a0.into_inner()) })),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> bool { ::std::collections::HashMap::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::std::collections::HashMap::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashMap::new() })),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashMap::remove(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::std::collections::HashMap::remove_entry(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: usize| -> () { ::std::collections::HashMap::shrink_to(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> () { ::std::collections::HashMap::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"remove_entry", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { { ::luau_vm::room_for_parts(); ::std::collections::HashMap::remove_entry(a0, &a1.0) } }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: usize| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::HashMap::shrink_to(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::HashMap::shrink_to_fit(a0) } }),
                         ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::HashMap::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
-                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new(::std::collections::HashMap::with_hasher(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashMap::with_hasher(a0.into_inner()) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::HashMap<::luau_vm::Item, ::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -551,20 +551,20 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>| -> () { ::std::collections::HashSet::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::contains(a0, &a1.0) }),
                         ::luau_vm::Offer::new(c"get", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::std::collections::HashSet::get(a0, &a1.0), ::std::clone::Clone::clone)),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::insert(a0, a1.0) }),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { { ::luau_vm::room_for_one(a0); ::std::collections::HashSet::insert(a0, a1.0) } }),
                         ::luau_vm::Offer::new(c"is_disjoint", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_disjoint(a0, a1) }),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"is_subset", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_subset(a0, a1) }),
                         ::luau_vm::Offer::new(c"is_superset", |a0: &::std::collections::HashSet<::luau_vm::Item>, a1: &::std::collections::HashSet<::luau_vm::Item>| -> bool { ::std::collections::HashSet::is_superset(a0, a1) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::HashSet<::luau_vm::Item>| -> usize { ::std::collections::HashSet::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new(::std::collections::HashSet::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashSet::new() })),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::collections::HashSet::remove(a0, &a1.0) }),
-                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashSet::replace(a0, a1.0) }),
-                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: usize| -> () { ::std::collections::HashSet::shrink_to(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>| -> () { ::std::collections::HashSet::shrink_to_fit(a0) }),
+                        ::luau_vm::Offer::new(c"replace", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_one(a0); ::std::collections::HashSet::replace(a0, a1.0) } }),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: usize| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::HashSet::shrink_to(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::HashSet::shrink_to_fit(a0) } }),
                         ::luau_vm::Offer::new(c"take", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::HashSet::take(a0, &a1.0) }),
                         ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::collections::HashSet<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::collections::HashSet::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),
-                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new(::std::collections::HashSet::with_hasher(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"with_hasher", |a0: ::luau_vm::Object<::std::hash::RandomState>| ::luau_vm::Object::<::std::collections::HashSet<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::HashSet::with_hasher(a0.into_inner()) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::HashSet<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -586,19 +586,19 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"LinkedList",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> () { ::std::collections::LinkedList::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::collections::LinkedList::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"back", |a0: &::std::collections::LinkedList<::luau_vm::Item>| ::std::option::Option::map(::std::collections::LinkedList::back(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> () { ::std::collections::LinkedList::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> bool { ::std::collections::LinkedList::contains(a0, &a1) }),
                         ::luau_vm::Offer::new(c"front", |a0: &::std::collections::LinkedList<::luau_vm::Item>| ::std::option::Option::map(::std::collections::LinkedList::front(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::LinkedList<::luau_vm::Item>| -> bool { ::std::collections::LinkedList::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::LinkedList<::luau_vm::Item>| -> usize { ::std::collections::LinkedList::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new(::std::collections::LinkedList::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::LinkedList::new() })),
                         ::luau_vm::Offer::new(c"pop_back", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::LinkedList::pop_back(a0) }),
                         ::luau_vm::Offer::new(c"pop_front", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::LinkedList::pop_front(a0) }),
-                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::LinkedList::push_back(a0, a1) }),
-                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::LinkedList::push_front(a0, a1) }),
-                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new(::std::collections::LinkedList::split_off(a0, a1))),
+                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::LinkedList::push_back(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::LinkedList::push_front(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::LinkedList<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::LinkedList<::luau_vm::Item>>::new({ ::luau_vm::room_for_copy(a0); ::std::collections::LinkedList::split_off(a0, a1) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::collections::LinkedList<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -618,28 +618,28 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"VecDeque",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::collections::VecDeque::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"back", |a0: &::std::collections::VecDeque<::luau_vm::Item>| ::std::option::Option::map(::std::collections::VecDeque::back(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"capacity", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> usize { ::std::collections::VecDeque::capacity(a0) }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::clear(a0) }),
                         ::luau_vm::Offer::new(c"contains", |a0: &::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> bool { ::std::collections::VecDeque::contains(a0, &a1) }),
                         ::luau_vm::Offer::new(c"front", |a0: &::std::collections::VecDeque<::luau_vm::Item>| ::std::option::Option::map(::std::collections::VecDeque::front(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"get", |a0: &::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::std::option::Option::map(::std::collections::VecDeque::get(a0, a1), ::std::clone::Clone::clone)),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::collections::VecDeque::insert(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::VecDeque::insert(a0, a1, a2) } }),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> bool { ::std::collections::VecDeque::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::collections::VecDeque<::luau_vm::Item>| -> usize { ::std::collections::VecDeque::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new(::std::collections::VecDeque::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::collections::VecDeque::new() })),
                         ::luau_vm::Offer::new(c"pop_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::pop_back(a0) }),
                         ::luau_vm::Offer::new(c"pop_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::pop_front(a0) }),
-                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::VecDeque::push_back(a0, a1) }),
-                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::collections::VecDeque::push_front(a0, a1) }),
+                        ::luau_vm::Offer::new(c"push_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::VecDeque::push_back(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"push_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::collections::VecDeque::push_front(a0, a1) } }),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::remove(a0, a1) }),
                         ::luau_vm::Offer::new(c"retain_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::retain_back(a0, a1) }),
                         ::luau_vm::Offer::new(c"rotate_left", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::rotate_left(a0, a1) }),
                         ::luau_vm::Offer::new(c"rotate_right", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::rotate_right(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { ::std::collections::VecDeque::shrink_to(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { ::std::collections::VecDeque::shrink_to_fit(a0) }),
-                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new(::std::collections::VecDeque::split_off(a0, a1))),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::VecDeque::shrink_to(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>| -> () { { ::luau_vm::room_for_copy(a0); ::std::collections::VecDeque::shrink_to_fit(a0) } }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::collections::VecDeque<::luau_vm::Item>>::new({ ::luau_vm::room_for_copy(a0); ::std::collections::VecDeque::split_off(a0, a1) })),
                         ::luau_vm::Offer::new(c"swap", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize, a2: usize| -> () { ::std::collections::VecDeque::swap(a0, a1, a2) }),
                         ::luau_vm::Offer::new(c"swap_remove_back", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::swap_remove_back(a0, a1) }),
                         ::luau_vm::Offer::new(c"swap_remove_front", |a0: &mut ::std::collections::VecDeque<::luau_vm::Item>, a1: usize| -> ::std::option::Option<::luau_vm::Item> { ::std::collections::VecDeque::swap_remove_front(a0, a1) }),
@@ -1043,8 +1043,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"future",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"pending", || ::luau_vm::Object::<::std::future::Pending<::luau_vm::Item>>::new(::std::future::pending())),
-                ::luau_vm::Offer::new(c"ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::future::Ready<::luau_vm::Item>>::new(::std::future::ready(a0))),
+                ::luau_vm::Offer::new(c"pending", || ::luau_vm::Object::<::std::future::Pending<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::future::pending() })),
+                ::luau_vm::Offer::new(c"ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::future::Ready<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::future::ready(a0) })),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -1077,7 +1077,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"BuildHasherDefault",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::BuildHasherDefault<::luau_vm::Item>>::new(::std::hash::BuildHasherDefault::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::hash::BuildHasherDefault<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::hash::BuildHasherDefault::new() })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::hash::BuildHasherDefault<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1176,8 +1176,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Chain",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>| { let (one, other) = ::std::io::Chain::get_ref(a0); (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) }),
-                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { ::std::io::Chain::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>| { let (one, other) = { ::luau_vm::room_for_parts(); ::std::io::Chain::get_ref(a0) }; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) }),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { { ::luau_vm::room_for_parts(); ::std::io::Chain::into_inner(a0.into_inner()) } }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::Chain<::luau_vm::Item, ::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1191,7 +1191,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"get_ref", |a0: &::std::io::Cursor<::luau_vm::Item>| ::std::clone::Clone::clone(::std::io::Cursor::get_ref(a0))),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::Cursor<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::Cursor::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::io::Cursor<::luau_vm::Item>>::new(::std::io::Cursor::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::io::Cursor<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::io::Cursor::new(a0) })),
                         ::luau_vm::Offer::new(c"position", |a0: &::std::io::Cursor<::luau_vm::Item>| -> u64 { ::std::io::Cursor::position(a0) }),
                         ::luau_vm::Offer::new(c"set_position", |a0: &mut ::std::io::Cursor<::luau_vm::Item>, a1: u64| -> () { ::std::io::Cursor::set_position(a0, a1) }),
                     ],
@@ -1228,7 +1228,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_error", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| ::luau_vm::Object::<::std::io::Error>::new(::std::io::IntoInnerError::into_error(a0.into_inner()))),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::io::IntoInnerError::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"into_parts", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| { let (one, other) = ::std::io::IntoInnerError::into_parts(a0.into_inner()); (::luau_vm::Object::<::std::io::Error>::new(one), other) }),
+                        ::luau_vm::Offer::new(c"into_parts", |a0: ::luau_vm::Object<::std::io::IntoInnerError<::luau_vm::Item>>| { let (one, other) = { ::luau_vm::room_for_parts(); ::std::io::IntoInnerError::into_parts(a0.into_inner()) }; (::luau_vm::Object::<::std::io::Error>::new(one), other) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::io::IntoInnerError<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1338,10 +1338,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Module {
             name: c"iter",
             functions: || ::std::vec![
-                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::std::iter::Empty<::luau_vm::Item>>::new(::std::iter::empty())),
-                ::luau_vm::Offer::new(c"once", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Once<::luau_vm::Item>>::new(::std::iter::once(a0))),
-                ::luau_vm::Offer::new(c"repeat", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Repeat<::luau_vm::Item>>::new(::std::iter::repeat(a0))),
-                ::luau_vm::Offer::new(c"repeat_n", |a0: ::luau_vm::Item, a1: usize| ::luau_vm::Object::<::std::iter::RepeatN<::luau_vm::Item>>::new(::std::iter::repeat_n(a0, a1))),
+                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::std::iter::Empty<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::iter::empty() })),
+                ::luau_vm::Offer::new(c"once", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Once<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::iter::once(a0) })),
+                ::luau_vm::Offer::new(c"repeat", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::iter::Repeat<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::iter::repeat(a0) })),
+                ::luau_vm::Offer::new(c"repeat_n", |a0: ::luau_vm::Item, a1: usize| ::luau_vm::Object::<::std::iter::RepeatN<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::iter::repeat_n(a0, a1) })),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
@@ -1379,7 +1379,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"ManuallyDrop",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::mem::ManuallyDrop<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::mem::ManuallyDrop::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::ManuallyDrop<::luau_vm::Item>>::new(::std::mem::ManuallyDrop::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::ManuallyDrop<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::mem::ManuallyDrop::new(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::mem::ManuallyDrop<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1391,9 +1391,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"MaybeUninit",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::new(a0))),
-                        ::luau_vm::Offer::new(c"uninit", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::uninit())),
-                        ::luau_vm::Offer::new(c"zeroed", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new(::std::mem::MaybeUninit::zeroed())),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::mem::MaybeUninit::new(a0) })),
+                        ::luau_vm::Offer::new(c"uninit", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::mem::MaybeUninit::uninit() })),
+                        ::luau_vm::Offer::new(c"zeroed", || ::luau_vm::Object::<::std::mem::MaybeUninit<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::mem::MaybeUninit::zeroed() })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::mem::MaybeUninit<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1675,8 +1675,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Bound",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Excluded", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new(::std::ops::Bound::Excluded(a0))),
-                        ::luau_vm::Offer::new(c"Included", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new(::std::ops::Bound::Included(a0))),
+                        ::luau_vm::Offer::new(c"Excluded", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ops::Bound::Excluded(a0) })),
+                        ::luau_vm::Offer::new(c"Included", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::Bound<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ops::Bound::Included(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::Bound<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -1693,7 +1693,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"ControlFlow",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Break", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::ControlFlow<::luau_vm::Item>>::new(::std::ops::ControlFlow::Break(a0))),
+                        ::luau_vm::Offer::new(c"Break", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::ControlFlow<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ops::ControlFlow::Break(a0) })),
                         ::luau_vm::Offer::new(c"break_value", |a0: ::luau_vm::Object<::std::ops::ControlFlow<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::ops::ControlFlow::break_value(a0.into_inner()) }),
                         ::luau_vm::Offer::new(c"is_break", |a0: &::std::ops::ControlFlow<::luau_vm::Item>| -> bool { ::std::ops::ControlFlow::is_break(a0) }),
                         ::luau_vm::Offer::new(c"is_continue", |a0: &::std::ops::ControlFlow<::luau_vm::Item>| -> bool { ::std::ops::ControlFlow::is_continue(a0) }),
@@ -1741,9 +1741,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"contains", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>, a1: ::luau_vm::Key| -> bool { ::std::ops::RangeInclusive::contains(a0, &a1.0) }),
                         ::luau_vm::Offer::new(c"end", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| ::std::clone::Clone::clone(::std::ops::RangeInclusive::end(a0))),
-                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::ops::RangeInclusive<::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { ::std::ops::RangeInclusive::into_inner(a0.into_inner()) }),
+                        ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::ops::RangeInclusive<::luau_vm::Item>>| -> (::luau_vm::Item, ::luau_vm::Item) { { ::luau_vm::room_for_parts(); ::std::ops::RangeInclusive::into_inner(a0.into_inner()) } }),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| -> bool { ::std::ops::RangeInclusive::is_empty(a0) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item, a1: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::RangeInclusive<::luau_vm::Item>>::new(::std::ops::RangeInclusive::new(a0, a1))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item, a1: ::luau_vm::Item| ::luau_vm::Object::<::std::ops::RangeInclusive<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ops::RangeInclusive::new(a0, a1) })),
                         ::luau_vm::Offer::new(c"start", |a0: &::std::ops::RangeInclusive<::luau_vm::Item>| ::std::clone::Clone::clone(::std::ops::RangeInclusive::start(a0))),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ops::RangeInclusive<::luau_vm::Item>>()),
@@ -3789,9 +3789,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     name: c"NonNull",
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"align_offset", |a0: &::std::ptr::NonNull<::luau_vm::Item>, a1: usize| -> usize { ::std::ptr::NonNull::align_offset(*a0, a1) }),
-                        ::luau_vm::Offer::new(c"cast", |a0: &::std::ptr::NonNull<::luau_vm::Item>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::cast(*a0))),
-                        ::luau_vm::Offer::new(c"dangling", || ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::dangling())),
-                        ::luau_vm::Offer::new(c"from_ref", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new(::std::ptr::NonNull::from_ref(&a0))),
+                        ::luau_vm::Offer::new(c"cast", |a0: &::std::ptr::NonNull<::luau_vm::Item>| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ptr::NonNull::cast(*a0) })),
+                        ::luau_vm::Offer::new(c"dangling", || ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ptr::NonNull::dangling() })),
+                        ::luau_vm::Offer::new(c"from_ref", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::ptr::NonNull<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::ptr::NonNull::from_ref(&a0) })),
                         ::luau_vm::Offer::new(c"is_aligned", |a0: &::std::ptr::NonNull<::luau_vm::Item>| -> bool { ::std::ptr::NonNull::is_aligned(*a0) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::ptr::NonNull<::luau_vm::Item>>()),
@@ -3905,9 +3905,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Rc",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::rc::Rc<::luau_vm::Item>| ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new(::std::rc::Rc::downgrade(a0))),
+                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::rc::Rc<::luau_vm::Item>| ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::rc::Rc::downgrade(a0) })),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::rc::Rc<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::rc::Rc::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new(::std::rc::Rc::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::rc::Rc::new(a0) })),
                         ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::rc::Rc<::luau_vm::Item>, a1: &::std::rc::Rc<::luau_vm::Item>| -> bool { ::std::rc::Rc::ptr_eq(a0, a1) }),
                         ::luau_vm::Offer::new(c"strong_count", |a0: &::std::rc::Rc<::luau_vm::Item>| -> usize { ::std::rc::Rc::strong_count(a0) }),
                         ::luau_vm::Offer::new(c"unwrap_or_clone", |a0: ::luau_vm::Object<::std::rc::Rc<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::rc::Rc::unwrap_or_clone(a0.into_inner()) }),
@@ -3940,10 +3940,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Weak",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new(::std::rc::Weak::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::rc::Weak<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::rc::Weak::new() })),
                         ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::rc::Weak<::luau_vm::Item>, a1: &::std::rc::Weak<::luau_vm::Item>| -> bool { ::std::rc::Weak::ptr_eq(a0, a1) }),
                         ::luau_vm::Offer::new(c"strong_count", |a0: &::std::rc::Weak<::luau_vm::Item>| -> usize { ::std::rc::Weak::strong_count(a0) }),
-                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::rc::Weak<::luau_vm::Item>| ::std::option::Option::map(::std::rc::Weak::upgrade(a0), ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new)),
+                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::rc::Weak<::luau_vm::Item>| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::rc::Weak::upgrade(a0) }, ::luau_vm::Object::<::std::rc::Rc<::luau_vm::Item>>::new)),
                         ::luau_vm::Offer::new(c"weak_count", |a0: &::std::rc::Weak<::luau_vm::Item>| -> usize { ::std::rc::Weak::weak_count(a0) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::rc::Weak<::luau_vm::Item>>()),
@@ -4054,9 +4054,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Arc",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::sync::Arc<::luau_vm::Item>| ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new(::std::sync::Arc::downgrade(a0))),
+                        ::luau_vm::Offer::new(c"downgrade", |a0: &::std::sync::Arc<::luau_vm::Item>| ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::Arc::downgrade(a0) })),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::Arc<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::Arc::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new(::std::sync::Arc::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::Arc::new(a0) })),
                         ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::sync::Arc<::luau_vm::Item>, a1: &::std::sync::Arc<::luau_vm::Item>| -> bool { ::std::sync::Arc::ptr_eq(a0, a1) }),
                         ::luau_vm::Offer::new(c"strong_count", |a0: &::std::sync::Arc<::luau_vm::Item>| -> usize { ::std::sync::Arc::strong_count(a0) }),
                         ::luau_vm::Offer::new(c"unwrap_or_clone", |a0: ::luau_vm::Object<::std::sync::Arc<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::sync::Arc::unwrap_or_clone(a0.into_inner()) }),
@@ -4139,7 +4139,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`once_lazy_lock_get_unchecked`)", names: "get_unchecked get_unchecked_mut" },
-                        ::luau_vm::Refused { reason: "it takes `F`", names: "new" },
+                        ::luau_vm::Refused { reason: "it takes `fn() -> Item`", names: "new" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -4148,7 +4148,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"clear_poison", |a0: &::std::sync::Mutex<::luau_vm::Item>| -> () { ::std::sync::Mutex::clear_poison(a0) }),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::Mutex<::luau_vm::Item>>| ::std::result::Result::map_err(::std::sync::Mutex::into_inner(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "poison_error"))),
                         ::luau_vm::Offer::new(c"is_poisoned", |a0: &::std::sync::Mutex<::luau_vm::Item>| -> bool { ::std::sync::Mutex::is_poisoned(a0) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Mutex<::luau_vm::Item>>::new(::std::sync::Mutex::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::Mutex<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::Mutex::new(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Mutex<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -4181,7 +4181,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"get", |a0: &::std::sync::OnceLock<::luau_vm::Item>| ::std::option::Option::map(::std::sync::OnceLock::get(a0), ::std::clone::Clone::clone)),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::OnceLock<::luau_vm::Item>>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::OnceLock::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::OnceLock<::luau_vm::Item>>::new(::std::sync::OnceLock::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::OnceLock<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::OnceLock::new() })),
                         ::luau_vm::Offer::new(c"take", |a0: &mut ::std::sync::OnceLock<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::sync::OnceLock::take(a0) }),
                         ::luau_vm::Offer::new(c"wait", |a0: &::std::sync::OnceLock<::luau_vm::Item>| ::std::clone::Clone::clone(::std::sync::OnceLock::wait(a0))),
                     ],
@@ -4215,7 +4215,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     functions: || ::std::vec![
                         ::luau_vm::Offer::new(c"get_ref", |a0: &::std::sync::PoisonError<::luau_vm::Item>| ::std::clone::Clone::clone(::std::sync::PoisonError::get_ref(a0))),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::PoisonError<::luau_vm::Item>>| -> ::luau_vm::Item { ::std::sync::PoisonError::into_inner(a0.into_inner()) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::PoisonError<::luau_vm::Item>>::new(::std::sync::PoisonError::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::PoisonError<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::PoisonError::new(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::PoisonError<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -4230,7 +4230,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Offer::new(c"clear_poison", |a0: &::std::sync::RwLock<::luau_vm::Item>| -> () { ::std::sync::RwLock::clear_poison(a0) }),
                         ::luau_vm::Offer::new(c"into_inner", |a0: ::luau_vm::Object<::std::sync::RwLock<::luau_vm::Item>>| ::std::result::Result::map_err(::std::sync::RwLock::into_inner(a0.into_inner()), |error| ::luau_vm::Coded::new(&error, "poison_error"))),
                         ::luau_vm::Offer::new(c"is_poisoned", |a0: &::std::sync::RwLock<::luau_vm::Item>| -> bool { ::std::sync::RwLock::is_poisoned(a0) }),
-                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::RwLock<::luau_vm::Item>>::new(::std::sync::RwLock::new(a0))),
+                        ::luau_vm::Offer::new(c"new", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::RwLock<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::RwLock::new(a0) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::RwLock<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -4246,7 +4246,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"TryLockError",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Poisoned", |a0: ::luau_vm::Object<::std::sync::PoisonError<::luau_vm::Item>>| ::luau_vm::Object::<::std::sync::TryLockError<::luau_vm::Item>>::new(::std::sync::TryLockError::Poisoned(a0.into_inner()))),
+                        ::luau_vm::Offer::new(c"Poisoned", |a0: ::luau_vm::Object<::std::sync::PoisonError<::luau_vm::Item>>| ::luau_vm::Object::<::std::sync::TryLockError<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::TryLockError::Poisoned(a0.into_inner()) })),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::TryLockError<::luau_vm::Item>>()),
                     modules: || ::std::vec![
@@ -4269,10 +4269,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Weak",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new(::std::sync::Weak::new())),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::sync::Weak<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::Weak::new() })),
                         ::luau_vm::Offer::new(c"ptr_eq", |a0: &::std::sync::Weak<::luau_vm::Item>, a1: &::std::sync::Weak<::luau_vm::Item>| -> bool { ::std::sync::Weak::ptr_eq(a0, a1) }),
                         ::luau_vm::Offer::new(c"strong_count", |a0: &::std::sync::Weak<::luau_vm::Item>| -> usize { ::std::sync::Weak::strong_count(a0) }),
-                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::sync::Weak<::luau_vm::Item>| ::std::option::Option::map(::std::sync::Weak::upgrade(a0), ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new)),
+                        ::luau_vm::Offer::new(c"upgrade", |a0: &::std::sync::Weak<::luau_vm::Item>| ::std::option::Option::map({ ::luau_vm::room_for_parts(); ::std::sync::Weak::upgrade(a0) }, ::luau_vm::Object::<::std::sync::Arc<::luau_vm::Item>>::new)),
                         ::luau_vm::Offer::new(c"weak_count", |a0: &::std::sync::Weak<::luau_vm::Item>| -> usize { ::std::sync::Weak::weak_count(a0) }),
                     ],
                     methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::Weak<::luau_vm::Item>>()),
@@ -4305,8 +4305,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"mpsc",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"channel", || { let (one, other) = ::std::sync::mpsc::channel(); (::luau_vm::Object::<::std::sync::mpsc::Sender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
-                        ::luau_vm::Offer::new(c"sync_channel", |a0: usize| { let (one, other) = ::std::sync::mpsc::sync_channel(a0); (::luau_vm::Object::<::std::sync::mpsc::SyncSender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
+                        ::luau_vm::Offer::new(c"channel", || { let (one, other) = { ::luau_vm::room_for_parts(); ::std::sync::mpsc::channel() }; (::luau_vm::Object::<::std::sync::mpsc::Sender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
+                        ::luau_vm::Offer::new(c"sync_channel", |a0: usize| { let (one, other) = { ::luau_vm::room_for_parts(); ::std::sync::mpsc::sync_channel(a0) }; (::luau_vm::Object::<::std::sync::mpsc::SyncSender<::luau_vm::Item>>::new(one), ::luau_vm::Object::<::std::sync::mpsc::Receiver<::luau_vm::Item>>::new(other)) }),
                     ],
                     methods_of: ::std::option::Option::None,
                     modules: || ::std::vec![
@@ -4330,7 +4330,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Module {
                             name: c"Sender",
                             functions: || ::std::vec![
-                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::Sender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::Sender::send(a0, a1), |error| ::luau_vm::Coded::new(&error, "send_error"))),
+                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::Sender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err({ ::luau_vm::room_for_parts(); ::std::sync::mpsc::Sender::send(a0, a1) }, |error| ::luau_vm::Coded::new(&error, "send_error"))),
                             ],
                             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::Sender<::luau_vm::Item>>()),
                             modules: || ::std::vec![
@@ -4342,8 +4342,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Module {
                             name: c"SyncSender",
                             functions: || ::std::vec![
-                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::SyncSender::send(a0, a1), |error| ::luau_vm::Coded::new(&error, "send_error"))),
-                                ::luau_vm::Offer::new(c"try_send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err(::std::sync::mpsc::SyncSender::try_send(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_send_error"))),
+                                ::luau_vm::Offer::new(c"send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err({ ::luau_vm::room_for_parts(); ::std::sync::mpsc::SyncSender::send(a0, a1) }, |error| ::luau_vm::Coded::new(&error, "send_error"))),
+                                ::luau_vm::Offer::new(c"try_send", |a0: &::std::sync::mpsc::SyncSender<::luau_vm::Item>, a1: ::luau_vm::Item| ::std::result::Result::map_err({ ::luau_vm::room_for_parts(); ::std::sync::mpsc::SyncSender::try_send(a0, a1) }, |error| ::luau_vm::Coded::new(&error, "try_send_error"))),
                             ],
                             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::SyncSender<::luau_vm::Item>>()),
                             modules: || ::std::vec![
@@ -4354,8 +4354,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Module {
                             name: c"TrySendError",
                             functions: || ::std::vec![
-                                ::luau_vm::Offer::new(c"Disconnected", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new(::std::sync::mpsc::TrySendError::Disconnected(a0))),
-                                ::luau_vm::Offer::new(c"Full", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new(::std::sync::mpsc::TrySendError::Full(a0))),
+                                ::luau_vm::Offer::new(c"Disconnected", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::mpsc::TrySendError::Disconnected(a0) })),
+                                ::luau_vm::Offer::new(c"Full", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::sync::mpsc::TrySendError::Full(a0) })),
                             ],
                             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::std::sync::mpsc::TrySendError<::luau_vm::Item>>()),
                             modules: || ::std::vec![
@@ -4391,7 +4391,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Poll",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"Ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::task::Poll<::luau_vm::Item>>::new(::std::task::Poll::Ready(a0))),
+                        ::luau_vm::Offer::new(c"Ready", |a0: ::luau_vm::Item| ::luau_vm::Object::<::std::task::Poll<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::task::Poll::Ready(a0) })),
                         ::luau_vm::Offer::new(c"is_pending", |a0: &::std::task::Poll<::luau_vm::Item>| -> bool { ::std::task::Poll::is_pending(a0) }),
                         ::luau_vm::Offer::new(c"is_ready", |a0: &::std::task::Poll<::luau_vm::Item>| -> bool { ::std::task::Poll::is_ready(a0) }),
                     ],
@@ -4613,21 +4613,21 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Module {
                     name: c"Vec",
                     functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::append(a0, a1) }),
+                        ::luau_vm::Offer::new(c"append", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { { ::luau_vm::room_for_all_of(a0, a1); ::std::vec::Vec::append(a0, a1) } }),
                         ::luau_vm::Offer::new(c"capacity", |a0: &::std::vec::Vec<::luau_vm::Item>| -> usize { ::std::vec::Vec::capacity(a0) }),
                         ::luau_vm::Offer::new(c"clear", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::clear(a0) }),
                         ::luau_vm::Offer::new(c"dedup", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::dedup(a0) }),
-                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { ::std::vec::Vec::insert(a0, a1, a2) }),
+                        ::luau_vm::Offer::new(c"insert", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize, a2: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::vec::Vec::insert(a0, a1, a2) } }),
                         ::luau_vm::Offer::new(c"is_empty", |a0: &::std::vec::Vec<::luau_vm::Item>| -> bool { ::std::vec::Vec::is_empty(a0) }),
                         ::luau_vm::Offer::new(c"len", |a0: &::std::vec::Vec<::luau_vm::Item>| -> usize { ::std::vec::Vec::len(a0) }),
-                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::new())),
-                        ::luau_vm::Offer::new(c"new_in", |a0: &::std::alloc::Global| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::new_in(*a0))),
+                        ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::vec::Vec::new() })),
+                        ::luau_vm::Offer::new(c"new_in", |a0: &::std::alloc::Global| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::std::vec::Vec::new_in(*a0) })),
                         ::luau_vm::Offer::new(c"pop", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { ::std::vec::Vec::pop(a0) }),
-                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { ::std::vec::Vec::push(a0, a1) }),
+                        ::luau_vm::Offer::new(c"push", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: ::luau_vm::Item| -> () { { ::luau_vm::room_for_one(a0); ::std::vec::Vec::push(a0, a1) } }),
                         ::luau_vm::Offer::new(c"remove", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> ::luau_vm::Item { ::std::vec::Vec::remove(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> () { ::std::vec::Vec::shrink_to(a0, a1) }),
-                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { ::std::vec::Vec::shrink_to_fit(a0) }),
-                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new(::std::vec::Vec::split_off(a0, a1))),
+                        ::luau_vm::Offer::new(c"shrink_to", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> () { { ::luau_vm::room_for_copy(a0); ::std::vec::Vec::shrink_to(a0, a1) } }),
+                        ::luau_vm::Offer::new(c"shrink_to_fit", |a0: &mut ::std::vec::Vec<::luau_vm::Item>| -> () { { ::luau_vm::room_for_copy(a0); ::std::vec::Vec::shrink_to_fit(a0) } }),
+                        ::luau_vm::Offer::new(c"split_off", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::luau_vm::Object::<::std::vec::Vec<::luau_vm::Item>>::new({ ::luau_vm::room_for_copy(a0); ::std::vec::Vec::split_off(a0, a1) })),
                         ::luau_vm::Offer::new(c"swap_remove", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> ::luau_vm::Item { ::std::vec::Vec::swap_remove(a0, a1) }),
                         ::luau_vm::Offer::new(c"truncate", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| -> () { ::std::vec::Vec::truncate(a0, a1) }),
                         ::luau_vm::Offer::new(c"try_reserve", |a0: &mut ::std::vec::Vec<::luau_vm::Item>, a1: usize| ::std::result::Result::map_err(::std::vec::Vec::try_reserve(a0, a1), |error| ::luau_vm::Coded::new(&error, "try_reserve_error"))),

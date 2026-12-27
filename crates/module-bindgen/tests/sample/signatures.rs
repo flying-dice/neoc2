@@ -934,6 +934,39 @@ pub mod containers {
     pub trait Name: Ord {}
     impl<T: Ord> Name for T {}
 
+    /// Only its keys are in an order, and both conditions say so in terms of another type.
+    pub struct Index<K, V>(BTreeMap<K, V>);
+    pub trait Parts {
+        type Key: Ord;
+        type Value;
+    }
+    impl<K: Ord, V> Parts for Index<K, V> {
+        type Key = K;
+        type Value = V;
+    }
+
+    impl<K, V> Index<K, V>
+    where
+        Self: Parts<Key = K, Value = V>,
+        <Self as Parts>::Key: Ord,
+    {
+        pub fn has(&self, key: &<Self as Parts>::Key) -> bool {
+            self.0.contains_key(key)
+        }
+
+        pub fn put(&mut self, key: K, value: <Self as Parts>::Value) {
+            self.0.insert(key, value);
+        }
+    }
+
+    /// The default has another parameter in it, so a script passes a number or `nil` as the second argument.
+    pub struct Pick<T, S = Option<T>>(T, S);
+    impl<T, S> Pick<T, S> {
+        pub fn new(value: T, other: S) -> Self {
+            Self(value, other)
+        }
+    }
+
     pub struct Two<A, B>(A, B);
     pub trait Second {
         type Out;

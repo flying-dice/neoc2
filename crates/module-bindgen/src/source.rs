@@ -17,6 +17,8 @@ pub struct Alternatives {
 pub struct Fitting<'a> {
     pub function: DefPathHash,
     pub path: &'a str,
+    /// What the function needs memory for, if Rust would end the program without it.
+    pub room: Option<Room>,
     pub parameters: Vec<(Parameter, Passed)>,
     pub result: Type,
     pub result_in_source: Returns,
@@ -24,6 +26,30 @@ pub struct Fitting<'a> {
     pub code: Option<String>,
     /// Whether its caller chooses types.
     pub is_generic: bool,
+}
+
+/// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
+pub enum Room {
+    /// For parts of a small size, such as what an `Rc` or the next values of a channel are in.
+    Parts,
+    /// For one more value in the container that is the first argument.
+    One,
+    /// For what is in the container at this place of the arguments.
+    AllOf(usize),
+    /// For its values in another place.
+    Copy,
+}
+
+impl Room {
+    /// The statement in front of the call.
+    fn check(&self) -> String {
+        match self {
+            Self::Parts => "::luau_vm::room_for_parts();".to_owned(),
+            Self::One => "::luau_vm::room_for_one(a0);".to_owned(),
+            Self::AllOf(place) => format!("::luau_vm::room_for_all_of(a0, a{place});"),
+            Self::Copy => "::luau_vm::room_for_copy(a0);".to_owned(),
+        }
+    }
 }
 
 /// How the binding gets an argument for the function.
@@ -189,7 +215,10 @@ impl Fitting<'_> {
             })
             .unzip();
         let typed = typed.join(", ");
-        let call = format!("::{}({})", self.path, passed.join(", "));
+        let mut call = format!("::{}({})", self.path, passed.join(", "));
+        if let Some(room) = &self.room {
+            call = format!("{{ {} {call} }}", room.check());
+        }
         match &self.code {
             Some(code) => self.for_fallible_result(&typed, &call, code),
             None => self.for_plain_result(&typed, &call),

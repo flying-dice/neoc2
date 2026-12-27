@@ -12,10 +12,7 @@ use rustc_hir::{
     def::{DefKind, Res},
     def_id::{CRATE_DEF_ID, CrateNum, DefId},
 };
-use rustc_infer::{
-    infer::{BoundRegionConversionTime::FnCall, InferCtxt},
-    traits::util::elaborate,
-};
+use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
     self, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt, TypingEnv,
     UintTy,
@@ -32,19 +29,23 @@ use crate::{
     names::Through,
     plan::{Definition, HeldType, LuauType, Parameter, System, Systems, Type},
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Passed, Returns},
+    source::{Alternatives, Fitting, Passed, Returns, Room},
 };
 
-/// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, a type of `luau-vm`, the public paths of types,
-/// and the system that rustc works for.
+/// What decides about a call: five traits, Rust's own `Error` and four of `luau-vm`, two types of `luau-vm`, the public paths of
+/// types, and the system that rustc works for.
 pub struct Calls<'tcx> {
     tcx: TyCtxt<'tcx>,
     argument: DefId,
     value: DefId,
     function: DefId,
     error: DefId,
+    /// Those of Rust's containers for which `luau-vm` can say whether there is memory.
+    container: DefId,
     /// `luau-vm`'s `Item`, which stands for a type that the script chooses.
     item: Ty<'tcx>,
+    /// A type of `luau-vm` that nobody can order or hash.
+    without_order: Ty<'tcx>,
     /// The types that the crate has a public name for, also those of other crates.
     paths_of_types: HashMap<DefId, String>,
     system: System,
@@ -109,12 +110,17 @@ impl<'tcx> Calls<'tcx> {
             let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
             found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
         };
-        let mut children = tcx.module_children(luau_vm.as_def_id()).iter();
-        let item = children.find_map(|child| match child.res {
-            Res::Def(DefKind::Struct, id) if child.ident.as_str() == "Item" => Some(id),
-            _ => None,
-        });
-        let item = item.ok_or("the crate `luau_vm` has no struct `Item`")?;
+        let find_struct = |name: &str| {
+            let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
+            let found = all.find_map(|child| match child.res {
+                Res::Def(DefKind::Struct, id) if child.ident.as_str() == name => Some(id),
+                _ => None,
+            });
+            let id = found.ok_or_else(|| format!("the crate `luau_vm` has no struct `{name}`"))?;
+            Ok::<_, String>(tcx.adt_def(id))
+        };
+        let item = Ty::new_adt(tcx, find_struct("Item")?, ty::List::empty());
+        let of_item = tcx.mk_args(&[item.into()]);
         let error = tcx.get_diagnostic_item(Symbol::intern("Error"));
         Ok(Self {
             tcx,
@@ -122,7 +128,9 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
-            item: Ty::new_adt(tcx, tcx.adt_def(item), ty::List::empty()),
+            container: find("Container")?,
+            item,
+            without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),
             paths_of_types,
             system,
         })
@@ -263,13 +271,6 @@ impl<'tcx> Calls<'tcx> {
     fn written(&self, id: DefId) -> FnSig<'tcx> {
         let signature = self.tcx.fn_sig(id).instantiate_identity();
         signature.skip_norm_wip().skip_binder()
-    }
-
-    /// What a function demands of its types, as the crate has it.
-    fn bounds(&self, id: DefId) -> Vec<ty::Clause<'tcx>> {
-        let bounds = self.tcx.clauses_of(id).instantiate_identity(self.tcx);
-        let bounds = bounds.into_iter();
-        bounds.map(|(clause, _)| clause.skip_norm_wip()).collect()
     }
 
     fn is_known_as(&self, id: DefId, names: &[&str]) -> bool {
@@ -414,7 +415,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let written = self.written_with_choices(arguments);
         let (value, error) = self.calls.value_and_error(signature.output());
         let (written_value, written_error) = self.calls.value_and_error(written.output());
-        let parameters = self.parameters(signature, written)?;
+        let parameters = self.parameters(signature, written, arguments)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
@@ -422,6 +423,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let fitting = Fitting {
             function: self.tcx.def_path_hash(self.id),
             path: self.path,
+            room: self.room(signature.inputs(), &parameters, value),
             parameters,
             result_in_source,
             result,
@@ -582,8 +584,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .any(|part| part.as_type() == Some(self.calls.item))
     }
 
-    /// The signature with the names of the type parameters that rustc does not know, or that the script chooses, and what rustc
-    /// knows for the others.
+    /// The signature with the names of the type parameters that rustc does not know, or that are what the script chooses, and what
+    /// rustc knows for the others, such as `Option<Item>`.
     fn written_with_choices(&self, arguments: GenericArgsRef<'tcx>) -> FnSig<'tcx> {
         let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
         let own = ty::GenericArgs::identity_for_item(self.tcx, self.id);
@@ -591,7 +593,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .iter()
             .zip(arguments)
             .map(|(own, argument)| match argument.as_type() {
-                Some(of) if !of.has_non_region_infer() && !self.has_choice(of) => argument,
+                Some(of) if !of.has_non_region_infer() && of != self.calls.item => argument,
                 _ => own,
             });
         let signature = self.tcx.fn_sig(self.id);
@@ -662,6 +664,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         &self,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
+        arguments: GenericArgsRef<'tcx>,
     ) -> Result<Vec<(Parameter, Passed)>, Stop<'tcx>> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         // `zip` stops at the shorter one, so that each input needs a name or `None`.
@@ -671,7 +674,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .map(|((&input, &written), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let during_call = self.during_call(input);
-                let passed = self.passed(input, written);
+                let passed = self.passed(input, written, arguments);
                 if let Some(passed) = passed
                     && let Some(luau) = self.luau_type(input)
                     && self
@@ -701,6 +704,52 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
+    /// What memory the function can need for the values that a script chooses, where Rust would end the program without it.
+    fn room(
+        &self,
+        inputs: &[Ty<'tcx>],
+        parameters: &[(Parameter, Passed)],
+        value: Ty<'tcx>,
+    ) -> Option<Room> {
+        self.room_in_container(inputs, value).or_else(|| {
+            let is_kept = |(_, passed): &(Parameter, Passed)| {
+                matches!(
+                    passed,
+                    Passed::Chosen {
+                        is_borrowed: false,
+                        ..
+                    }
+                )
+            };
+            let only_chosen = self.inside_option(value).unwrap_or(value);
+            let is_made = self.has_choice(value) && !value.is_ref() && !self.is_choice(only_chosen);
+            (is_made || parameters.iter().any(is_kept)).then_some(Room::Parts)
+        })
+    }
+
+    /// The same for a function that changes one of Rust's containers, which can say how much it needs.
+    fn room_in_container(&self, inputs: &[Ty<'tcx>], value: Ty<'tcx>) -> Option<Room> {
+        let (&first, others) = inputs.split_first()?;
+        let ty::Ref(_, container, Mutability::Mut) = *first.kind() else {
+            return None;
+        };
+        if self.held_type(container).is_none() || !self.implements(self.calls.container, container)
+        {
+            return None;
+        }
+        let is_same = |other: &Ty<'tcx>| other.is_ref() && other.peel_refs() == container;
+        let name = self.tcx.opt_item_name(self.id);
+        if let Some(other) = others.iter().position(is_same) {
+            Some(Room::AllOf(other + 1))
+        } else if value == container
+            || name.is_some_and(|name| name.as_str().starts_with("shrink_to"))
+        {
+            Some(Room::Copy)
+        } else {
+            others.contains(&self.calls.item).then_some(Room::One)
+        }
+    }
+
     /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
     /// itself, rustc still finds it out from the function.
     fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
@@ -714,12 +763,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// `None` if `luau-vm` does not have this type for a function.
-    fn passed(&self, input: Ty<'tcx>, written: Ty<'tcx>) -> Option<Passed> {
+    fn passed(
+        &self,
+        input: Ty<'tcx>,
+        written: Ty<'tcx>,
+        arguments: GenericArgsRef<'tcx>,
+    ) -> Option<Passed> {
         let optional = self.inside_option(input);
         let choice = optional.unwrap_or(input);
         if self.is_choice(choice) {
             return Some(Passed::Chosen {
-                needs_key: self.orders_or_hashes(written),
+                needs_key: self.orders_or_hashes(written, arguments),
                 is_borrowed: choice.is_ref(),
                 is_optional: optional.is_some(),
             });
@@ -751,30 +805,48 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    /// Whether the function asks for an order or a hash of a type parameter that is in this type. If only for something else with
-    /// that parameter, as in `(K, u32): Ord`, that needs one of the parameter too.
-    fn orders_or_hashes(&self, written: Ty<'tcx>) -> bool {
+    /// Whether the function orders or hashes what this argument has of a type parameter. To find out, this asks rustc whether the
+    /// function could also be called with a type there that has neither.
+    fn orders_or_hashes(&self, written: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
         // As in `<Map<K, V> as Entry>::Value`, which can be `V`.
         let env = TypingEnv::non_body_analysis(self.tcx, self.id);
         let resolved = ty::Unnormalized::new_wip(written);
         let resolved = self.tcx.try_normalize_erasing_regions(env, resolved);
-        let written = resolved.unwrap_or(written);
-        let is_in = |part: GenericArg<'tcx>, all: &[GenericArg<'tcx>]| {
-            let is_parameter = matches!(part.as_type().map(Ty::kind), Some(ty::Param(_)));
-            let mut parts = all.iter().flat_map(|one| one.walk());
-            is_parameter && parts.any(|other| other == part)
-        };
-        // With those of its traits, such as `Ord` for a trait that demands it.
-        elaborate(self.tcx, self.calls.bounds(self.id)).any(|clause| {
-            let Some(bound) = clause.as_trait_clause() else {
-                return false;
-            };
-            // `PartialOrd` has a type on both sides.
-            let compared = bound.skip_binder().trait_ref.args;
-            self.calls
-                .is_known_as(bound.def_id(), &["Ord", "PartialOrd", "Hash"])
-                && written.walk().any(|part| is_in(part, compared))
+        let mut parts = resolved.unwrap_or(written).walk();
+        parts.any(|part| match part.as_type().map(Ty::kind) {
+            Some(ty::Param(parameter)) => self.needs_order_or_hash(parameter.index, arguments),
+            _ => false,
         })
+    }
+
+    fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let arguments = self.tcx.erase_and_anonymize_regions(arguments);
+        let is_needed = solve(self.tcx, |infcx| {
+            let call = Call::new(self.calls, infcx, self.id, self.path);
+            let open = infcx.fresh_args_for_item(DUMMY_SP, self.id);
+            let arguments = arguments.iter().zip(open).enumerate();
+            let arguments = arguments.map(|(place, (known, open))| {
+                if place == parameter as usize {
+                    self.calls.without_order.into()
+                } else if known.has_infer() {
+                    open
+                } else {
+                    known
+                }
+            });
+            call.register_bounds(self.tcx.mk_args_from_iter(arguments));
+            let errors = call.ocx.try_evaluate_obligations();
+            errors.into_iter().any(|error| {
+                let bound = error.obligation.predicate.as_trait_clause();
+                bound.is_some_and(|bound| {
+                    let names = ["Ord", "PartialOrd", "Hash"];
+                    self.calls.is_known_as(bound.def_id(), &names)
+                })
+            })
+        });
+        // If rustc gives up, NaN is an error rather than a wrong place in a map.
+        is_needed.unwrap_or(true)
     }
 
     /// `None` for a type whose values scripts cannot hold: a type parameter without a default can only be what the script

@@ -35,12 +35,94 @@ fn a_text_that_a_map_cannot_copy_is_an_error_in_the_script() {
     );
 }
 
+/// Each fills one until no more fits, and then goes on with the next.
+const FILL_CONTAINERS: &str = r#"
+local std = require("@rust/std")
+local of = std.collections
+local function fill(container, add)
+    local fits, problem = pcall(function()
+        for number = 1, math.huge do add(container, number) end
+    end)
+    print(fits, (string.gsub(problem, "^.*: ", "")), container:len() > 1000)
+    container:clear()
+end
+fill(std.vec.Vec.new(), function(list, number) list:push(number) end)
+fill(of.VecDeque.new(), function(list, number) list:push_back(number) end)
+fill(of.BinaryHeap.new(), function(heap, number) heap:push(number) end)
+fill(of.LinkedList.new(), function(list, number) list:push_back(number) end)
+fill(of.HashMap.new(), function(map, number) map:insert(number, number) end)
+fill(of.HashSet.new(), function(set, number) set:insert(number) end)
+fill(of.BTreeMap.new(), function(map, number) map:insert(number, number) end)
+fill(of.BTreeSet.new(), function(set, number) set:insert(number) end)
+"#;
+
+#[test]
+fn a_container_that_cannot_grow_is_an_error_in_the_script() {
+    assert_eq!(
+        printed_with(300_000, FILL_CONTAINERS),
+        "false\tnot enough memory\ttrue\n".repeat(8)
+    );
+}
+
+#[test]
+fn a_container_that_cannot_take_all_of_another_is_an_error_in_the_script() {
+    let script = r#"
+local std = require("@rust/std")
+local one, other = std.collections.BTreeMap.new(), std.collections.BTreeMap.new()
+while pcall(one.insert, one, one:len(), 0) and pcall(other.insert, other, other:len(), 0) do end
+print(pcall(one.append, one, other))
+print(one:len() > 1000, other:len() > 1000)
+"#;
+    assert_eq!(
+        printed_with(300_000, script),
+        "false\tappend: not enough memory\ntrue\ttrue\n"
+    );
+}
+
+/// Rust needs memory of its own for each of these, for which nobody can ask the value.
+#[test]
+fn small_values_that_do_not_fit_are_an_error_in_the_script() {
+    let makes = [
+        "std.rc.Rc.new(1)",
+        "std.sync.Arc.new(1)",
+        "std.boxed.Box.new(1)",
+        "(std.sync.mpsc.channel())",
+        "sender:send(1)",
+    ];
+    for make in makes {
+        let script = format!(
+            r#"
+local std = require("@rust/std")
+local sender, receiver = std.sync.mpsc.channel()
+local kept = table.create(2000000)
+local fits, problem = pcall(function()
+    while true do table.insert(kept, {make} or false) end
+end)
+local count = #kept
+kept = nil
+print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000, (pcall(receiver.try_recv, receiver)))
+"#
+        );
+        let sent = make.contains("send");
+        // Which of Luau and Rust is the first without memory depends on how much there is.
+        for memory in [180_000, 200_000, 220_000] {
+            let printed = printed_with(memory, &script);
+            assert_eq!(printed, format!("false\ttrue\ttrue\t{sent}\n"), "{make}");
+        }
+    }
+}
+
 fn printed_with_full_memory(script: &str) -> String {
+    printed_with(1_000_000, &format!("{FILL_MEMORY}{script}"))
+}
+
+/// The memory is in kilobytes.
+fn printed_with(memory: u32, script: &str) -> String {
     let dir = TempDir::new().unwrap();
-    let script = format!("{FILL_MEMORY}{script}");
     fs::write(dir.path().join("main.luau"), script).unwrap();
+    let command = format!(r#"ulimit -v {memory} && exec "$0" -A main.luau"#);
     let output = Command::new("sh")
-        .args(["-c", r#"ulimit -v 1000000 && exec "$0" -A main.luau"#])
+        .args(["-c", &command])
         .arg(env!("CARGO_BIN_EXE_neoc"))
         .env_remove("NEOC_ALLOW")
         .current_dir(&dir)

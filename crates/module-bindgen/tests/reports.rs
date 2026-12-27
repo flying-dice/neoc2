@@ -123,7 +123,8 @@ fn the_types_of_std_have_the_functions_of_its_report() {
 
 /// From what the report prints, and without the names of the parameters.
 fn signature_in_luau(binding: &Binding) -> String {
-    let report = binding.to_string();
+    // A function in a type has a `->` of its own.
+    let report = binding.to_string().replace("fn() -> Item", "F");
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let parameters = split_at_commas(parameters).into_iter();
