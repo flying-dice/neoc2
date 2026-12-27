@@ -274,6 +274,39 @@ mod tests {
         );
     }
 
+    /// Lute makes a copy of a type for each way that leads to it. For these nine types that is far more than 10 GB.
+    #[test]
+    fn types_that_contain_each_other_do_not_fill_the_memory() {
+        let mut fruit = String::from("--!strict\n");
+        for own in 0..9 {
+            let others = (0..9).filter(|&other| other != own);
+            let fields: String = others
+                .map(|other| format!("f{other}: T{other}?, "))
+                .collect();
+            fruit += &format!("type T{own} = {{ {fields} }}\n");
+        }
+        // The fields are written by their names.
+        fruit += "type Price = { price: number }
+            local first: T0, plain: Price, other: Price = {}, { price = 1 }, { price = 2 }
+            return { a = first, b = other, c = setmetatable(plain, { __index = plain }), d = other }";
+        let small = "--!strict\nlocal plain = { price = 1 } return { b = plain, d = plain }";
+        let files = [
+            ("/shop/fruit.luau", &*fruit.leak()),
+            ("/shop/small.luau", small),
+        ];
+        run_with(
+            Box::leak(Box::new(files)),
+            "local fruit = luau.typeofModule('/shop/fruit.luau').head[1].properties
+            assert(gcinfo() < 200_000)
+            assert(fruit.a.read.properties.f1.read)
+            assert(fruit.b.read.properties.price and not fruit.b.read.metatable)
+            assert(fruit.c.read.properties.price and fruit.c.read.metatable)
+            assert(fruit.d.read == fruit.b.read)
+            local small = luau.typeofModule('/shop/small.luau').head[1].properties
+            assert(small.d.read.properties.price and small.d.read ~= small.b.read)",
+        );
+    }
+
     /// Lute puts an `@` in front of the path of a script. So one that starts like the library is taken for a module of that.
     #[test]
     fn types_come_from_the_library_and_not_from_files_like_it() {

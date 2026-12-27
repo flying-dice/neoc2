@@ -11,7 +11,7 @@ Feature: Decide what a script may reach
   | module          | what a script can do with it                                                                                      |
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
   | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
-  | `@lute/luau`    | see which folders and files of Luau there are, with whole paths, and parse, compile and run source that it has |
+  | `@lute/luau`    | see which folders and files there are, with whole paths for those of Luau, and what types a file has, and parse, compile and run source that it has |
   | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
