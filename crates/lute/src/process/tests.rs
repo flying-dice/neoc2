@@ -231,7 +231,7 @@ fn a_program_is_found_as_lute_finds_it() {
         (".", "", None),
         ("", "", None),
     ] {
-        let found = search::find(program.as_ref(), folder, path.as_ref());
+        let found = search::find(program.as_ref(), folder, true, path.as_ref());
         let expected = expected.map(|file| folder.join(file));
         assert_eq!(
             found.map(|file| fs::canonicalize(file).unwrap()),
@@ -239,4 +239,8 @@ fn a_program_is_found_as_lute_finds_it() {
             "{program}"
         );
     }
+    assert_eq!(
+        search::find("here".as_ref(), folder, false, "sub".as_ref()),
+        None
+    );
 }

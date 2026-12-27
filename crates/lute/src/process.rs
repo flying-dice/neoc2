@@ -11,7 +11,7 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     sync::{
         LazyLock,
-        atomic::{AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicBool, Ordering::Relaxed},
     },
 };
 
@@ -132,52 +132,29 @@ pub fn start_in_shell(
 /// If this is dropped before, the program is ended too. A script cannot do that, but the end of its VM does.
 pub async fn finish(program: usize) -> Result<Finished, Error> {
     let started = STARTED.with_borrow_mut(|started| started.remove(&program));
-    let Started {
-        mut program,
-        _shares_input,
-    } = started.ok_or(Error::Closed)?;
-    let (status, [stdout, stderr]) = if program.stdout.is_some() {
-        output_of(program, MAX_TEXT_SIZE).await?
+    let mut started = started.ok_or(Error::Closed)?;
+    let (status, [stdout, stderr]) = if started.stdout.is_some() {
+        output_of(started, MAX_TEXT_SIZE).await?
     } else {
-        let status = program.wait().await.map_err(Error::Waiting)?;
+        let status = started.wait().await.map_err(Error::Waiting)?;
         (status, [Vec::new(), Vec::new()])
     };
     let [stdout, stderr] = [stdout, stderr].map(with_unix_lines);
     Ok(((status.code(), signal(status)), (stdout, stderr)))
 }
 
-/// Whether a program runs that has the stdin of this one, so that it could get what is typed next.
+/// Whether a program was ever started that has the stdin of this one. It could get what is typed next, also after its end, because others that it has started have
+/// that stdin too.
 #[doc(hidden)]
-pub fn shares_input() -> bool {
-    SHARING_INPUT.load(Relaxed) > 0
+pub fn has_shared_input() -> bool {
+    HAS_SHARED_INPUT.load(Relaxed)
 }
 
-/// How many [`SharesInput`] there are.
-static SHARING_INPUT: AtomicUsize = AtomicUsize::new(0);
-
-struct SharesInput;
-
-impl SharesInput {
-    fn new() -> Self {
-        SHARING_INPUT.fetch_add(1, Relaxed);
-        Self
-    }
-}
-
-impl Drop for SharesInput {
-    fn drop(&mut self) {
-        SHARING_INPUT.fetch_sub(1, Relaxed);
-    }
-}
-
-struct Started {
-    program: Child,
-    _shares_input: Option<SharesInput>,
-}
+static HAS_SHARED_INPUT: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// Those that [`finish`] was not called for yet.
-    static STARTED: RefCell<BTreeMap<usize, Started>> = RefCell::default();
+    static STARTED: RefCell<BTreeMap<usize, Child>> = RefCell::default();
 }
 
 /// Tokio only starts a program where a runtime is around, but a script starts one before it waits for anything. So there is one beside it, which
@@ -244,11 +221,9 @@ fn start_with(
         .map_err(|error| Error::Spawning(error.kind().into()))?
         .enter();
     let number = handles::next_number()?;
-    let started = Started {
-        program: command.spawn().map_err(Error::Spawning)?,
-        _shares_input: (stdio == "inherit").then(SharesInput::new),
-    };
-    STARTED.with_borrow_mut(|all| all.insert(number, started));
+    let program = command.spawn().map_err(Error::Spawning)?;
+    HAS_SHARED_INPUT.fetch_or(stdio == "inherit", Relaxed);
+    STARTED.with_borrow_mut(|started| started.insert(number, program));
     Ok(number)
 }
 
@@ -301,7 +276,13 @@ fn new_command(
         }
         None => env::var_os("PATH"),
     };
-    let program = search::find(program, &directory, &path.unwrap_or_default());
+    let looks_here_first = environment::get(b"NoDefaultCurrentDirectoryInExePath")?.is_none();
+    let program = search::find(
+        program,
+        &directory,
+        looks_here_first,
+        &path.unwrap_or_default(),
+    );
     let program = program.ok_or_else(|| Error::Spawning(io::ErrorKind::NotFound.into()))?;
     let mut command = Command::new(program);
     if let Some(all) = changed {

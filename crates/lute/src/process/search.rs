@@ -8,8 +8,14 @@ use std::{
     path::{Path, PathBuf, is_separator},
 };
 
-/// `None` if there is no such file. `path_variable` is `PATH` as the program will see it.
-pub fn find(program: &OsStr, directory: &Path, path_variable: &OsStr) -> Option<PathBuf> {
+/// `None` if there is no such file. A name without a folder is looked for in `directory` first if `looks_here_first`, and then in those of `path_variable`,
+/// which is `PATH` as the program will see it.
+pub fn find(
+    program: &OsStr,
+    directory: &Path,
+    looks_here_first: bool,
+    path_variable: &OsStr,
+) -> Option<PathBuf> {
     let bytes = program.as_encoded_bytes();
     let is_end_of_folder = |&byte: &u8| is_separator(byte.into()) || byte == b':';
     let name = bytes.rsplit(is_end_of_folder).next().unwrap_or_default();
@@ -30,7 +36,6 @@ pub fn find(program: &OsStr, directory: &Path, path_variable: &OsStr) -> Option<
     if name.len() < bytes.len() {
         return file_in(directory);
     }
-    let looks_here_first = env::var_os("NoDefaultCurrentDirectoryInExePath").is_none();
     let here = looks_here_first.then(|| directory.to_owned());
     let folders = env::split_paths(path_variable).filter(|folder| !folder.as_os_str().is_empty());
     here.into_iter()
