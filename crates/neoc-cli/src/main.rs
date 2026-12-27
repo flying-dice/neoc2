@@ -24,8 +24,8 @@ use std::{
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Vm, hash_functions, task_functions, time_functions,
-    vm_functions,
+    CountingAllocator, Files, Module, Vm, hash_functions, luau_functions, task_functions,
+    time_functions, vm_functions,
 };
 
 use crate::{
@@ -42,6 +42,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
+    LUAU,
     TASK,
     VM,
     TIME,
@@ -49,6 +50,11 @@ const MODULES: &[Module] = &[
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
+
+const LUAU: Module = Module {
+    functions: luau_functions,
+    ..program::nothing_in(c"@neoc/luau")
+};
 
 const TASK: Module = Module {
     functions: task_functions,

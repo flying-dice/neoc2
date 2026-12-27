@@ -1,0 +1,135 @@
+type T = [[a]] => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, quoteStyle={kind=type, tag=string}, tag=typealias, token={kind=token, text=a}, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T = [[a]] local x = 1 => {eof={kind=token, tag=eof, text=}, lines=2, root={<address of x>={kind=local, name={kind=token, text=x}}, statements={1={type={equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, quoteStyle={kind=type, tag=string}, tag=typealias, token={kind=token, text=a}, typeToken={kind=token, text=type}}}, 2={equals={kind=token, text==}, kind=stat, localKeyword={kind=token, text=local}, tag=local, values={1={node={kind=expr, tag=number, token={kind=token, text=1}, value=1}}}, variables={1={node=<again>}}}, kind=stat, tag=block}}}
+type T = [[a]] | 'b' => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, typeToken={kind=token, text=type}, types={1={node={quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, separator={kind=token, text=|}}, 2={node={kind=type, quoteStyle=single, tag=string, token={kind=token, text=b}}}, kind=type, tag=union}}}, kind=stat, tag=block}}}
+type T = [[a]]? => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, typeToken={kind=token, text=type}, types={1={node={quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}}, 2={node={kind=type, tag=optional, token={kind=token, text=?}}}, kind=type, tag=union}}}, kind=stat, tag=block}}}
+type T = ([[a]]) => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeParens={kind=token, text=)}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, type={kind=type, openParens={kind=token, text=(}, quoteStyle={kind=type, tag=string}, tag=group, token={kind=token, text=a}}, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T = {[[a]]} => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeBrace={kind=token, text=}}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, type={kind=type, openBrace={kind=token, text={}, quoteStyle={kind=type, tag=string}, tag=array, token={kind=token, text=a}}, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T = { x: [[a]] } => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeBrace={kind=token, text=}}, entries={1={value={colon={kind=token, text=:}, key={kind=token, text=x}, kind=property, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}}, kind=type, openBrace={kind=token, text={}, tag=table}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T = { [ [[a]] ]: number } => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeBrace={kind=token, text=}}, entries={1={colon={kind=token, text=:}, indexerClose={kind=token, text=]}, key={indexerOpen={kind=token, text=[}, kind=stringproperty, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, value={kind=type, name={kind=token, text=number}, tag=reference}}, kind=type, openBrace={kind=token, text={}, tag=table}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, tag=typealias, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T<U = [[a]]> = U => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={closeGenerics={kind=token, text=>}, equals={kind=token, text==}, genericPacks={}, generics={1={node={default={equals={kind=token, text==}, kind=type, name={kind=token, text=U}, quoteStyle={kind=type, tag=string}, tag=generic, token={kind=token, text=a}}}}, kind=stat, name={kind=token, text=T}, openGenerics={kind=token, text=<}, tag=typealias, typeToken={kind=token, text=type}}, type={kind=type, name={kind=token, text=U}, tag=reference}}, kind=stat, tag=block}}}
+type T = X<[[a]]> => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeParameters={kind=token, text=>}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, parameters={1={node={quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}}, kind=type, name={kind=token, text=X}, openParameters={kind=token, text=<}, tag=reference}, tag=typealias, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+type T = ([[a]], number) -> () => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={type={closeParens={kind=token, text=)}, equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, parameters={1={node={type={quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}}, separator={kind=token, text=,}}, 2={node={type={kind=type, name={kind=token, text=number}, tag=reference}}}, kind=type, openParens={kind=token, text=(}, tag=function}, returnArrow={kind=token, text=->}, returnTypes={closeParens={kind=token, text=)}, kind=typepack, openParens={kind=token, text=(}, tag=explicit, types={}}, tag=typealias, typeToken={kind=token, text=type}}}, kind=stat, tag=block}}}
+local x: [[a]] = nil => {eof={kind=token, tag=eof, text=}, lines=1, root={<address of x>={colon={kind=token, text=:}, kind=local, name={kind=token, text=x}, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, statements={1={equals={kind=token, text==}, values={1={node={kind=expr, tag=nil, token={kind=token, text=nil}}}}, variables={1={node={annotation=<again>}}, kind=stat, localKeyword={kind=token, text=local}, tag=local}}, kind=stat, tag=block}}}
+local function f(x: [[a]]) end => {eof={kind=token, tag=eof, text=}, lines=1, root={<address of f>={kind=local, name={kind=token, text=f}}, <address of x>={colon={kind=token, text=:}, kind=local, name={kind=token, text=x}, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, statements={1={func={body={kind=stat, statements={}, tag=block}, closeParens={kind=token, text=)}, endKeyword={kind=token, text=end}, kind=stat, localKeyword={kind=token, text=local}, name=<again>, parameters={1={node={annotation=<again>}}, attributes={}, functionKeyword={kind=token, text=function}, kind=expr, openParens={kind=token, text=(}, tag=function}, tag=localfunction}}, kind=stat, tag=block}}}
+local function f(): [[a]] end => {eof={kind=token, tag=eof, text=}, lines=1, root={<address of f>={kind=local, name={kind=token, text=f}}, statements={1={func={body={kind=stat, statements={}, tag=block}, endKeyword={kind=token, text=end}, kind=stat, localKeyword={kind=token, text=local}, name=<again>, returnAnnotation={attributes={}, functionKeyword={kind=token, text=function}, kind=expr, openParens={kind=token, text=(}, parameters={}, returnSpecifier={kind=token, text=:}, tag=function, types={1={node={quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}}, kind=typepack, tag=explicit}}, tag=localfunction}}, kind=stat, tag=block}}}
+return x :: [[a]] => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={expressions={1={node={annotation={kind=expr, operand={kind=expr, name={kind=token, text=x}, tag=global}, operator={kind=token, text=::}, quoteStyle={kind=type, tag=string}, tag=cast, token={kind=token, text=a}}}}, kind=stat, returnKeyword={kind=token, text=return}, tag=return}}, kind=stat, tag=block}}}
+for x: [[a]] in y do end => {eof={kind=token, tag=eof, text=}, lines=1, root={<address of x>={colon={kind=token, text=:}, kind=local, name={kind=token, text=x}, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, statements={1={body={kind=stat, statements={}, tag=block}, doKeyword={kind=token, text=do}, endKeyword={kind=token, text=end}, inKeyword={kind=token, text=in}, values={1={node={kind=expr, name={kind=token, text=y}, tag=global}}}, variables={1={node={annotation=<again>}}, forKeyword={kind=token, text=for}, kind=stat, tag=forin}}, kind=stat, tag=block}}}
+if a then type T = [[a]] end => {eof={kind=token, tag=eof, text=}, lines=1, root={statements={1={elseifs={}, endKeyword={kind=token, text=end}, thenBlock={condition={kind=expr, name={kind=token, text=a}, tag=global}, ifKeyword={kind=token, text=if}, kind=stat, statements={1={type={equals={kind=token, text==}, kind=stat, name={kind=token, text=T}, quoteStyle={kind=type, tag=string}, tag=typealias, token={kind=token, text=a}, typeToken={kind=token, text=type}}}, kind=stat, tag=block}, tag=conditional, thenKeyword={kind=token, text=then}}}, kind=stat, tag=block}}}
+x :: [[a]] => {annotation={kind=expr, operand={kind=expr, name={kind=token, text=x}, tag=global}, operator={kind=token, text=::}, quoteStyle={kind=type, tag=string}, tag=cast, token={kind=token, text=a}}}
+(x :: [[a]]) => {closeParens={kind=token, text=)}, expression={annotation={kind=expr, operand={kind=expr, name={kind=token, text=x}, tag=global}, operator={kind=token, text=::}, quoteStyle={kind=type, tag=string}, tag=cast, token={kind=token, text=a}}, kind=expr, openParens={kind=token, text=(}, tag=group}}
+function(a: [[a]]) return a end => {<address of a>={colon={kind=token, text=:}, kind=local, name={kind=token, text=a}, quoteStyle={kind=type, tag=string}, token={kind=token, text=a}}, body={kind=stat, statements={1={expressions={1={node={kind=expr, local=<again>, tag=local, token={kind=token, text=a}, upvalue=false}}}, kind=stat, returnKeyword={kind=token, text=return}, tag=return}}, tag=block}, closeParens={kind=token, text=)}, endKeyword={kind=token, text=end}, parameters={1={node={annotation=<again>}}, attributes={}, functionKeyword={kind=token, text=function}, kind=expr, openParens={kind=token, text=(}, tag=function}}
+the body of do @[native] function f() end end => 1:6 to 1:30, 1:6 to 1:30
+the body of do @[native] local function f() end end => 1:6 to 1:36, 1:6 to 1:36
+the body of do @native function f() end end => 1:4 to 1:28, 1:4 to 1:28
+the body of do @[native] function f() end local x = 1 end => 2:3 to 4:12, 2:3 to 3:17
+the body of do local f = @[native] function() end end => 1:4 to 1:38, 1:4 to 1:38
+the body of do f() end => 1:4 to 1:7, 1:4 to 1:7
+local a = 1 => {<address of a>={kind=local, name={kind=token, text=a}}, eof={kind=token, tag=eof, text=}, lines=1, root={kind=stat, statements={1={equals={kind=token, text==}, kind=stat, localKeyword={kind=token, text=local}, tag=local, values={1={node={kind=expr, tag=number, token={kind=token, text=1}, value=1}}}, variables={1={node=<again>}}}}, tag=block}}
+addresses => 4
+before =>	2	nil	nil
+a global of a loaded source =>	5
+another loaded source =>	2	nil	5
+this script =>	5
+math replaced, loaded before =>	2	nil	5
+math replaced, loaded after =>	2
+math replaced, this script =>	2
+in a loop =>	3
+an environment =>	own
+the table {a=1 b=2} => parsing failed: (0, 5) - (0, 6): Expected '}' (to close '{' at column 1), got 'b' (0, 6) - (0, 7): Expected end of file 
+the table { 	a=1 	b=2} => parsing failed: (2, 1) - (2, 2): Expected ',' after table constructor element 
+the table {a=1, b=2 [3]=c} => parsing failed: (0, 10) - (0, 11): Expected '}' (to close '{' at column 1), got '[' (0, 11) - (0, 12): Expected end of file 
+the table {a b} => parsing failed: (0, 3) - (0, 4): Expected '}' (to close '{' at column 1), got 'b' 
+the table {1 2} => parsing failed: (0, 3) - (0, 4): Expected '}' (to close '{' at column 1), got '2' 
+the table {'a' 'b'} => parsing failed: (0, 5) - (0, 8): Expected '}' (to close '{' at column 1), got "b" 
+the table {a=1; b=2,} => a tree
+the table {f() + } => parsing failed: (0, 7) - (0, 8): Expected identifier when parsing expression, got '}' 
+the function @[native] local function f() => parsing failed: (0, 28) - (0, 28): Expected 'end' (to close 'function' at column 3), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 3), got <eof>
+the function   @[ native, checked] local function f() => parsing failed: (0, 40) - (0, 40): Expected 'end' (to close 'function' at column 6), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 6), got <eof>
+the function @[native] const function f() => parsing failed: (0, 28) - (0, 28): Expected 'end' (to close 'function' at column 3), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 3), got <eof>
+the function @native local function f() => parsing failed: (0, 26) - (0, 26): Expected 'end' (to close 'function' at column 1), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 1), got <eof>
+the function @checked @[native] local function f() => parsing failed: (0, 37) - (0, 37): Expected 'end' (to close 'function' at column 1), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 1), got <eof>
+the function @[native] @checked local function f() => parsing failed: (0, 37) - (0, 37): Expected 'end' (to close 'function' at column 3), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 3), got <eof>
+the function @[native] function f() => parsing failed: (0, 22) - (0, 22): Expected 'end' (to close 'function' at column 11), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 11), got <eof>
+the function @[native] local function f() => parsing failed: (1, 18) - (1, 18): Expected 'end' (to close 'function' at column 7), got <eof> , [string "text"]:2: Expected 'end' (to close 'function' at column 7), got <eof>
+the function @[native] local function f() end end => parsing failed: (1, 4) - (1, 7): Expected <eof>, got 'end' , [string "text"]:2: Expected <eof>, got 'end'
+the function @[native] local function f( ) => parsing failed: (1, 1) - (1, 1): Expected 'end' (to close 'function' at line 1), got <eof> , [string "text"]:2: Expected 'end' (to close 'function' at line 1), got <eof>
+the function return @[native] function() => parsing failed: (0, 27) - (0, 27): Expected 'end' (to close 'function' at column 18), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 18), got <eof>
+the function   ;@[native] local function f() => parsing failed: (2, 0) - (2, 1): Expected identifier when parsing expression, got ';' (2, 29) - (2, 29): Expected 'end' (to close 'function' at column 4), got <eof> , [string "text"]:3: Expected identifier when parsing expression, got ';'
+the function @[\rnative] local function f() => parsing failed: (0, 29) - (0, 29): Expected 'end' (to close 'function' at column 4), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 4), got <eof>
+the function @[	 native] local function f() => parsing failed: (0, 32) - (0, 32): Expected 'end' (to close 'function' at column 7), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 7), got <eof>
+the function @[ --[[ [checked] ]] native] local function f() => parsing failed: (0, 47) - (0, 47): Expected 'end' (to close 'function' at column 22), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 22), got <eof>
+the function \r@[native] local function f() => parsing failed: (0, 29) - (0, 29): Expected 'end' (to close 'function' at column 4), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 4), got <eof>
+the function @[ -- why\rnative] local function f() => parsing failed: (0, 36) - (0, 36): Expected 'end' (to close 'function' at column 11), got <eof> , [string "text"]:1: Expected 'end' (to close 'function' at column 11), got <eof>
+the number 1.5i => parsing failed: (0, 0) - (0, 4): Malformed integer , [string "text"]:1: Malformed integer
+the number 0b2i => parsing failed: (0, 0) - (0, 4): Malformed integer , [string "text"]:1: Malformed integer
+the number 0xi => parsing failed: (0, 0) - (0, 3): Malformed integer , [string "text"]:1: Malformed integer
+the number 1ii => parsing failed: (0, 0) - (0, 3): Malformed integer , [string "text"]:1: Malformed integer
+the number .5i => parsing failed: (0, 0) - (0, 3): Malformed integer , [string "text"]:1: Malformed integer
+the number 00x1i => parsing failed: (0, 0) - (0, 5): Malformed integer , [string "text"]:1: Malformed integer
+the number 0X_i => parsing failed: (0, 0) - (0, 4): Malformed integer , [string "text"]:1: Malformed integer
+the number 9223372036854775808i => parsing failed: (0, 0) - (0, 20): Integer overflow , [string "text"]:1: Integer overflow
+the number 0xFFFFFFFFFFFFFFFFFi => parsing failed: (0, 0) - (0, 20): Integer overflow , [string "text"]:1: Integer overflow
+the number 0b10000000000000000000000000000000000000000000000000000000000000000i => parsing failed: (0, 0) - (0, 68): Integer overflow , [string "text"]:1: Integer overflow
+the number 99999999999999999999.5i => parsing failed: (0, 0) - (0, 23): Malformed integer , [string "text"]:1: Malformed integer
+the number 1I => parsing failed: (0, 0) - (0, 2): Malformed number , [string "text"]:1: Malformed number
+the number 1.5x => parsing failed: (0, 0) - (0, 4): Malformed number , [string "text"]:1: Malformed number
+the number { 1,   2.5i, 3x, -1__.5_i } => parsing failed: (2, 2) - (2, 6): Malformed integer (2, 8) - (2, 10): Malformed number (2, 13) - (2, 20): Malformed integer , [string "text"]:3: Malformed integer
+optimizationlevel 0 => bytecode 1
+optimizationlevel 1 => bytecode 2
+optimizationlevel 2 => bytecode 2
+optimizationlevel -1 => bytecode 1
+optimizationlevel 3 => bytecode 2
+optimizationlevel 1.9 => bytecode 2
+optimizationlevel -0.5 => bytecode 1
+optimizationlevel 2147483647 => bytecode 2
+optimizationlevel 2147483648 => bytecode 1
+optimizationlevel -2147483648 => bytecode 1
+optimizationlevel 4294967298 => bytecode 1
+optimizationlevel 9007199254740992 => bytecode 1
+optimizationlevel 1e+300 => bytecode 1
+optimizationlevel inf => bytecode 1
+optimizationlevel -inf => bytecode 1
+optimizationlevel nan => bytecode 1
+optimizationlevel 2 => bytecode 2
+optimizationlevel x => Expected number for field "optimizationlevel"
+optimizationlevel false => Expected number for field "optimizationlevel"
+debuglevel 0 => bytecode 1
+debuglevel 1 => bytecode 2
+debuglevel 2 => bytecode 3
+debuglevel -1 => bytecode 1
+debuglevel 3 => bytecode 3
+debuglevel 1.9 => bytecode 2
+debuglevel -0.5 => bytecode 1
+debuglevel 2147483647 => bytecode 3
+debuglevel 2147483648 => bytecode 1
+debuglevel -2147483648 => bytecode 1
+debuglevel 4294967298 => bytecode 1
+debuglevel 9007199254740992 => bytecode 1
+debuglevel 1e+300 => bytecode 1
+debuglevel inf => bytecode 1
+debuglevel -inf => bytecode 1
+debuglevel nan => bytecode 1
+debuglevel 2 => bytecode 3
+debuglevel x => Expected number for field "debuglevel"
+debuglevel false => Expected number for field "debuglevel"
+coveragelevel 0 => bytecode 1
+coveragelevel 1 => bytecode 2
+coveragelevel 2 => bytecode 3
+coveragelevel -1 => bytecode 1
+coveragelevel 3 => bytecode 3
+coveragelevel 1.9 => bytecode 2
+coveragelevel -0.5 => bytecode 1
+coveragelevel 2147483647 => bytecode 3
+coveragelevel 2147483648 => bytecode 1
+coveragelevel -2147483648 => bytecode 1
+coveragelevel 4294967298 => bytecode 1
+coveragelevel 9007199254740992 => bytecode 1
+coveragelevel 1e+300 => bytecode 1
+coveragelevel inf => bytecode 1
+coveragelevel -inf => bytecode 1
+coveragelevel nan => bytecode 1
+coveragelevel 2 => bytecode 3
+coveragelevel x => Expected number for field "coveragelevel"
+coveragelevel false => Expected number for field "coveragelevel"
+a wrong source before wrong options =>	false	invalid argument #1 to 'compile' (string expected, got table)
+wrong options =>	false	the options were read
