@@ -91,7 +91,7 @@ Feature: Run a module in another VM
     When I run `neoc main.luau`
     Then stdout is:
       """
-      false	shop.luau:7: no pears
+      false	./shop.luau:7: no pears
       false	Failed to copy arguments between VMs
       1
       """
@@ -144,7 +144,7 @@ Feature: Run a module in another VM
       """
     When I run `neoc main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:1: Failed to spawn, target module error: broken.luau:1: sold out"
+    And stderr contains "./main.luau:1: Failed to spawn, target module error: ./broken.luau:1: sold out"
 
   Rule: The other VM may do what the script may
 

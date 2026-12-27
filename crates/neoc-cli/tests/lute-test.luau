@@ -5,10 +5,10 @@ local test = require("@std/test")
 local reporter = require("@std/test/reporter")
 local runner = require("@std/test/runner")
 
--- A test file has no result, which is an error once all of it has run. The error names the file, so it is not
--- about another one that the test file loads.
+-- A test file has no result, which is an error once all of it has run. The error says what is loaded here, so it is
+-- not about another file that the test file loads.
 local _, problem = pcall(require, "@tests/FILE")
-assert(string.find(tostring(problem), "FILE.luau: module must return a single value", 1, true), problem)
+assert(string.find(tostring(problem), "module @tests/FILE must return a single value", 1, true), problem)
 
 local result = runner.run(test._registered())
 reporter.simple(result)

@@ -24,11 +24,11 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains:
       """
-      main.luau:2: no data
+      ./main.luau:2: no data
       stacktrace:
       [C] function error
-      main.luau:2 function read
-      main.luau:4
+      ./main.luau:2 function read
+      ./main.luau:4
       """
 
   Scenario: Only the lines are shown of an error that is a table, as in Lute
@@ -45,7 +45,7 @@ Feature: Run a script
       """
       stacktrace:
       [C] function error
-      main.luau:3
+      ./main.luau:3
       """
 
   Scenario: A script that is not valid Luau does not run

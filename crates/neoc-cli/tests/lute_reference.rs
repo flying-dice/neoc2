@@ -44,6 +44,11 @@ fn modules_have_the_types_that_they_have_in_lute() {
     compare("luau-types");
 }
 
+#[test]
+fn files_have_the_names_that_they_have_in_lute() {
+    compare("names");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]

@@ -95,7 +95,7 @@ Feature: Use a native module
     And the library `plums/native` is <library>
     When I run `neoc --allow plums main.luau`
     Then it exits with status 1
-    And stderr contains "main.luau:1: could not load the native module 'plums/native."
+    And stderr contains "main.luau:1: could not load the native module './plums/native.luau'"
     And stderr contains "<error>"
 
     Examples:
@@ -242,7 +242,7 @@ Feature: Use a native module
         """
       When I run `neoc <arguments> main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:2: could not load the native module 'other/pears/native.luau': there is another native module `pears` already, from pears/native.luau"
+      And stderr contains "main.luau:2: could not load the native module './other/pears/native.luau': there is another native module `pears` already, from pears/native.luau"
 
       Examples:
         | arguments     |

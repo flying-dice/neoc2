@@ -179,7 +179,7 @@ fn a_limit_holds_in_a_module_and_names_its_line() {
         .unwrap_err();
     assert_eq!(
         error,
-        "endless.luau:2: the script takes longer than its limit of 3600s"
+        "./endless.luau:2: the script takes longer than its limit of 3600s"
     );
     vm.limit(Limits::default());
     vm.run(c"@main.luau", b"").unwrap();
@@ -197,7 +197,7 @@ fn a_memory_limit_names_the_line_in_the_module() {
     let error = vm.run(c"@main.luau", b"require('./shelf')").unwrap_err();
     assert_eq!(
         error,
-        "shelf.luau:2: the script needs more memory than its limit of 4 MiB"
+        "./shelf.luau:2: the script needs more memory than its limit of 4 MiB"
     );
 }
 
@@ -601,7 +601,7 @@ impl Files for Relative {
         Some(if name == Path::new("astray") {
             "/home/../stand/pears.luau".into()
         } else {
-            name.to_owned()
+            name.strip_prefix(".").unwrap_or(name).to_owned()
         })
     }
 
