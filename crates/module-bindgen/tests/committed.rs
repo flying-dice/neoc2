@@ -71,7 +71,10 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
             ]);
         }
         for (setting, value) in OPENSSL {
-            build.args(["--config", &format!("target.{system}.openssl.{setting}={value}")]);
+            build.args([
+                "--config",
+                &format!("target.{system}.openssl.{setting}={value}"),
+            ]);
         }
     }
     let build = build.current_dir(REPOSITORY).stderr(Stdio::inherit());
