@@ -393,7 +393,7 @@ fn nobody_is_asked_while_the_script_reads() {
 fn nobody_is_asked_once_a_program_can_read() {
     let dir = shop(
         "require('@lute/system')
-        require('@lute/process').system('(read answer; echo got $answer) <&0 &', { stdio = 'inherit' })
+        require('@lute/process').system('exec 3<&0; (read answer; echo got $answer) <&3 &', { stdio = 'inherit' })
         print(pcall(require, '@lute/fs'))",
     );
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));

@@ -10,12 +10,9 @@ use std::{
 
 use rustix::{
     fs::{OFlags, fcntl_setfl},
-    pipe::fcntl_setpipe_size,
+    pipe::fcntl_getpipe_size,
 };
 use tempfile::TempDir;
-
-/// The most that the output takes without a reader.
-const PIPE_SIZE: usize = 65536;
 
 /// To run `main.luau` in this folder. A mistake would hold up all tests.
 fn neoc(folder: &Path) -> Command {
@@ -26,14 +23,15 @@ fn neoc(folder: &Path) -> Command {
 }
 
 /// Runs this script until it has told an error, and only then reads what it writes. Once with an output that waits for its reader, and once with one that
-/// refuses what it has no room for.
+/// refuses what it has no room for. In the script, `PIPE_SIZE` is what the output takes without a reader.
 fn read_after_the_error(script: &str) -> [String; 2] {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("main.luau"), script).unwrap();
     [OFlags::empty(), OFlags::NONBLOCK].map(|flags| {
         let (mut reader, writer) = pipe().unwrap();
-        // Some systems give less, and more to others.
-        assert_eq!(fcntl_setpipe_size(&writer, PIPE_SIZE).unwrap(), PIPE_SIZE);
+        // Each system can have another size, and refuse more.
+        let size = fcntl_getpipe_size(&writer).unwrap().to_string();
+        let script = script.replace("PIPE_SIZE", &size);
+        fs::write(dir.path().join("main.luau"), script).unwrap();
         fcntl_setfl(&writer, flags).unwrap();
         let mut neoc = neoc(dir.path())
             .stdout(writer)
@@ -76,7 +74,7 @@ fn a_full_output_holds_up_only_the_coroutine_that_writes() {
 fn printed_lines_wait_for_the_reader_without_the_script() {
     let texts = read_after_the_error(
         "local io, task = require('@lute/io'), require('@lute/task')
-        io.write(string.rep('a', 65536)) -- PIPE_SIZE
+        io.write(string.rep('a', PIPE_SIZE))
         print('first')
         task.spawn(io.write, 'behind it')
         task.wait(0.1)
