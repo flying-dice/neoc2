@@ -5,17 +5,21 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Mutex, OnceLock,
+        Condvar, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
 
 use neoc_module::{
-    Data,
-    interface::{self, Function, List, Module, NamedData, Payload, Returned, kind},
+    Data, KeptData,
+    interface::{
+        self, Function, List, MAX_PARAMETERS, Module, NamedData, Payload, Returned, flag, kind,
+    },
 };
 
-use super::NativeModule;
+use tokio::sync::Semaphore;
+
+use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 /// Every file is this module, and none has a content.
@@ -435,7 +439,7 @@ fn a_flag_that_this_program_does_not_know_is_refused() {
         name: List::new(b"f"),
         parameters: List::new(&[]),
         result: kind::NOTHING,
-        flags: 1,
+        flags: 2,
         call: no_call,
     }]);
     let error = run(module_of(functions), "").unwrap_err();
@@ -476,6 +480,269 @@ fn module_around(modules: Vec<Module>) -> Module {
         functions: List::new(&[]),
         modules: List::new(keep_all(modules)),
     }
+}
+
+#[test]
+fn a_function_on_another_thread_works_as_any_other() {
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        fn first_word(text: &str) -> &str {
+            text.split(' ').next().unwrap_or_default()
+        }
+        fn broken() {
+            panic!("a bug");
+        }
+        fn first_byte(bytes: &[u8]) -> &[u8] {
+            &bytes[..1]
+        }
+        neoc_module::Module::new()
+            .function_on_thread("first_word", first_word)
+            .function_on_thread("first_byte", first_byte)
+            .function_on_thread("same", |data: Data| data)
+            .function_on_thread("add", |one: u64, other: u8| one + u64::from(other))
+            .function_on_thread("broken", broken)
+            .function_on_thread("is_here", || std::thread::current().name() == Some(HERE))
+            .function("is_here_at_once", || {
+                std::thread::current().name() == Some(HERE)
+            })
+            .into_library()
+    });
+    const HERE: &str = "the thread of the script";
+    let thread = std::thread::Builder::new().name(HERE.to_owned());
+    let run = || {
+        run(
+            module,
+            r#"
+            -- Only the call has these texts.
+            assert(native.first_word(string.rep("pears", 1000) .. " and more") == string.rep("pears", 1000))
+            assert(native.first_byte("\xff\0") == "\xff")
+            assert(native.same({ { size = 3 } })[1].size == 3)
+            assert(tostring(native.add(native.add(0, 255), 1)) == "256")
+            assert(native.is_here_at_once() and not native.is_here())
+            local _, problem = pcall(native.broken)
+            assert(problem == "broken: a bug", problem)
+            local _, problem = pcall(native.add, 0, 256)
+            assert(string.find(problem, "invalid argument #2 to 'add'", 1, true), problem)
+            "#,
+        )
+    };
+    let thread = thread.stack_size(Vm::STACK_SIZE);
+    std::thread::scope(|scope| thread.spawn_scoped(scope, run).unwrap().join().unwrap()).unwrap();
+}
+
+#[test]
+fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
+    static GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+    static SOLD: AtomicU32 = AtomicU32::new(0);
+    static WAITING: AtomicU32 = AtomicU32::new(0);
+    fn wait(_text: &str) {
+        WAITING.fetch_add(1, Ordering::Relaxed);
+        let is_open = GATE.0.lock().unwrap();
+        drop(GATE.1.wait_while(is_open, |is_open| !*is_open).unwrap());
+        WAITING.fetch_sub(1, Ordering::Relaxed);
+    }
+    #[expect(clippy::too_many_arguments)]
+    #[rustfmt::skip]
+    fn wait_with_all(text: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) {
+        wait(text);
+    }
+    #[expect(clippy::too_many_arguments)]
+    #[rustfmt::skip]
+    fn take_all(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) {}
+    fn open() {
+        *GATE.0.lock().unwrap() = true;
+        GATE.1.notify_all();
+    }
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("wait", wait)
+            .function_on_thread("take", |_data: Data| ())
+            .function_on_thread("wait_with_all", wait_with_all)
+            .function_on_thread("take_all", take_all)
+            .function_on_thread("is_one", |_data: Data, other: Data| {
+                matches!(other, Data::Nothing)
+            })
+            .function_on_thread("sell", || {
+                SOLD.fetch_add(1, Ordering::Relaxed);
+            })
+            .function_on_thread("nothing", || ())
+            .function("open", open)
+            .function("waiting", || WAITING.load(Ordering::Relaxed))
+            .function("sold", || SOLD.load(Ordering::Relaxed))
+            .function("most_threads", || MOST_THREADS as u32)
+            .into_library()
+    });
+    let mut vm = Vm::new().unwrap();
+    vm.limit(crate::Limits {
+        time: None,
+        memory: Some(16 << 20),
+    });
+    const TASK: crate::Module = crate::Module {
+        name: c"@lute/task",
+        functions: crate::task_functions,
+        refused: Vec::new,
+        methods_of: None,
+        modules: Vec::new,
+    };
+    vm.add_require(Library(module), &[TASK], Everything)
+        .unwrap();
+
+    let fill = br#"
+        local task = require("@lute/task")
+        local native = require("./native")
+        local text = string.rep("x", 1048576)
+        local no_room = "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of 16 MiB"
+
+        -- What is garbage at once makes no call fail.
+        local long = string.rep("z", 1572864)
+        for letter = 65, 68 do string.rep(string.char(letter), 1048576) end
+        native.take_all(long, long, long, long, long, long, long, long)
+        long = nil
+
+        local calls = 0
+        local problem
+        local function start(text)
+            calls += 1
+            task.spawn(function()
+                local works, error = pcall(native.wait, text)
+                problem = problem or not works and error
+            end)
+        end
+        -- What was little garbage before a call does not stop the script after it.
+        local call = coroutine.create(native.wait_with_all)
+        calls += 1
+        buffer.create(6500000)
+        task.spawn(call, text, text, text, text, text, text, text, text)
+        buffer.create(1000000)
+
+        -- What each row needs only for a moment does not add up.
+        for _ = 1, 3 do start(text) end
+        local rows = {}
+        for row = 1, 1500 do rows[row] = table.create(20, row) end
+        native.take(rows)
+        rows = nil
+
+        -- An argument that finds room only without garbage is read twice, and the script passes no other.
+        start(text)
+        local mixed = table.create(10000, 1)
+        for _ = 1, 16 do table.insert(mixed, (string.rep("y", 65000))) end
+        native.nothing()
+        string.rep("g", 1048576)
+        assert(native.is_one(mixed))
+        mixed = nil
+
+        repeat
+            start(text)
+        until problem
+        assert(string.find(problem, no_room, 1, true), problem)
+        assert(calls > 6 and calls <= 9, calls)
+        -- Luau has the text once, but the copy has it 16 times.
+        local _, problem = pcall(native.take, table.create(16, string.rep("y", 65500)))
+        assert(problem == no_room, problem)
+        for _ = calls, native.most_threads() do start("") end
+        while native.waiting() < native.most_threads() do task.wait(0.01) end
+
+        -- Luau gets only what the calls leave, so this ends the script. They go on.
+        string.rep("x", 4194304)
+    "#;
+    let mut run_until_limit = |script| {
+        let error = vm.run(c"@main.luau", script).unwrap_err();
+        let limit = "the script needs more memory than its limit of 16 MiB";
+        assert!(error.contains(limit), "{error}");
+    };
+    run_until_limit(fill.as_slice());
+
+    let sell_too_late = br#"
+        local task = require("@lute/task")
+        -- No thread is free, so this does not start before the script ends.
+        task.spawn(require("./native").sell)
+        task.wait(0.05)
+        string.rep("x", 4194304)
+    "#;
+    run_until_limit(sell_too_late.as_slice());
+
+    let open = br#"
+        local task = require("@lute/task")
+        local native = require("./native")
+        native.open()
+        native.nothing()
+        assert(native.sold() == 0)
+        native.sell()
+        assert(native.sold() == 1)
+
+        -- What the calls held is free again, once their threads are done with it.
+        while native.waiting() > 0 do task.wait(0.01) end
+        local text = string.rep("x", 4194304)
+        while not pcall(native.wait, text) do task.wait(0.01) end
+    "#;
+    vm.run(c"@main.luau", open).unwrap();
+}
+
+#[test]
+fn all_vms_together_have_only_so_many_threads() {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static MOST: AtomicU32 = AtomicU32::new(0);
+    fn work() {
+        MOST.fetch_max(CALLS.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        CALLS.fetch_sub(1, Ordering::Relaxed);
+    }
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("work", work)
+            .into_library()
+    });
+    let script = "for _ = 1, 40 do coroutine.resume(coroutine.create(native.work)) end";
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            let thread = std::thread::Builder::new().stack_size(Vm::STACK_SIZE);
+            thread
+                .spawn_scoped(scope, || run(module, script).unwrap())
+                .unwrap();
+        }
+    });
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    assert!(MOST.load(Ordering::Relaxed) <= MOST_THREADS as u32);
+}
+
+#[test]
+fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
+    let function = keep(Function {
+        name: List::new(b"f"),
+        parameters: List::new(&[]),
+        result: kind::NOTHING,
+        flags: flag::ON_THREAD,
+        call: no_call,
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    let limiter = crate::limits::Limiter::new();
+    static FREE: Semaphore = Semaphore::const_new(1);
+    let (free_thread, is_free) = std::sync::mpsc::channel::<()>();
+    runtime.spawn_blocking(move || is_free.recv());
+    let call = CanceledWithCall::start(
+        runtime.handle(),
+        function,
+        OwnArguments {
+            arguments: Arguments {
+                payloads: [Payload { unsigned: 0 }; MAX_PARAMETERS],
+                _kept: KeptData::default(),
+            },
+            _held: limiter.hold(1),
+        },
+        FREE.try_acquire().unwrap(),
+    );
+    assert_eq!(limiter.held_by_calls(), 1);
+    drop(call);
+    assert_eq!(limiter.held_by_calls(), 0);
+    // Or else a script could fill the memory with tasks that never start.
+    assert_eq!(FREE.available_permits(), 0);
+    free_thread.send(()).unwrap();
+    drop(runtime.block_on(FREE.acquire()).unwrap());
 }
 
 #[test]
