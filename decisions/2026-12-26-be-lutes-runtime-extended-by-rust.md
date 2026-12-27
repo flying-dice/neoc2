@@ -46,4 +46,4 @@ Ours, which follows from that:
 ## Consequences
 
 - Bindgen refuses `std::thread::spawn` until that work is done, because it takes a closure.
-- How Rust's threads run Luau functions and share data is open. That will be a decision of its own, after Lute.
+- How Rust's threads run Luau functions and share data is open. That will be a decision of its own, after Lute. For 0.0.1, [a script stays on one thread](2026-12-26-keep-a-script-on-one-thread.md).
