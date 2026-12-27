@@ -1,5 +1,5 @@
 use crate::{
-    interface::{self, DEEPEST_MODULE, List, Text},
+    interface::{self, DEEPEST_MODULE, List, Text, flag},
     typed::{self, Function},
 };
 
@@ -38,7 +38,48 @@ impl Module {
     /// fn keep(text: &'static str) {}
     /// neoc_module::Module::new().function("keep", keep);
     /// ```
-    pub fn function<F, Arguments, R>(mut self, name: &'static str, function: F) -> Self
+    pub fn function<F, Arguments, R>(self, name: &'static str, function: F) -> Self
+    where
+        F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
+    {
+        self.function_with_flags(name, function, 0)
+    }
+
+    /// As [`Self::function`], for one that can take long, such as a search on several threads or a request to a server.
+    ///
+    /// `neoc` calls it on another thread. The coroutine that called it waits for the result, and the others of the script go on. The
+    /// function is an ordinary one that returns when it is done. It gets copies of its arguments, and can use as many threads
+    /// as it likes. For async code, it can start a runtime of its own and block on that.
+    ///
+    /// A script waits for it before it ends, also if it closes the coroutine. If something stops the script, such as a limit of its host, the
+    /// function goes on, and nobody gets the result. If it has not started by then, because all threads are busy, it never does. The end of
+    /// `neoc`, such as with `exit`, ends it wherever it is. So write a file under another name first, and rename it when it is complete.
+    ///
+    /// A metamethod such as `__index` and the function given to `table.sort` or `string.gsub` cannot wait, so a call from there is an error, and the
+    /// function does not run. If a module calls it while it loads, `require` fails, but the function and the rest of the module still run.
+    ///
+    /// ```
+    /// # use neoc_module::Module;
+    /// fn lines(file: &str) -> Option<f64> {
+    ///     let text = std::fs::read_to_string(file).ok()?;
+    ///     Some(text.lines().count() as f64)
+    /// }
+    ///
+    /// let module = Module::new().function_on_thread("lines", lines);
+    /// ```
+    pub fn function_on_thread<F, Arguments, R>(self, name: &'static str, function: F) -> Self
+    where
+        F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
+    {
+        self.function_with_flags(name, function, flag::ON_THREAD)
+    }
+
+    fn function_with_flags<F, Arguments, R>(
+        mut self,
+        name: &'static str,
+        function: F,
+        flags: u32,
+    ) -> Self
     where
         F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
     {
@@ -48,7 +89,7 @@ impl Module {
             name: text(name),
             parameters: List::new(<F as Function<'static, Arguments, R>>::PARAMETERS),
             result: <F as Function<'static, Arguments, R>>::RESULT,
-            flags: 0,
+            flags,
             call: <F as Function<'static, Arguments, R>>::call,
         });
         self
