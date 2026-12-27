@@ -282,6 +282,11 @@ pub(crate) const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
 
 /// What native functions with [`flag::ON_THREAD`] are in Luau.
 fn call_on_thread(state: &State<'_>) -> Call {
+    // Luau raises this too, but only once the call has been given away. It would run then, and the next call that waits could get its result.
+    // SAFETY: the call is running.
+    if unsafe { lua_isyieldable(state.as_raw()) } == 0 {
+        state.raise("attempt to yield across metamethod/C-call boundary");
+    }
     let function = called_function(state);
     let arguments = OwnArguments::read(state, function);
     // SAFETY: the call is running.
@@ -304,11 +309,11 @@ fn call_on_thread(state: &State<'_>) -> Call {
     })
 }
 
-/// The arguments of a call. The thread that runs the function takes them, or the script takes them back if it no longer waits. A canceled task
+/// The arguments of a call. The thread that runs the function takes them, or its end takes them back. A canceled task
 /// of tokio would keep them until a thread is free.
 type NotStarted = Arc<Mutex<Option<OwnArguments>>>;
 
-/// If the script no longer waits before the function has started, it is not called any more. One that runs already goes on.
+/// If the script ends before the function has started, it is not called any more. One that runs already goes on.
 struct CanceledWithCall {
     not_started: NotStarted,
     task: JoinHandle<Option<Answer<OwnArguments>>>,

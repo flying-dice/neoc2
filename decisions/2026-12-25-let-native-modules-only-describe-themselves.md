@@ -53,7 +53,8 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
 - `neoc` is about 70 KB larger, and a script without a native module starts with 0.1% more instructions.
 - Only plain data goes from one to the other yet. Objects with methods, as the old neoc's modules have, come next, as a new kind.
 - A function holds up the whole script until it returns, unless it has the flag for another thread. Nothing can stop either kind: a limit, or the end of its VM, only comes once a call without the flag has returned. One with the flag
-  goes on by itself, and nobody gets its result, until `neoc` ends. One that has not started yet is not called any more.
+  goes on by itself after a limit has stopped the script, and nobody gets its result, until `neoc` ends. One that has not started by then is not called any more. If a script
+  only closes the coroutine that called it, the script still waits for it before it ends, as with every call.
 - A call with the flag costs the copies of its texts, and a way to another thread and back.
 - Each call that waits holds a thread, and each run of a VM has up to 512 of them. Whoever waits for thousands of things at once needs another flag, with which `call` only starts the work and gets a function to call when it is done. So do callbacks. A
   stream is an object with a method that blocks until the next part is there.

@@ -363,6 +363,11 @@ fn stderr_contains(world: &mut World, text: String) {
     assert!(world.stderr().contains(&text), "{world:?}");
 }
 
+#[then("stderr contains:")]
+fn stderr_contains_text(world: &mut World, step: &Step) {
+    stderr_contains(world, normalized_output(text_of(step)));
+}
+
 #[then("stderr says what the system has against it")]
 fn stderr_has_a_reason(world: &mut World) {
     let stderr = world.stderr();

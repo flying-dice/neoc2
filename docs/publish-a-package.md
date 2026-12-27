@@ -80,7 +80,7 @@ After printing text without a line ending, call `std::io::stdout().flush()`, wit
 
 A script waits for each function until it returns. For one that can take long, use `function_on_thread` instead of `function`. The function stays the same, and only the coroutine that
 calls it waits, while the others of the script go on. A script cannot call it where it cannot wait: while a module loads, in a metamethod, or in a function for `table.sort` or `string.gsub`.
-If the script closes the coroutine or ends, a function that has started goes on, and nobody gets its result. The end of `neoc` ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
+If the script closes that coroutine, the function goes on all the same, and the script waits for it before it ends. The end of `neoc`, such as with `exit`, ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
 searches folders on several threads, and to a script it is only `glob.find("shop", "**/*.luau")`.
 
 At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:

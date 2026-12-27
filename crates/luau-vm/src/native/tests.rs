@@ -600,19 +600,18 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         native.take_all(long, long, long, long, long, long, long, long)
         long = nil
 
-        local waiting = {}
+        local calls = 0
         local problem
         local function start(text)
-            local call = coroutine.create(function()
+            calls += 1
+            task.spawn(function()
                 local works, error = pcall(native.wait, text)
                 problem = problem or not works and error
             end)
-            table.insert(waiting, call)
-            task.spawn(call)
         end
         -- What was little garbage before a call does not stop the script after it.
         local call = coroutine.create(native.wait_with_all)
-        table.insert(waiting, call)
+        calls += 1
         buffer.create(6500000)
         task.spawn(call, text, text, text, text, text, text, text, text)
         buffer.create(1000000)
@@ -637,33 +636,35 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
             start(text)
         until problem
         assert(string.find(problem, no_room, 1, true), problem)
-        assert(#waiting > 6 and #waiting <= 9, #waiting)
+        assert(calls > 6 and calls <= 9, calls)
         -- Luau has the text once, but the copy has it 16 times.
         local _, problem = pcall(native.take, table.create(16, string.rep("y", 65500)))
         assert(problem == no_room, problem)
-        for _ = #waiting, native.most_threads() do start("") end
+        for _ = calls, native.most_threads() do start("") end
         while native.waiting() < native.most_threads() do task.wait(0.01) end
-        for _, call in waiting do coroutine.close(call) end
+
+        -- Luau gets only what the calls leave, so this ends the script. They go on.
+        string.rep("x", 4194304)
     "#;
-    vm.run(c"@main.luau", fill).unwrap();
+    let mut run_until_limit = |script| {
+        let error = vm.run(c"@main.luau", script).unwrap_err();
+        let limit = "the script needs more memory than its limit of 16 MiB";
+        assert!(error.contains(limit), "{error}");
+    };
+    run_until_limit(fill.as_slice());
 
-    // The calls go on, and Luau gets only what they leave.
-    let error = vm
-        .run(c"@main.luau", b"local text = string.rep('x', 4194304)")
-        .unwrap_err();
-    assert!(
-        error.contains("more memory than its limit of 16 MiB"),
-        "{error}"
-    );
+    let sell_too_late = br#"
+        local task = require("@lute/task")
+        -- No thread is free, so this does not start before the script ends.
+        task.spawn(require("./native").sell)
+        task.wait(0.05)
+        string.rep("x", 4194304)
+    "#;
+    run_until_limit(sell_too_late.as_slice());
 
-    let wait_for_threads = br#"
+    let open = br#"
         local task = require("@lute/task")
         local native = require("./native")
-        -- No thread is free, so this does not start.
-        local sale = coroutine.create(native.sell)
-        task.spawn(sale)
-        task.wait(0.05)
-        coroutine.close(sale)
         native.open()
         native.nothing()
         assert(native.sold() == 0)
@@ -675,7 +676,7 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         local text = string.rep("x", 4194304)
         while not pcall(native.wait, text) do task.wait(0.01) end
     "#;
-    vm.run(c"@main.luau", wait_for_threads).unwrap();
+    vm.run(c"@main.luau", open).unwrap();
 }
 
 #[test]

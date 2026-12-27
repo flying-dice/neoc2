@@ -146,8 +146,9 @@ Feature: Use a native module
     The module says which functions these are. To the script they look like any other: the coroutine that calls one gets the result when it is there, and
     the others go on. What the function does meanwhile, such as a search on all cores, stays inside of the module.
 
-    Up to 512 of them run at the same time for a VM, and more wait for their turn. A function that the script no longer waits for goes on, but one that
-    has not started yet is not called any more. None keeps `neoc` from ending, and that ends all of them wherever they are.
+    Up to 512 of them run at the same time for a VM, and more wait for their turn. A script ends only once they have returned, also if it closes the
+    coroutine that called one, as with every call that waits. If a limit or `exit` ends it before, one that has not started yet is not called any
+    more. The end of `neoc` ends all of them wherever they are.
 
     A script can call one only where it can wait. That is not while a module loads, in a metamethod, or in a function for `table.sort` or `string.gsub`.
 
@@ -213,28 +214,26 @@ Feature: Use a native module
       Given a file `main.luau` containing:
         """
         local pears = require("./pears/native")
-        table.sort({ 2, 1 }, function(a, b)
-          pears.ripen(1)
-          return a < b
-        end)
+        print(pcall(table.sort, { 2, 1 }, function() pears.sell_later(4) end))
+        pears.ripen(100)
+        print("ripe")
         """
       When I run `neoc --allow pears main.luau`
-      Then it exits with status 1
-      And stderr contains "cannot wait here"
+      Then it prints a line containing "attempt to yield across metamethod/C-call boundary"
+      And it prints a line containing "ripe"
+      And it exits with status 0
 
-    Scenario: neoc ends without waiting for a function whose coroutine was closed
+    Scenario: The end of neoc ends a function wherever it is
       Given a file `main.luau` containing:
         """
         local task = require("@lute/task")
         local pears = require("./pears/native")
-        local waiting = coroutine.create(pears.ripen)
-        task.spawn(waiting, 60000)
+        task.spawn(pears.ripen, 60000)
         task.wait(0.05)
-        coroutine.close(waiting)
-        print("done")
+        require("@rust/std").process.exit(0)
         """
-      When I run `neoc --allow pears main.luau`
-      Then stdout is "done"
+      When I run `neoc --allow pears,@rust/std/process main.luau`
+      Then it exits with status 0
       And it finishes within 5000 ms
 
     Scenario: A search on several threads is a plain function to the script

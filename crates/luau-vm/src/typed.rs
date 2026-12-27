@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
+//! Such a one borrows texts, which a table in Luau's registry keeps until the call has finished, and gets copies of the rest: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -20,7 +20,7 @@ use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 use crate::{
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State},
+    state::{Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -112,7 +112,7 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
-/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// An [`Argument`] that an async function can take too. `wait_for_call` has Luau keep it until the call has finished, so it stays valid until
 /// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
     /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
@@ -121,7 +121,7 @@ pub trait AsyncArgument: Argument {
     /// Reads the argument, as [`Argument::hold`] does.
     ///
     /// # Safety
-    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    /// What this returns may only be in the future that the running call of Luau gives to `wait_for_call`.
     unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
@@ -472,7 +472,7 @@ macro_rules! async_by_reference {
     };
 }
 
-/// For texts in a table. The copy of it on the stack keeps them, whatever the script does with its own meanwhile.
+/// For texts in a table. Reading makes a copy of that, which is kept as the other arguments are, whatever the script does with its own meanwhile.
 macro_rules! async_texts_in_table {
     ($Type:ty) => {
         impl AsyncArgument for Vec<&$Type> {
@@ -749,13 +749,7 @@ pub struct Copied(pub(crate) Option<Vec<u8>>);
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
-    let text = text.as_ref();
-    let mut copy = Vec::new();
-    let has_room = copy.try_reserve_exact(text.len()).is_ok();
-    Copied(has_room.then(|| {
-        copy.extend_from_slice(text);
-        copy
-    }))
+    Copied(try_copy(text.as_ref()))
 }
 
 impl Value for Copied {

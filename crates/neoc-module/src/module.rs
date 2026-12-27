@@ -51,9 +51,9 @@ impl Module {
     /// function is an ordinary one that returns when it is done. It gets copies of its arguments, and can use as many threads
     /// as it likes. For async code, it can start a runtime of its own and block on that.
     ///
-    /// A script that ends, or closes the coroutine, does not wait. The function goes on then, and nobody gets the result. If it has not started
-    /// yet, because all threads are busy, it never does. The end of `neoc` ends it wherever it is. So write a file under
-    /// another name first, and rename it when it is complete.
+    /// A script waits for it before it ends, also if it closes the coroutine. If something stops the script, such as a limit of its host, the
+    /// function goes on, and nobody gets the result. If it has not started by then, because all threads are busy, it never does. The end of
+    /// `neoc`, such as with `exit`, ends it wherever it is. So write a file under another name first, and rename it when it is complete.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait, so a call from there is
     /// an error.
