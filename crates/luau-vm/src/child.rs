@@ -11,7 +11,7 @@
 //! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue | the queue is closed, and drops it | the queue drops it, and so the caller gets an error |
 //! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until [`run_call`] has it, and Luau after that, and so the caller gets an error |
-//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | Luau drops it with its coroutine, when it collects that or the VM closes, and so the caller gets an error |
+//! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | [`let_go`] drops its answer as soon as its coroutine is closed, and Luau drops all of it with a coroutine that nothing refers to, when it collects that or the VM closes. So the caller gets an error |
 //! | answered | the caller | dropped | nothing changes |
 //!
 //! And a VM through these:
@@ -392,7 +392,7 @@ unsafe extern "C-unwind" fn call(l: *mut lua_State) -> c_int {
             l,
             Box::pin(async move {
                 let result = answered.await.unwrap_or_else(|_| {
-                    // It has ended, or Luau has collected the coroutine that had it.
+                    // It has ended, or the coroutine that had this call was closed or collected.
                     Err("nothing in the other VM goes on with this call".into())
                 });
                 let finish: Finish = Box::new(move |state| {
@@ -448,6 +448,7 @@ pub(crate) unsafe fn set_globals(l: *mut lua_State, path: &[u8]) {
             (c"copy_arguments", function(copy_arguments)),
             (c"answer_call", function(answer_call)),
             (c"run_call", run_call),
+            (c"let_go", function(let_go)),
             (c"text_of", function(text_of)),
             (c"spawn", function(spawn)),
         ] {
@@ -674,6 +675,15 @@ unsafe extern "C-unwind" fn answer_call(l: *mut lua_State) -> c_int {
             let results = Values::read(l, 2, &|| call.is_wanted());
             results.map_err(|_| CannotCopy::TEXT.into())
         });
+        0
+    })
+}
+
+/// `let_go(call)` is for when the coroutine of a call has ended or was closed. If there is no answer yet, the caller gets an error.
+unsafe extern "C-unwind" fn let_go(l: *mut lua_State) -> c_int {
+    // SAFETY: called by Luau.
+    abort_on_panic(|| unsafe {
+        drop(accepted_call(l, 1).answer.take());
         0
     })
 }

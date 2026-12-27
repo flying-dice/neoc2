@@ -160,8 +160,9 @@ impl PartialEq for Timer {
 impl Eq for Timer {}
 
 /// A script can make each of these lists as long as it likes, with one coroutine. So they only grow after a `reserve` function has asked for memory.
-#[derive(Default)]
 pub(crate) struct Schedule {
+    /// The time when the current turn started. All of a turn counts from it, as in Lute, however long the turn takes.
+    now: Instant,
     turns: VecDeque<Turn>,
     timers: BinaryHeap<Timer>,
     calls: HashMap<usize, WaitingCall>,
@@ -180,7 +181,25 @@ struct Background {
     receiver: UnboundedReceiver<(usize, Finish)>,
 }
 
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            now: Instant::now(),
+            turns: VecDeque::new(),
+            timers: BinaryHeap::new(),
+            calls: HashMap::new(),
+            new_calls: Vec::new(),
+            last_number: 0,
+            background: None,
+        }
+    }
+}
+
 impl Schedule {
+    pub fn now(&self) -> Instant {
+        self.now
+    }
+
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.timers.is_empty() && self.calls.is_empty()
     }
@@ -249,6 +268,7 @@ impl Schedule {
     /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
     /// the next of them, but not after `end`. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
     pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
+        self.now = Instant::now();
         self.start_new_calls()?;
         let mut ready = Vec::new();
         self.take_due(&mut ready)?;
@@ -272,6 +292,7 @@ impl Schedule {
                     None => receiver.recv().await,
                 }
             });
+            self.now = Instant::now();
             match finished {
                 Some(finished) => ready.push(self.accept(finished)),
                 None => self.take_due(&mut ready)?,
@@ -300,9 +321,8 @@ impl Schedule {
         if self.timers.is_empty() {
             return Ok(());
         }
-        let now = Instant::now();
         while let Some(timer) = self.timers.peek_mut()
-            && timer.time() <= now
+            && timer.time() <= self.now
         {
             match due.try_reserve(1) {
                 Ok(()) => due.push(PeekMut::pop(timer).waited),

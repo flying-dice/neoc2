@@ -501,6 +501,14 @@ fn an_error_right_after_a_wait_for_a_time_does_not_count() {
             false,
         ),
         ("task.wait() task.deferSelf() error('no', 0)", false),
+        // Both timers count from the start of the same turn, so they run out together.
+        (
+            "task.delay(0.02, function() end)
+            local start = os.clock()
+            while os.clock() - start < 0.03 do end
+            task.wait(0.02) error('no', 0)",
+            false,
+        ),
         ("error('no', 0)", false),
     ] {
         assert_eq!(run_in(&mut vm, source).1.unwrap_err(), "no", "{source}");

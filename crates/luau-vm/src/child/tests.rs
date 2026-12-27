@@ -59,8 +59,11 @@ return {
     forget = function()
         -- Whoever keeps the function that runs a call does not keep the call.
         KEPT = debug.info(2, 'f')
-        task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)
+        coroutine.yield()
+    end,
+    close = function()
+        task.defer(coroutine.close, coroutine.running())
         coroutine.yield()
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
@@ -703,8 +706,14 @@ fn create_needs_a_script_that_calls_it() {
 
 #[test]
 fn a_call_that_nothing_goes_on_with_is_an_error() {
-    let error = run(&mut vm_with_children(), "create('./shop').forget()").unwrap_err();
-    assert_eq!(error, "nothing in the other VM goes on with this call");
+    for call in ["forget", "close"] {
+        let source = format!("create('./shop').{call}()");
+        let error = run(&mut vm_with_children(), &source).unwrap_err();
+        assert_eq!(
+            error, "nothing in the other VM goes on with this call",
+            "{call}"
+        );
+    }
 }
 
 /// It ends the process, so the test starts itself again.

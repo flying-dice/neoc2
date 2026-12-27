@@ -13,7 +13,7 @@ use std::{
     io::{self, Write},
     mem, ptr,
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use luau_sys::*;
@@ -591,8 +591,11 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
             reference: lua_ref(l, prepared.place),
             result: WaitResult::Values(prepared.arguments),
         };
-        let time = Instant::now() + duration;
-        with_tasks(l, |tasks| tasks.schedule.add_at(time, waited));
+        with_tasks(l, |tasks| {
+            tasks
+                .schedule
+                .add_at(tasks.schedule.now() + duration, waited);
+        });
         // Unlike Lute, which returns what is below its stack here. Its type definitions say that this is the coroutine.
         lua_pushvalue(l, prepared.place);
     }
@@ -606,7 +609,7 @@ unsafe extern "C-unwind" fn wait(l: *mut lua_State) -> c_int {
         let duration = clamped_duration(seconds_in_first_argument(l).unwrap_or(0.0));
         lua_settop(l, 0);
         reserve(l, Schedule::reserve_timer);
-        let now = Instant::now();
+        let now = with_tasks(l, |tasks| tasks.schedule.now());
         let waited = EndedWait {
             coroutine: l,
             reference: reference_to_running(l),

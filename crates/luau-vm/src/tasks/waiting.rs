@@ -130,7 +130,9 @@ unsafe fn give_seconds(
     coroutine: Coroutine,
     start: Instant,
 ) -> Result<ResumeWith, Error> {
-    let seconds = start.elapsed().as_millis() as f64 / 1000.0;
+    // SAFETY: as above.
+    let now = unsafe { with_tasks(main, |tasks| tasks.schedule.now()) };
+    let seconds = (now - start).as_millis() as f64 / 1000.0;
     // SAFETY: as above. Making room can fail for lack of memory.
     unsafe {
         within_limits(main, coroutine, || {

@@ -1,6 +1,18 @@
 -- What a VM from `vm.create` runs: it loads the module, and then runs each call in a coroutine of its own.
 -- `child.rs` sets the globals that are not Luau's. The module has globals of its own, so it cannot reach them.
 
+-- Not in the loop of `run`, whose stack would keep the coroutine while it waits for the next call.
+local function start(call, called)
+	-- The order is that of the stack of `run_call` in `child.rs`: `answer_call` and `copy_arguments` each stand before what they are called with.
+	local running = spawn(run_call, answer_call, call, called, copy_arguments, call)
+	if coroutine.status(running) == "suspended" then
+		-- Something here can close it before its function has ended.
+		coroutine.finally(running, function()
+			let_go(call)
+		end)
+	end
+end
+
 local function run()
 	-- The errors have Lute's words. No function is running here, so what comes after `stacktrace` is always empty.
 	local is_loaded, module_or_problem = pcall(require, path)
@@ -26,8 +38,7 @@ local function run()
 		if not call then
 			break
 		end
-		-- The order is that of the stack of `run_call` in `child.rs`: `answer_call` and `copy_arguments` each stand before what they are called with.
-		spawn(run_call, answer_call, call, functions[place], copy_arguments, call)
+		start(call, functions[place])
 	end
 end
 

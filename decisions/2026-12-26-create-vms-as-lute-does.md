@@ -19,7 +19,7 @@ as much code, and its reviews found no end.
 - **`vm.create` does what it does in Lute**, with its words for errors. Lute 1.0.0 is [the reference](2026-12-25-let-coroutines-wait-as-in-lute.md). Where Lute's main branch has corrected that, we follow it: a call returns only its
   results, an error in a call is one for its caller, and vectors and buffers are copied too. A `nil` at the end of arguments or results is lost, as in both.
 - **We stop where Lute crashes or hangs.** There, a function as a result, a table that contains itself, one that is very deep, or 300 arguments end the process. Here each is an error, or works. There, waiting in another VM or creating one from it,
-  and what a module starts as it loads, stand still until the next call or for ever. Here they go on. If the coroutine of a call is closed in the other VM, the caller waits for ever there. Here it gets an error once Luau has collected that coroutine.
+  and what a module starts as it loads, stand still until the next call or for ever. Here they go on. If the coroutine of a call is closed in the other VM, the caller waits for ever there. Here it gets an error at once. If nothing refers to that coroutine any more, it gets the error once Luau has collected it.
 - **A VM ends as in Lute**: once nothing can call it any more, or the run of the script has ended, it takes no more calls, and goes on until nothing that it has started is left to do.
   If its module does not load, what that has started does not go on.
   A loop without an end then keeps the program running. Closing a VM returns the threads that are still
