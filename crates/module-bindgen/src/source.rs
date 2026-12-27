@@ -33,14 +33,14 @@ pub struct Fitting<'a> {
 pub struct HeldInSource {
     /// `_` leaves it to rustc.
     pub path: String,
-    /// Whether the crate does not pass the type on. Then the path can be wrong here, as for one of a crate that it only uses itself.
-    pub is_hidden: bool,
+    /// Whether the path can lead nowhere here, as for a private type, or for one of a crate that this crate only uses itself.
+    pub can_be_wrong: bool,
 }
 
 impl HeldInSource {
-    fn inferred_if_hidden(&self) -> Self {
+    fn inferred_if_uncertain(&self) -> Self {
         let mut inferred = self.clone();
-        if self.is_hidden {
+        if self.can_be_wrong {
             "_".clone_into(&mut inferred.path);
         }
         inferred
@@ -68,11 +68,11 @@ pub enum Passed {
 }
 
 impl Passed {
-    fn inferred_if_hidden(&self) -> Self {
+    fn inferred_if_uncertain(&self) -> Self {
         match self {
-            Self::Borrowed(reference, of) => Self::Borrowed(reference, of.inferred_if_hidden()),
-            Self::Copied(of) => Self::Copied(of.inferred_if_hidden()),
-            Self::Taken(of) => Self::Taken(of.inferred_if_hidden()),
+            Self::Borrowed(reference, of) => Self::Borrowed(reference, of.inferred_if_uncertain()),
+            Self::Copied(of) => Self::Copied(of.inferred_if_uncertain()),
+            Self::Taken(of) => Self::Taken(of.inferred_if_uncertain()),
             Self::AsItIs(_) | Self::Chosen { .. } => self.clone(),
         }
     }
@@ -178,11 +178,13 @@ impl Returns {
         }
     }
 
-    fn inferred_if_hidden(&self) -> Self {
+    fn inferred_if_uncertain(&self) -> Self {
         match self {
-            Self::Object(of) => Self::Object(of.inferred_if_hidden()),
-            Self::Optional(inside) => Self::Optional(Box::new(inside.inferred_if_hidden())),
-            Self::Pair(both) => Self::Pair(Box::new(both.each_ref().map(Self::inferred_if_hidden))),
+            Self::Object(of) => Self::Object(of.inferred_if_uncertain()),
+            Self::Optional(inside) => Self::Optional(Box::new(inside.inferred_if_uncertain())),
+            Self::Pair(both) => {
+                Self::Pair(Box::new(both.each_ref().map(Self::inferred_if_uncertain)))
+            }
             Self::Never | Self::Text | Self::BorrowedItem | Self::AsItIs(_) => self.clone(),
         }
     }
@@ -235,8 +237,8 @@ impl Fitting<'_> {
     pub fn bindings(&self) -> Alternatives {
         let passed: Vec<_> = self.parameters.iter().map(|(_, one)| one.clone()).collect();
         let mut all = self.with_paths(&passed, &self.result_in_source);
-        let passed: Vec<_> = passed.iter().map(Passed::inferred_if_hidden).collect();
-        let inferred = self.with_paths(&passed, &self.result_in_source.inferred_if_hidden());
+        let passed: Vec<_> = passed.iter().map(Passed::inferred_if_uncertain).collect();
+        let inferred = self.with_paths(&passed, &self.result_in_source.inferred_if_uncertain());
         if inferred[0].source != all[0].source {
             all.extend(inferred);
         }

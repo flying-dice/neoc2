@@ -86,25 +86,21 @@ impl Binding {
             && both.all(|(one, other)| one.of.luau == LuauType::Any || one.of.luau == other.of.luau)
     }
 
-    /// Gives the type parameters the names of those of the other one, if they are in the same places.
+    /// Gives the type parameters the names of those of the other one, if they are in the same places of the parameters. Otherwise it
+    /// changes nothing, and gives `false`.
     fn take_names_from(&mut self, other: &Self) -> bool {
         fn names(of: &Binding) -> Vec<Vec<&str>> {
-            of.types().map(|one| one.luau.chosen()).collect()
+            let parameters = of.parameters.iter();
+            parameters.map(|one| one.of.luau.chosen()).collect()
         }
-        let in_parameters = 0..self.parameters.len();
         let (own, others) = (names(self), names(other));
-        let is_same_length = |(one, other): (&Vec<_>, &Vec<_>)| one.len() == other.len();
-        if self.parameters.len() != other.parameters.len()
-            || !iter::zip(&own[in_parameters.clone()], &others[in_parameters.clone()])
-                .all(is_same_length)
-        {
+        if !own.iter().map(Vec::len).eq(others.iter().map(Vec::len)) {
             return false;
         }
         let (mut there, mut back) = (BTreeMap::new(), BTreeMap::new());
-        let pairs = iter::zip(&own[in_parameters.clone()], &others[in_parameters]);
-        for (one, other) in pairs.flat_map(|(own, others)| iter::zip(own, others)) {
-            if *there.entry(*one).or_insert(*other) != *other
-                || *back.entry(*other).or_insert(*one) != *one
+        for (one, other) in iter::zip(own.concat(), others.concat()) {
+            if *there.entry(one).or_insert(other) != other
+                || *back.entry(other).or_insert(one) != one
             {
                 return false;
             }

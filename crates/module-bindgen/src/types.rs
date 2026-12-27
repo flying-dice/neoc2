@@ -304,7 +304,7 @@ impl<'a> SignaturePrinter<'a> {
         matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name))
     }
 
-    /// What the choices of a script are called in a signature with these types.
+    /// The type parameters that the function itself brings, one entry for each place where these types have one.
     fn new_choices<'b>(&self, types: impl Iterator<Item = &'b LuauType>) -> Vec<&'b str> {
         let names = types.flat_map(LuauType::chosen);
         names.filter(|name| !self.is_of_place(name)).collect()
@@ -482,22 +482,11 @@ impl<'a> SignaturePrinter<'a> {
         let mut names = Vec::new();
         let mut parameters = Vec::new();
         for parameter in &binding.parameters {
-            // Luau has no bounds for a type parameter. But one that is nowhere else tells the checker nothing, so it can be all that a
-            // script can choose.
-            let is_alone = |name| choices.iter().filter(|other| **other == name).count() == 1;
-            let of = match &parameter.of.luau {
-                LuauType::Chosen(name) if is_alone(&**name) => CHOICES.to_owned(),
-                LuauType::Optional(inside)
-                    if let LuauType::Chosen(name) = &**inside
-                        && is_alone(&**name) =>
-                {
-                    format!("({CHOICES})?")
-                }
-                other => {
-                    names.extend(self.new_choices(iter::once(other)));
-                    self.name_of_argument(other)
-                }
-            };
+            let luau = &parameter.of.luau;
+            let of = choice_that_is_alone(luau, &choices).unwrap_or_else(|| {
+                names.extend(self.new_choices(iter::once(luau)));
+                self.name_of_argument(luau)
+            });
             parameters.push(name_and_type(parameter, of));
         }
         let mut before = BTreeSet::new();
@@ -512,6 +501,22 @@ impl<'a> SignaturePrinter<'a> {
             format!("<{}>", names.join(", "))
         };
         format!("{type_parameters}({})", parameters.join(", "))
+    }
+}
+
+/// Luau has no bounds for a type parameter. But one that is only in one place tells the checker nothing, so there the type can be all
+/// that a script can choose. `choices` has one entry for each place.
+fn choice_that_is_alone(luau: &LuauType, choices: &[&str]) -> Option<String> {
+    match luau {
+        LuauType::Chosen(name) => {
+            let mut places = choices.iter().filter(|other| *other == name);
+            (places.next().is_some() && places.next().is_none()).then(|| CHOICES.to_owned())
+        }
+        LuauType::Optional(inside) => {
+            let inside = choice_that_is_alone(inside, choices)?;
+            Some(format!("({inside})?"))
+        }
+        _ => None,
     }
 }
 

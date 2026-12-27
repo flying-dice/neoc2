@@ -200,8 +200,8 @@ that a script has thrown away can pile up until memory runs out:
 
 - A type has its parameters in Luau too, but not those with a default, which are always that: `local ages:
   std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a type at the variable, the types of the key and the value are
-  `any`, since nothing in `new()` says what they are. For a script it is best to call the methods on the value: the ones in the table of the module, as
-  in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
+  `any`, since nothing in `new()` says what they are. For a script it is best to call the methods on the value: the ones in the table of the module,
+  as in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
 - Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
   otherwise. For all other types, both are fine.
 
@@ -233,6 +233,8 @@ functions from the program that offers them, and nothing from here.
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type among several, the function has all its signatures, as in `((value: number) -> string) & ((value: string) ->
   string)`.
+- A type parameter keeps its name from Rust, with a `_` behind it if a type could have that name. One that is nowhere else in the signature is written
+  as all that a script can choose: `boolean | number | string | u64 | i64`.
 - What can be `nil` has a `?`, as in `number?`.
 - Luau's checker does not know the system. So if a function gives a number on one and an integer on another, its result is `number | i64`, and the
   documentation says which is where. No result is `nil` then, as in `nil | string`. If the number of

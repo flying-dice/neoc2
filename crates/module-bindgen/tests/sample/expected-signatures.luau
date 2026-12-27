@@ -276,6 +276,7 @@ return (nil :: any) :: {
             --- Luau refuses a type in itself with others for its parameters.
             turned: (self: any) -> any,
         },
+        --- The parameter could be a name of Luau, so it gets another one.
         Typed: {
             new: <type_>(one: type_) -> containers_Typed<type_>,
         },
@@ -301,7 +302,8 @@ return (nil :: any) :: {
         list: <T>(first: T) -> std_vec_Vec<T>,
         --- The trait demands an order, so NaN is an error.
         put_named: <K>(all: std_collections_BTreeSet<K>, name: K) -> boolean,
-        tagged: <Tag>(one: Tag) -> (std_vec_Vec<Tag>, containers_Tag),
+        --- In Luau, the type is `containers_Tag`, so the parameter gets another name.
+        tagged: <containers_Tag_>(one: containers_Tag_) -> (std_vec_Vec<containers_Tag_>, containers_Tag),
         --- The last argument says what is in the first one.
         unwrap_or: <T>(containers_hidden_Wrapper<T>, otherwise: T) -> T,
         --- rustc finds out the first type itself, and the binding says the second one.

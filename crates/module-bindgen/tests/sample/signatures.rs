@@ -1014,11 +1014,14 @@ pub mod containers {
         otherwise
     }
 
-    /// In Luau, these parameters get other names than the types.
     pub struct Tag;
-    pub fn tagged<Tag>(one: Tag) -> (Vec<Tag>, self::Tag) {
-        (vec![one], self::Tag)
+
+    /// In Luau, the type is `containers_Tag`, so the parameter gets another name.
+    pub fn tagged<containers_Tag>(one: containers_Tag) -> (Vec<containers_Tag>, Tag) {
+        (vec![one], Tag)
     }
+
+    /// The parameter could be a name of Luau, so it gets another one.
     pub struct Typed<r#type>(r#type);
     impl<r#type> Typed<r#type> {
         pub fn new(one: r#type) -> Self {

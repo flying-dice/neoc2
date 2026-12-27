@@ -794,8 +794,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         // Every binding can name what `std` has.
         let mut crates = of.definitions.keys().map(|one| &*one.crate_name);
         let is_of_rust = crates.any(|name| ["alloc", "core", "std"].contains(&name));
-        let is_hidden = is_hidden && !is_of_rust;
-        Some(HeldInSource { path, is_hidden })
+        let can_be_wrong = is_hidden && !is_of_rust;
+        Some(HeldInSource { path, can_be_wrong })
     }
 
     /// `None` if `luau-vm` does not have this type for a function.

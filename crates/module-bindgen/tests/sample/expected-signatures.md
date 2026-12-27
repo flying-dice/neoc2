@@ -106,7 +106,7 @@
 - function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - function `signatures::containers::put_named`: offered as `(&mut BTreeSet<K>, K) -> bool`
-- function `signatures::containers::tagged`: offered as `(Tag) -> (Vec<Tag>, Tag)`
+- function `signatures::containers::tagged`: offered as `(containers_Tag) -> (Vec<containers_Tag>, Tag)`
 - function `signatures::containers::unwrap_or`: offered as `(&mut containers::hidden::Wrapper<T>, T) -> T`
 - function `signatures::containers::wrap`: offered as `(T) -> (containers::hidden::Wrapper<T>, BTreeSet<U>)`
 - module `signatures::errors`: a table
