@@ -451,8 +451,9 @@ fn run_in_the_package(world: &mut World, arguments: String) {
     }
     for (variable, _) in env::vars_os() {
         let name = variable.to_string_lossy();
-        // In its home, cargo has the crates that it has downloaded.
-        if name != "CARGO_HOME" && (name.starts_with("CARGO") || name.starts_with("RUST")) {
+        // In its home, cargo has the crates that it has downloaded. The number of jobs is a limit that CI sets.
+        let stays = matches!(&*name, "CARGO_HOME" | "CARGO_BUILD_JOBS");
+        if !stays && (name.starts_with("CARGO") || name.starts_with("RUST")) {
             program.env_remove(&variable);
         }
     }
@@ -595,7 +596,7 @@ fn it_fails_with(world: &mut World, error: String) {
 /// crates stay, since Luau takes minutes.
 fn remove_results_of_earlier_runs() {
     let world = World::new();
-    let packages = ["uses", "shop"];
+    let packages = ["uses", "shop", "loud"];
     world.write(
         "Cargo.toml",
         &format!("[workspace]\nmembers = {packages:?}\n"),

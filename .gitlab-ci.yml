@@ -5,7 +5,6 @@ include:
 # The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
 # own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
 default:
-  timeout: 30m
   before_script:
     - &limits ulimit -d 4000000
 
@@ -18,6 +17,7 @@ barricade:
 
 .rust:
   image: rust:1.100.0-bookworm # as in .devcontainer/Dockerfile
+  timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   variables:
@@ -62,6 +62,7 @@ cost:
 
 # GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
 code-quality-base:
+  timeout: 5m
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
