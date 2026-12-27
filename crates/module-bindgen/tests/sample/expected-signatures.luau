@@ -196,6 +196,8 @@ export type loops_Gaps = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signa
 
 export type loops_Lines = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Lines" }))
 
+export type loops_Moves = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Moves" }))
+
 type loops_NamesFunctions = {
 }
 export type loops_Names = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::loops::Names", __index: loops_NamesFunctions, __iter: (loops_Names) -> () -> string? }))
@@ -366,7 +368,7 @@ return (nil :: any) :: {
         Names: loops_NamesFunctions,
         Prices: loops_PricesFunctions,
         --- The functions that give them, and nothing else, so scripts can hold them.
-        all: () -> (loops_Names, loops_Prices, loops_Gaps, loops_Lines),
+        all: () -> (loops_Names, loops_Prices, loops_Gaps, loops_Lines, loops_Moves),
     },
     offered: {
         EnumWithFunction: {

@@ -1073,7 +1073,7 @@ pub mod loops {
     use std::{array, fmt, option, slice};
 
     /// The functions that give them, and nothing else, so scripts can hold them.
-    pub fn all() -> ((Names, Prices), (Gaps, Lines)) {
+    pub fn all() -> ((Names, Prices), ((Gaps, Lines), Moves)) {
         loop {}
     }
 
@@ -1128,6 +1128,17 @@ pub mod loops {
         type IntoIter = option::IntoIter<Self::Item>;
         fn into_iter(self) -> Self::IntoIter {
             None.into_iter()
+        }
+    }
+
+    pub struct Moves(Vec<((u32, Option<(f64, f64)>), bool)>);
+
+    /// Without the inner pair, the boolean would be in the place of its first part.
+    impl<'a> IntoIterator for &'a Moves {
+        type Item = (&'a (u32, Option<(f64, f64)>), &'a bool);
+        type IntoIter = option::IntoIter<Self::Item>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.first().map(|(from, to)| (from, to)).into_iter()
         }
     }
 

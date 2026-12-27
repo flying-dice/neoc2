@@ -116,7 +116,7 @@ impl<T> Owned<T> {
         &self,
         function_name: &str,
     ) -> Result<RefMut<'_, Content<T>>, BorrowMutError> {
-        self.loops.end_all(function_name);
+        self.loops.end_all(Some(function_name));
         self.content.try_borrow_mut()
     }
 }
@@ -197,7 +197,7 @@ pub(crate) fn hold_any<'state>(
 impl Drop for Stored {
     fn drop(&mut self) {
         // A loop can still be there: Luau drops objects in any order. No script can reach it any more, so nothing names a function.
-        abort_on_panic(|| self.value.loops().end_all(""));
+        abort_on_panic(|| self.value.loops().end_all(None));
         // SAFETY: nobody uses the value after this.
         drop_quietly(unsafe { ManuallyDrop::take(&mut self.value) });
     }
@@ -581,7 +581,7 @@ pub(crate) fn borrow_shared<'call, T: 'static>(
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// Raises an error if there is no memory for the name of the function, which each loop keeps.
+/// Raises an error if there is no memory for the name of the function, which the loops keep.
 #[cold]
 fn end_loops_and_borrow<'call, T>(
     state: &State<'_>,
