@@ -1,35 +1,41 @@
-use std::{env, path, thread};
+#[cfg(windows)]
+use std::env;
+use std::path;
 
 #[cfg(windows)]
 use crate::os_text;
 use crate::{environment, error::Error};
 
-/// The system's name for itself: what `uname` gives on Linux and macOS, `Windows_NT` on Windows, and
-/// Rust's name for any other.
-pub fn operating_system() -> String {
-    let name = match env::consts::OS {
-        "linux" => "Linux",
-        "macos" => "Darwin",
-        "windows" => "Windows_NT",
-        other => other,
-    };
-    name.to_owned()
+#[cfg(target_os = "linux")]
+use linux as computer;
+#[cfg(not(target_os = "linux"))]
+use not_linux as computer;
+
+pub use computer::{free_memory, host_name, processors, thread_count, total_memory, uptime};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(not(target_os = "linux"))]
+mod not_linux;
+
+/// The system's name for itself: what `uname` gives on Unix, and `Windows_NT` on Windows.
+pub fn operating_system() -> Vec<u8> {
+    #[cfg(unix)]
+    return rustix::system::uname().sysname().to_bytes().to_owned();
+    #[cfg(not(unix))]
+    return b"Windows_NT".to_vec();
 }
 
-/// The processor that this program was built for, by Rust's name for it, but `arm64` on a Mac with Apple's own.
-/// The system can have another one, if it emulates this.
-pub fn architecture() -> String {
-    let name = match (env::consts::OS, env::consts::ARCH) {
-        ("macos", "aarch64") => "arm64",
-        (_, other) => other,
+/// What the system calls its processor: what `uname` gives on Unix. On Windows these are the names of libuv, which has none for ARM64.
+pub fn architecture() -> Vec<u8> {
+    #[cfg(unix)]
+    return rustix::system::uname().machine().to_bytes().to_owned();
+    #[cfg(not(unix))]
+    return match env::consts::ARCH {
+        "x86" => b"i686".to_vec(),
+        "x86_64" => b"x86_64".to_vec(),
+        _ => b"unknown".to_vec(),
     };
-    name.to_owned()
-}
-
-/// About how many threads can run at once, as the system estimates it, or 1 if it does not say.
-pub fn thread_count() -> u32 {
-    let count = thread::available_parallelism().map_or(1, usize::from);
-    count.try_into().unwrap_or(u32::MAX)
 }
 
 /// The folder for temporary files: what the variables say, or else the system. It is without a separator at its end unless it is a root, such as

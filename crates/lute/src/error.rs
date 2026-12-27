@@ -16,6 +16,7 @@ pub enum Error {
     EndOfInput,
     ExecutablePath(io::Error),
     HandlesExhausted,
+    HostName(io::Error),
     /// For [`fs::list_directory`](crate::fs::list_directory).
     Listing {
         path: PathBuf,
@@ -45,6 +46,8 @@ pub enum Error {
     Spawning(io::Error),
     Stdin(io::Error),
     Stdout(io::Error),
+    /// About the computer, such as when it was started.
+    SystemInformation(io::Error),
     /// The path of the folder for temporary files.
     TemporaryDirectory(io::Error),
     /// The variables that a script has changed would take too much memory.
@@ -82,6 +85,8 @@ impl Error {
             | Self::Spawning(error)
             | Self::TemporaryDirectory(error)
             | Self::Waiting(error)
+            | Self::HostName(error)
+            | Self::SystemInformation(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
             Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
@@ -168,6 +173,8 @@ impl fmt::Display for Error {
             Self::VariablesTooLarge => {
                 f.write_str("Failed to set environment variable: not enough memory")
             }
+            Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
+            Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
