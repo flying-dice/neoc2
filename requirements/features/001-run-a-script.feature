@@ -43,10 +43,10 @@ Feature: Run a script
     Then it exits with status 1
     And stderr contains:
       """
-      main.luau:2: no data
+      ./main.luau:2: no data
       stacktrace:
       [C] function error
-      main.luau:2
+      ./main.luau:2
 
       """
 

@@ -40,8 +40,11 @@ fn write_list(name: &str, folders: &[(&str, &str)]) {
         let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
         add_files(alias, &folder, &mut files);
     }
+    let definitions = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(DEFINITIONS);
     for (name, path) in &files {
-        let is_ours = name.starts_with("@lute/") || name.starts_with("@internal/");
+        // Lute's definitions are named `@lute/...` too, but they never run.
+        let is_ours = !path.starts_with(&definitions)
+            && (name.starts_with("@lute/") || name.starts_with("@internal/"));
         let source = fs::read_to_string(path).unwrap();
         assert!(
             !is_ours || source.starts_with("--!strict\n--!optimize 1\n"),
