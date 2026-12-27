@@ -2,21 +2,21 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 186 | 120 |
+| all | 199 | 121 |
 | associated constant | 0 | 2 |
-| associated function | 14 | 7 |
+| associated function | 16 | 7 |
 | associated type | 0 | 6 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 85 | 62 |
-| method | 25 | 9 |
+| function | 91 | 62 |
+| method | 27 | 9 |
 | module | 14 | 0 |
 | static | 0 | 3 |
-| struct | 36 | 0 |
-| trait | 0 | 9 |
-| type alias | 1 | 3 |
+| struct | 38 | 0 |
+| trait | 0 | 10 |
+| type alias | 2 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
 
@@ -65,6 +65,10 @@
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
 - module `signatures::containers`: a table
+- type alias `signatures::containers::Clock`: a table
+- associated function `signatures::containers::Clock::new`: offered as `() -> containers::hidden::Clock`
+- method `signatures::containers::Clock::read`: offered as `(&containers::hidden::Clock) -> u32`
+- trait `signatures::containers::Lookup`: not available: scripts only get functions
 - trait `signatures::containers::Name`: not available: scripts only get functions
 - struct `signatures::containers::Named`: a table
 - method `signatures::containers::Named::into_other`: offered as `(signatures::containers::Named<T2, Ä>) -> Ä`
@@ -74,6 +78,7 @@
 - struct `signatures::containers::Pairs`: a table
 - method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
 - method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- method `signatures::containers::Pairs::first_of`: offered as `(&Pairs<T, T>, signatures::containers::Named<U, T>) -> U`
 - associated function `signatures::containers::Pairs::from_value`: offered as `(V, K) -> Pairs<K, V>`
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
 - method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<Name, Count>, Option<&Name>) -> Option<&Count>`
@@ -86,15 +91,24 @@
 - method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
 - method `signatures::containers::Pairs::swapped`: offered as `(&Pairs<X, Y>, signatures::containers::Named<K, K_>) -> signatures::containers::Named<K_, K>`
 - method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
+- struct `signatures::containers::Tag`: a table
+- struct `signatures::containers::Typed`: a table
+- associated function `signatures::containers::Typed::new`: offered as `(type) -> Typed<type>`
 - struct `signatures::containers::WithDefault`: a table
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
 - function `signatures::containers::close_list`: offered as `(Vec<&str>) -> ()` or `(Vec<T>) -> ()`
 - function `signatures::containers::close_with`: offered as `(T, f64) -> ()` or `(T, &str) -> ()`
+- function `signatures::containers::close_without_drop`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `signatures::containers::empty_list`: offered as `() -> Vec<T>`
+- function `signatures::containers::has`: offered as `(&BTreeSet<K>, &Q) -> bool`
+- function `signatures::containers::is_first`: offered as `(&Vec<K>, &K) -> bool`
 - function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - function `signatures::containers::put_named`: offered as `(&mut BTreeSet<K>, K) -> bool`
+- function `signatures::containers::tagged`: offered as `(Tag) -> (Vec<Tag>, Tag)`
+- function `signatures::containers::unwrap_or`: offered as `(&mut containers::hidden::Wrapper<T>, T) -> T`
+- function `signatures::containers::wrap`: offered as `(T) -> (containers::hidden::Wrapper<T>, BTreeSet<U>)`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions
 - associated type `signatures::errors::Find::Error`: not available: scripts only get functions

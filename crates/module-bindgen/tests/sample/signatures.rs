@@ -883,9 +883,14 @@ pub mod containers {
     impl<T: Ord> Pairs<T, T> {
         pub fn swap(&mut self) {}
 
-        /// The script can have a text for one and a number for the other, so the type does not say which this is.
+        /// Here keys and values have one type. A script can have texts as keys and numbers as values, so the type of this value is `any`.
         pub fn last(&self) -> Option<&T> {
             self.0.values().next_back()
+        }
+
+        /// What it takes besides still says what it gives.
+        pub fn first_of<U>(&self, other: Named<U, T>) -> U {
+            other.0
         }
     }
 
@@ -957,6 +962,67 @@ pub mod containers {
     impl<X: Ord, Y> Pairs<X, Y> {
         pub fn swapped<K, K_>(&self, both: Named<K, K_>) -> Named<K_, K> {
             Named(both.1, both.0)
+        }
+    }
+
+    /// The demand for a type without a destructor is only found when rustc builds it, so a script can pass numbers and texts.
+    pub fn close_without_drop<T>(_: T) {
+        const { assert!(!std::mem::needs_drop::<T>()) }
+    }
+
+    /// The order is that of the references, so NaN is an error.
+    pub fn is_first<K>(all: &Vec<K>, name: &K) -> bool
+    where
+        for<'a> &'a K: Ord,
+    {
+        all.iter().all(|one| name <= one)
+    }
+
+    pub trait Lookup<Q: ?Sized>: Borrow<Q> {}
+    impl<T: Borrow<Q>, Q: ?Sized> Lookup<Q> for T {}
+
+    /// The key has the type of those in the container.
+    pub fn has<K: Lookup<Q> + Ord, Q: Ord + ?Sized>(all: &BTreeSet<K>, key: &Q) -> bool {
+        all.contains(key)
+    }
+
+    mod hidden {
+        pub struct Clock<S = u8>(std::marker::PhantomData<S>);
+        impl<S> Clock<S> {
+            pub fn new() -> Self {
+                Self(std::marker::PhantomData)
+            }
+
+            pub fn read(&self) -> u32 {
+                0
+            }
+        }
+
+        pub struct Wrapper<T>(pub T);
+    }
+
+    /// The only name of the type, for what its parameter is by default.
+    pub type Clock = hidden::Clock;
+
+    /// rustc finds out the first type itself, and the binding says the second one.
+    pub fn wrap<T, U: Ord>(one: T) -> (hidden::Wrapper<T>, BTreeSet<U>) {
+        (hidden::Wrapper(one), BTreeSet::new())
+    }
+
+    /// The last argument says what is in the first one.
+    pub fn unwrap_or<T>(_: &mut hidden::Wrapper<T>, otherwise: T) -> T {
+        otherwise
+    }
+
+    /// In Luau, these parameters get other names than the types.
+    pub struct Tag;
+    pub fn tagged<Tag>(one: Tag) -> (Vec<Tag>, self::Tag) {
+        (vec![one], self::Tag)
+    }
+    pub struct Typed<r#type>(r#type);
+    impl<r#type> Typed<r#type> {
+        pub fn new(one: r#type) -> Self {
+            Self(one)
         }
     }
 

@@ -28,8 +28,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. For what is [in a
-   container](#values-that-scripts-hold), or what a function only takes, it has types for any of a script's values.
+   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. What is [in a
+   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`. What a function only takes can be anything.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -198,9 +198,10 @@ that a script has thrown away can pile up until memory runs out:
   - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
     `Functions`, or another type has it already
 
-- A type with parameters has them in Luau too: `local ages: std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a type
-  at the variable, the types of the key and the value are `any`, since nothing in `new()` says what they are. For a script it is best to call the
-  methods on the value: the ones in the table of the module, as in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
+- A type has its parameters in Luau too, but not those with a default, which are always that: `local ages:
+  std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a type at the variable, the types of the key and the value are
+  `any`, since nothing in `new()` says what they are. For a script it is best to call the methods on the value: the ones in the table of the module, as
+  in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
 - Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
   otherwise. For all other types, both are fine.
 

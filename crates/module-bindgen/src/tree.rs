@@ -22,9 +22,9 @@ pub struct Entry<'a> {
     /// Systems can have different bindings.
     pub functions: Vec<(Systems, &'a [Binding])>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
-    /// The type that this table belongs to, if scripts can hold values of it, with the systems where
-    /// a function has them. Elsewhere it can be a module.
-    pub held_type: Option<(&'a HeldType, Systems)>,
+    /// The types that this table belongs to, if scripts can hold values of them, with the systems where a function has them. Elsewhere it
+    /// can be a module. There are several if the type does not have as many parameters on each system.
+    pub held_types: Vec<(&'a HeldType, Systems)>,
     /// Where it is a table with a function somewhere inside.
     pub table_on: Systems,
     /// Where it is any of the two.
@@ -78,7 +78,7 @@ impl Plan {
                 && let Some(entry) =
                     names.try_fold(&mut root, |entry, name| entry.members.get_mut(name))
             {
-                entry.held_type = Some((of, public_on));
+                entry.held_types.push((of, public_on));
             }
         }
         root
@@ -116,14 +116,15 @@ impl<'a> Entry<'a> {
         let only = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
         let members = self.members.iter();
         let members = members.filter(|(_, one)| !one.offered_on.is_disjoint(on));
-        let held_type = self.held_type.as_ref();
+        let held_types = self.held_types.iter();
+        let held_types = held_types.map(|(of, systems)| (*of, only(systems)));
         Self {
             documentation: those_on(on, &self.documentation),
             functions: those_on(on, &self.functions),
             members: members
                 .map(|(name, one)| (*name, one.only_on(on)))
                 .collect(),
-            held_type: held_type.map(|(of, systems)| (*of, only(systems))),
+            held_types: held_types.filter(|(_, on)| !on.is_empty()).collect(),
             table_on: only(&self.table_on),
             offered_on: only(&self.offered_on),
             exists_on: only(&self.exists_on),
@@ -131,12 +132,18 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// The same table with other bindings for its functions, and only with those. What is a table in it goes too.
+    /// The same table with other bindings for its functions, and only with those. What is only a table in it goes too.
     pub fn with_functions(&self, functions: &'a FunctionsByName<'a>) -> Self {
-        let mut table = self.only_on(&self.table_on);
+        let mut table = self.with_functions_and_tables(functions);
         table.members.retain(|name, _| functions.contains_key(name));
+        table
+    }
+
+    /// The same, but what is a table in it stays.
+    pub fn with_functions_and_tables(&self, functions: &'a FunctionsByName<'a>) -> Self {
+        let mut table = self.only_on(&self.table_on);
         for (name, entry) in &mut table.members {
-            let bindings = functions[name].iter();
+            let bindings = functions.get(name).into_iter().flatten();
             entry.functions = bindings
                 .map(|(systems, bindings)| (systems.clone(), &bindings[..]))
                 .collect();

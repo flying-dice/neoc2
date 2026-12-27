@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    iter,
+    iter, ptr,
     rc::Rc,
     slice,
 };
@@ -20,6 +20,8 @@ use crate::{
 const START: &str = include_str!("types.luau");
 /// Behind the name of a type for the table with its functions.
 const FUNCTIONS_SUFFIX: &str = "Functions";
+/// What a script can choose for a type parameter.
+const CHOICES: &str = "boolean | number | string | u64 | i64";
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -79,13 +81,16 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let parameters = &of.parameters;
+        let parameters = of.parameters.iter();
+        let parameters: Vec<_> = parameters
+            .map(|name| printer.parameter_name(name))
+            .collect();
         *text += &format!(
             "export type {name}<{}> = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n",
             parameters.join(", ")
         );
         *text += &format!("{INDENTATION}{},\n", brand(of));
-        for parameter in parameters {
+        for parameter in &parameters {
             // Otherwise the types for two choices would be the same without a method that has the parameter.
             *text += &format!("{INDENTATION}[\"@{parameter}\"]: {parameter},\n");
         }
@@ -172,21 +177,19 @@ fn choices_of_method<'a>(of: &HeldType, binding: &'a Binding) -> Option<&'a [Lua
     }
 }
 
-/// A method with `any` for each type that depends on what the script chooses. Any other function stays the same. This is for the
-/// table of the crate. The type itself has the full signature of its methods. With the type in each of them here too,
-/// Luau's checker gives up on a type with many.
-fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
+/// The same with `any` for each type that depends on what the script chooses, if it is a method. This is for the table of the crate.
+/// The type itself has the full signature of its methods. With the type in each of them here too, Luau's checker gives up on a
+/// type with many.
+fn without_choices(of: &HeldType, binding: &Binding) -> Option<Binding> {
+    choices_of_method(of, binding)?;
     let mut binding = binding.clone();
-    if choices_of_method(of, &binding).is_some() {
-        for one in binding.types_mut() {
-            let depends_on_choice = |luau: &LuauType| {
-                matches!(luau, LuauType::Chosen(_) | LuauType::Held(..))
-                    && !luau.chosen().is_empty()
-            };
-            one.luau.forget(&depends_on_choice);
-        }
+    for one in binding.types_mut() {
+        let depends_on_choice = |luau: &LuauType| {
+            matches!(luau, LuauType::Chosen(_) | LuauType::Held(..)) && !luau.chosen().is_empty()
+        };
+        one.luau.forget(&depends_on_choice);
     }
-    binding
+    Some(binding)
 }
 
 /// The same with the names that the type has for its parameters, if it is a method.
@@ -195,33 +198,52 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
     let of_function: Vec<_> = choices.iter().flat_map(LuauType::chosen).collect();
     let distinct: BTreeSet<_> = of_function.iter().collect();
     // As in `impl<T> Stock<T, T>`, whose methods are only there for some of the values.
-    if distinct.len() != of.parameters.len() {
-        return Some(without_choices(of, binding));
-    }
+    let has_all = distinct.len() == of.parameters.len();
     let mut method = binding.clone();
-    let mut names: BTreeMap<&str, String> = iter::zip(of_function, of.parameters.clone()).collect();
-    // The type parameters of the function itself must not get the name of one of the type, or of each other.
-    let all: BTreeSet<_> = types_in_luau(binding).flat_map(LuauType::chosen).collect();
-    for &own in &all {
-        if names.contains_key(own) {
-            continue;
+    if !has_all {
+        let is_of_type = |luau: &LuauType| matches!(luau, LuauType::Chosen(name) if of_function.contains(&&**name));
+        for one in method.types_mut() {
+            one.luau.forget(&is_of_type);
         }
-        let mut name = own.to_owned();
-        while names.values().any(|taken| *taken == name) || (name != own && all.contains(&*name)) {
-            name.push('_');
-        }
-        names.insert(own, name);
     }
+    let of_type = has_all.then(|| iter::zip(of_function, of.parameters.clone()));
+    let names = names_in_type(of, of_type.into_iter().flatten().collect(), binding);
     for name in method.types_mut().flat_map(|one| one.luau.chosen_mut()) {
         name.clone_from(&names[&**name]);
     }
     Some(method)
 }
 
+/// Adds names for the type parameters of the function itself. They must not be one of the type, or two the same.
+fn names_in_type<'a>(
+    of: &HeldType,
+    of_type: BTreeMap<&'a str, String>,
+    binding: &'a Binding,
+) -> BTreeMap<&'a str, String> {
+    let mut names = of_type;
+    let all: BTreeSet<_> = types_in_luau(binding).flat_map(LuauType::chosen).collect();
+    for &own in &all {
+        if names.contains_key(own) {
+            continue;
+        }
+        let mut name = own.to_owned();
+        while of.parameters.contains(&name)
+            || names.values().any(|taken| *taken == name)
+            || (name != own && all.contains(&*name))
+        {
+            name.push('_');
+        }
+        names.insert(own, name);
+    }
+    names
+}
+
 /// Writes types and signatures.
 struct SignaturePrinter<'a> {
     /// How the file calls the types of the values that scripts hold.
     names: Rc<BTreeMap<&'a HeldType, String>>,
+    /// Those names without the `_` at their ends, each with the largest number of `_` that one has.
+    underscores: Rc<BTreeMap<String, usize>>,
     place: Place<'a>,
 }
 
@@ -245,8 +267,15 @@ impl<'a> SignaturePrinter<'a> {
             }
             names.insert(of, name);
         }
+        let mut underscores = BTreeMap::new();
+        for name in names.values() {
+            let (start, count) = without_underscores(name);
+            let most = underscores.entry(start.to_owned()).or_insert(count);
+            *most = count.max(*most);
+        }
         Self {
             names: Rc::new(names),
+            underscores: Rc::new(underscores),
             place: Place::Table,
         }
     }
@@ -254,23 +283,31 @@ impl<'a> SignaturePrinter<'a> {
     fn at<'b>(&'b self, place: Place<'b>) -> SignaturePrinter<'b> {
         SignaturePrinter {
             names: Rc::clone(&self.names),
+            underscores: Rc::clone(&self.underscores),
             place,
         }
     }
 
-    /// The type parameters that a function brings, in front of its signature.
-    fn type_parameters(&self, binding: &Binding) -> String {
-        let mut names = Vec::new();
-        for name in types_in_luau(binding).flat_map(LuauType::chosen) {
-            let is_there = matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name));
-            if !names.contains(&name) && !is_there {
-                names.push(name);
-            }
-        }
-        if names.is_empty() {
-            return String::new();
-        }
-        format!("<{}>", names.join(", "))
+    /// A type parameter gets some `_` if it could be the name of a type, of the file or of Luau. Others with `_` get as many more, so
+    /// that two parameters keep different names.
+    fn parameter_name(&self, name: &str) -> String {
+        let (start, _) = without_underscores(name);
+        let more = match self.underscores.get(start) {
+            Some(most) => most + 1,
+            None => usize::from(can_clash(start)),
+        };
+        format!("{name}{}", "_".repeat(more))
+    }
+
+    /// Whether the type has this parameter already, around the function.
+    fn is_of_place(&self, name: &str) -> bool {
+        matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name))
+    }
+
+    /// What the choices of a script are called in a signature with these types.
+    fn new_choices<'b>(&self, types: impl Iterator<Item = &'b LuauType>) -> Vec<&'b str> {
+        let names = types.flat_map(LuauType::chosen);
+        names.filter(|name| !self.is_of_place(name)).collect()
     }
 
     /// Whether a type is in itself with others for its parameters.
@@ -304,7 +341,7 @@ impl<'a> SignaturePrinter<'a> {
                 let choices: Vec<_> = choices.iter().map(|one| self.name_of(one)).collect();
                 return format!("{}<{}>", self.names[of], choices.join(", "));
             }
-            LuauType::Chosen(name) => name,
+            LuauType::Chosen(name) => return self.parameter_name(name),
             LuauType::Any => "any",
             LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),
             LuauType::Several(all) => {
@@ -378,16 +415,30 @@ impl<'a> SignaturePrinter<'a> {
         {
             return self.signature(&merged);
         }
+        let results: Vec<_> = with_same_calls
+            .iter()
+            .map(|one| {
+                let mut result = one.result.luau.clone();
+                // Where the arguments are others, so are the types that a name stands for.
+                let is_unknown = |luau: &LuauType| {
+                    matches!(luau, LuauType::Chosen(name) if !self.is_of_place(name))
+                };
+                if !bindings.iter().any(|binding| ptr::eq(*binding, *one)) {
+                    result.forget(&is_unknown);
+                }
+                result
+            })
+            .collect();
         format!(
             "{} -> {}",
-            self.parameters(&merged),
-            self.merged_result(with_same_calls)
+            self.parameters(&merged, &results),
+            self.merged_result(&results)
         )
     }
 
-    /// `bindings` is not empty, as in `merged_signature`.
-    fn merged_result(&self, bindings: &[&Binding]) -> String {
-        let results = bindings.iter().map(|one| match &one.result.luau {
+    /// `results` is not empty.
+    fn merged_result(&self, results: &[LuauType]) -> String {
+        let results = results.iter().map(|one| match one {
             LuauType::Several(all) => &all[..],
             one => slice::from_ref(one),
         });
@@ -419,29 +470,67 @@ impl<'a> SignaturePrinter<'a> {
     fn signature(&self, binding: &Binding) -> String {
         format!(
             "{} -> {}",
-            self.parameters(binding),
+            self.parameters(binding, slice::from_ref(&binding.result.luau)),
             self.name_of(&binding.result.luau)
         )
     }
 
     /// The type parameters, if any, and then the parameters in parentheses.
-    fn parameters(&self, binding: &Binding) -> String {
-        let parameters = binding.parameters.iter();
-        let parameters = parameters.map(|parameter| self.parameter(parameter));
-        let type_parameters = self.type_parameters(binding);
-        format!(
-            "{type_parameters}({})",
-            parameters.collect::<Vec<_>>().join(", ")
-        )
-    }
-
-    fn parameter(&self, parameter: &Parameter) -> String {
-        let of = self.name_of_argument(&parameter.of.luau);
-        match &parameter.name {
-            Some(name) if is_luau_name(name) => format!("{name}: {of}"),
-            _ => of,
+    fn parameters(&self, binding: &Binding, results: &[LuauType]) -> String {
+        let types = binding.parameters.iter().map(|one| &one.of.luau);
+        let choices = self.new_choices(types.chain(results));
+        let mut names = Vec::new();
+        let mut parameters = Vec::new();
+        for parameter in &binding.parameters {
+            // Luau has no bounds for a type parameter. But one that is nowhere else tells the checker nothing, so it can be all that a
+            // script can choose.
+            let is_alone = |name| choices.iter().filter(|other| **other == name).count() == 1;
+            let of = match &parameter.of.luau {
+                LuauType::Chosen(name) if is_alone(&**name) => CHOICES.to_owned(),
+                LuauType::Optional(inside)
+                    if let LuauType::Chosen(name) = &**inside
+                        && is_alone(&**name) =>
+                {
+                    format!("({CHOICES})?")
+                }
+                other => {
+                    names.extend(self.new_choices(iter::once(other)));
+                    self.name_of_argument(other)
+                }
+            };
+            parameters.push(name_and_type(parameter, of));
         }
+        let mut before = BTreeSet::new();
+        names.retain(|name| before.insert(*name));
+        let names: Vec<_> = names
+            .into_iter()
+            .map(|name| self.parameter_name(name))
+            .collect();
+        let type_parameters = if names.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", names.join(", "))
+        };
+        format!("{type_parameters}({})", parameters.join(", "))
     }
+}
+
+fn name_and_type(parameter: &Parameter, of: String) -> String {
+    match &parameter.name {
+        Some(name) if is_luau_name(name) => format!("{name}: {of}"),
+        _ => of,
+    }
+}
+
+fn without_underscores(name: &str) -> (&str, usize) {
+    let start = name.trim_end_matches('_');
+    (start, name.len() - start.len())
+}
+
+/// Whether it could be a name of Luau, or that of a table with functions. Luau's own types and keywords have no capital letter, and
+/// neither have `u64` and `i64`.
+fn can_clash(name: &str) -> bool {
+    !name.contains(|one: char| one.is_ascii_uppercase()) || name.ends_with(FUNCTIONS_SUFFIX)
 }
 
 /// The type itself, or that of ordinary numbers for a 64-bit integer.
@@ -462,9 +551,7 @@ fn luau_type_name(path: &str, crate_name: &str) -> String {
     }
     let is_in_luau = |character: char| character.is_ascii_alphanumeric();
     let mut name = in_path.join("_").replace(|one| !is_in_luau(one), "_");
-    // Luau's own types and keywords have no capital letter, and neither have `u64` and `i64`.
-    let can_clash_with_luau = !name.contains(|one: char| one.is_ascii_uppercase());
-    if can_clash_with_luau || name.ends_with(FUNCTIONS_SUFFIX) {
+    if can_clash(&name) {
         name.push('_');
     }
     name
@@ -524,17 +611,19 @@ impl Entry<'_> {
             if !signatures.is_empty() {
                 *text += " & ";
             }
-            match &self.held_type {
+            match &self.held_types[..] {
                 // Elsewhere it can be a module, or the table of a type that no function there takes or gives.
-                Some((of, held_on))
-                    if of.parameters.is_empty() && self.table_on.is_subset(held_on) =>
-                {
+                [(of, held_on)] if of.parameters.is_empty() && self.table_on.is_subset(held_on) => {
                     *text += &printer.table_name(of);
                 }
-                Some((of, _)) if !of.parameters.is_empty() => {
-                    let functions =
-                        functions_with(self, |binding| Some(without_choices(of, binding)));
-                    let table = self.with_functions(&functions);
+                all if all.iter().any(|(of, _)| !of.parameters.is_empty()) => {
+                    let functions = functions_with(self, |binding| {
+                        let mut types = all.iter();
+                        types
+                            .find_map(|(of, _)| without_choices(of, binding))
+                            .or_else(|| Some(binding.clone()))
+                    });
+                    let table = self.with_functions_and_tables(&functions);
                     table.write_table(text, indentation, &self.table_on, printer);
                 }
                 _ => self.write_table(text, indentation, &self.table_on, printer),

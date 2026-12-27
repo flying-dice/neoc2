@@ -41,6 +41,12 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type containers_ClockFunctions = {
+    new: () -> containers_Clock,
+    read: (self: containers_Clock) -> number,
+}
+export type containers_Clock = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::hidden::Clock", __index: containers_ClockFunctions }))
+
 export type containers_Named<T2, T2_> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::Named",
     ["@T2"]: T2,
@@ -63,13 +69,15 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
         --- Its own `T` is no parameter of the type.
         ["and"]: ((self: containers_Pairs<K, V>, other: number) -> number) & ((self: containers_Pairs<K, V>, other: string) -> string),
         first: (self: containers_Pairs<K, V>) -> (K?, V?),
+        --- What it takes besides still says what it gives.
+        first_of: <U>(self: any, other: containers_Named<U, any>) -> U,
         --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
         get: (self: containers_Pairs<K, V>, key: K) -> V?,
         --- A script passes the key itself, or `nil`.
         get_or_first: (self: containers_Pairs<K, V>, name: K?) -> V?,
         --- It is not compared.
         has_count: (self: containers_Pairs<K, V>, count: V?) -> boolean,
-        --- The script can have a text for one and a number for the other, so the type does not say which this is.
+        --- Here keys and values have one type. A script can have texts as keys and numbers as values, so the type of this value is `any`.
         last: (self: any) -> any?,
         --- `Name` and `Count` become `K` and `V` in the Luau type.
         put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
@@ -82,12 +90,26 @@ export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+export type containers_Tag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Tag" }))
+
+export type containers_Typed<type_> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Typed",
+    ["@type_"]: type_,
+    __index: {
+    },
+}))
+
 export type containers_WithDefault<T> = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "signatures::containers::WithDefault",
     ["@T"]: T,
     __index: {
         into_inner: (self: containers_WithDefault<T>) -> T,
     },
+}))
+
+export type containers_hidden_Wrapper<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::hidden::Wrapper",
+    ["@T"]: T,
 }))
 
 type errors_KindAsNumberFunctions = {
@@ -218,6 +240,8 @@ return (nil :: any) :: {
     },
     --- Types with parameters, for which the script chooses.
     containers: {
+        --- The only name of the type, for what its parameter is by default.
+        Clock: containers_ClockFunctions,
         --- Luau has no name for the second parameter, and `T2` is the first one.
         Named: {
             into_other: (self: any) -> any,
@@ -229,6 +253,8 @@ return (nil :: any) :: {
             --- Its own `T` is no parameter of the type.
             ["and"]: ((self: any, other: number) -> number) & ((self: any, other: string) -> string),
             first: (self: any) -> (any?, any?),
+            --- What it takes besides still says what it gives.
+            first_of: (self: any, other: any) -> any,
             --- The order of the parameters makes no difference.
             from_value: <V, K>(value: V, key: K) -> containers_Pairs<K, V>,
             --- `Q` is borrowed from `K`, so the key has the type `K` in Luau.
@@ -237,7 +263,7 @@ return (nil :: any) :: {
             get_or_first: (self: any, name: any?) -> any?,
             --- It is not compared.
             has_count: (self: any, count: any?) -> boolean,
-            --- The script can have a text for one and a number for the other, so the type does not say which this is.
+            --- Here keys and values have one type. A script can have texts as keys and numbers as values, so the type of this value is `any`.
             last: (self: any) -> any?,
             --- Nothing says what is in it, so its type has `any` for both.
             new: () -> containers_Pairs<any, any>,
@@ -250,6 +276,9 @@ return (nil :: any) :: {
             --- Luau refuses a type in itself with others for its parameters.
             turned: (self: any) -> any,
         },
+        Typed: {
+            new: <type_>(one: type_) -> containers_Typed<type_>,
+        },
         --- The bindings have the default.
         WithDefault: {
             into_inner: (self: any) -> any,
@@ -258,14 +287,25 @@ return (nil :: any) :: {
         close_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
         --- The condition for the label says nothing about the value, so a script can pass any.
         close_with: ((any, label: number) -> ()) & ((any, label: string) -> ()),
+        --- The demand for a type without a destructor is only found when rustc builds it, so a script can pass numbers and texts.
+        close_without_drop: ((number) -> ()) & ((string) -> ()),
         --- No argument says what is in it, so the binding has to.
         empty_list: () -> std_vec_Vec<any>,
+        --- The key has the type of those in the container.
+        has: <K>(all: std_collections_BTreeSet<K>, key: K) -> boolean,
+        --- The order is that of the references, so NaN is an error.
+        is_first: <K>(all: std_vec_Vec<K>, name: K) -> boolean,
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
         is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
         list: <T>(first: T) -> std_vec_Vec<T>,
         --- The trait demands an order, so NaN is an error.
         put_named: <K>(all: std_collections_BTreeSet<K>, name: K) -> boolean,
+        tagged: <Tag>(one: Tag) -> (std_vec_Vec<Tag>, containers_Tag),
+        --- The last argument says what is in the first one.
+        unwrap_or: <T>(containers_hidden_Wrapper<T>, otherwise: T) -> T,
+        --- rustc finds out the first type itself, and the binding says the second one.
+        wrap: <T>(one: T) -> (containers_hidden_Wrapper<T>, std_collections_BTreeSet<any>),
     },
     --- What a script gets when a function fails.
     errors: {

@@ -14,7 +14,7 @@ use rustc_middle::{
         stability::EvalResult,
     },
     ty::{
-        self, TyCtxt, TypingEnv,
+        self, GenericArgsRef, TyCtxt, TypingEnv,
         fast_reject::{SimplifiedType, TreatParams, simplify_type},
         print::with_no_trimmed_paths,
         util::CheckRegions,
@@ -122,9 +122,9 @@ pub fn paths_of_types(tcx: TyCtxt<'_>, items: &[Named]) -> HashMap<DefId, String
             // One with parameters is no path without its arguments.
             DefKind::TyAlias if tcx.generics_of(id).count() == 0 => {
                 let of = tcx.type_of(id).instantiate_identity().skip_norm_wip();
-                if let Some(definition) = of.ty_adt_def()
-                    // Nor is an alias that chooses them a path for the type with others.
-                    && tcx.generics_of(definition.did()).count() == 0
+                if let ty::Adt(definition, arguments) = *of.kind()
+                    // Nor is an alias that chooses them a path for the type with others. The bindings only have the defaults.
+                    && has_defaults(tcx, definition.did(), arguments)
                 {
                     let path = || named.path.clone();
                     paths.entry(definition.did()).or_insert_with(path);
@@ -134,6 +134,18 @@ pub fn paths_of_types(tcx: TyCtxt<'_>, items: &[Named]) -> HashMap<DefId, String
         }
     }
     paths
+}
+
+/// Whether each parameter of a type is what it is by default.
+fn has_defaults<'tcx>(tcx: TyCtxt<'tcx>, of: DefId, arguments: GenericArgsRef<'tcx>) -> bool {
+    let parameters = &tcx.generics_of(of).own_params;
+    parameters
+        .iter()
+        .zip(arguments)
+        .all(|(parameter, argument)| {
+            let default = parameter.default_value(tcx);
+            default.is_some_and(|of| of.instantiate(tcx, arguments).skip_norm_wip() == argument)
+        })
 }
 
 struct Names<'tcx> {

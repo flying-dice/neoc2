@@ -101,6 +101,8 @@ fn answer_of_function(built: impl Iterator<Item = Result<Binding, String>>) -> A
     let mut refused = None;
     for answer in built {
         match answer {
+            // A script never calls it.
+            Ok(binding) if accepted.iter().any(|one: &Binding| one.replaces(&binding)) => {}
             Ok(binding) => accepted.push(binding),
             Err(message) => refused = refused.or(Some(message)),
         }

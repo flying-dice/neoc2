@@ -33,27 +33,11 @@ pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
             Module {
-                modules: || {
-                    vec![Module {
-                        refused: || {
-                            refuse(
-                                "into_non_null into_non_null_with_allocator",
-                                NOTHING_FREES_IT,
-                            )
-                        },
-                        ..nothing_in(c"Box")
-                    }]
-                },
+                modules: changes_in_boxed,
                 ..nothing_in(c"boxed")
             },
             Module {
-                modules: || {
-                    let without_new = |name| Module {
-                        refused: || refuse("new", NOTHING_FREES_IT),
-                        ..nothing_in(name)
-                    };
-                    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
-                },
+                modules: changes_in_mem,
                 refused: || refuse("forget", NOTHING_FREES_IT),
                 ..nothing_in(c"mem")
             },
@@ -74,6 +58,26 @@ pub const CHANGES_IN_STD: Module = Module {
     },
     ..nothing_in(c"@rust/std")
 };
+
+fn changes_in_boxed() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "into_non_null into_non_null_with_allocator",
+                NOTHING_FREES_IT,
+            )
+        },
+        ..nothing_in(c"Box")
+    }]
+}
+
+fn changes_in_mem() -> Vec<Module> {
+    let without_new = |name| Module {
+        refused: || refuse("new", NOTHING_FREES_IT),
+        ..nothing_in(name)
+    };
+    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
+}
 
 fn changes_in_sync() -> Vec<Module> {
     vec![

@@ -5,6 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map},
     fmt::{self, Display, Formatter},
+    iter,
 };
 
 use crate::systems::restriction;
@@ -75,6 +76,49 @@ impl Binding {
         let mut rest = one[shared..].iter().chain(&other[shared..]);
         both.all(|(one, other)| one.of.luau.shares_a_value_with(&other.of.luau))
             && rest.all(|parameter| matches!(parameter.of.luau, LuauType::Optional(_)))
+    }
+
+    /// Whether it takes all that the other one takes, and gives the same.
+    pub(crate) fn replaces(&self, other: &Self) -> bool {
+        let mut both = self.parameters.iter().zip(&other.parameters);
+        self.parameters.len() == other.parameters.len()
+            && self.result.luau == other.result.luau
+            && both.all(|(one, other)| one.of.luau == LuauType::Any || one.of.luau == other.of.luau)
+    }
+
+    /// Gives the type parameters the names of those of the other one, if they are in the same places.
+    fn take_names_from(&mut self, other: &Self) -> bool {
+        fn names(of: &Binding) -> Vec<Vec<&str>> {
+            of.types().map(|one| one.luau.chosen()).collect()
+        }
+        let in_parameters = 0..self.parameters.len();
+        let (own, others) = (names(self), names(other));
+        let is_same_length = |(one, other): (&Vec<_>, &Vec<_>)| one.len() == other.len();
+        if self.parameters.len() != other.parameters.len()
+            || !iter::zip(&own[in_parameters.clone()], &others[in_parameters.clone()])
+                .all(is_same_length)
+        {
+            return false;
+        }
+        let (mut there, mut back) = (BTreeMap::new(), BTreeMap::new());
+        let pairs = iter::zip(&own[in_parameters.clone()], &others[in_parameters]);
+        for (one, other) in pairs.flat_map(|(own, others)| iter::zip(own, others)) {
+            if *there.entry(*one).or_insert(*other) != *other
+                || *back.entry(*other).or_insert(*one) != *one
+            {
+                return false;
+            }
+        }
+        let there: BTreeMap<_, _> = there
+            .into_iter()
+            .map(|(one, other)| (one.to_owned(), other.to_owned()))
+            .collect();
+        for name in self.types_mut().flat_map(|one| one.luau.chosen_mut()) {
+            if let Some(other) = there.get(name) {
+                name.clone_from(other);
+            }
+        }
+        true
     }
 }
 
@@ -304,6 +348,7 @@ impl Plan {
             return Err("a plan for several systems cannot be merged again".to_owned());
         }
         unify_held_types(&mut plans);
+        unify_type_parameters(&mut plans);
         let first = plans.first().ok_or("there is no plan to merge")?;
         let mut merged = Self {
             crate_name: first.crate_name.clone(),
@@ -387,7 +432,8 @@ fn unify_held_types(plans: &mut [Plan]) {
         // A public path leads to one type on each system.
         let is_ambiguous = !of.hidden_on.is_empty() && ambiguous.contains(&of.path);
         let definitions = is_ambiguous.then(|| of.definitions.keys().cloned().collect::<Vec<_>>());
-        (of.path.clone(), definitions)
+        // One with other parameters on another system is another type for Rust and for Luau.
+        (of.path.clone(), definitions, of.parameters.len())
     };
     let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
@@ -403,6 +449,24 @@ fn unify_held_types(plans: &mut [Plan]) {
     }
     for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
         *of = unified[&key(of)].clone();
+    }
+}
+
+/// Each system can have a function with other names for its type parameters. For Luau, those in the same places are the same.
+fn unify_type_parameters(plans: &mut [Plan]) {
+    let mut before: BTreeMap<Vec<String>, Vec<Binding>> = BTreeMap::new();
+    for item in plans.iter_mut().flat_map(|plan| &mut plan.items) {
+        let names = item.names().map(str::to_owned).collect();
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
+            continue;
+        };
+        let has_parameters = |of: &Binding| of.types().any(|one| !one.luau.chosen().is_empty());
+        let before = before.entry(names).or_default();
+        for binding in bindings.iter_mut().filter(|one| has_parameters(one)) {
+            if !before.iter().any(|other| binding.take_names_from(other)) {
+                before.push(binding.clone());
+            }
+        }
     }
 }
 

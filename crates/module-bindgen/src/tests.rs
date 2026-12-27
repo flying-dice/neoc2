@@ -555,3 +555,83 @@ fn a_method_says_where_a_value_does_not_have_it() {
         "HandleFunctions = {\n    --- Scripts only get it on linux.\n    copy: () -> Handle,\n}";
     assert!(types.contains(methods), "{types}");
 }
+
+/// Gives the type of what a function gives these parameters, and the function an argument of it.
+fn with_parameters(mut plan: Plan, names: &[&str]) -> Plan {
+    for item in &mut plan.items {
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
+            continue;
+        };
+        let LuauType::Held(of, choices) = &mut bindings[0].result.luau else {
+            continue;
+        };
+        of.parameters = names.iter().map(|&name| name.to_owned()).collect();
+        *choices = of
+            .parameters
+            .iter()
+            .cloned()
+            .map(LuauType::Chosen)
+            .collect();
+        let takes = bindings[0].result.clone();
+        bindings[0].parameters = vec![Parameter {
+            name: None,
+            of: takes,
+        }];
+    }
+    plan
+}
+
+#[test]
+fn a_type_can_have_parameters_on_one_system_only() {
+    let functions = [("shop::Handle::copy", "shop::Handle", "::Handle")];
+    let on_linux = with_parameters(plan_with_types("linux", &functions), &["T"]);
+    let on_windows = with_parameters(plan_with_types("windows", &functions), &[]);
+    let plan = Plan::merge([on_linux, on_windows]).unwrap();
+    let bindings = plan.bindings();
+    for line in [
+        r#"#[cfg(target_os = "windows")] methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::shop::Handle>()),"#,
+        r#"#[cfg(target_os = "linux")] methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::shop::Handle<::luau_vm::Item>>()),"#,
+        r#"methods_of: ::std::option::Option::None,"#,
+    ] {
+        assert!(bindings.contains(line), "{bindings}");
+    }
+    let types = plan.luau_types();
+    for line in ["export type Handle = ", "export type Handle_<T> = "] {
+        assert!(types.contains(line), "{types}");
+    }
+}
+
+#[test]
+fn a_type_parameter_can_have_another_name_on_each_system() {
+    let on = |os, name, gives: fn(LuauType) -> LuauType| {
+        let functions = [("shop::pop", "shop::Stack", "::Stack")];
+        let mut plan = with_parameters(plan_with_types(os, &functions), &[name]);
+        let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+            unreachable!()
+        };
+        bindings[0].result.luau = gives(LuauType::Chosen(name.to_owned()));
+        plan
+    };
+    let same = [on("linux", "T", optional), on("windows", "U", optional)];
+    let types = Plan::merge(same).unwrap().luau_types();
+    assert!(types.contains("    pop: <T>(Stack<T>) -> T?,"), "{types}");
+    let other = [on("linux", "T", optional), on("windows", "U", |of| of)];
+    let types = Plan::merge(other).unwrap().luau_types();
+    assert!(types.contains("pop: <T>(Stack<T>) -> (T | T?),"), "{types}");
+}
+
+#[test]
+fn a_type_with_parameters_can_be_a_module_on_another_system() {
+    let functions = [("shop::Handle::copy", "shop::Handle", "::Handle")];
+    let on_linux = with_parameters(plan_with_types("linux", &functions), &["T"]);
+    let on_windows = plan(
+        "windows",
+        &["shop::Handle", "shop::Handle::tools"],
+        &["shop::Handle::tools::open"],
+    );
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let (_, of_module) = types.split_once("\nreturn ").unwrap();
+    for name in ["copy: ", "tools: {", "open: "] {
+        assert!(of_module.contains(name), "{types}");
+    }
+}

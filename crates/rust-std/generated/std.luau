@@ -7520,7 +7520,7 @@ export type ops_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(0.0..f32::NAN).contains(&0.5));
         --- assert!(!(f32::NAN..1.0).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_Range<Idx>, item: U) -> boolean,
+        contains: (self: ops_Range<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -7559,7 +7559,7 @@ export type ops_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(0.0..).contains(&f32::NAN));
         --- assert!(!(f32::NAN..).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeFrom<Idx>, item: U) -> boolean,
+        contains: (self: ops_RangeFrom<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
     },
 }))
 
@@ -7596,7 +7596,7 @@ export type ops_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- // Precise field values are unspecified here
         --- assert!(!r.contains(&3) && !r.contains(&5));
         --- ```
-        contains: <U>(self: ops_RangeInclusive<Idx>, item: U) -> boolean,
+        contains: (self: ops_RangeInclusive<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
         --- Returns the upper bound of the range (inclusive).
         ---
         --- When using an inclusive range for iteration, the values of [`start()`]
@@ -7693,7 +7693,7 @@ export type ops_RangeTo<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..1.0).contains(&f32::NAN));
         --- assert!(!(..f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeTo<Idx>, item: U) -> boolean,
+        contains: (self: ops_RangeTo<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
     },
 }))
 
@@ -7714,7 +7714,7 @@ export type ops_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..=1.0).contains(&f32::NAN));
         --- assert!(!(..=f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: ops_RangeToInclusive<Idx>, item: U) -> boolean,
+        contains: (self: ops_RangeToInclusive<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
     },
 }))
 
@@ -9408,7 +9408,7 @@ export type range_Range<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!Range::from(0.0..f32::NAN).contains(&0.5));
         --- assert!(!Range::from(f32::NAN..1.0).contains(&0.5));
         --- ```
-        contains: <U>(self: range_Range<Idx>, item: U) -> boolean,
+        contains: (self: range_Range<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -9453,7 +9453,7 @@ export type range_RangeFrom<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!RangeFrom::from(0.0..).contains(&f32::NAN));
         --- assert!(!RangeFrom::from(f32::NAN..).contains(&0.5));
         --- ```
-        contains: <U>(self: range_RangeFrom<Idx>, item: U) -> boolean,
+        contains: (self: range_RangeFrom<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
     },
 }))
 
@@ -9482,7 +9482,7 @@ export type range_RangeInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!RangeInclusive::from(0.0..=f32::NAN).contains(&0.0));
         --- assert!(!RangeInclusive::from(f32::NAN..=1.0).contains(&1.0));
         --- ```
-        contains: <U>(self: range_RangeInclusive<Idx>, item: U) -> boolean,
+        contains: (self: range_RangeInclusive<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
         --- Returns `true` if the range contains no items.
         ---
         --- # Examples
@@ -9525,7 +9525,7 @@ export type range_RangeToInclusive<Idx> = typeof(setmetatable({} :: {}, {} :: {
         --- assert!(!(..=1.0).contains(&f32::NAN));
         --- assert!(!(..=f32::NAN).contains(&0.5));
         --- ```
-        contains: <U>(self: range_RangeToInclusive<Idx>, item: U) -> boolean,
+        contains: (self: range_RangeToInclusive<Idx>, item: boolean | number | string | u64 | i64) -> boolean,
     },
 }))
 

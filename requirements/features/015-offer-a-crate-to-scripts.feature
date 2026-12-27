@@ -181,7 +181,7 @@ Feature: Offer a crate to scripts
       2	1
       """
 
-  Scenario Outline: What a container cannot hold is an error
+  Scenario Outline: NaN as a key and a table as a value are errors
     When the package runs a script `main.luau` containing:
       """
       local shop = require("@rust/shop")

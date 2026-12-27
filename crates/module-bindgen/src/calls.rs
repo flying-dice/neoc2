@@ -33,7 +33,7 @@ use crate::{
     names::Through,
     plan::{Definition, HeldType, LuauType, Parameter, System, Systems, Type, is_luau_name},
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Passed, Returns},
+    source::{Alternatives, Fitting, HeldInSource, Passed, Returns},
 };
 
 /// What decides about a call: four traits, Rust's own `Error` and three of `luau-vm`, two types of `luau-vm`, the public paths of
@@ -313,7 +313,7 @@ impl<'tcx> Calls<'tcx> {
         let occurrences: usize = types.map(occurrences_in).sum();
         parameter.index as usize >= self.tcx.generics_of(id).parent_count
             && occurrences == 1
-            && !others.any(|clause| clause.visit_with(&mut Search(of)).is_break())
+            && !others.any(|clause| mentions(clause, of))
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
@@ -351,10 +351,14 @@ fn names_in_luau(all: &[Symbol]) -> Vec<String> {
     named.collect()
 }
 
-/// Looks for a type.
-struct Search<'tcx>(Ty<'tcx>);
+fn mentions<'tcx>(clause: ty::Clause<'tcx>, of: Ty<'tcx>) -> bool {
+    clause.visit_with(&mut BreakAt(of)).is_break()
+}
 
-impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'tcx> {
+/// Ends where it finds this type.
+struct BreakAt<'tcx>(Ty<'tcx>);
+
+impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for BreakAt<'tcx> {
     type Result = ControlFlow<()>;
 
     fn visit_ty(&mut self, of: Ty<'tcx>) -> Self::Result {
@@ -551,7 +555,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
-    /// we decide to try `f64` and `&str`. An argument that the function only takes can be `Anything`. For a `Vec<T>` a script has a
+    /// we decide to try `f64` and `&str`. An argument that the function only takes can be `Anything` first. For a `Vec<T>` a script has a
     /// table of texts, or a `Vec` of `Item` that it holds.
     ///
     /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
@@ -565,7 +569,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 continue;
             };
             if self.calls.only_takes(self.id, written) {
-                choices = vec![self.anything()];
+                // The others are for a function that rustc then refuses, as one that demands a type without a destructor.
+                choices.insert(0, self.anything());
             }
             match chosen.next() {
                 None => return Err(Stop::Open(choices)),
@@ -625,7 +630,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let id = definition.did();
         // `luau-vm` gives and takes these in ways of their own, such as `Item`. Others in it are like those of any crate.
         let is_special = id.krate == self.calls.anything.did().krate
-            && (self.implements(self.calls.argument, of) || self.implements(self.calls.value, of));
+            && (!arguments.is_empty() || self.implements(self.calls.argument, of));
         if is_special || self.is_owned_text(of) || self.calls.is_known_as(id, &["Option", "Result"])
         {
             return None;
@@ -776,15 +781,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// How a binding names a held type. Without a public path, as for one of a crate that this crate only uses
-    /// itself, rustc still finds it out from the function. But not what is in one with type parameters: that has to be there, with
+    /// itself, rustc still finds it out from the function. But often not what is in one with type parameters: so the first attempt has
     /// the path that rustc prints, such as `std::vec::Vec`.
-    fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
+    fn held_in_source(&self, held: Ty<'tcx>) -> Option<HeldInSource> {
         let of = self.held_type(held)?;
-        Some(if !of.hidden_on.is_empty() && of.parameters.is_empty() {
+        let is_hidden = !of.hidden_on.is_empty();
+        let path = if is_hidden && of.parameters.is_empty() {
             "_".to_owned()
         } else {
             of.in_source()
-        })
+        };
+        // Every binding can name what `std` has.
+        let mut crates = of.definitions.keys().map(|one| &*one.crate_name);
+        let is_of_rust = crates.any(|name| ["alloc", "core", "std"].contains(&name));
+        let is_hidden = is_hidden && !is_of_rust;
+        Some(HeldInSource { path, is_hidden })
     }
 
     /// `None` if `luau-vm` does not have this type for a function.
@@ -799,7 +810,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         };
         if let Some((_, is_borrowed)) = self.chosen(choice, written_choice) {
             return Some(Passed::Chosen {
-                is_compared: self.compares(written_choice.peel_refs()),
+                needs_key: self.orders_or_hashes(written_choice.peel_refs()),
                 is_borrowed,
                 is_optional: optional.is_some(),
             });
@@ -815,12 +826,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if !self.implements(self.calls.argument, input) {
             return None;
         }
-        Some(Passed::AsItIs(match *input.kind() {
-            ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
-                format!("{}{path}", mutability.ref_prefix_str())
+        Some(match *input.kind() {
+            ty::Ref(_, to, mutability) if let Some(of) = self.held_in_source(to) => {
+                Passed::Borrowed(mutability.ref_prefix_str(), of)
             }
-            _ => in_source(self.tcx.erase_and_anonymize_regions(input)),
-        }))
+            _ => Passed::AsItIs(in_source(self.tcx.erase_and_anonymize_regions(input))),
+        })
     }
 
     /// What the script chooses, if this is an `Item` or a `&Item`, and whether it is a `&Item`.
@@ -841,7 +852,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// For `Q` with `K: Borrow<Q>` it is that of `K`, because the script passes the same for both.
     fn name_of_parameter(&self, parameter: ParamTy) -> String {
-        let borrowed_from = self.calls.bounds(self.id).into_iter().find_map(|clause| {
+        let borrowed_from = elaborate(self.tcx, self.calls.bounds(self.id)).find_map(|clause| {
             let bound = clause.as_trait_clause()?.skip_binder().trait_ref;
             let is_borrow = self.calls.is_known_as(bound.def_id, &["Borrow"]);
             let ty::Param(owner) = *bound.self_ty().kind() else {
@@ -859,12 +870,13 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Whether the function asks for an order or a hash of a type parameter.
-    fn compares(&self, written: Ty<'tcx>) -> bool {
+    fn orders_or_hashes(&self, written: Ty<'tcx>) -> bool {
         // With those of its traits, such as `Ord` for a trait that demands it.
         elaborate(self.tcx, self.calls.bounds(self.id)).any(|clause| {
             let bound = clause.as_trait_clause();
             bound.is_some_and(|bound| {
-                bound.skip_binder().self_ty() == written
+                // As in `&K: Ord` for a `K`.
+                bound.skip_binder().self_ty().peel_refs() == written
                     && self
                         .calls
                         .is_known_as(bound.def_id(), &["Ord", "PartialOrd", "Hash"])

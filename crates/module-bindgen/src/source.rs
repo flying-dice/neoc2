@@ -28,36 +28,68 @@ pub struct Fitting<'a> {
     pub is_generic: bool,
 }
 
+/// The name of a type whose values scripts hold.
+#[derive(Clone)]
+pub struct HeldInSource {
+    /// `_` leaves it to rustc.
+    pub path: String,
+    /// Whether the crate does not pass the type on. Then the path can be wrong here, as for one of a crate that it only uses itself.
+    pub is_hidden: bool,
+}
+
+impl HeldInSource {
+    fn inferred_if_hidden(&self) -> Self {
+        let mut inferred = self.clone();
+        if self.is_hidden {
+            "_".clone_into(&mut inferred.path);
+        }
+        inferred
+    }
+}
+
 /// How the binding gets an argument for the function.
+#[derive(Clone)]
 pub enum Passed {
     /// `luau-vm` gives this type, as Rust source finds it everywhere.
     AsItIs(String),
+    /// A reference to a value of this type. The first part is `&` or `&mut `.
+    Borrowed(&'static str, HeldInSource),
     /// Rust copies this type, so the script keeps its value.
-    Copied(String),
+    Copied(HeldInSource),
     /// The function has the value of this type for itself.
-    Taken(String),
-    /// What the script chooses, as an `Item`, or an `Option` of that. If the function compares it, it comes as a `Key`, which has an
-    /// `Item` that is no NaN, since that has no order.
+    Taken(HeldInSource),
+    /// What the script chooses, as an `Item`, or an `Option` of that. If the function orders or hashes it, it comes as a `Key`, which
+    /// has an `Item` that is no NaN. To ask whether two are equal, no `Key` is needed: NaN is equal to itself there.
     Chosen {
-        is_compared: bool,
+        needs_key: bool,
         is_borrowed: bool,
         is_optional: bool,
     },
 }
 
 impl Passed {
+    fn inferred_if_hidden(&self) -> Self {
+        match self {
+            Self::Borrowed(reference, of) => Self::Borrowed(reference, of.inferred_if_hidden()),
+            Self::Copied(of) => Self::Copied(of.inferred_if_hidden()),
+            Self::Taken(of) => Self::Taken(of.inferred_if_hidden()),
+            Self::AsItIs(_) | Self::Chosen { .. } => self.clone(),
+        }
+    }
+
     /// The type of the parameter that the closure has for it.
     fn parameter_type(&self) -> String {
         match self {
             Self::AsItIs(of) => of.clone(),
-            Self::Copied(of) => format!("&{of}"),
-            Self::Taken(of) => format!("::luau_vm::Object<{of}>"),
+            Self::Borrowed(reference, of) => format!("{reference}{}", of.path),
+            Self::Copied(of) => format!("&{}", of.path),
+            Self::Taken(of) => format!("::luau_vm::Object<{}>", of.path),
             Self::Chosen {
-                is_compared,
+                needs_key,
                 is_optional,
                 ..
             } => {
-                let of = if *is_compared { "Key" } else { "Item" };
+                let of = if *needs_key { "Key" } else { "Item" };
                 if *is_optional {
                     format!("::std::option::Option<::luau_vm::{of}>")
                 } else {
@@ -70,18 +102,18 @@ impl Passed {
     /// What it passes on, if the parameter has this name.
     fn argument(&self, name: &str) -> String {
         match self {
-            Self::AsItIs(_) => name.to_owned(),
+            Self::AsItIs(_) | Self::Borrowed(..) => name.to_owned(),
             Self::Copied(_) => format!("*{name}"),
             Self::Taken(_) => format!("{name}.into_inner()"),
             Self::Chosen {
-                is_compared,
+                needs_key,
                 is_borrowed,
                 is_optional,
             } => {
                 let start = if *is_borrowed { "&" } else { "" };
-                let end = if *is_compared { ".0" } else { "" };
+                let end = if *needs_key { ".0" } else { "" };
                 let inside = |name: &str| format!("{start}{name}{end}");
-                match (is_optional, is_borrowed, is_compared) {
+                match (is_optional, is_borrowed, needs_key) {
                     (false, _, _) => inside(name),
                     (true, false, false) => name.to_owned(),
                     (true, true, false) => format!("::std::option::Option::as_ref(&{name})"),
@@ -101,13 +133,14 @@ impl Passed {
     }
 }
 
+#[derive(Clone)]
 pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
     /// A value of this type, which the script holds from now on. The binding names the type, since
-    /// nothing else in the call has to say what its parameters are. Without a name for it, this is `_`.
-    Object(String),
+    /// nothing else in the call has to say what its parameters are.
+    Object(HeldInSource),
     /// A `&Item`, of which the script gets a copy.
     BorrowedItem,
     /// An `Option`.
@@ -145,18 +178,12 @@ impl Returns {
         }
     }
 
-    /// The same, if rustc finds out itself which types the script holds.
-    fn with_inferred_objects(&self) -> Self {
+    fn inferred_if_hidden(&self) -> Self {
         match self {
-            Self::Object(_) => Self::Object("_".to_owned()),
-            Self::Never => Self::Never,
-            Self::Text => Self::Text,
-            Self::BorrowedItem => Self::BorrowedItem,
-            Self::AsItIs(of) => Self::AsItIs(of.clone()),
-            Self::Optional(inside) => Self::Optional(Box::new(inside.with_inferred_objects())),
-            Self::Pair(both) => {
-                Self::Pair(Box::new(both.each_ref().map(Self::with_inferred_objects)))
-            }
+            Self::Object(of) => Self::Object(of.inferred_if_hidden()),
+            Self::Optional(inside) => Self::Optional(Box::new(inside.inferred_if_hidden())),
+            Self::Pair(both) => Self::Pair(Box::new(both.each_ref().map(Self::inferred_if_hidden))),
+            Self::Never | Self::Text | Self::BorrowedItem | Self::AsItIs(_) => self.clone(),
         }
     }
 
@@ -194,7 +221,7 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::luau_vm::copied".to_owned(),
-            Self::Object(of) => format!("::luau_vm::Object::<{of}>::new"),
+            Self::Object(of) => format!("::luau_vm::Object::<{}>::new", of.path),
             Self::BorrowedItem => "::std::clone::Clone::clone".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
@@ -206,30 +233,35 @@ impl Returns {
 impl Fitting<'_> {
     /// `luau-vm` takes most functions as they are. The others need a closure around the call.
     pub fn bindings(&self) -> Alternatives {
-        let named = (0..).map(|place| format!("a{place}")).zip(&self.parameters);
-        let (typed, passed): (Vec<_>, Vec<_>) = named
-            .map(|(name, (_, passed))| {
-                let typed = format!("{name}: {}", passed.parameter_type());
-                (typed, passed.argument(&name))
-            })
-            .unzip();
-        let typed = typed.join(", ");
-        let call = format!("::{}({})", self.path, passed.join(", "));
-        let with = |returns: &Returns| match &self.code {
-            Some(code) => self.for_fallible_result(&typed, &call, code, returns),
-            None => self.for_plain_result(&typed, &call, returns),
-        };
-        let mut all = with(&self.result_in_source);
-        // The path of a type that the crate does not pass on can be wrong here, as for one of a crate that it only uses itself.
-        let mut held = self.result.luau.held().into_iter();
-        if held.any(|of| !of.hidden_on.is_empty()) {
-            all.extend(with(&self.result_in_source.with_inferred_objects()));
+        let passed: Vec<_> = self.parameters.iter().map(|(_, one)| one.clone()).collect();
+        let mut all = self.with_paths(&passed, &self.result_in_source);
+        let passed: Vec<_> = passed.iter().map(Passed::inferred_if_hidden).collect();
+        let inferred = self.with_paths(&passed, &self.result_in_source.inferred_if_hidden());
+        if inferred[0].source != all[0].source {
+            all.extend(inferred);
         }
         let mut all = VecDeque::from(all);
         Alternatives {
             function: self.function,
             best: all.pop_front().expect("each kind of result has a binding"),
             otherwise: all,
+        }
+    }
+
+    /// In the order in which to try them, and at least one.
+    fn with_paths(&self, passed: &[Passed], returns: &Returns) -> Vec<Binding> {
+        let named = (0..).map(|place| format!("a{place}")).zip(passed);
+        let (typed, arguments): (Vec<_>, Vec<_>) = named
+            .map(|(name, passed)| {
+                let typed = format!("{name}: {}", passed.parameter_type());
+                (typed, passed.argument(&name))
+            })
+            .unzip();
+        let typed = typed.join(", ");
+        let call = format!("::{}({})", self.path, arguments.join(", "));
+        match &self.code {
+            Some(code) => self.for_fallible_result(&typed, &call, code, returns),
+            None => self.for_plain_result(&typed, &call, returns),
         }
     }
 
@@ -245,7 +277,7 @@ impl Fitting<'_> {
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
             || returns.has_object()
-            || passed.any(|passed| !matches!(passed, Passed::AsItIs(_)));
+            || passed.any(|passed| !matches!(passed, Passed::AsItIs(_) | Passed::Borrowed(..)));
         let closure = self.binding(None, closure);
         if needs_closure {
             return vec![closure];
