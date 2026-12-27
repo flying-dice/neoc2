@@ -6,6 +6,16 @@
 
 use std::ffi::{c_char, c_int, c_uchar, c_void};
 
+/// How to compile. What is after `coverageLevel` in C is `others` here, all of it zero.
+#[repr(C)]
+pub struct lua_CompileOptions {
+    pub optimization_level: c_int,
+    pub debug_level: c_int,
+    pub type_info_level: c_int,
+    pub coverage_level: c_int,
+    pub others: [*const c_void; 10],
+}
+
 #[repr(C)]
 pub struct lua_State {
     _opaque: [u8; 0],
@@ -274,7 +284,7 @@ unsafe extern "C-unwind" {
     pub fn luau_compile(
         source: *const c_char,
         size: usize,
-        options: *mut c_void,
+        options: *mut lua_CompileOptions,
         bytecode_size: *mut usize,
     ) -> *mut c_char;
     pub fn luau_load(

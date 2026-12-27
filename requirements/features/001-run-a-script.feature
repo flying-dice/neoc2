@@ -15,7 +15,7 @@ Feature: Run a script
   Scenario: A failing script says what went wrong, and where
     Given a file `main.luau` containing:
       """
-      local function read()
+      local function read(...)
         error("no data")
       end
       read()
@@ -29,6 +29,25 @@ Feature: Run a script
       [C] function error
       ./main.luau:2 function read
       ./main.luau:4
+      """
+
+  Scenario: A short function runs where it is called, so an error does not show it, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local function read()
+        error("no data")
+      end
+      read()
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains:
+      """
+      main.luau:2: no data
+      stacktrace:
+      [C] function error
+      main.luau:2
+
       """
 
   Scenario: Only the lines are shown of an error that is a table, as in Lute
