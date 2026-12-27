@@ -7,6 +7,7 @@ mod handles;
 #[cfg_attr(unix, path = "fs/unix.rs")]
 #[cfg_attr(windows, path = "fs/windows.rs")]
 mod platform;
+mod watch;
 
 use std::{
     fs,
@@ -18,6 +19,7 @@ use std::{
 
 use tokio::task::spawn_blocking;
 
+pub use self::watch::{Watcher, next_changes, watch};
 use crate::{MAX_TEXT_SIZE, error::Error, os_text, system_error};
 
 /// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not

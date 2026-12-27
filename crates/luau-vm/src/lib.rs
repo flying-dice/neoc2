@@ -14,6 +14,7 @@ compile_error!(
 
 mod child;
 mod coded;
+mod handles;
 mod hashes;
 mod integer;
 mod item;
@@ -38,6 +39,7 @@ mod watchdog;
 
 pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
+pub use handles::handle_functions;
 pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;

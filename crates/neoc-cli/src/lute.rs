@@ -78,15 +78,29 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new_async(c"link", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::link(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"list_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::list_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"metadata", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::metadata(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"next_changes", async |a0: usize| ::std::result::Result::map_err(::lute::fs::next_changes(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"open", async |a0: &[u8], a1: &str| ::std::result::Result::map_err(::lute::fs::open(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"read", async |a0: usize| ::std::result::Result::map_err(::lute::fs::read(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"remove", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"remove_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"symlink", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"watch", |a0: &[u8]| ::std::result::Result::map_err(::std::result::Result::map(::lute::fs::watch(a0), ::luau_vm::Object::new), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"write", async |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
+                ::luau_vm::Module {
+                    name: c"Watcher",
+                    functions: || ::std::vec![
+                        ::luau_vm::Offer::new(c"close", ::lute::fs::Watcher::close),
+                        ::luau_vm::Offer::new(c"number", ::lute::fs::Watcher::number),
+                    ],
+                    methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::lute::fs::Watcher>()),
+                    modules: || ::std::vec![
+                    ],
+                    refused: || ::std::vec![
+                    ],
+                },
             ],
             refused: || ::std::vec![
             ],
