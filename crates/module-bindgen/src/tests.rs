@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::plan::{
-    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer,
+    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, Loop, LuauType, Offer,
     Parameter, Plan, System, Systems, Type,
 };
 
@@ -568,5 +568,67 @@ fn a_type_with_other_parameters_on_another_system_is_refused() {
     assert_eq!(
         error.as_deref(),
         Some("`shop::Handle` does not have the same type parameters on all systems")
+    );
+}
+
+/// Each system can have a function of its own, whose author chooses the names.
+#[test]
+fn a_type_parameter_can_have_another_name_on_another_system() {
+    let chosen = |name: &str| LuauType::Chosen(name.to_owned());
+    let types = types_of_price([
+        ("linux", chosen("T"), optional(chosen("T"))),
+        ("windows", chosen("U"), chosen("U")),
+    ]);
+    assert!(
+        types.contains("price: <T>(T & item) -> (T? | T),"),
+        "{types}"
+    );
+    // On Windows, the caller chooses something else than on Linux.
+    let types = types_of_price_with_parameters([
+        ("linux", vec![chosen("T"), LuauType::Text], chosen("T")),
+        ("windows", vec![LuauType::Text, chosen("U")], chosen("U")),
+    ]);
+    assert!(
+        types.contains(
+            "price: (<U>(string, U & item) -> (U | any)) & (<T>(T & item, string) -> (any | T)),"
+        ),
+        "{types}"
+    );
+    let types = types_of_price_with_parameters([
+        ("linux", vec![chosen("A"), chosen("B")], chosen("B")),
+        ("windows", vec![chosen("T"), chosen("T")], LuauType::Number),
+    ]);
+    assert!(
+        types.contains("price: (<A, B>(A & item, B & item) -> (B | number)) & (<T>(T & item, T & item) -> (T | number)),"),
+        "{types}"
+    );
+}
+
+/// As when all functions of the type are for Linux only, but another function gives it on Windows too.
+#[test]
+fn a_type_can_have_its_loop_on_one_system_only() {
+    let open = ("shop::open", "shop::Handle", "::Handle");
+    let mut on_linux = plan_with_types("linux", &[open]);
+    let entries = Binding {
+        parameters: Vec::new(),
+        result: Type {
+            rust: "u32".to_owned(),
+            luau: LuauType::Number,
+        },
+        error: None,
+        source: "WITH_LOOP".to_owned(),
+    };
+    on_linux.items.push(Item {
+        path: "shop::Handle".to_owned(),
+        kind: "struct",
+        documentation: String::new(),
+        systems: on_linux.systems.clone(),
+        answer: Answer::Offered(Offer::Table(Some(Loop::Offered(entries)))),
+    });
+    let on_windows = plan_with_types("windows", &[open]);
+    let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();
+    assert!(
+        bindings.contains("  methods_of: ::std::option::Option::Some(WITH_LOOP),"),
+        "{bindings}"
     );
 }

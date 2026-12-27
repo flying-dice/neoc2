@@ -718,11 +718,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         {
             return None;
         }
-        let arguments = ty::GenericArgs::for_item(tcx, self.id, |parameter, before| {
-            let default = parameter.default_value(tcx);
-            let default = default.map(|default| default.instantiate(tcx, before).skip_norm_wip());
-            default.unwrap_or(self.calls.item.into())
-        });
+        let with_defaults = |choose: &dyn Fn(&ty::GenericParamDef) -> ty::GenericArg<'tcx>| {
+            ty::GenericArgs::for_item(tcx, self.id, |parameter, before| {
+                let default = parameter.default_value(tcx);
+                let default = default.map(|of| of.instantiate(tcx, before).skip_norm_wip());
+                default.unwrap_or_else(|| choose(parameter))
+            })
+        };
+        let arguments = with_defaults(&|_| self.calls.item.into());
+        // In Luau the type only has the parameters without a default.
+        let written_arguments = with_defaults(&|parameter| tcx.mk_param_from_def(parameter));
         let value = tcx.type_of(self.id).instantiate(tcx, arguments);
         // A default can be a type that rustc has to look up first.
         let value = self.ocx.normalize(&self.cause, self.env, value);
@@ -731,7 +736,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let value = self.infcx.deeply_resolve_ignoring_regions(value);
         let of = self.held_type(value)?;
         let entry = self.entry_of(value, self.env)?;
-        let written = self.entry_of(written, tcx.param_env(self.id));
+        let written = tcx.type_of(self.id).instantiate(tcx, written_arguments);
+        let written = self.entry_of(written.skip_norm_wip(), tcx.param_env(self.id));
         let written = written.unwrap_or(entry);
         let refused = |problem: &str| {
             let entry = self.short(entry, written);

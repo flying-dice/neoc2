@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 209 | 131 |
+| all | 224 | 131 |
 | associated constant | 0 | 2 |
-| associated function | 16 | 9 |
+| associated function | 18 | 9 |
 | associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
 | function | 84 | 64 |
-| method | 32 | 9 |
-| module | 15 | 0 |
+| method | 39 | 9 |
+| module | 16 | 0 |
 | static | 0 | 3 |
-| struct | 49 | 0 |
+| struct | 54 | 0 |
 | trait | 0 | 12 |
 | type alias | 2 | 3 |
 | union | 2 | 0 |
@@ -64,6 +64,21 @@
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- module `signatures::circles`: a table
+- struct `signatures::circles::Amount`: a table
+- method `signatures::circles::Amount::chain`: offered as `(&Amount, T) -> signatures::circles::Chain<T>`
+- struct `signatures::circles::Chain`: a table
+- method `signatures::circles::Chain::add`: offered as `(&mut signatures::circles::Chain<T>, T) -> ()`
+- method `signatures::circles::Chain::count`: offered as `(&signatures::circles::Chain<T>) -> Count`
+- associated function `signatures::circles::Chain::new`: offered as `() -> signatures::circles::Chain<T>`
+- method `signatures::circles::Chain::queue`: offered as `(signatures::circles::Chain<T>) -> Queue<T>`
+- method `signatures::circles::Chain::total`: offered as `(&signatures::circles::Chain<T>) -> Amount`
+- struct `signatures::circles::Count`: a table
+- method `signatures::circles::Count::chain`: offered as `(&Count, T) -> signatures::circles::Chain<T>`
+- struct `signatures::circles::Queue`: a table
+- method `signatures::circles::Queue::next`: offered as `(&mut Queue<Item>) -> Option<Item>`
+- struct `signatures::circles::Rows`: a table, and a loop over a value gives `&T`
+- associated function `signatures::circles::Rows::new`: offered as `() -> Rows<T>`
 - module `signatures::containers`: a table
 - struct `signatures::containers::Bag`: a table
 - method `signatures::containers::Bag::has`: offered as `(&Bag<T>, &T) -> bool`

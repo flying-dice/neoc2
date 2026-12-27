@@ -1099,6 +1099,72 @@ pub mod containers {
     }
 }
 
+/// Luau's old checker refuses types that lead back to each other with other parameters.
+pub mod circles {
+    use std::slice;
+
+    pub struct Chain<T>(Vec<T>);
+    impl<T> Chain<T> {
+        pub fn new() -> Self {
+            Self(Vec::new())
+        }
+
+        pub fn add(&mut self, one: T) {
+            self.0.push(one);
+        }
+
+        pub fn count(&self) -> Count {
+            Count
+        }
+
+        pub fn total(&self) -> Amount {
+            Amount
+        }
+
+        pub fn queue(self) -> Queue<T> {
+            Queue(self.0)
+        }
+    }
+
+    /// Its name comes behind that of the chain, and that of `Amount` before it.
+    pub struct Count;
+    impl Count {
+        pub fn chain<T>(&self, one: T) -> Chain<T> {
+            Chain(vec![one])
+        }
+    }
+
+    pub struct Amount;
+    impl Amount {
+        pub fn chain<T>(&self, one: T) -> Chain<T> {
+            Chain(vec![one])
+        }
+    }
+
+    /// It leads nowhere, so all others know what is in it. The parameter has another name than theirs.
+    pub struct Queue<Item>(Vec<Item>);
+    impl<Item> Queue<Item> {
+        pub fn next(&mut self) -> Option<Item> {
+            self.0.pop()
+        }
+    }
+
+    /// The default is what the loop gives, and Luau does not know its name.
+    pub struct Rows<T, S = T>(Vec<S>, Option<T>);
+    impl<T> Rows<T> {
+        pub fn new() -> Self {
+            Self(Vec::new(), None)
+        }
+    }
+    impl<'a, T, S> IntoIterator for &'a Rows<T, S> {
+        type Item = &'a S;
+        type IntoIter = slice::Iter<'a, S>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+}
+
 /// Types that Rust can loop over a reference to.
 pub mod loops {
     use std::{array, fmt, option, slice};

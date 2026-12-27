@@ -2,6 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    rc::Rc,
     slice,
 };
 
@@ -24,14 +25,58 @@ impl Plan {
     pub fn luau_types(&self) -> String {
         let (root, held_types) = self.root_and_held_types();
         let mut text = START.to_owned();
-        let printer = SignaturePrinter::new(&self.crate_name, held_types.keys().copied());
-        for (of, held_on) in &held_types {
-            self.write_held_type(&mut text, of, held_on, &root, &printer);
+        let needs = self.needs(&root, &held_types);
+        let mut in_order = Vec::new();
+        for of in held_types.keys() {
+            add_after_needs(of, &needs, &mut in_order);
+        }
+        let printer = SignaturePrinter::new(&self.crate_name, needs);
+        for of in in_order {
+            self.write_held_type(&mut text, of, &held_types[of], &root, &printer);
         }
         write_documentation(&mut text, "", root.documentation());
         text += "return (nil :: any) :: ";
         root.write_table(&mut text, "", &self.systems, &printer);
         text + "\n"
+    }
+
+    /// The table with the functions of a type, if scripts can have it.
+    fn functions_of<'a>(
+        &self,
+        of: &HeldType,
+        held_on: &Systems,
+        root: &Entry<'a>,
+    ) -> Option<Entry<'a>> {
+        let functions = root.find(&self.crate_name, &of.path)?;
+        // Elsewhere, something else can have the path, such as a module, whose functions are no methods.
+        let functions = functions.only_on(&of.public_on(held_on));
+        functions.is_table().then_some(functions)
+    }
+
+    fn needs<'a>(
+        &self,
+        root: &Entry<'a>,
+        held_types: &BTreeMap<&'a HeldType, Systems>,
+    ) -> Needs<'a> {
+        let direct = held_types.iter().map(|(of, held_on)| {
+            let mut held = BTreeSet::new();
+            if let Some(functions) = self.functions_of(of, held_on, root) {
+                functions.add_held_types(&mut held);
+            }
+            (*of, held)
+        });
+        let direct: BTreeMap<_, _> = direct.collect();
+        let all = direct.keys().map(|of| {
+            let mut found = BTreeSet::new();
+            let mut pending = vec![*of];
+            while let Some(next) = pending.pop() {
+                if found.insert(next) {
+                    pending.extend(direct.get(next).into_iter().flatten());
+                }
+            }
+            (*of, found)
+        });
+        all.collect()
     }
 
     fn write_held_type(
@@ -43,11 +88,8 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let functions = root.find(&self.crate_name, &of.path);
-        // Elsewhere, something else can have the path, such as a module, whose functions are no methods.
-        let public_on = of.public_on(held_on);
-        let functions = functions.map(|entry| entry.only_on(&public_on));
-        let functions = functions.filter(Entry::is_table);
+        let functions = self.functions_of(of, held_on, root);
+        let printer = &printer.at(of);
         if !of.parameters.is_empty() {
             self.write_held_type_with_parameters(text, of, held_on, functions.as_ref(), printer);
             return;
@@ -89,8 +131,7 @@ impl Plan {
             *text += &format!("{INDENTATION}[\"@{parameter}\"]: {parameter},\n");
         }
         let itself = format!("{name}<{}>", parameters.join(", "));
-        let inside = printer.at(Place::Type(of));
-        if let Some(field) = self.loop_field(of, &itself, functions, &inside) {
+        if let Some(field) = self.loop_field(of, &itself, functions, printer) {
             *text += &format!("{INDENTATION}{field},\n");
         }
         if !self.knows_all_methods_of(of) {
@@ -99,7 +140,7 @@ impl Plan {
             let methods = functions_with(functions, |binding| as_method(of, binding));
             *text += &format!("{INDENTATION}__index: ");
             let entry = functions.with_functions(&methods);
-            entry.write_table(text, INDENTATION, held_on, &inside);
+            entry.write_table(text, INDENTATION, held_on, printer);
             *text += ",\n";
         }
         *text += "}))\n\n";
@@ -127,7 +168,7 @@ impl Plan {
         let entries = match &entries[..] {
             [] => return None,
             [entry] => printer.name_of(&entry.result.luau),
-            several => printer.merged_result(&several.iter().collect::<Vec<_>>()),
+            several => printer.merged_result(several),
         };
         Some(format!("__iter: ({itself}) -> () -> {entries}"))
     }
@@ -240,27 +281,67 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
     Some(method)
 }
 
+/// The same binding with the names that `other` has for what a script chooses in the same place. Each system can have a function of its
+/// own, and what is `T` in one of them can be `U` in the next. What no parameter of both says is `any`.
+fn with_names_of(other: &Binding, binding: &Binding) -> Binding {
+    let mut names: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for (one, other) in binding.parameters.iter().zip(&other.parameters) {
+        let (one, other) = (&one.of.luau, &other.of.luau);
+        if !one.has_shape_of(other) {
+            continue;
+        }
+        for (name, other) in one.chosen().into_iter().zip(other.chosen()) {
+            let known = names.entry(name).or_insert(Some(other));
+            // Two of the other function are one in this.
+            *known = known.filter(|known| *known == other);
+        }
+    }
+    let new_name = |name: &str| names.get(name).copied().flatten();
+    let mut renamed = binding.clone();
+    for of in renamed.types_mut() {
+        let is_unknown =
+            |one: &LuauType| matches!(one, LuauType::Chosen(name) if new_name(name).is_none());
+        of.luau.forget(&is_unknown);
+        for name in of.luau.chosen_mut() {
+            if let Some(new) = new_name(name) {
+                *name = new.to_owned();
+            }
+        }
+    }
+    renamed
+}
+
+/// Luau's old checker only takes a type with other parameters once its declaration is complete. So those with parameters come first,
+/// unless they need this one too.
+fn add_after_needs<'a>(of: &'a HeldType, needs: &Needs<'a>, in_order: &mut Vec<&'a HeldType>) {
+    if in_order.contains(&of) {
+        return;
+    }
+    for &other in &needs[of] {
+        if !other.parameters.is_empty() && !needs[other].contains(of) {
+            add_after_needs(other, needs, in_order);
+        }
+    }
+    in_order.push(of);
+}
+
+/// For each type all others that its declaration leads to, and the type itself.
+type Needs<'a> = BTreeMap<&'a HeldType, BTreeSet<&'a HeldType>>;
+
 /// Writes types and signatures.
 struct SignaturePrinter<'a> {
     /// How the file calls the types of the values that scripts hold.
-    names: BTreeMap<&'a HeldType, String>,
-    place: Place<'a>,
-}
-
-/// Where the functions are that it writes.
-#[derive(Clone, Copy)]
-enum Place<'a> {
-    /// In a table of the crate.
-    Table,
-    /// In a type with parameters, which are already there.
-    Type(&'a HeldType),
+    names: Rc<BTreeMap<&'a HeldType, String>>,
+    needs: Rc<Needs<'a>>,
+    /// The type that it declares, whose parameters are already there. If there is none, it writes a table of the crate.
+    inside: Option<&'a HeldType>,
 }
 
 impl<'a> SignaturePrinter<'a> {
-    fn new(crate_name: &str, held_types: impl Iterator<Item = &'a HeldType>) -> Self {
+    fn new(crate_name: &str, needs: Needs<'a>) -> Self {
         let mut names = BTreeMap::new();
         let mut taken = BTreeSet::new();
-        for of in held_types {
+        for &of in needs.keys() {
             let mut name = luau_type_name(&of.path, crate_name);
             while !taken.insert(name.clone()) {
                 name.push('_');
@@ -268,15 +349,17 @@ impl<'a> SignaturePrinter<'a> {
             names.insert(of, name);
         }
         Self {
-            names,
-            place: Place::Table,
+            names: Rc::new(names),
+            needs: Rc::new(needs),
+            inside: None,
         }
     }
 
-    fn at<'b>(&'b self, place: Place<'b>) -> SignaturePrinter<'b> {
-        SignaturePrinter {
-            names: self.names.clone(),
-            place,
+    fn at(&self, inside: &'a HeldType) -> Self {
+        Self {
+            names: Rc::clone(&self.names),
+            needs: Rc::clone(&self.needs),
+            inside: Some(inside),
         }
     }
 
@@ -284,8 +367,7 @@ impl<'a> SignaturePrinter<'a> {
     fn type_parameters(&self, binding: &Binding) -> String {
         let mut names = Vec::new();
         for name in types_in_luau(binding).flat_map(LuauType::chosen) {
-            let is_there = matches!(self.place, Place::Type(of) if of.parameters.iter().any(|there| there == name));
-            if !names.contains(&name) && !is_there {
+            if !names.contains(&name) && self.brings(name) {
                 names.push(name);
             }
         }
@@ -295,15 +377,24 @@ impl<'a> SignaturePrinter<'a> {
         format!("<{}>", names.join(", "))
     }
 
-    /// Whether this is in a type of the file that comes before the end of `of`, and has something else than the names of its own
-    /// parameters for them.
-    fn is_early_with_others(&self, of: &HeldType, choices: &[LuauType]) -> bool {
-        let Place::Type(inside) = self.place else {
+    /// Whether a type parameter is one of the function, and not of the type whose method it is.
+    fn brings(&self, name: &str) -> bool {
+        self.inside
+            .is_none_or(|of| of.parameters.iter().all(|there| there != name))
+    }
+
+    /// Whether this is in the declaration of a type that `of` leads back to, and is not `of` with the parameters of both.
+    fn is_circular_with_others(&self, of: &HeldType, choices: &[LuauType]) -> bool {
+        let Some(inside) = self.inside else {
             return false;
         };
         let own = of.parameters.iter().cloned().map(LuauType::Chosen);
-        // The file has the types in this order.
-        of >= inside && !own.eq(choices.iter().cloned())
+        let is_same = own.eq(choices.iter().cloned())
+            && of
+                .parameters
+                .iter()
+                .all(|one| inside.parameters.contains(one));
+        !is_same && self.needs[of].contains(inside)
     }
 
     /// That of the table with the functions of a type.
@@ -323,7 +414,7 @@ impl<'a> SignaturePrinter<'a> {
             // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of, choices) if choices.is_empty() => &*self.names[of],
             // Luau's old solver refuses that.
-            LuauType::Held(of, choices) if self.is_early_with_others(of, choices) => "any",
+            LuauType::Held(of, choices) if self.is_circular_with_others(of, choices) => "any",
             LuauType::Held(of, choices) => {
                 let choices: Vec<_> = choices.iter().map(|one| self.name_of(one)).collect();
                 return format!("{}<{}>", self.names[of], choices.join(", "));
@@ -346,6 +437,16 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::Optional(inside) if matches!(**inside, LuauType::U64 | LuauType::I64) => {
                 format!("({})?", self.name_of_argument(inside))
             }
+            // For those of the type, its value says what they are. With this, one with `any` would not fit where another choice is needed.
+            LuauType::Chosen(name) if self.brings(name) => format!("{name} & item"),
+            LuauType::Optional(inside) if matches!(**inside, LuauType::Chosen(_)) => {
+                let of = self.name_of_argument(inside);
+                if of.contains(' ') {
+                    format!("({of})?")
+                } else {
+                    format!("{of}?")
+                }
+            }
             _ => self.name_of(luau),
         }
     }
@@ -355,13 +456,15 @@ impl<'a> SignaturePrinter<'a> {
     /// numbers, it takes what all of them do. For any other difference there are several signatures. Luau takes the first one that
     /// fits, so where several fit the same call, each gives what any of them does.
     fn signatures_by_kinds(&self, signatures: &[(&Binding, Systems)]) -> Vec<String> {
-        let mut calls: Vec<(Vec<LuauType>, Vec<&Binding>)> = Vec::new();
+        let mut calls: Vec<(Vec<LuauType>, Vec<Binding>)> = Vec::new();
         for (binding, _) in signatures {
-            let types = binding.parameters.iter();
-            let kinds: Vec<_> = types.map(|parameter| kind(&parameter.of.luau)).collect();
-            match calls.iter_mut().find(|(others, _)| *others == kinds) {
-                Some((_, bindings)) => bindings.push(binding),
-                None => calls.push((kinds, vec![binding])),
+            let same = calls.iter_mut().find_map(|(kinds, bindings)| {
+                let renamed = with_names_of(&bindings[0], binding);
+                (kinds_of(&renamed) == *kinds).then_some((bindings, renamed))
+            });
+            match same {
+                Some((bindings, renamed)) => bindings.push(renamed),
+                None => calls.push((kinds_of(binding), vec![(*binding).clone()])),
             }
         }
         let calls = calls.iter();
@@ -372,7 +475,15 @@ impl<'a> SignaturePrinter<'a> {
                     let mut own = bindings.iter();
                     own.any(|one| one.shares_a_call_with(other))
                 });
-                self.merged_signature(kinds, bindings, &with_same_calls.collect::<Vec<_>>())
+                let renamed = with_same_calls.map(|other| {
+                    let has_these_names = has_same_types(&bindings[0], other);
+                    if has_these_names {
+                        other.clone()
+                    } else {
+                        with_names_of(&bindings[0], other)
+                    }
+                });
+                self.merged_signature(kinds, bindings, &renamed.collect::<Vec<_>>())
             })
             .collect()
     }
@@ -383,8 +494,8 @@ impl<'a> SignaturePrinter<'a> {
     fn merged_signature(
         &self,
         kinds: &[LuauType],
-        bindings: &[&Binding],
-        with_same_calls: &[&Binding],
+        bindings: &[Binding],
+        with_same_calls: &[Binding],
     ) -> String {
         let mut merged = bindings[0].clone();
         for (place, parameter) in merged.parameters.iter_mut().enumerate() {
@@ -410,7 +521,7 @@ impl<'a> SignaturePrinter<'a> {
     }
 
     /// `bindings` is not empty, as in `merged_signature`.
-    fn merged_result(&self, bindings: &[&Binding]) -> String {
+    fn merged_result(&self, bindings: &[Binding]) -> String {
         let results = bindings.iter().map(|one| match &one.result.luau {
             LuauType::Several(all) => &all[..],
             one => slice::from_ref(one),
@@ -465,6 +576,13 @@ impl<'a> SignaturePrinter<'a> {
     }
 }
 
+fn kinds_of(binding: &Binding) -> Vec<LuauType> {
+    let parameters = binding.parameters.iter();
+    parameters
+        .map(|parameter| kind(&parameter.of.luau))
+        .collect()
+}
+
 /// The type itself, or that of ordinary numbers for a 64-bit integer.
 fn kind(luau: &LuauType) -> LuauType {
     match luau {
@@ -489,6 +607,21 @@ fn luau_type_name(path: &str, crate_name: &str) -> String {
         name.push('_');
     }
     name
+}
+
+impl<'a> Entry<'a> {
+    /// Those in all functions and loops of the table.
+    fn add_held_types(&self, all: &mut BTreeSet<&'a HeldType>) {
+        for (_, entries) in &self.loops {
+            all.extend(entries.types().flat_map(|of| of.luau.held()));
+        }
+        for entry in self.members.values() {
+            for binding in entry.functions.iter().flat_map(|(_, bindings)| *bindings) {
+                all.extend(binding.types().flat_map(|of| of.luau.held()));
+            }
+            entry.add_held_types(all);
+        }
+    }
 }
 
 impl Entry<'_> {

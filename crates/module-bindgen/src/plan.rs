@@ -229,6 +229,16 @@ impl LuauType {
         }
     }
 
+    /// Whether they only differ in the names of type parameters.
+    pub(crate) fn has_shape_of(&self, other: &Self) -> bool {
+        let without_names = |of: &Self| {
+            let mut of = of.clone();
+            of.chosen_mut().into_iter().for_each(String::clear);
+            of
+        };
+        without_names(self) == without_names(other)
+    }
+
     pub(crate) fn chosen(&self) -> Vec<&str> {
         match self {
             Self::Chosen(name) => vec![name],
