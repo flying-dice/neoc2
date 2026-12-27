@@ -2,40 +2,27 @@
 
 use std::panic::catch_unwind;
 
+use luau_sys::*;
+
 use super::*;
 
 /// Each turn brings its own values, in the same order whatever the coroutine waits for.
 #[test]
 fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
-    thread_local! {
-        static MAY_END: Cell<bool> = const { Cell::new(false) };
-    }
-    async fn hold() -> String {
-        while !MAY_END.get() {
-            tokio::task::yield_now().await;
-        }
-        "result".to_owned()
-    }
     let turns = |wait: &str| {
-        MAY_END.set(false);
-        let mut vm = vm();
-        vm.offer_async(c"hold", hold).unwrap();
-        vm.offer(c"let_go", || MAY_END.set(true)).unwrap();
         let source = format!(
             "local start = os.clock()
             local waits = task.spawn(function()
                 note(table.concat({{ {wait} }}, '-'))
                 note(table.concat({{ coroutine.yield() }}, '-'))
-                note(if os.clock() - start < 0.3 then 'in time' else 'late')
+                if os.clock() - start >= 0.3 then note('late') end
                 note(type((coroutine.yield())))
             end)
             task.defer(waits, 'a')
             task.defer(waits, 'b', 'c')
             task.defer(let_go)"
         );
-        let (noted, result) = run_in(&mut vm, &source);
-        result.unwrap();
-        noted
+        notes(&source)
     };
     // The machine can be so busy that the time is over before the turns.
     let time = (0..20)
@@ -43,7 +30,8 @@ fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
         .find(|noted| !noted.contains("late"));
     let time = time.unwrap();
     let before_result = time.strip_suffix("number").unwrap();
-    assert_eq!(turns("hold()"), format!("{before_result}string"));
+    let call = turns("hold()").replace("late ", "");
+    assert_eq!(call, format!("{before_result}string"));
 }
 
 /// Luau expects its own values at fixed places then. What the coroutine gets here is gone once `coroutine.resume` returns, as in Lute.
@@ -113,16 +101,26 @@ fn a_run_that_does_not_start_says_nothing_of_the_one_before() {
 /// Lute crashes. Here it gets one value more than a script can give it.
 #[test]
 fn what_a_coroutine_has_waited_for_fits_on_a_full_stack() {
+    let mut vm = vm();
+    vm.register(c"fill", |state| {
+        // SAFETY: the call is running, and the test gives it a coroutine that waits.
+        unsafe {
+            state.return_pushed(|l| {
+                let coroutine = lua_tothread(l, 1);
+                while lua_checkstack(coroutine, 1) != 0 {
+                    lua_pushnil(coroutine);
+                }
+                0
+            })
+        }
+    })
+    .unwrap();
     let source = "
-        local function fill(waits)
-            while pcall(task.delay, 0.5, waits, table.unpack(table.create(100, 'filled'))) do end
-            while pcall(task.delay, 0.5, waits, 'filled') do end
-        end
-        fill(task.spawn(function() note(type(task.wait(0.02))) end))
-        fill(task.spawn(function() note(echo(40, 'called')) end))
-        task.delay(0.06, note, 'other')";
-    let (noted, _) = failure(source);
-    for text in ["number", "called", "other"] {
+        fill(task.spawn(function() note(type(task.wait(0.01))) end))
+        fill(task.spawn(function() note(echo(20, 'called')) end))";
+    let (noted, result) = run_in(&mut vm, source);
+    result.unwrap();
+    for text in ["number", "called"] {
         assert!(noted.contains(text), "{noted}");
     }
 }
@@ -147,4 +145,36 @@ fn a_turn_leaves_room_for_the_function_that_its_coroutine_is_in() {
         end
         note('done')";
     assert!(failure(source).0.starts_with("done"));
+}
+
+/// It could not even take the 20 more that every function in C may need.
+#[test]
+fn a_coroutine_that_has_resumed_another_can_get_as_many_values_as_in_lute() {
+    let source = "
+        local outer = coroutine.running()
+        note(select(2, coroutine.resume(coroutine.create(function()
+            return if task.defer(outer, table.unpack(table.create(7980, 1))) == outer then 'given' else 'other'
+        end))))";
+    assert_eq!(notes(source), "given");
+}
+
+/// The texts that tell that it cannot be resumed pile up on its stack.
+#[test]
+fn a_failed_coroutine_can_get_turns_until_there_is_no_memory() {
+    for allocations in 0..20 {
+        let mut vm = vm();
+        vm.offer(c"refuse_after", |allocations: u32| {
+            ALLOCATIONS_LEFT.set(Some(allocations));
+        })
+        .unwrap();
+        let source = format!(
+            "local failed = coroutine.create(error)
+            coroutine.resume(failed, 'no')
+            for _ = 1, 100 do task.defer(failed) end
+            refuse_after({allocations})"
+        );
+        let _ = run_in(&mut vm, &source);
+        ALLOCATIONS_LEFT.set(None);
+        assert_eq!(run_in(&mut vm, "note('on')").0, "on");
+    }
 }

@@ -1,4 +1,5 @@
 mod arguments;
+mod errors;
 mod files;
 mod install;
 mod lute;
@@ -81,7 +82,7 @@ fn main() -> ExitCode {
     })
 }
 
-/// Goes on if nobody can read it, because the status says too how it went. `eprintln!` would panic.
+/// If nobody can read it, the status still says that there was one. `eprintln!` would panic.
 fn show_error(error: &dyn Display) {
     let _ = writeln!(io::stderr(), "{error}");
 }
@@ -155,16 +156,17 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
     let result = vm.run(&name, &source);
-    // As in Lute, only the last thing that ran decides, and not always. What failed before that, or in another VM, was shown when it did.
+    // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
     let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
     if let Err(error) = &result {
-        show_error(error);
+        errors::tell(error);
     }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     drop(ending);
+    errors::finish();
     Ok(if has_failed {
         ExitCode::FAILURE
     } else {
@@ -187,6 +189,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
         Vm::without_native_code()?
     };
     vm.show_stack();
+    vm.report_failed_tasks(errors::tell);
     vm.add_require(files, MODULES, permissions)?;
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(

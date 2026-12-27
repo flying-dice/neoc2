@@ -158,7 +158,8 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     shell.env_remove("NEOC_ALLOW");
     shell.args([
         "-c",
-        "ulimit -v 3000000; exec \"$0\" -A main.luau",
+        // Without a deadline, a mistake would hold up all tests.
+        "ulimit -v 3000000; exec timeout 60 \"$0\" -A main.luau",
         env!("CARGO_BIN_EXE_neoc"),
     ]);
     let output = shell.current_dir(dir.path()).output().unwrap();
@@ -204,7 +205,7 @@ fn a_file_handle_from_another_vm_is_no_other_file() {
 /// It is more than fits into the pipe of stderr, and who reads that waits first for the end of a file that the script has left open.
 #[cfg(target_os = "linux")]
 #[test]
-fn an_error_comes_after_the_end_of_the_files_of_its_vm() {
+fn an_error_does_not_hold_up_what_its_reader_waits_for() {
     let dir = TempDir::new().unwrap();
     let pipe = dir.path().join("pipe");
     let made = Command::new("mkfifo").arg(&pipe).status();
@@ -224,6 +225,17 @@ fn an_error_comes_after_the_end_of_the_files_of_its_vm() {
                 "{open} coroutine.finally(coroutine.running(), function() require('@lute/fs').close(KEPT) end) {fail}"
             ),
             0,
+        ),
+        (
+            format!("{open} require('@lute/task').defer(require('@lute/fs').close, KEPT) {fail}"),
+            0,
+        ),
+        // Exiting closes it.
+        (
+            format!(
+                "{open} require('@lute/task').defer(function() require('@lute/process').exit(3) end) {fail}"
+            ),
+            3,
         ),
         ("require('@lute/vm').create('./child')".to_owned(), 0),
     ] {

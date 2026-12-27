@@ -548,13 +548,16 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
 pub(crate) const NO_MEMORY: &str = "not enough memory";
 
 /// A script can raise a text that is so long that the system has no memory for a copy.
-pub(crate) fn copy_of_error(text: &[u8]) -> Vec<u8> {
+fn copy_of_error(text: &[u8]) -> Vec<u8> {
+    try_copy(text).unwrap_or_else(|| NO_MEMORY.into())
+}
+
+/// Nothing if there is no memory for it. What a script has can be of any size.
+pub(crate) fn try_copy(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut copy = Vec::new();
-    match copy.try_reserve_exact(text.len()) {
-        Ok(()) => copy.extend_from_slice(text),
-        Err(_) => copy.extend_from_slice(NO_MEMORY.as_bytes()),
-    }
-    copy
+    copy.try_reserve_exact(bytes.len()).ok()?;
+    copy.extend_from_slice(bytes);
+    Some(copy)
 }
 
 /// What scripts and people are told of an error, as in Lute: a text, also a number. Errors of Rust functions are texts in Lute. Here they are tables, of which this returns what they show.

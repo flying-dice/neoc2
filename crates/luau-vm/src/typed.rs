@@ -20,7 +20,7 @@ use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 use crate::{
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State},
+    state::{Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -749,13 +749,7 @@ pub struct Copied(pub(crate) Option<Vec<u8>>);
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
-    let text = text.as_ref();
-    let mut copy = Vec::new();
-    let has_room = copy.try_reserve_exact(text.len()).is_ok();
-    Copied(has_room.then(|| {
-        copy.extend_from_slice(text);
-        copy
-    }))
+    Copied(try_copy(text.as_ref()))
 }
 
 impl Value for Copied {

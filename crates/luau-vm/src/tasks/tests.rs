@@ -21,6 +21,7 @@ use crate::{
 thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RUNNING: Cell<usize> = const { Cell::new(0) };
+    static MAY_END: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Counts the calls that are running, or were not dropped.
@@ -43,6 +44,15 @@ async fn echo(milliseconds: f64, text: &str) -> String {
     let _running = Running::new();
     sleep(Duration::from_secs_f64(milliseconds / 1000.0)).await;
     text.to_owned()
+}
+
+/// Until the script calls `let_go`.
+async fn hold() -> String {
+    let _running = Running::new();
+    while !MAY_END.get() {
+        tokio::task::yield_now().await;
+    }
+    "held".to_owned()
 }
 
 async fn never() {
@@ -152,6 +162,9 @@ fn with_functions(mut vm: Vm) -> Vm {
     .unwrap();
     vm.offer(c"running", || RUNNING.get()).unwrap();
     vm.offer_async(c"echo", echo).unwrap();
+    MAY_END.set(false);
+    vm.offer_async(c"hold", hold).unwrap();
+    vm.offer(c"let_go", || MAY_END.set(true)).unwrap();
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
     vm.offer_async(c"panics", panics).unwrap();
@@ -242,7 +255,7 @@ fn closing_a_coroutine_ends_nothing_that_it_waits_for() {
     let start = Instant::now();
     let source = "
         local closed = {
-            task.spawn(echo, 100, 'x'),
+            task.spawn(hold),
             task.spawn(function() task.wait(0.1) note('never') end),
             task.delay(0.1, note, 'never'),
             task.defer(note, 'never'),
@@ -253,7 +266,8 @@ fn closing_a_coroutine_ends_nothing_that_it_waits_for() {
             assert(coroutine.status(waits) == 'dead')
         end
         task.wait()
-        note(running())";
+        note(running())
+        let_go()";
     assert_eq!(notes(source), "cancelled cancelled cancelled cancelled 1");
     assert!(start.elapsed() >= Duration::from_millis(100));
 }
@@ -343,7 +357,7 @@ fn an_error_ends_its_task_and_the_others_go_on() {
         error('ends', 0)";
     assert_eq!(
         failure(source),
-        ("cleans !badly up !ends".into(), "".into())
+        ("!ends cleans !badly up".into(), "".into())
     );
     // The next script starts afresh.
     let mut vm = vm();
@@ -375,7 +389,7 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
         error('no')";
     assert_eq!(
         failure(source),
-        ("error:main.luau:4: no !main.luau:4: no".into(), "".into())
+        ("!main.luau:4: no error:main.luau:4: no".into(), "".into())
     );
     // A task has time for all of it, and its error is told once. One in what it leaves is another.
     let source = "
@@ -454,7 +468,7 @@ fn something_else_can_resume_a_coroutine_that_waits() {
     }
     // It is in another call then, which returns the result of the first one. Its own comes when the coroutine has ended.
     let source = "
-        local waits = task.spawn(function() note(echo(10, 'first')) note(echo(30, 'second')) end)
+        local waits = task.spawn(function() note(echo(10, 'first')) note(hold()) let_go() end)
         coroutine.resume(waits, 'early')";
     assert_eq!(notes(source), "early first");
     // One that gets a turn while it runs already, and one that has two.
@@ -857,8 +871,8 @@ fn tasks_inside_each_other_end_in_an_error_and_not_in_a_crash() {
 #[test]
 fn what_a_failed_script_leaves_for_its_end_can_wait() {
     for (finalizer, expected) in [
-        ("coroutine.yield()", "cleans !main.luau:2: no"),
-        ("task.wait()", "cleans !main.luau:2: no up"),
+        ("coroutine.yield()", "!main.luau:2: no cleans"),
+        ("task.wait()", "!main.luau:2: no cleans up"),
     ] {
         let source = format!(
             "coroutine.finally(coroutine.running(), function() note('cleans') {finalizer} note('up') end)
@@ -1218,7 +1232,7 @@ fn an_error_of_what_the_script_leaves_for_its_end_is_told_too() {
         error('first', 0)";
     assert_eq!(
         failure(source),
-        ("!first last !second".into(), "third".into())
+        ("!first !second last".into(), "third".into())
     );
 }
 
@@ -1344,7 +1358,7 @@ fn a_script_can_do_no_harm_with_functions_that_run_below_it() {
         error('over', 0)";
     assert_eq!(
         failure(source),
-        ("true finalizer 1 !failed last 1 !over".into(), "".into())
+        ("true !failed finalizer 1 !over last 1".into(), "".into())
     );
 }
 

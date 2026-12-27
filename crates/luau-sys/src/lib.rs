@@ -80,6 +80,10 @@ pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 
+/// For [`resume_other`].
+pub const RESUME_WITH_ERROR: c_int = -1;
+pub const RESUME_WITHOUT_MEMORY: c_int = -1;
+
 mod require;
 pub use require::*;
 
@@ -96,6 +100,13 @@ unsafe extern "C-unwind" {
     /// # Safety
     /// `l` must be running a protected call. `other` must be alive, and of the same VM.
     pub fn make_room_on_other(l: *mut lua_State, other: *mut lua_State, size: c_int);
+
+    /// From `stacks.cpp`: resumes `other` as `lua_resume` does, or as `lua_resumeerror` for [`RESUME_WITH_ERROR`]. Returns [`RESUME_WITHOUT_MEMORY`] if there is none
+    /// to tell that it cannot be resumed, where those would raise an error that belongs to `other`.
+    ///
+    /// # Safety
+    /// As for these two.
+    pub fn resume_other(other: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;
     pub fn lua_checkstack(l: *mut lua_State, space: c_int) -> c_int;

@@ -52,7 +52,7 @@ pub(crate) enum ResumeWith {
     Error,
 }
 
-/// A coroutine whose wait is over, and which gets a [`Turn`] once it has what it waited for.
+/// What a coroutine gets when its wait ends, and then a [`Turn`]. [`Schedule::take_ended_waits`] gives those that have ended.
 #[must_use = "Luau keeps what `reference` refers to until it is released"]
 pub(crate) struct EndedWait {
     pub coroutine: Coroutine,
@@ -181,21 +181,11 @@ impl Schedule {
         if self.new_calls.is_empty() {
             return Ok(());
         }
-        let new_calls = mem::take(&mut self.new_calls);
-        let background = match self.background_or_start() {
-            Ok(background) => background,
-            Err(error) => {
-                self.new_calls = new_calls;
-                return Err(error);
-            }
-        };
-        let started = new_calls
-            .into_iter()
-            .map(|(id, call)| (id, StartedCall::start(call, id, background)))
-            .collect::<Vec<_>>();
-        for (id, call) in started {
+        let background = background_or_start(&mut self.background)?;
+        for (id, call) in self.new_calls.drain(..) {
+            let started = StartedCall::start(call, id, background);
             let waiting = self.calls.get_mut(&id);
-            waiting.expect("each new call waits").started = Some(call);
+            waiting.expect("each new call waits").started = Some(started);
         }
         Ok(())
     }
@@ -220,7 +210,7 @@ impl Schedule {
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let Background {
                 runtime, receiver, ..
-            } = self.background_or_start()?;
+            } = background_or_start(&mut self.background)?;
             let finished = runtime.block_on(async {
                 match deadline {
                     Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
@@ -263,29 +253,6 @@ impl Schedule {
         due
     }
 
-    /// Makes the runtime when it is first needed. That fails on a thread of tokio.
-    fn background_or_start(&mut self) -> io::Result<&mut Background> {
-        if self.background.is_none() {
-            // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
-            // around, so this also refuses the threads of `spawn_blocking`.
-            if Handle::try_current().is_ok() {
-                return Err(io::Error::other(
-                    "the program runs this script inside async code; give it a thread of its own",
-                ));
-            }
-            let runtime = Builder::new_current_thread()
-                .enable_all()
-                .build_local(LocalOptions::default())?;
-            let (sender, receiver) = unbounded_channel();
-            self.background = Some(Background {
-                runtime,
-                sender,
-                receiver,
-            });
-        }
-        Ok(self.background.as_mut().expect("it was just made"))
-    }
-
     /// Drops everything, and gives the references. Work that a call has given to another thread goes on there, because
     /// nothing can stop it.
     pub fn end(&mut self) -> Vec<c_int> {
@@ -307,6 +274,29 @@ impl Schedule {
         }
         references
     }
+}
+
+/// Makes the runtime when it is first needed. That fails on a thread of tokio.
+fn background_or_start(background: &mut Option<Background>) -> io::Result<&mut Background> {
+    if background.is_none() {
+        // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
+        // around, so this also refuses the threads of `spawn_blocking`.
+        if Handle::try_current().is_ok() {
+            return Err(io::Error::other(
+                "the program runs this script inside async code; give it a thread of its own",
+            ));
+        }
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build_local(LocalOptions::default())?;
+        let (sender, receiver) = unbounded_channel();
+        *background = Some(Background {
+            runtime,
+            sender,
+            receiver,
+        });
+    }
+    Ok(background.as_mut().expect("it was just made"))
 }
 
 #[cfg(test)]

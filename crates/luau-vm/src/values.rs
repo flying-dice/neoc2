@@ -9,7 +9,7 @@ use std::{
 
 use luau_sys::*;
 
-use crate::state::bytes_at;
+use crate::state::{bytes_at, try_copy};
 
 /// What Lute copies too: nothing else, no metatables, and not whether a table is frozen.
 pub(crate) struct Values {
@@ -103,21 +103,21 @@ impl Reader<'_> {
                                 self.tables.try_reserve(1).map_err(|_| CannotCopy)?;
                                 self.tables.insert(address, FoundTable::Visiting);
                                 try_push(&mut open_tables, (address, self.items.len()))?;
-                                self.add(Item::Table)?;
+                                self.charge_and_push(Item::Table)?;
                                 try_push(&mut steps, Step::ReadFieldsFrom(0))?;
                             }
                         }
                     }
                     Step::Read => {
                         let item = self.plain_item_at_top()?;
-                        self.push(item)?;
+                        self.push_charged(item)?;
                         lua_settop(l, -2);
                     }
                     Step::ReadFieldsFrom(place) => {
                         // Pushes the key and the value.
                         let next = lua_rawiter(l, -1, place);
                         if next < 0 {
-                            self.add(Item::EndOfTable)?;
+                            self.charge_and_push(Item::EndOfTable)?;
                             if let Some((address, start)) = open_tables.pop() {
                                 let items = start..self.items.len();
                                 self.tables.insert(address, FoundTable::Serialized(items));
@@ -135,13 +135,12 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn add(&mut self, item: Item) -> Result<(), CannotCopy> {
+    fn charge_and_push(&mut self, item: Item) -> Result<(), CannotCopy> {
         self.charge_item()?;
-        self.push(item)
+        self.push_charged(item)
     }
 
-    /// For one that is charged already.
-    fn push(&mut self, item: Item) -> Result<(), CannotCopy> {
+    fn push_charged(&mut self, item: Item) -> Result<(), CannotCopy> {
         try_push(&mut self.items, item)
     }
 
@@ -156,18 +155,18 @@ impl Reader<'_> {
                 self.charge_bytes(bytes.len())?;
             }
             let item = match &self.items[place] {
-                Item::Text(bytes) => Item::Text(try_copy(bytes)?),
-                Item::Buffer(bytes) => Item::Buffer(try_copy(bytes)?),
+                Item::Text(bytes) => Item::Text(try_copy(bytes).ok_or(CannotCopy)?),
+                Item::Buffer(bytes) => Item::Buffer(try_copy(bytes).ok_or(CannotCopy)?),
                 item => item.clone(),
             };
-            self.push(item)?;
+            self.push_charged(item)?;
         }
         Ok(())
     }
 
     fn copy(&mut self, bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
         self.charge_bytes(bytes.len())?;
-        try_copy(bytes)
+        try_copy(bytes).ok_or(CannotCopy)
     }
 
     // Each of these comes before the memory is taken. While a full collection moves to one of twice the size, there are both.
@@ -219,14 +218,7 @@ impl Reader<'_> {
     }
 }
 
-/// A call that its VM has not taken keeps its copies, and a script can make many. So the system can have no memory for this.
-fn try_copy(bytes: &[u8]) -> Result<Vec<u8>, CannotCopy> {
-    let mut copy = Vec::new();
-    copy.try_reserve_exact(bytes.len())
-        .map_err(|_| CannotCopy)?;
-    copy.extend_from_slice(bytes);
-    Ok(copy)
-}
+// A call that its VM has not taken keeps its copies, and a script can make many. So the system can have no memory for them.
 
 fn try_push<T>(items: &mut Vec<T>, item: T) -> Result<(), CannotCopy> {
     items.try_reserve(1).map_err(|_| CannotCopy)?;

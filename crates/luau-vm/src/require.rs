@@ -517,8 +517,8 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                 LUA_OK => refuse("module must return a single value"),
                 // As in Lute, it goes on later all the same, once what it waits for is there.
                 LUA_YIELD => {
-                    let text = format!("module can not yield\n{}", stack_lines(state));
-                    raise_text(l, text.as_bytes())
+                    let text = [b"module can not yield\n", &*stack_lines(state)].concat();
+                    raise_text(l, &text)
                 }
                 _ => {}
             }

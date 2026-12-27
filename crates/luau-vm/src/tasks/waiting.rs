@@ -184,7 +184,7 @@ unsafe fn give_results(
     (result.map(|()| given), reference)
 }
 
-/// The upvalues of [`results_of_call`]. The first is the name of the async function, as for every function that a [`State`](crate::State) can belong to.
+/// The upvalues of [`results_of_call`]. The first is what [`FIRST_UPVALUE_IN_TABLE`] says, and the other is the coroutine that waits.
 const WAITING_COROUTINE: c_int = FIRST_UPVALUE - 1;
 
 /// Returns what the [`Finish`] gives that its argument points to, or raises its error. This is not in the coroutine that called the async function, because that can be anywhere by now.

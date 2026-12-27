@@ -12,7 +12,6 @@ use std::{
     io::{self, Write},
     ptr,
     rc::Rc,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -23,7 +22,7 @@ use crate::{
     limits::Limiter,
     place::{running_c_function, stack_lines},
     schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
-    state::{NO_MEMORY, NativeFunction, abort_on_panic, raise, text_of_error},
+    state::{NO_MEMORY, NativeFunction, abort_on_panic, raise, raise_text, text_of_error},
     tags::userdata::HASH,
     time::seconds_of_duration,
     vm::{Error, Offer, protect},
@@ -35,9 +34,6 @@ pub use waiting::KeptText;
 use waiting::give_turn;
 pub(crate) use waiting::{coroutine_of_results, wait_for_call};
 
-/// The last error of a VM from `vm.create` is told on another thread.
-pub(crate) type Report = Arc<dyn Fn(&str) + Send + Sync>;
-
 pub(crate) struct Tasks {
     pub limiter: Rc<Limiter>,
     schedule: Schedule,
@@ -48,7 +44,7 @@ pub(crate) struct Tasks {
     /// Whether that was so when `last_error` happened. Then the script counts as one that has not failed.
     pub is_last_error_ignored: bool,
     /// Tells of an error that nothing caught, when it happens, unless it is `last_error`.
-    pub report: Report,
+    pub report: Rc<dyn Fn(&str)>,
     /// Whether the text of an error has the lines of the stack.
     pub shows_stack: bool,
     /// Makes the VMs of `vm.create`, if scripts can have some.
@@ -70,7 +66,7 @@ impl Tasks {
             has_open_timer: false,
             is_last_error_ignored: false,
             // Nothing can be done if nobody can read it.
-            report: Arc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
+            report: Rc::new(|error| drop(writeln!(io::stderr(), "{error}"))),
             shows_stack: false,
             new_child: None,
             children: Children::default(),
@@ -284,7 +280,7 @@ unsafe fn take_turn(l: *mut lua_State, coroutine: Coroutine, resume_with: &Resum
                     make_room(l, coroutine, 1);
                     lua_pushnil(coroutine);
                 }
-                let status = within_limits(l, coroutine, || lua_resumeerror(coroutine, l));
+                let status = resume_within_limits(l, coroutine, RESUME_WITH_ERROR);
                 settle(l, coroutine, status);
             }
         }
@@ -306,6 +302,21 @@ unsafe fn within_limits<R>(l: *mut lua_State, coroutine: Coroutine, run: impl Fn
     }
 }
 
+/// Resumes a coroutine with so many arguments, or with [`RESUME_WITH_ERROR`]. Raises an error if there is no memory to tell that it cannot be resumed.
+///
+/// # Safety
+/// As for [`resume_with_finalizers`].
+unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) -> c_int {
+    // SAFETY: as above.
+    unsafe {
+        let status = within_limits(l, coroutine, || resume_other(coroutine, l, arguments));
+        if status == RESUME_WITHOUT_MEMORY {
+            raise_text(l, NO_MEMORY.as_bytes());
+        }
+        status
+    }
+}
+
 /// Resumes a coroutine until it waits or ends, and then runs what it left for its end.
 ///
 /// # Safety
@@ -314,7 +325,7 @@ unsafe fn within_limits<R>(l: *mut lua_State, coroutine: Coroutine, run: impl Fn
 unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) {
     // SAFETY: as above.
     unsafe {
-        let status = within_limits(l, coroutine, || lua_resume(coroutine, l, arguments));
+        let status = resume_within_limits(l, coroutine, arguments);
         settle(l, coroutine, status);
     }
 }
@@ -335,9 +346,7 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
             let has_finalizers = has_ended && lua_hasfinalizers(coroutine) != 0;
-            // What a limit stops can be any coroutine, and it ends all. The limiter tells the reason.
-            let was_stopped = with_tasks(l, |tasks| tasks.limiter.was_stopped());
-            let error = (status != LUA_OK && !was_stopped).then(|| text_of_failure(l, coroutine));
+            let error = (status != LUA_OK).then(|| text_of_failure(l, coroutine));
             if !has_finalizers {
                 if let Some(error) = error {
                     record_failure(l, is_turn, error);
@@ -351,11 +360,11 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
                 Some(index) => lua_replace(l, index),
                 None => finalizer_index = Some(lua_gettop(l)),
             }
-            status = within_limits(l, coroutine, || lua_resume(coroutine, l, arguments));
+            // Before the finalizers run, because they may never finish.
             if let Some(error) = error {
-                // After what runs for its end, or has begun to: who reads this can be waiting for something that this releases, such as the end of a file.
-                report(l, &error);
+                record_failure(l, false, error);
             }
+            status = resume_within_limits(l, coroutine, arguments);
         }
         if let Some(index) = finalizer_index {
             // What a script has added meanwhile stays.
@@ -385,17 +394,16 @@ unsafe fn text_of_failure(l: *mut lua_State, coroutine: Coroutine) -> String {
     // SAFETY: as above.
     unsafe {
         lua_xpush(coroutine, l, -1);
-        let text = text_of_error(l, lua_gettop(l)).unwrap_or_default();
+        let mut text = text_of_error(l, lua_gettop(l)).unwrap_or_default();
         lua_settop(l, -2);
-        let mut text = into_string(text);
         if with_tasks(l, |tasks| tasks.shows_stack) {
-            let stack = format!("\nstacktrace:\n{}", stack_lines(coroutine));
-            if text.try_reserve(stack.len()).is_err() {
-                text = NO_MEMORY.to_owned();
+            let stack = [b"\nstacktrace:\n", &*stack_lines(coroutine)].concat();
+            if text.try_reserve_exact(stack.len()).is_err() {
+                text = NO_MEMORY.into();
             }
-            text += &stack;
+            text.extend(stack);
         }
-        text
+        into_string(text)
     }
 }
 
@@ -428,6 +436,10 @@ fn into_string(text: Vec<u8>) -> String {
 unsafe fn record_failure(l: *mut lua_State, can_be_result: bool, error: String) {
     // SAFETY: as above.
     unsafe {
+        // What a limit stops can be any coroutine, and it ends all. The limiter tells the reason.
+        if with_tasks(l, |tasks| tasks.limiter.was_stopped()) {
+            return;
+        }
         if can_be_result && with_tasks(l, |tasks| tasks.schedule.is_empty()) {
             with_tasks(l, |tasks| {
                 tasks.last_error = Some(error);
@@ -610,14 +622,18 @@ fn clamped_duration(seconds: f64) -> Duration {
 /// Whether the coroutine waits for another one that it has resumed with Luau's `coroutine.resume`.
 ///
 /// # Safety
-/// `l` must be running a call. The coroutine must be alive, with room for one value.
+/// `l` must be running a call. The coroutine must be alive.
 unsafe fn is_in_coroutine_resume(l: *mut lua_State, coroutine: Coroutine) -> bool {
     // SAFETY: as above.
     unsafe {
-        lua_costatus(l, coroutine) == LUA_CONOR
-            && running_c_function(coroutine)
-                .zip(with_tasks(l, |tasks| tasks.coroutine_resume))
-                .is_some_and(|(running, resume)| ptr::fn_addr_eq(running, resume))
+        if lua_costatus(l, coroutine) != LUA_CONOR {
+            return false;
+        }
+        // For the function that is looked at. The one that runs may have filled all of its room.
+        make_room_on_other(l, coroutine, 1);
+        running_c_function(coroutine)
+            .zip(with_tasks(l, |tasks| tasks.coroutine_resume))
+            .is_some_and(|(running, resume)| ptr::fn_addr_eq(running, resume))
     }
 }
 
@@ -652,14 +668,14 @@ unsafe fn give_arguments(l: *mut lua_State, argument: c_int, expected: &str) -> 
             _ => raise(l, expected),
         };
         let mut place = lua_gettop(l);
-        // One that has not stopped is in a C function, which counts on room for a few values of its own.
-        let room_for_c_function = match lua_costatus(l, coroutine) {
-            LUA_CORUN | LUA_CONOR => LUA_MINSTACK,
-            _ => 0,
-        };
-        make_room(l, coroutine, place - first + room_for_c_function);
-        // It would drop them anyway, but expects its own values at fixed places when it runs what the coroutine that it has resumed left for its end.
+        // `coroutine.resume` would drop them anyway, but expects its own values at fixed places when it runs what the coroutine that it has resumed left for its end.
         if !is_in_coroutine_resume(l, coroutine) {
+            // One that has not stopped is in a C function, which counts on room for a few values of its own.
+            let room_for_c_function = match lua_costatus(l, coroutine) {
+                LUA_CORUN | LUA_CONOR => LUA_MINSTACK,
+                _ => 0,
+            };
+            make_room(l, coroutine, place - first + room_for_c_function);
             for index in first..place {
                 lua_xpush(l, coroutine, index);
             }

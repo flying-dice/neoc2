@@ -10,7 +10,7 @@
 //! |---|---|---|---|
 //! | being copied | the caller | the copy ends | the copy ends too, and the caller gets an error |
 //! | in the [`Queue`], however busy the other VM is | the queue | the queue is closed, and drops it | the queue drops it, and so the caller gets an error |
-//! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until the function starts, and so the caller gets an error |
+//! | starting: taken, and its function starts in the next turn of `child.luau` | an [`AcceptedCall`] | the copy ends, and the function does not run. The last check in [`run_call`] is where it starts to run | [`Parent`] drops the answer until [`run_call`] has it, and Luau after that, and so the caller gets an error |
 //! | running | an [`AcceptedCall`] | it goes on as in Lute, but no result is copied | Luau drops it with its coroutine, when it collects that or the VM closes, and so the caller gets an error |
 //! | answered | the caller | dropped | nothing changes |
 //!
@@ -47,11 +47,11 @@ use self::queue::Queue;
 use crate::{
     schedule::Finish,
     state::{
-        NativeFunction, abort_on_panic, bytes_at, copy_of_error, push_text, raise, raise_text,
-        set_function, text_of_error,
+        NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text, set_function,
+        text_of_error,
     },
     tags::userdata::CALL,
-    tasks::{Report, drop_turns, spawn, wait_for_call, with_tasks},
+    tasks::{drop_turns, spawn, wait_for_call, with_tasks},
     values::{CannotCopy, Values},
     vm::{Error, Offer, Vm},
 };
@@ -83,9 +83,6 @@ pub fn vm_functions() -> Vec<Offer> {
 type Failure = Vec<u8>;
 
 type Answer = Result<Values, Failure>;
-
-/// Where `create` waits for the names of the functions.
-type Creator = mpsc::Sender<Result<Values, Failure>>;
 
 /// A call on its way to the other VM.
 struct Request {
@@ -178,7 +175,7 @@ fn join<T>(thread: JoinHandle<T>) {
 pub(crate) struct Parent {
     requests: Arc<Queue<Request>>,
     /// Gets the names of the functions, in a table, or why there are none. Nothing once it was told.
-    ready: Rc<Cell<Option<Creator>>>,
+    ready: Cell<Option<mpsc::Sender<Result<Values, Failure>>>>,
     /// The call that `next_call` has returned, until [`run_call`] has it. So `refuse_calls` can answer it if there is no memory for its coroutine: Luau could take long to collect it.
     not_started: Cell<Option<Rc<AcceptedCall>>>,
 }
@@ -298,33 +295,23 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     // Both senders move to the new threads, so that `recv` below ends if the VM ends without a word.
     let ready_of_vm = ready.clone();
     let run_vm = move || {
-        let ready = Rc::new(Cell::new(Some(ready_of_vm)));
+        let ready = ready_of_vm;
         let parent = Parent {
             requests: requests_of_thread,
-            ready: ready.clone(),
+            ready: Cell::new(Some(ready.clone())),
             not_started: Cell::new(None),
         };
-        // Nobody hears it once `create` knows how it went, but then it is reported.
-        let refuse = |error: &Error| {
-            if let Some(ready) = ready.take() {
-                let _ = ready.send(Err(copy_of_error(error.as_bytes())));
-            }
-        };
+        // After `create` nobody hears it, but then it was reported.
+        let refuse = |error: Error| drop(ready.send(Err(error.into())));
         match new_vm() {
             Ok(mut vm) => {
-                let result = vm.run_as_child(&script, &path, parent);
-                let failure = result.err().map(|error| {
-                    refuse(&error);
-                    (vm.reporter(), error)
-                });
-                Ended {
-                    failure,
-                    vms: vm.close(),
-                }
+                vm.run_as_child(&script, &path, parent)
+                    .unwrap_or_else(refuse);
+                vm.close()
             }
             Err(error) => {
-                refuse(&error);
-                Ended::default()
+                refuse(error);
+                EndingVms::default()
             }
         }
     };
@@ -335,21 +322,13 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     names.unwrap_or_else(|_| Err("the other VM has ended".into()))
 }
 
-/// What a VM from `create` leaves.
-#[derive(Default)]
-struct Ended {
-    /// The error that has ended it, and what tells of it.
-    failure: Option<(Report, Error)>,
-    vms: EndingVms,
-}
-
 /// Runs this on a thread with the stack that a VM needs. The result is the handle of another thread, which joins that one.
 ///
 /// Rust says that a thread is finished before it has dropped its thread locals, and those could be waiting for another VM. The other thread has none, and is only
-/// finished when all of the first is gone. Only then does it report the error, because who reads that can be waiting for something that the first still has, such as the end of a file. So can
-/// the VMs that `run_vm` returns, for which it waits last. `on_failure` runs on it if the first cannot start.
+/// finished when all of the first is gone. It also waits for the VMs that `run_vm` returns, and only then, because one of them can be waiting for something that
+/// the first still has. `on_failure` runs on it if the first cannot start.
 fn spawn_until_gone(
-    run_vm: impl FnOnce() -> Ended + Send + 'static,
+    run_vm: impl FnOnce() -> EndingVms + Send + 'static,
     on_failure: impl FnOnce(io::Error) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     /// Enough to start a thread and wait for it.
@@ -361,14 +340,8 @@ fn spawn_until_gone(
             Ok(thread) => {
                 // The caller of `create` waits until nobody can report anything any more.
                 drop(on_failure);
-                // Rust has shown the panic, if there was one.
-                if let Ok(Ended { failure, vms }) = thread.join() {
-                    if let Some((report, error)) = failure {
-                        abort_on_panic(|| report(&error));
-                    }
-                    // Waits for them.
-                    drop(vms);
-                }
+                // Dropping the VMs that it returns waits for them.
+                join(thread);
             }
             Err(error) => on_failure(error),
         }

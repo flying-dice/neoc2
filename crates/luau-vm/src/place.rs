@@ -33,7 +33,7 @@ pub(crate) unsafe fn line_prefix(l: *mut lua_State) -> String {
 ///
 /// # Safety
 /// `l` must be alive.
-pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
+pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> Vec<u8> {
     const AT_EACH_END: c_int = 10;
     /// As in Luau. A name can be of any length.
     const MOST_BYTES: usize = 4095;
@@ -41,20 +41,20 @@ pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
     // SAFETY: as above.
     let depth = unsafe { lua_stackdepth(l) };
     let skipped = depth - 2 * AT_EACH_END;
-    let mut text = String::new();
+    let mut text = Vec::new();
     let mut level = 0;
     while level < depth
         && let Some(room @ 1..) = MOST_BYTES.checked_sub(text.len())
     {
         if skipped > 0 && level == AT_EACH_END {
-            text += &format!("... (+{skipped} frames)\n");
+            text.extend(format!("... (+{skipped} frames)\n").bytes());
             level += skipped;
         }
         // SAFETY: as above.
-        text += &unsafe { stack_line(l, level, room) }.unwrap_or_default();
+        text.extend(unsafe { stack_line(l, level, room) }.unwrap_or_default());
         level += 1;
     }
-    text.truncate(text.floor_char_boundary(MOST_BYTES));
+    text.truncate(MOST_BYTES);
     text
 }
 
@@ -62,7 +62,7 @@ pub(crate) unsafe fn stack_lines(l: *mut lua_State) -> String {
 ///
 /// # Safety
 /// `l` must be alive.
-unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Option<String> {
+unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Option<Vec<u8>> {
     let mut function = MaybeUninit::<lua_Debug>::zeroed();
     // SAFETY: as in `function_at`. A name lives as long as its function, which is on the stack.
     unsafe {
@@ -70,19 +70,19 @@ unsafe fn stack_line(l: *mut lua_State, level: c_int, most_bytes: usize) -> Opti
             return None;
         }
         let function = function.assume_init_ref();
-        let mut line = CStr::from_ptr(function.short_src)
-            .to_string_lossy()
-            .into_owned();
+        let mut line = CStr::from_ptr(function.short_src).to_bytes().to_vec();
         if function.currentline > 0 {
-            line += &format!(":{}", function.currentline);
+            line.extend(format!(":{}", function.currentline).bytes());
         }
         if !function.name.is_null() {
             let is_in_name = |place: &usize| *function.name.add(*place) != 0;
             let length = (0..most_bytes).take_while(is_in_name).count();
             let name = slice::from_raw_parts(function.name.cast(), length);
-            line += &format!(" function {}", String::from_utf8_lossy(name));
+            line.extend_from_slice(b" function ");
+            line.extend_from_slice(name);
         }
-        Some(line + "\n")
+        line.push(b'\n');
+        Some(line)
     }
 }
 
