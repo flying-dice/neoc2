@@ -38,13 +38,16 @@ Make a folder `GROUP/NAME` with a `benchmark.luau`, `.js`, `.py` or `.lua`. Ther
 
 ## In CI
 
-On every merge request, the job `benchmarks` runs them on [two cores of our server that nothing else uses](server/), also against neoc from before
-the change, and puts the report in a comment. It fails if neoc takes 1.1 times as long as before, or more, in the median and in the fastest run. "Not
-comparable" means that neoc from before the change cannot run a benchmark, or gets another result.
+Three jobs of a merge request's pipeline run on [two cores of our server that nothing else uses](server/). None starts by itself, and the merge
+request does not wait for them. [AGENTS.md](../AGENTS.md) says when to start which. Each puts its report in a comment.
 
-If neoc became slower, the merge request also lists each of these benchmarks under Code Quality, and the job `investigate` starts by itself. It runs
-`trace.sh` and `profile.sh` on them, with neoc from after and from before the change. The merge request links to what they find, as "Why neoc became
-slower". For any other benchmark, start `investigate-by-hand` with `BENCHMARK` and `RUNTIMES`, once `benchmarks` has passed.
+- **`benchmarks`** compares neoc with neoc from before the change. It fails if neoc takes 1.1 times as long as before, or more, in the median and in
+  the fastest run. The merge request then lists each of these benchmarks under Code Quality. "Not comparable" means that neoc from before the change
+  cannot run a benchmark, or gets another result.
+- **`other-runtimes`** compares neoc with the other runtimes.
+- **`investigate`** finds out why neoc became slower, once `benchmarks` has run: it runs `trace.sh` and `profile.sh` on what became slower, with neoc
+  from after and from before the change. The merge request links to what they find, as "Why neoc became slower". For any other benchmark, start it with
+  the variables `BENCHMARK` and `RUNTIMES`.
 
 The comment takes a token, which is valid for a year. The owner makes it in a clone of this repository:
 

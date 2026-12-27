@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run.sh [GROUP/NAME [RUNTIME...]]: compares the runtimes on a benchmark, or on all of them, with hyperfine. First on one core, then on two.
-# CORES=1 or CORES=2 uses only that many. BEFORE=DIR also runs the neoc in DIR, from before a change, wherever neoc runs.
+# RUNTIMES="neoc node" names the runtimes for all benchmarks. CORES=1 or CORES=2 uses only that many cores. BEFORE=DIR also runs the neoc in DIR, from before a change, wherever neoc runs.
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
@@ -13,7 +13,7 @@ else
     mapfile -t benchmarks < <(cd "$here" && dirname -- */*/{benchmark.*,neoc.sh} | sort -u)
 fi
 named=("$@")
-if [ $# = 0 ]; then named=(neoc node lute python openresty cpp); fi
+if [ $# = 0 ]; then read -ra named <<<"${RUNTIMES:-neoc node lute python openresty cpp}"; fi
 runtimes=()
 for runtime in "${named[@]}"; do
     [ "$runtime" != before ] || fail "Do not name before: BEFORE=DIR adds it, right after neoc, which it has to agree with."

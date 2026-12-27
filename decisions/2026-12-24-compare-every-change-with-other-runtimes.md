@@ -4,7 +4,7 @@ Date: 2026-12-24
 
 ## Status
 
-Accepted. It supersedes [Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
+Superseded by [Measure speed only when a change asks for it](2026-12-27-measure-speed-only-when-a-change-asks-for-it.md). It superseded [Guard speed against pinned runtimes](2026-12-23-guard-speed-against-pinned-runtimes.md).
 
 ## Context
 
