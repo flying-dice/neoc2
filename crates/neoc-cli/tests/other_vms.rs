@@ -1,6 +1,6 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
 
-use std::{fs, path::Path, process::Command};
+use std::{fs, io::Read, path::Path, process::Command};
 
 use tempfile::TempDir;
 
@@ -272,4 +272,26 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         assert_eq!(output.status.code(), Some(status), "{main}");
         assert!(status == 4 || output.stderr.len() > 200_000, "{main}");
     }
+}
+
+/// With a pause between parts that is shorter than what `exit` waits for, but takes longer in all.
+#[test]
+fn exit_waits_for_a_slow_reader_of_an_error() {
+    let dir = TempDir::new().unwrap();
+    let main = "require('@lute/task').defer(function() require('@lute/process').exit(3) end) error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = neoc_with_deadline(dir.path());
+    let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut errors = neoc.stderr.take().unwrap();
+    let mut length = 0;
+    loop {
+        let read = errors.read(&mut [0; 4096]).unwrap();
+        if read == 0 {
+            break;
+        }
+        length += read;
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    assert_eq!(neoc.wait().unwrap().code(), Some(3));
+    assert!(length > 200_000, "{length}");
 }

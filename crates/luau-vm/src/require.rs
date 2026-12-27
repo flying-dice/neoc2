@@ -501,12 +501,6 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
         // The file can load others, which would keep the sources of all of them in memory.
         drop(source);
         if is_loaded {
-            // The line in front of the error is the one of the `require`, so this names the module.
-            let refuse = |problem: &str| -> ! {
-                let name = chunk_name.to_string_lossy();
-                let name = name.strip_prefix('@').unwrap_or(&name);
-                raise(l, &format!("{name}: {problem}"))
-            };
             let status = lua_resume(state, l, 0);
             match status {
                 LUA_OK if lua_gettop(state) == 1 => {
@@ -514,7 +508,12 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                     lua_remove(l, -2);
                     return;
                 }
-                LUA_OK => refuse("module must return a single value"),
+                // The line in front of the error is the one of the `require`, so this names the module.
+                LUA_OK => {
+                    let name = chunk_name.to_string_lossy();
+                    let name = name.strip_prefix('@').unwrap_or(&name);
+                    raise(l, &format!("{name}: module must return a single value"))
+                }
                 // As in Lute, it goes on later all the same, once what it waits for is there.
                 LUA_YIELD => {
                     let text = [b"module can not yield\n", &*stack_lines(state)].concat();

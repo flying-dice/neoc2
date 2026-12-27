@@ -1,6 +1,6 @@
 //! What happens rarely: full stacks, no memory, odd names, and coroutines that get turns where nobody expects them.
 
-use std::panic::catch_unwind;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use luau_sys::*;
 
@@ -86,14 +86,14 @@ fn a_run_that_does_not_start_says_nothing_of_the_one_before() {
             NOTES.set(vec![self.0.is_last_error_ignored().to_string()]);
         }
     }
-    let result = catch_unwind(|| {
-        let mut runs = Runs(vm());
-        run_in(&mut runs.0, "task.wait() error('no')")
-            .1
-            .unwrap_err();
-        assert!(runs.0.is_last_error_ignored());
+    let mut runs = Runs(vm());
+    let failed = run_in(&mut runs.0, "task.wait() error('no')").1;
+    failed.unwrap_err();
+    assert!(runs.0.is_last_error_ignored());
+    let result = catch_unwind(AssertUnwindSafe(move || {
+        let _runs = runs;
         panic!("on purpose");
-    });
+    }));
     assert!(result.is_err());
     assert_eq!(NOTES.take(), ["false"]);
 }
@@ -156,6 +156,28 @@ fn a_coroutine_that_has_resumed_another_can_get_as_many_values_as_in_lute() {
             return if task.defer(outer, table.unpack(table.create(7980, 1))) == outer then 'given' else 'other'
         end))))";
     assert_eq!(notes(source), "given");
+}
+
+#[test]
+fn a_coroutine_that_runs_another_task_can_get_as_many_values_as_in_lute() {
+    let source = "
+        local outer = coroutine.running()
+        task.spawn(function()
+            local turned = task.defer(outer, table.unpack(table.create(7980, 1)))
+            note(if turned == outer then 'given' else 'other')
+        end)";
+    assert_eq!(notes(source), "given");
+}
+
+/// Its arguments are on its stack already, so they need no more room. `defer` puts them there again, as in Lute.
+#[test]
+fn the_running_coroutine_can_be_delayed_with_many_values() {
+    let source = "
+        local runs = coroutine.running()
+        local many = table.create(5000, 1)
+        note(if task.delay(0, runs, table.unpack(many)) == runs then 'delayed' else 'other')
+        note(tostring(pcall(task.defer, runs, table.unpack(many))))";
+    assert_eq!(notes(source), "delayed false");
 }
 
 /// The texts that tell that it cannot be resumed pile up on its stack.

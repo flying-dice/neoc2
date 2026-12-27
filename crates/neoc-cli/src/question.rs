@@ -7,6 +7,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use luau_vm::flush_output;
 
 use crate::{
+    errors,
     terminal::{Terminal, output, size, wait_until_shown},
     warn,
 };
@@ -61,6 +62,10 @@ impl Question<'_> {
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
     pub fn ask(&self) -> bool {
         flush_output();
+        // One that comes later could change what the question seems to say.
+        if !errors::finish_or_give_up() {
+            return false;
+        }
         let mut note = "";
         loop {
             match self.show_and_read(note) {

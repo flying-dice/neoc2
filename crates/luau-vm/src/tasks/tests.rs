@@ -779,11 +779,12 @@ fn odd_times_are_no_time_or_a_very_long_one() {
         for _, time in { -1, 0/0, -math.huge, 'soon', true, {} } do assert(task.wait(time) < 10) end
         local waits = task.spawn(function() task.wait(math.huge) end)
         task.wait(0.01)
-        note(coroutine.status(waits))";
+        note(coroutine.status(waits))
+        string.rep('x', 5e6)";
     let mut vm = vm();
     vm.limit(Limits {
-        time: Some(Duration::from_millis(500)),
-        memory: None,
+        time: None,
+        memory: Some(4 << 20),
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "suspended");
@@ -1112,17 +1113,18 @@ fn a_call_that_is_stopped_drops_its_future_before_its_texts() {
         local call = task.spawn(hold, 'clo' .. 'sed')
         task.wait()
         coroutine.close(call)
-        note('then')";
+        note('then')
+        string.rep('x', 5e6)";
     // Only a limit ends a script while a call of it still waits.
     vm.limit(Limits {
-        time: Some(Duration::from_millis(500)),
-        memory: None,
+        time: None,
+        memory: Some(4 << 20),
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "then closed");
     assert_eq!(
         result.unwrap_err(),
-        "the script takes longer than its limit of 500ms"
+        "main.luau:6: the script needs more memory than its limit of 4 MiB"
     );
 }
 

@@ -305,7 +305,8 @@ unsafe fn within_limits<R>(l: *mut lua_State, coroutine: Coroutine, run: impl Fn
 /// Resumes a coroutine with so many arguments, or with [`RESUME_WITH_ERROR`]. Raises an error if there is no memory to tell that it cannot be resumed.
 ///
 /// # Safety
-/// As for [`resume_with_finalizers`].
+/// `l` must be running a protected call, with the coroutine anywhere on its stack and room for a few values. The coroutine must have as many arguments on top of its stack, or its error for
+/// [`RESUME_WITH_ERROR`]. It need not be suspended.
 unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) -> c_int {
     // SAFETY: as above.
     unsafe {
@@ -468,7 +469,7 @@ pub(crate) unsafe extern "C-unwind" fn spawn(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let expected = "task.spawn: Expected a thread or function as the first argument.";
-        resume_now(l, give_arguments(l, 1, expected))
+        resume_now(l, give_arguments(l, 1, expected, IfRunning::Copy))
     }
 }
 
@@ -480,7 +481,7 @@ unsafe extern "C-unwind" fn resume(l: *mut lua_State) -> c_int {
         if lua_type(l, 1) != LUA_TTHREAD {
             raise(l, expected);
         }
-        resume_now(l, give_arguments(l, 1, expected))
+        resume_now(l, give_arguments(l, 1, expected, IfRunning::Copy))
     }
 }
 
@@ -513,7 +514,7 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     unsafe {
         let expected = "task.defer: Expected a thread or function as the first argument.";
-        let prepared = give_arguments(l, 1, expected);
+        let prepared = give_arguments(l, 1, expected, IfRunning::Copy);
         let turn = Turn {
             coroutine: prepared.coroutine,
             reference: lua_ref(l, prepared.place),
@@ -550,7 +551,7 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
         let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
         let expected = "can only pass threads or functions to task.spawn";
-        let prepared = give_arguments(l, 2, expected);
+        let prepared = give_arguments(l, 2, expected, IfRunning::Keep);
         let waited = EndedWait {
             coroutine: prepared.coroutine,
             reference: lua_ref(l, prepared.place),
@@ -637,6 +638,15 @@ unsafe fn is_in_coroutine_resume(l: *mut lua_State, coroutine: Coroutine) -> boo
     }
 }
 
+/// What to do with arguments for the coroutine that runs. They are on its stack already.
+#[derive(PartialEq)]
+enum IfRunning {
+    /// Puts them on top again.
+    Copy,
+    /// Leaves them where they are.
+    Keep,
+}
+
 /// What [`give_arguments`] has made ready.
 struct Prepared {
     coroutine: Coroutine,
@@ -648,11 +658,16 @@ struct Prepared {
 
 /// Puts what is behind this argument on the stack of the coroutine that the argument is, or of a new one for a function. Raises `expected` if it is something else.
 ///
-/// The steps are those of Lute. The coroutine can be the running one. Then the arguments are on top of its own stack, and `defer` returns the last of them, as in Lute.
+/// The steps are those of Lute. The coroutine can be the running one. With [`IfRunning::Copy`], the arguments are on top of its own stack then, and `defer` returns the last of them, as in Lute.
 ///
 /// # Safety
 /// `l` must be running a call.
-unsafe fn give_arguments(l: *mut lua_State, argument: c_int, expected: &str) -> Prepared {
+unsafe fn give_arguments(
+    l: *mut lua_State,
+    argument: c_int,
+    expected: &str,
+    if_running: IfRunning,
+) -> Prepared {
     // SAFETY: as above. `place` is that of a value that stays, and the coroutine is alive because it is there.
     unsafe {
         let arguments = lua_gettop(l) - argument;
@@ -669,13 +684,14 @@ unsafe fn give_arguments(l: *mut lua_State, argument: c_int, expected: &str) -> 
         };
         let mut place = lua_gettop(l);
         // `coroutine.resume` would drop them anyway, but expects its own values at fixed places when it runs what the coroutine that it has resumed left for its end.
-        if !is_in_coroutine_resume(l, coroutine) {
-            // One that has not stopped is in a C function, which counts on room for a few values of its own.
-            let room_for_c_function = match lua_costatus(l, coroutine) {
-                LUA_CORUN | LUA_CONOR => LUA_MINSTACK,
-                _ => 0,
-            };
-            make_room(l, coroutine, place - first + room_for_c_function);
+        let stays = coroutine == l && if_running == IfRunning::Keep;
+        if !stays && !is_in_coroutine_resume(l, coroutine) {
+            let count = place - first;
+            make_room(l, coroutine, count);
+            // One that has not stopped is in a C function, which counts on room for a few values of its own. That is not part of what a script may have.
+            if matches!(lua_costatus(l, coroutine), LUA_CORUN | LUA_CONOR) {
+                make_room_on_other(l, coroutine, count + LUA_MINSTACK);
+            }
             for index in first..place {
                 lua_xpush(l, coroutine, index);
             }

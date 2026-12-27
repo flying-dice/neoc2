@@ -18,6 +18,8 @@ struct Errors {
     /// How many there were, and how many of them are written.
     told: u64,
     written: u64,
+    /// How many parts of errors are written.
+    parts: u64,
 }
 
 static ERRORS: Mutex<Errors> = Mutex::new(Errors {
@@ -25,6 +27,7 @@ static ERRORS: Mutex<Errors> = Mutex::new(Errors {
     has_writer: false,
     told: 0,
     written: 0,
+    parts: 0,
 });
 static CHANGED: Condvar = Condvar::new();
 
@@ -33,8 +36,8 @@ pub fn tell(error: &str) {
     let mut line = String::new();
     // A script can raise a text that is so long that there is no memory for another copy.
     if line.try_reserve_exact(error.len() + 1).is_err() {
-        write(error);
-        write("\n");
+        write(error.as_bytes());
+        write(b"\n");
         return;
     }
     line += error;
@@ -44,7 +47,7 @@ pub fn tell(error: &str) {
     if !errors.has_writer {
         if thread::Builder::new().spawn(write_all).is_err() {
             drop(errors);
-            write(&line);
+            write(line.as_bytes());
             return;
         }
         errors.has_writer = true;
@@ -63,33 +66,38 @@ pub fn finish() {
     drop(CHANGED.wait_while(errors, |errors| errors.written < told));
 }
 
-/// The same, but gives up once none was written for a while. For when other VMs still have files open.
-pub fn finish_or_give_up() {
-    const LONGEST_FOR_ONE: Duration = Duration::from_secs(2);
+/// The same, but gives up and returns false once nobody has read anything for a while. For when files are still open.
+pub fn finish_or_give_up() -> bool {
+    const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
     let mut errors = lock();
     let told = errors.told;
     while errors.written < told {
-        let written = errors.written;
+        let parts = errors.parts;
         let (after, wait) = CHANGED
-            .wait_timeout_while(errors, LONGEST_FOR_ONE, |errors| errors.written == written)
+            .wait_timeout_while(errors, LONGEST_PAUSE, |errors| errors.parts == parts)
             .unwrap_or_else(PoisonError::into_inner);
         if wait.timed_out() {
-            return;
+            return false;
         }
         errors = after;
     }
+    true
 }
 
 fn write_all() {
     let mut errors = lock();
     loop {
         if let Some(line) = errors.waiting.pop_front() {
-            drop(errors);
-            write(&line);
-            errors = lock();
+            // So small that a slow reader shows that it still reads.
+            for part in line.as_bytes().chunks(4096) {
+                drop(errors);
+                write(part);
+                errors = lock();
+                errors.parts += 1;
+                CHANGED.notify_all();
+            }
             errors.written += 1;
-            CHANGED.notify_all();
         } else {
             errors = CHANGED.wait(errors).unwrap_or_else(PoisonError::into_inner);
         }
@@ -97,8 +105,8 @@ fn write_all() {
 }
 
 /// Goes on if nobody can read it. `eprint!` would panic.
-fn write(text: &str) {
-    let _ = io::stderr().write_all(text.as_bytes());
+fn write(text: &[u8]) {
+    let _ = io::stderr().write_all(text);
 }
 
 fn lock() -> MutexGuard<'static, Errors> {

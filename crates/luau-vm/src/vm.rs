@@ -332,8 +332,8 @@ impl Vm {
         }
     }
 
-    /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. Without this, they go to stderr. A
-    /// panic in `report` ends the process.
+    /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. In a VM that a script has made,
+    /// there is nobody for that result, so `report` gets it too. Without this, they go to stderr. A panic in `report` ends the process.
     ///
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;

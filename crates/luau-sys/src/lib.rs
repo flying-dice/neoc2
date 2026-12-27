@@ -105,7 +105,8 @@ unsafe extern "C-unwind" {
     /// to tell that it cannot be resumed, where those would raise an error that belongs to `other`.
     ///
     /// # Safety
-    /// As for these two.
+    /// Both must be alive and of the same VM, and `from` must be running a call, which waits meanwhile. `other` must have as many values as `arguments` on top of its stack,
+    /// or its error for [`RESUME_WITH_ERROR`]. It need not be suspended: then it does not run, and gets a text on top that says so.
     pub fn resume_other(other: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
 
     pub fn lua_callbacks(l: *mut lua_State) -> *mut lua_Callbacks;

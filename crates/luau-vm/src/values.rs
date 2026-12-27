@@ -120,7 +120,10 @@ impl Reader<'_> {
                             self.charge_and_push(Item::EndOfTable)?;
                             if let Some((address, start)) = open_tables.pop() {
                                 let items = start..self.items.len();
-                                self.tables.insert(address, FoundTable::Serialized(items));
+                                // It is there, so this needs no memory.
+                                if let Some(found) = self.tables.get_mut(&address) {
+                                    *found = FoundTable::Serialized(items);
+                                }
                             }
                             lua_settop(l, -2);
                         } else {

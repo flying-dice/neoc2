@@ -617,7 +617,6 @@ unsafe extern "C-unwind" fn run_call(l: *mut lua_State) -> c_int {
             return 0;
         }
         if status != LUA_OK {
-            lua_replace(l, FUNCTION);
             return answer_when_done(l, status);
         }
         // Luau always goes on in `answer_when_done`, also if the function does not wait.

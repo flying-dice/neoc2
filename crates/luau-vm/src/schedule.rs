@@ -218,25 +218,26 @@ impl Schedule {
                 }
             });
             match finished {
-                Some(finished) => ready.extend(self.accept(finished)),
+                Some(finished) => ready.push(self.accept(finished)),
                 None => ready = self.take_due(),
             }
         }
         while let Some(background) = &mut self.background
             && let Ok(finished) = background.receiver.try_recv()
         {
-            ready.extend(self.accept(finished));
+            ready.push(self.accept(finished));
         }
         Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (usize, Finish)) -> Option<EndedWait> {
-        let waiting = self.calls.remove(&id)?;
-        Some(EndedWait {
+    fn accept(&mut self, (id, finish): (usize, Finish)) -> EndedWait {
+        let waiting = self.calls.remove(&id);
+        let waiting = waiting.expect("each call waits until it has finished");
+        EndedWait {
             coroutine: waiting.coroutine,
             reference: waiting.reference,
             result: WaitResult::ResultOf(finish),
-        })
+        }
     }
 
     fn take_due(&mut self) -> Vec<EndedWait> {
