@@ -111,16 +111,16 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     }
 }
 
-/// As in Lute, those calls still run, so their arguments are kept. All of them would need 5 GB, so some calls fail. The tables are small enough to fail at any step.
+/// As in Lute, those calls still run, so their arguments are kept. All of them would need 640 MB, so some calls fail. The tables are small enough to fail at any step.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
     let other = "return { work = function() while true do end end, take = function() end }";
     let main = "task.spawn(other.work)
-        local bytes = buffer.create(64 * 1024 * 1024)
+        local bytes = buffer.create(8 * 1024 * 1024)
         for _ = 1, 80 do coroutine.close(task.spawn(other.take, bytes)) end
         local tables = {}
-        for place = 1, 50000 do tables[place] = { place } end
+        for place = 1, 5000 do tables[place] = { place } end
         for _ = 1, 20 do coroutine.close(task.spawn(other.take, tables)) end";
     let errors = errors_without_memory(other, main);
     assert!(
@@ -138,7 +138,7 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
             fail = function()
                 count += 1
                 if count == 80 then require('@lute/fs').open('done', 'w') end
-                error(string.rep('x', 64 * 1024 * 1024), 0)
+                error(string.rep('x', 8 * 1024 * 1024), 0)
             end,
         }";
     let main = "for _ = 1, 80 do task.spawn(pcall, other.fail) end
@@ -147,7 +147,7 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
     assert_eq!(errors, "");
 }
 
-/// Millions of them, until Luau or the list of `neoc` cannot grow.
+/// Very many of them, until Luau or the list of `neoc` cannot grow.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
@@ -161,7 +161,7 @@ fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
     }
 }
 
-/// Runs a script that has `task` and the functions of another module in `other`, with 3 GB of memory. It must reach its end.
+/// Runs a script that has `task` and the functions of another module in `other`, with 300 MB of memory, because several of our pipelines share one server. It must reach its end.
 #[cfg(target_os = "linux")]
 fn errors_without_memory(other: &str, main: &str) -> String {
     use std::sync::{Mutex, PoisonError};
@@ -183,7 +183,7 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     shell.args([
         "-c",
         // Without a deadline, a mistake would hold up all tests.
-        "ulimit -v 3000000; exec timeout 60 \"$0\" -A main.luau",
+        "ulimit -v 300000; exec timeout 60 \"$0\" -A main.luau",
         env!("CARGO_BIN_EXE_neoc"),
     ]);
     let output = shell.current_dir(dir.path()).output().unwrap();
