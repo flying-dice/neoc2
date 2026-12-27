@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Arc, Condvar, Mutex, OnceLock,
+        Condvar, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
@@ -680,6 +680,34 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
 }
 
 #[test]
+fn all_vms_together_have_only_so_many_threads() {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static MOST: AtomicU32 = AtomicU32::new(0);
+    fn work() {
+        MOST.fetch_max(CALLS.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        CALLS.fetch_sub(1, Ordering::Relaxed);
+    }
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("work", work)
+            .into_library()
+    });
+    let script = "for _ = 1, 40 do coroutine.resume(coroutine.create(native.work)) end";
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            let thread = std::thread::Builder::new().stack_size(Vm::STACK_SIZE);
+            thread
+                .spawn_scoped(scope, || run(module, script).unwrap())
+                .unwrap();
+        }
+    });
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    assert!(MOST.load(Ordering::Relaxed) <= MOST_THREADS as u32);
+}
+
+#[test]
 fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
     let function = keep(Function {
         name: List::new(b"f"),
@@ -693,11 +721,11 @@ fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
         .build()
         .unwrap();
     let limiter = crate::limits::Limiter::new();
-    let threads = Arc::new(Semaphore::new(1));
+    static FREE: Semaphore = Semaphore::const_new(1);
     let (free_thread, is_free) = std::sync::mpsc::channel::<()>();
     runtime.spawn_blocking(move || is_free.recv());
-    let entered = runtime.enter();
     let call = CanceledWithCall::start(
+        runtime.handle(),
         function,
         OwnArguments {
             arguments: Arguments {
@@ -706,16 +734,15 @@ fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
             },
             _held: limiter.hold(1),
         },
-        threads.clone().try_acquire_owned().unwrap(),
+        FREE.try_acquire().unwrap(),
     );
-    drop(entered);
     assert_eq!(limiter.held_by_calls(), 1);
     drop(call);
     assert_eq!(limiter.held_by_calls(), 0);
     // Or else a script could fill the memory with tasks that never start.
-    assert_eq!(threads.available_permits(), 0);
+    assert_eq!(FREE.available_permits(), 0);
     free_thread.send(()).unwrap();
-    drop(runtime.block_on(threads.acquire()).unwrap());
+    drop(runtime.block_on(FREE.acquire()).unwrap());
 }
 
 #[test]

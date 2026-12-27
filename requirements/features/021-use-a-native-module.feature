@@ -146,7 +146,7 @@ Feature: Use a native module
     The module says which functions these are. To the script they look like any other: the coroutine that calls one gets the result when it is there, and
     the others go on. What the function does meanwhile, such as a search on all cores, stays inside of the module.
 
-    Up to 512 of them run at the same time for a VM, and more wait for their turn. A script ends only once they have returned, also if it closes the
+    Up to 512 of them run at the same time, for all VMs of a script together, and more wait for their turn. A script ends only once they have returned, also if it closes the
     coroutine that called one, as with every call that waits. If a limit or `exit` ends it before, one that has not started yet is not called any
     more. The end of `neoc` ends all of them wherever they are.
 

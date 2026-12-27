@@ -56,7 +56,7 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
   goes on by itself after a limit has stopped the script, and nobody gets its result, until `neoc` ends. One that has not started by then is not called any more. If a script
   only closes the coroutine that called it, the script still waits for it before it ends, as with every call.
 - A call with the flag costs the copies of its texts, and a way to another thread and back.
-- Each call that waits holds a thread, and each run of a VM has up to 512 of them. Whoever waits for thousands of things at once needs another flag, with which `call` only starts the work and gets a function to call when it is done. So do callbacks. A
+- Each call that waits holds a thread, and the process has up to 512 of them for all its VMs, because each VM is quickly made and threads are not only ours. Whoever waits for thousands of things at once needs another flag, with which `call` only starts the work and gets a function to call when it is done. So do callbacks. A
   stream is an object with a method that blocks until the next part is there.
 - `neoc` says for plain data only that it is some. What is missing or wrong in it, the module must say.
 - An error of `neoc-module` has only a code and a message yet. A module that is written against the interface itself can add more.

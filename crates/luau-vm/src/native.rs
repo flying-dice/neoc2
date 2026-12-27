@@ -2,8 +2,9 @@
 
 use std::{
     ffi::{CString, c_int, c_void},
+    io,
     pin::Pin,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
     task::{Context, Poll},
 };
 
@@ -22,7 +23,8 @@ use neoc_module::{
     },
 };
 use tokio::{
-    sync::OwnedSemaphorePermit,
+    runtime::{Builder, Handle, Runtime},
+    sync::{Semaphore, SemaphorePermit},
     task::{JoinError, JoinHandle},
 };
 
@@ -31,8 +33,8 @@ use crate::{
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function_with_data},
-    tasks::{Tasks, with_tasks},
     typed::{Argument, Value, catch_panic, raise_panic_message},
+    vm::Vm,
 };
 
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
@@ -277,8 +279,20 @@ fn call(state: State<'_>) -> state::Returned<'_> {
     unsafe { give_or_raise(state, function, &answer.returned) }
 }
 
-/// How many threads one VM can use for its calls at the same time. More calls wait until one is free.
-pub(crate) const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
+/// How many calls run on other threads at the same time, for all VMs of the process together. More calls wait until one is free.
+const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
+
+/// Calls of a script that has ended can still have some.
+static FREE_THREADS: Semaphore = Semaphore::const_new(MOST_THREADS);
+
+/// Has the threads. With one for each VM, a script could take all that the system has by making more VMs.
+static THREADS: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
+    Builder::new_current_thread()
+        .max_blocking_threads(MOST_THREADS)
+        // A function has as much there as on the thread of the script.
+        .thread_stack_size(Vm::STACK_SIZE)
+        .build()
+});
 
 /// What native functions with [`flag::ON_THREAD`] are in Luau.
 fn call_on_thread(state: &State<'_>) -> Call {
@@ -289,13 +303,12 @@ fn call_on_thread(state: &State<'_>) -> Call {
     }
     let function = called_function(state);
     let arguments = OwnArguments::read(state, function);
-    // SAFETY: the call is running.
-    let threads = unsafe { with_tasks(state.as_raw(), Tasks::threads) };
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
-            let thread = threads.acquire_owned().await.ok()?;
-            let call = CanceledWithCall::start(function, arguments, thread);
+            let thread = FREE_THREADS.acquire().await.ok()?;
+            let threads = THREADS.as_ref().ok()?.handle();
+            let call = CanceledWithCall::start(threads, function, arguments, thread);
             call.await.ok()?
         });
         let result = result.await;
@@ -321,13 +334,14 @@ struct CanceledWithCall {
 
 impl CanceledWithCall {
     fn start(
+        threads: &Handle,
         function: &'static Function,
         arguments: OwnArguments,
-        thread: OwnedSemaphorePermit,
+        thread: SemaphorePermit<'static>,
     ) -> Self {
         let not_started = NotStarted::new(Mutex::new(Some(arguments)));
         let to_start = not_started.clone();
-        let task = tokio::task::spawn_blocking(move || {
+        let task = threads.spawn_blocking(move || {
             // Until the function returns, also if the script has ended before that. A canceled call has it until tokio is done with this
             // task, or a script could make more and more of them.
             let _thread = thread;
