@@ -9,6 +9,8 @@ use neoc_module::{
 pub struct Copies {
     kept: KeptData,
     bytes: usize,
+    /// Of `room` too.
+    temporary_bytes: usize,
     room: usize,
 }
 
@@ -20,6 +22,7 @@ impl Copies {
         Self {
             kept: KeptData::default(),
             bytes: 0,
+            temporary_bytes: 0,
             room,
         }
     }
@@ -32,15 +35,23 @@ impl Copies {
 
     /// For what stays as long as the copies.
     pub fn add(&mut self, bytes: usize) -> Result<(), NoRoom> {
-        self.add_temporary(bytes)?;
-        self.bytes += bytes;
-        Ok(())
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.check()
     }
 
-    /// For what is only there while copies are made.
+    /// For what is only there until [`Self::remove_temporary`].
     pub fn add_temporary(&mut self, bytes: usize) -> Result<(), NoRoom> {
-        self.room = self.room.checked_sub(bytes).ok_or(NoRoom)?;
-        Ok(())
+        self.temporary_bytes = self.temporary_bytes.saturating_add(bytes);
+        self.check()
+    }
+
+    pub fn remove_temporary(&mut self, bytes: usize) {
+        self.temporary_bytes -= bytes;
+    }
+
+    fn check(&self) -> Result<(), NoRoom> {
+        let all = self.bytes.saturating_add(self.temporary_bytes);
+        if all > self.room { Err(NoRoom) } else { Ok(()) }
     }
 
     pub fn text(&mut self, text: &[u8]) -> Result<Text, NoRoom> {
@@ -49,14 +60,16 @@ impl Copies {
         Ok(self.kept.text(text))
     }
 
-    /// The items must be counted already.
+    /// Each of the items must have its [place](Self::add_place) already.
     pub fn list(&mut self, items: Vec<Data>) -> Result<Data, NoRoom> {
+        self.remove_temporary(items.len() * size_of::<Data>());
         self.add_place::<Vec<Data>>()?;
         Ok(self.kept.list(items))
     }
 
     /// As [`Self::list`].
     pub fn map(&mut self, named: Vec<NamedData>) -> Result<Data, NoRoom> {
+        self.remove_temporary(named.len() * size_of::<NamedData>());
         self.add_place::<Vec<NamedData>>()?;
         Ok(self.kept.map(named))
     }
@@ -68,7 +81,7 @@ impl Copies {
         Ok(self.kept.pointer_to(data))
     }
 
-    /// For one more in a `Vec`, which can have twice as many places while it grows.
+    /// For one more in a `Vec`, which can have twice as many places until it no longer grows.
     pub fn add_place<T>(&mut self) -> Result<(), NoRoom> {
         self.add(size_of::<T>())?;
         self.add_temporary(size_of::<T>())

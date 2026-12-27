@@ -72,6 +72,12 @@ impl Totals {
     }
 }
 
+/// Of a table in [`Reader::tables`]. A `HashMap` can have a few times as many places as it needs while it grows.
+const MOST_BYTES_FOR_TABLE: usize = 4 * size_of::<(*const c_void, Option<ReadTable>)>();
+
+/// Of an item until all of them are in order, in a `Vec` that grows.
+const MOST_BYTES_FOR_ITEM: usize = 2 * size_of::<(f64, interface::Data)>();
+
 /// Each table that is being read or made has up to this many values on the stack.
 const STACK_FOR_TABLE: c_int = 3;
 
@@ -90,8 +96,14 @@ pub fn read(state: &State<'_>, argument: c_int, copies: &mut Copies) -> Result<P
     // SAFETY: the call is running, and the argument stays where it is, or there is none.
     let data = unsafe {
         reserve_stack(l);
-        reader.read(argument, 0)
+        let top = lua_gettop(l);
+        let data = reader.read(argument, 0);
+        // Of a table that was not read to its end, there is something left. It would be one more argument.
+        lua_settop(l, top);
+        data
     };
+    let tables = reader.tables.len();
+    copies.remove_temporary(tables * MOST_BYTES_FOR_TABLE);
     match data {
         Ok(data) => Ok(Payload {
             data: copies.pointer_to(data)?,
@@ -205,6 +217,7 @@ impl Reader<'_> {
         Ok(self.copies.text(text)?)
     }
 
+    /// Copies the value.
     ///
     /// # Safety
     /// `l` must be running a call, with room for the tables that can still come. `index` must count from the start of the
@@ -265,10 +278,8 @@ impl Reader<'_> {
                 .add(read.totals.values, read.totals.text_bytes)?;
             return Ok(read.data);
         }
-        // A `HashMap` can have a few times as many places while it grows.
-        self.copies
-            .add_temporary(4 * size_of::<(*const c_void, Option<ReadTable>)>())?;
         self.tables.insert(address, None);
+        self.copies.add_temporary(MOST_BYTES_FOR_TABLE)?;
         let before = self.totals;
         let deepest_outside = mem::replace(&mut self.deepest, depth);
         // SAFETY: as above.
@@ -307,9 +318,7 @@ impl Reader<'_> {
                 match lua_type(l, key) {
                     LUA_TNUMBER => {
                         self.copies.add_place::<interface::Data>()?;
-                        // Until they are in order.
-                        self.copies
-                            .add_temporary(2 * size_of::<(f64, interface::Data)>())?;
+                        self.copies.add_temporary(MOST_BYTES_FOR_ITEM)?;
                         let place = number_at(l, key);
                         items.push((place, self.read(value, depth)?));
                     }
@@ -333,7 +342,10 @@ impl Reader<'_> {
             }
         }
         if named.is_empty() {
-            return Ok(self.copies.list(in_order(items)?)?);
+            let count = items.len();
+            let items = in_order(items)?;
+            self.copies.remove_temporary(count * MOST_BYTES_FOR_ITEM);
+            return Ok(self.copies.list(items)?);
         }
         if !items.is_empty() {
             return Err("a table that has both items and names".to_owned().into());

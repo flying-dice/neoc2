@@ -536,6 +536,7 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         WAITING.fetch_add(1, Ordering::Relaxed);
         let is_open = GATE.0.lock().unwrap();
         drop(GATE.1.wait_while(is_open, |is_open| !*is_open).unwrap());
+        WAITING.fetch_sub(1, Ordering::Relaxed);
     }
     #[expect(clippy::too_many_arguments)]
     #[rustfmt::skip]
@@ -550,6 +551,9 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
             .function_on_thread("wait", wait)
             .function_on_thread("take", |_data: Data| ())
             .function_on_thread("take_all", take_all)
+            .function_on_thread("is_one", |_data: Data, other: Data| {
+                matches!(other, Data::Nothing)
+            })
             .function_on_thread("sell", || {
                 SOLD.fetch_add(1, Ordering::Relaxed);
             })
@@ -598,6 +602,28 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
             table.insert(waiting, call)
             task.spawn(call)
         end
+        -- What was little garbage before the calls does not stop the script after them.
+        buffer.create(6500000)
+        for _ = 1, 8 do start(text) end
+        buffer.create(1000000)
+        assert(not problem, problem)
+
+        -- What each row needs only for a moment does not add up.
+        for _ = 1, 3 do start(text) end
+        local rows = {}
+        for row = 1, 1500 do rows[row] = table.create(20, row) end
+        native.take(rows)
+        rows = nil
+
+        -- An argument that finds room only without garbage is read twice, and the script passes no other.
+        start(text)
+        local mixed = table.create(10000, 1)
+        for _ = 1, 16 do table.insert(mixed, (string.rep("y", 65000))) end
+        native.nothing()
+        string.rep("g", 1048576)
+        assert(native.is_one(mixed))
+        mixed = nil
+
         repeat
             start(text)
         until problem
@@ -636,6 +662,7 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         assert(native.sold() == 1)
 
         -- What the calls held is free again, once their threads are done with it.
+        while native.waiting() > 0 do task.wait(0.01) end
         local text = string.rep("x", 4194304)
         while not pcall(native.wait, text) do task.wait(0.01) end
     "#;
