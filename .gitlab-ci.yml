@@ -16,8 +16,11 @@ test:
   extends: .rust
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
+    # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
     # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
-    VALGRIND: valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+    VALGRIND: >-
+      valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
+      --soname-synonyms=somalloc=nouserintercepts
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings

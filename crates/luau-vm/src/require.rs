@@ -22,6 +22,7 @@ use navigator::{ModuleSource, path_of};
 
 use crate::{
     integer::add_types,
+    loaded,
     native::NativeModule,
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
@@ -44,6 +45,8 @@ use crate::{
 pub trait Files {
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
+    ///
+    /// A script can choose any text as `name` with [`luau_functions`](crate::luau_functions): it gives one to `load`, and what it loads can call `require`.
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
@@ -618,11 +621,16 @@ unsafe fn allow_or_raise(
     }
     // SAFETY: as above.
     unsafe {
+        let is_maybe_loaded = loaded::is_maybe_at(l, 1);
         luaL_where(l, 1);
         let place = text_at(l, -1);
         lua_settop(l, -2);
-        let place = place.strip_suffix(": ").unwrap_or(&place);
-        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, place)) {
+        let mut place = place.strip_suffix(": ").unwrap_or(&place).to_owned();
+        if is_maybe_loaded && !place.is_empty() {
+            // This also keeps the host from showing that line of the file, see `Permissions::ask`.
+            place += ", or source that a script has loaded under this name";
+        }
+        if let Err(denial) = abort_on_panic(|| permissions.ask(module, origin, &place)) {
             raise(l, &denial);
         }
     }
