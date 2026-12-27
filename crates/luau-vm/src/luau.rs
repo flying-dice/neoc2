@@ -105,7 +105,7 @@ mod tests {
         io,
         path::{Path, PathBuf},
         sync::LazyLock,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     const LUAU: Module = Module {
@@ -305,6 +305,34 @@ mod tests {
             local small = luau.typeofModule('/shop/small.luau').head[1].properties
             assert(small.d.read.properties.price and small.d.read ~= small.b.read)",
         );
+    }
+
+    /// Each of these lines takes Luau's checker long.
+    #[test]
+    fn a_time_limit_ends_the_checker() {
+        let union = |field: &str| {
+            let tables = (0..400).map(|n| format!("{{ {field}{n}: number, same: string }}"));
+            tables.collect::<Vec<_>>().join(" | ")
+        };
+        let types = format!("type A = {}\ntype B = {}\n", union("a"), union("a"));
+        let lines = "y = x\n".repeat(400);
+        let slow = format!("{types}local x: A, y: B = nil :: any, nil :: any\n{lines}return y");
+        let first = format!("--!strict\nlocal other = require('./second')\n{slow}");
+        let second = format!("--!strict\n{slow}");
+        let files = [
+            ("/shop/first.luau", &*first.leak()),
+            ("/shop/second.luau", &*second.leak()),
+        ];
+        let mut vm = Vm::new().unwrap();
+        let files = Listed(Box::leak(Box::new(files)));
+        vm.add_require(files, &[LUAU], Everything).unwrap();
+        vm.limit(time_limit(Duration::from_millis(500)));
+        let start = Instant::now();
+        let script = b"require('@test/luau').typeofModule('/shop/first.luau') while true do end";
+        let problem = vm.run(c"@/shop/main.luau", script).unwrap_err();
+        assert!(problem.ends_with("its limit of 500ms"), "{problem}");
+        let taken = start.elapsed();
+        assert!(taken < Duration::from_secs(10), "{taken:?}");
     }
 
     /// Lute puts an `@` in front of the path of a script. So one that starts like the library is taken for a module of that.

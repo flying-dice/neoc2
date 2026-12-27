@@ -304,11 +304,12 @@ unsafe extern "C-unwind" {
     /// uses its `userdata` for that.
     pub fn limit_vm_memory(l: *mut lua_State, limit: usize);
 
-    /// From `types.cpp`, for a script to call with the path of a module.
+    /// From `types.cpp`, for a script to call with the path of a module. The time is what the script has left, or infinity.
     pub fn lute_type_of_module(
         l: *mut lua_State,
         files: lute_ModuleFiles,
         memory: lute_NativeMemory,
+        seconds: f64,
     ) -> c_int;
 }
 
