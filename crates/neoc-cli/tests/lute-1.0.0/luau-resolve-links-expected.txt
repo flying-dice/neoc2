@@ -3,3 +3,11 @@
 ./linked/plums from @ROOT/shop/main.luau => could not resolve child component "linked"
 @self from @ROOT/shop/link.luau => could not reset to requiring context
 @near from @ROOT/settings/sub/main.luau => ROOT/settings/sub
+./time from luau-resolve.luau => time.luau
+./time from ./luau-resolve.luau => time.luau
+./time from none/../luau-resolve.luau => time.luau
+./time from \luau-resolve.luau => time.luau
+./time from none/../\luau-resolve.luau => time.luau
+./time from @std/luau.luau => could not reset to requiring context
+./time from none/../@std/luau.luau => could not reset to requiring context
+./time from none/../~/luau-resolve.luau => could not reset to requiring context

@@ -111,13 +111,6 @@ impl Navigator {
     /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.followed_aliases = 0;
-        // Without the `./` it could be of the host's library, which Lute does not look in.
-        let is_like_library = name.as_os_str().as_encoded_bytes().starts_with(b"@");
-        let name = &if is_like_library {
-            Path::new(".").join(name)
-        } else {
-            name.to_owned()
-        };
         let file = self.locate_to_resolve(name);
         let folder = |file: &PathBuf| self.files.outermost_configuration_folder(file);
         self.outermost_configuration_folder = file.as_ref().and_then(folder);
@@ -168,7 +161,13 @@ impl Navigator {
 
     /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
     fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
-        let mut path = PathBuf::new();
+        // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
+        let is_relative = !written.has_root() && !written.starts_with("~");
+        let mut path = if is_relative {
+            self.files.current_directory()
+        } else {
+            PathBuf::new()
+        };
         for part in written.components() {
             let is_name_before =
                 matches!(path.components().next_back(), Some(Component::Normal(_)));
