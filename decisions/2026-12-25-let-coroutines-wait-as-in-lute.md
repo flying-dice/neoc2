@@ -26,8 +26,7 @@ Lute expect its `task`. [We compared](../.journal/2026-12-25-consult-waiting.md)
   own stack at once, it can have any number of turns, and nothing takes one away. A script that mixes these up then gets the same mixture. We follow Lute's main branch only where it has corrected 1.0.0.
 - **A script ends when nothing is left to do**, as in Lute, also if a coroutine still waits for something that can never happen.
 - **The main part of a script is a task as any other.** If it fails, its tasks go on to their end, and so does what it left for its own.
-- **A failed task ends alone.** Its error is told at once, on stderr unless the host wants it elsewhere, with the lines of its stack. A script does not wait for long if nobody reads that. Lute
-  does, and hangs if the reader first waits for the end of a file that the script has open. Only texts and numbers show, and not `__tostring`.
+- **A failed task ends alone.** Its error is told at once, on stderr unless the host wants it elsewhere, with the lines of its stack. Only texts and numbers show, and not `__tostring`.
 - **The script has failed only if nothing was left to do after the error.** So a build whose task fails can pass, and a script that fails right after `task.wait` exits with status 0, because the timer still counts then.
 - **Something else can resume a coroutine that waits.** It goes on early, with what it was given, and once more when its wait is over, wherever it is then.
 - **Closing a coroutine does not end what it waits for.** The script goes on until the time is up or the call has finished.
@@ -38,6 +37,7 @@ We stop where Lute itself reads memory that is not its own, crashes or hangs. Th
   type definitions say.
 - **A coroutine with all 8,000 values that its stack may have** and a wait that ends. Lute writes behind the stack and crashes. Here it gets room for what it has waited for.
 - **Times below 0 and NaN** never end in Lute. Here they are no time.
+- **An error that nobody reads**, because the reader first waits for the end of a file that the script has open. Lute hangs if it does not fit into the pipe. Here the script goes on after 0.1 seconds, and `exit` gives up after 2.
 - **The same for `vm.create`** is in [the decision on `vm.create`](2026-12-26-create-vms-as-lute-does.md).
 
 A few programs differ because our Luau is newer than that of Lute 1.0.0: `task.wait` works in an `__iter` metamethod.

@@ -218,8 +218,7 @@ impl Reader<'_> {
     }
 }
 
-// A call that its VM has not taken keeps its copies, and a script can make many. So the system can have no memory for them.
-
+/// A call that its VM has not taken keeps its copies, and a script can make many. So the system can have no memory for one more item.
 fn try_push<T>(items: &mut Vec<T>, item: T) -> Result<(), CannotCopy> {
     items.try_reserve(1).map_err(|_| CannotCopy)?;
     items.push(item);

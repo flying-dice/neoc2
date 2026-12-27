@@ -47,7 +47,7 @@ async fn echo(milliseconds: f64, text: &str) -> String {
 }
 
 /// Until the script calls `let_go`.
-async fn hold() -> String {
+async fn wait_until_let_go() -> String {
     let _running = Running::new();
     while !MAY_END.get() {
         tokio::task::yield_now().await;
@@ -163,7 +163,8 @@ fn with_functions(mut vm: Vm) -> Vm {
     vm.offer(c"running", || RUNNING.get()).unwrap();
     vm.offer_async(c"echo", echo).unwrap();
     MAY_END.set(false);
-    vm.offer_async(c"hold", hold).unwrap();
+    vm.offer_async(c"wait_until_let_go", wait_until_let_go)
+        .unwrap();
     vm.offer(c"let_go", || MAY_END.set(true)).unwrap();
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
@@ -255,7 +256,7 @@ fn closing_a_coroutine_ends_nothing_that_it_waits_for() {
     let start = Instant::now();
     let source = "
         local closed = {
-            task.spawn(hold),
+            task.spawn(wait_until_let_go),
             task.spawn(function() task.wait(0.1) note('never') end),
             task.delay(0.1, note, 'never'),
             task.defer(note, 'never'),
@@ -468,7 +469,7 @@ fn something_else_can_resume_a_coroutine_that_waits() {
     }
     // It is in another call then, which returns the result of the first one. Its own comes when the coroutine has ended.
     let source = "
-        local waits = task.spawn(function() note(echo(10, 'first')) note(hold()) let_go() end)
+        local waits = task.spawn(function() note(echo(10, 'first')) note(wait_until_let_go()) let_go() end)
         coroutine.resume(waits, 'early')";
     assert_eq!(notes(source), "early first");
     // One that gets a turn while it runs already, and one that has two.

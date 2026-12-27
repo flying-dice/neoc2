@@ -86,9 +86,9 @@ fn exit(status: i32) {
     // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
-    // Who reads the errors can be waiting for the end of one of these.
+    // Who reads the errors can be waiting for the end of one of these. Other files only end with the process.
     lute::fs::close_all();
-    errors::finish();
+    errors::finish_or_give_up();
     _exit(status)
 }
 

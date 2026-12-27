@@ -80,9 +80,9 @@ pub const LUA_CONOR: c_int = 2;
 pub const LUA_COFIN: c_int = 3;
 pub const LUA_COERR: c_int = 4;
 
-/// For [`resume_other`].
+/// For [`resume_other`]. `stacks.cpp` has both too.
 pub const RESUME_WITH_ERROR: c_int = -1;
-pub const RESUME_WITHOUT_MEMORY: c_int = -1;
+pub const RESUME_WITHOUT_MEMORY: c_int = -2;
 
 mod require;
 pub use require::*;
@@ -196,7 +196,6 @@ unsafe extern "C-unwind" {
     pub fn lua_replace(l: *mut lua_State, index: c_int);
     pub fn lua_resetthread(l: *mut lua_State);
     pub fn lua_resume(l: *mut lua_State, from: *mut lua_State, arguments: c_int) -> c_int;
-    pub fn lua_resumeerror(l: *mut lua_State, from: *mut lua_State) -> c_int;
     pub fn lua_setfield(l: *mut lua_State, index: c_int, name: *const c_char);
     pub fn lua_setlightuserdataname(l: *mut lua_State, tag: c_int, name: *const c_char);
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;

@@ -125,7 +125,6 @@ CHECK(lua_remove, void (*)(lua_State*, int));
 CHECK(lua_replace, void (*)(lua_State*, int));
 CHECK(lua_resetthread, void (*)(lua_State*));
 CHECK(lua_resume, int (*)(lua_State*, lua_State*, int));
-CHECK(lua_resumeerror, int (*)(lua_State*, lua_State*));
 CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
 CHECK(lua_setlightuserdataname, void (*)(lua_State*, int, const char*));
 CHECK(lua_setmetatable, int (*)(lua_State*, int));

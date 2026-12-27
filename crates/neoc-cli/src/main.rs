@@ -77,14 +77,10 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
 fn main() -> ExitCode {
     // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
     run_command_line().unwrap_or_else(|error| {
-        show_error(&error);
+        // If nobody can read it, the status still says that there was one. `eprintln!` would panic.
+        let _ = writeln!(io::stderr(), "{error}");
         ExitCode::FAILURE
     })
-}
-
-/// If nobody can read it, the status still says that there was one. `eprintln!` would panic.
-fn show_error(error: &dyn Display) {
-    let _ = writeln!(io::stderr(), "{error}");
 }
 
 fn run_command_line() -> Outcome<ExitCode> {

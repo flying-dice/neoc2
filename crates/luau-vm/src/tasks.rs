@@ -333,7 +333,7 @@ unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, argume
 /// Does what is due when a coroutine stops running. If it has ended, that is to run what it left for its end, and to tell of its error.
 ///
 /// # Safety
-/// The status must be what [`within_limits`] has just returned for this coroutine, and what it left on its stack must still be there. The
+/// The status must be what [`resume_within_limits`] has just returned for this coroutine, and what it left on its stack must still be there. The
 /// coroutine must also be on the stack of `l`, which must have room for a few values. If a script has added some meanwhile, with `task.defer` on the coroutine that is `l`, they are above it.
 unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int) {
     // SAFETY: as above. Each round leaves as much on `l` as there was.

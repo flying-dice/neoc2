@@ -30,7 +30,7 @@ fn a_coroutine_in_an_async_call_gets_turns_as_one_that_waits_for_a_time() {
         .find(|noted| !noted.contains("late"));
     let time = time.unwrap();
     let before_result = time.strip_suffix("number").unwrap();
-    let call = turns("hold()").replace("late ", "");
+    let call = turns("wait_until_let_go()").replace("late ", "");
     assert_eq!(call, format!("{before_result}string"));
 }
 

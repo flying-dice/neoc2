@@ -15,6 +15,15 @@ fn run(folder: &Path) -> (Option<i32>, String) {
     (output.status.code(), shown)
 }
 
+/// To run `main.luau` in this folder where a mistake would hold up all tests.
+#[cfg(target_os = "linux")]
+fn neoc_with_deadline(folder: &Path) -> Command {
+    let mut neoc = Command::new("timeout");
+    neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
+    neoc.env_remove("NEOC_ALLOW").current_dir(folder);
+    neoc
+}
+
 /// Lute's own test starts them with functions that are not built yet, so this takes the two files out of it.
 #[test]
 fn the_scripts_of_lutes_test_pass() {
@@ -90,11 +99,7 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
             error('own', 0)"
         );
         fs::write(path.join("main.luau"), main).unwrap();
-        // Without a deadline, a mistake would hold up all tests.
-        let mut neoc = Command::new("timeout");
-        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
-        neoc.env_remove("NEOC_ALLOW");
-        let output = neoc.current_dir(path).output().unwrap();
+        let output = neoc_with_deadline(path).output().unwrap();
         let shown = String::from_utf8(output.stderr).unwrap();
         assert_eq!(
             (output.status.code(), shown.lines().next()),
@@ -216,6 +221,8 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         "{open} require('@lute/task').delay(0.01, function() {fail} end) return {{ ok = type }}"
     );
     fs::write(dir.path().join("child.luau"), child).unwrap();
+    let exits = "return { exit = function() require('@lute/task').wait(0.3) require('@lute/process').exit(4) end }";
+    fs::write(dir.path().join("exits.luau"), exits).unwrap();
     for (main, status) in [
         (format!("{open} {fail}"), 1),
         (format!("{open} require('@lute/task').wait() {fail}"), 0),
@@ -238,12 +245,23 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
             3,
         ),
         ("require('@lute/vm').create('./child')".to_owned(), 0),
+        // These files only end with the process, so the error is cut.
+        (
+            format!(
+                "KEPT = require('@rust/std').fs.File.create('pipe')
+                require('@lute/task').defer(function() require('@lute/process').exit(4) end) {fail}"
+            ),
+            4,
+        ),
+        (
+            format!(
+                "{open} require('@lute/task').spawn(require('@lute/vm').create('./exits').exit) {fail}"
+            ),
+            4,
+        ),
     ] {
         fs::write(dir.path().join("main.luau"), &main).unwrap();
-        // Without a deadline, a mistake would hold up all tests.
-        let mut neoc = Command::new("timeout");
-        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "-A", "main.luau"]);
-        neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+        let mut neoc = neoc_with_deadline(dir.path());
         let neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
         let reader = Command::new("timeout")
             .args(["20", "cat"])
@@ -252,6 +270,6 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         assert!(reader.unwrap().status.success(), "{main}");
         let output = neoc.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(status), "{main}");
-        assert!(output.stderr.len() > 200_000, "{main}");
+        assert!(status == 4 || output.stderr.len() > 200_000, "{main}");
     }
 }

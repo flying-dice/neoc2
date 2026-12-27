@@ -56,9 +56,29 @@ pub fn tell(error: &str) {
     drop(CHANGED.wait_timeout_while(errors, PATIENCE, |errors| errors.written < place));
 }
 
-/// Waits until all are written, however long that takes.
+/// Waits until all that were told before are written, however long that takes. For when nothing is open any more that their reader could wait for.
 pub fn finish() {
-    drop(CHANGED.wait_while(lock(), |errors| errors.written < errors.told));
+    let errors = lock();
+    let told = errors.told;
+    drop(CHANGED.wait_while(errors, |errors| errors.written < told));
+}
+
+/// The same, but gives up once none was written for a while. For when other VMs still have files open.
+pub fn finish_or_give_up() {
+    const LONGEST_FOR_ONE: Duration = Duration::from_secs(2);
+
+    let mut errors = lock();
+    let told = errors.told;
+    while errors.written < told {
+        let written = errors.written;
+        let (after, wait) = CHANGED
+            .wait_timeout_while(errors, LONGEST_FOR_ONE, |errors| errors.written == written)
+            .unwrap_or_else(PoisonError::into_inner);
+        if wait.timed_out() {
+            return;
+        }
+        errors = after;
+    }
 }
 
 fn write_all() {
