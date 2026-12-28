@@ -8,6 +8,12 @@
 #include "lobject.h"
 #include "lstate.h"
 
+// Forgets what `coroutine.finally` has left for the end of this coroutine.
+extern "C" void drop_finalizers(lua_State* L)
+{
+    L->finalizers = nullptr;
+}
+
 static int run_finalizers(lua_State* L)
 {
     // While it runs, a script can get it with `debug.info`. But only its first call has the arguments that it needs, and that is on this state.

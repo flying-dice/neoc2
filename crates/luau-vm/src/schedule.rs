@@ -12,9 +12,9 @@ use std::{
     cmp::{Ordering, Reverse},
     collections::{BinaryHeap, HashMap, TryReserveError, VecDeque, binary_heap::PeekMut},
     ffi::c_int,
-    future::poll_fn,
+    future::{pending, poll_fn},
     io,
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering::AcqRel},
@@ -33,6 +33,7 @@ use tokio::{
 
 use crate::{
     state::{Returned, State},
+    stop::Stop,
     typed::drop_quietly,
 };
 
@@ -317,14 +318,19 @@ impl Schedule {
     }
 
     /// Lets all calls go on, and returns those that have finished, and then those whose time has come. If nothing has its turn, this waits for
-    /// the next of them, but not after `end`. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
-    pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
+    /// the next of them, but not after `end`, nor once a host has stopped the script. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
+    pub fn take_ended_waits(
+        &mut self,
+        end: Option<Instant>,
+        stop: Option<&Stop>,
+    ) -> io::Result<Vec<EndedWait>> {
         let mut ready = Vec::new();
         loop {
-            self.take_finished(&mut ready)?;
+            self.take_finished(&mut ready, stop)?;
             self.now = Instant::now();
             self.take_due(&mut ready)?;
-            let is_over = end.is_some_and(|end| end <= self.now);
+            let is_over =
+                end.is_some_and(|end| end <= self.now) || stop.is_some_and(Stop::is_stopped);
             if is_over || !ready.is_empty() || !self.turns.is_empty() || self.is_empty() {
                 return Ok(ready);
             }
@@ -332,7 +338,23 @@ impl Schedule {
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
             let runtime = runtime_or_start(&mut self.runtime)?;
             runtime.block_on(async {
-                let woken = self.woken.is_there_one.notified();
+                let stopped = async {
+                    match stop {
+                        Some(stop) => stop.wait().await,
+                        None => pending().await,
+                    }
+                };
+                let mut stopped = pin!(stopped);
+                let mut notified = pin!(self.woken.is_there_one.notified());
+                let woken = poll_fn(|context| {
+                    let is_ready = notified.as_mut().poll(context).is_ready()
+                        || stopped.as_mut().poll(context).is_ready();
+                    if is_ready {
+                        Poll::Ready(())
+                    } else {
+                        Poll::Pending
+                    }
+                });
                 match deadline {
                     Some(deadline) => drop(timeout_at(deadline, woken).await),
                     None => woken.await,
@@ -341,8 +363,12 @@ impl Schedule {
         }
     }
 
-    /// Lets the calls go on until all of them wait for what has not happened yet.
-    fn take_finished(&mut self, finished: &mut Vec<EndedWait>) -> io::Result<()> {
+    /// Lets the calls go on until all of them wait for what has not happened yet, or a host has stopped the script.
+    fn take_finished(
+        &mut self,
+        finished: &mut Vec<EndedWait>,
+        stop: Option<&Stop>,
+    ) -> io::Result<()> {
         // An async function can have started tasks of tokio, which go on after it.
         let has_tasks =
             (self.runtime.as_ref()).is_some_and(|runtime| runtime.metrics().num_alive_tasks() > 0);
@@ -355,6 +381,9 @@ impl Schedule {
         let mut result = Ok(());
         'all: loop {
             loop {
+                if stop.is_some_and(Stop::is_stopped) {
+                    break 'all;
+                }
                 if let Err(error) = finished.try_reserve(1) {
                     if finished.is_empty() {
                         result = Err(error.into());
@@ -490,7 +519,7 @@ mod tests {
             let time = start + Duration::from_millis(milliseconds);
             schedule.add_at(time, waited(reference));
         }
-        let ready = schedule.take_ended_waits(None).unwrap();
+        let ready = schedule.take_ended_waits(None, None).unwrap();
         let order: Vec<_> = ready.iter().map(|waited| waited.reference).collect();
         assert_eq!(order, [4, 2, 3, 1]);
         assert!(schedule.is_empty());
@@ -500,7 +529,7 @@ mod tests {
     fn a_wait_for_a_time_ends_then() {
         let mut schedule = Schedule::default();
         schedule.add_at(Instant::now() + Duration::from_millis(5), waited(1));
-        assert_eq!(schedule.take_ended_waits(None).unwrap().len(), 1);
+        assert_eq!(schedule.take_ended_waits(None, None).unwrap().len(), 1);
     }
 
     #[test]
@@ -511,7 +540,7 @@ mod tests {
         schedule.add_at(Instant::now() + Duration::from_secs(60), waited(3));
         for reference in [4, 5] {
             schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), reference);
-            assert!(schedule.take_ended_waits(None).unwrap().is_empty());
+            assert!(schedule.take_ended_waits(None, None).unwrap().is_empty());
         }
         schedule.add_after(Box::pin(std::future::pending()), ptr::null_mut(), 6);
         let mut references = Vec::new();

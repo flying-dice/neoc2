@@ -14,7 +14,12 @@ use std::{
 
 use luau_sys::*;
 
-use crate::{place::line_prefix, vm::Error, watchdog::Alarm};
+use crate::{
+    place::line_prefix,
+    stop::{Stop, StopHandle},
+    vm::Error,
+    watchdog::Alarm,
+};
 
 /// What a script may use. `None` is no limit.
 #[derive(Clone, Copy, Debug, Default)]
@@ -35,6 +40,8 @@ pub struct Limits {
     /// script would do nothing but collect. So choose a limit well above what a script keeps.
     pub memory: Option<usize>,
 }
+
+const STOPPED_BY_HOST: &str = "the host has stopped the script";
 
 /// Counts what one VM holds, and stops its script at a limit.
 ///
@@ -58,6 +65,8 @@ pub(crate) struct Limiter {
     stopped: RefCell<Option<Stopped>>,
     /// What calls on other threads hold outside of Luau. Made when the first one does, because few scripts have some.
     held_by_calls: OnceCell<Arc<AtomicUsize>>,
+    /// Made when a host first wants to stop the script itself.
+    stop: OnceCell<Arc<Stop>>,
 }
 
 /// Memory for a call on another thread. It counts until this is dropped, on whichever thread.
@@ -91,6 +100,7 @@ impl Limiter {
             deadline: Cell::new(None),
             stopped: RefCell::default(),
             held_by_calls: OnceCell::new(),
+            stop: OnceCell::new(),
         }
     }
 
@@ -139,6 +149,9 @@ impl Limiter {
         // Without a limit, nothing asks for a collection.
         // SAFETY: the default has no limit, so no main state is needed.
         unsafe { self.set_limits(Limits::default()) };
+        if let Some(stop) = self.stop.get() {
+            stop.close();
+        }
         self.main.set(ptr::null_mut());
     }
 
@@ -151,7 +164,22 @@ impl Limiter {
 
     pub fn has_limits(&self) -> bool {
         let limits = self.limits.get();
-        limits.time.is_some() || limits.memory.is_some()
+        limits.time.is_some() || limits.memory.is_some() || self.stop.get().is_some()
+    }
+
+    /// # Safety
+    /// A main state must be [attached](Self::attach).
+    pub unsafe fn stop_handle(&self) -> StopHandle {
+        // SAFETY: as above. `detach` closes it before the VM is closed.
+        let new = || unsafe {
+            (*lua_callbacks(self.main.get())).postresume = Some(after_resume);
+            Stop::new(interrupt_of(self.main.get()), TIME_IS_UP)
+        };
+        self.stop.get_or_init(new).handle()
+    }
+
+    pub fn stop(&self) -> Option<&Arc<Stop>> {
+        self.stop.get()
     }
 
     /// Runs a script within the limits.
@@ -159,6 +187,9 @@ impl Limiter {
     /// # Safety
     /// An idle main state must be [attached](Self::attach) until this returns, and `run` must not unwind.
     pub unsafe fn within(&self, run: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
+        if self.is_stopped_by_host() {
+            return Err(STOPPED_BY_HOST.into());
+        }
         let main = self.main.get();
         // Later than an `Instant` can be is never.
         let time = self.limits.get().time;
@@ -209,7 +240,7 @@ impl Limiter {
         }
     }
 
-    /// Has the script stop at once if the time is up before it has begun, which compiling can cause. The
+    /// Has the script stop at once if the time is up before it has begun, which compiling can cause, or if its host has stopped the VM before. The
     /// watchdog may need a moment, in which the script could do something.
     ///
     /// # Safety
@@ -295,8 +326,12 @@ impl Limiter {
     /// # Safety
     /// `l` must be alive.
     unsafe fn record_time_stop(&self, l: *mut lua_State) {
-        let limit = self.limits.get().time.unwrap_or_default();
-        let reason = format!("the script takes longer than its limit of {limit:?}");
+        let reason = if self.is_stopped_by_host() {
+            STOPPED_BY_HOST.into()
+        } else {
+            let limit = self.limits.get().time.unwrap_or_default();
+            format!("the script takes longer than its limit of {limit:?}")
+        };
         // SAFETY: as above.
         unsafe { self.record_stop(l, reason) };
     }
@@ -306,10 +341,14 @@ impl Limiter {
         self.deadline.get()
     }
 
+    pub fn is_stopped_by_host(&self) -> bool {
+        self.stop.get().is_some_and(|stop| stop.is_stopped())
+    }
+
+    /// Also if the host has stopped the script.
     pub fn is_too_late(&self) -> bool {
-        self.deadline
-            .get()
-            .is_some_and(|deadline| deadline <= Instant::now())
+        let is_late = |deadline| deadline <= Instant::now();
+        self.is_stopped_by_host() || self.deadline.get().is_some_and(is_late)
     }
 
     /// Whether the VM may grow to `used`. If not, this stops its script. If it may, this asks Luau to collect when that is due.
@@ -558,7 +597,18 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
     }
 }
 
-/// What the watchdog sets in place of [`interrupt`]. Nothing takes its place until the script has ended.
+/// Luau calls this once a coroutine waits or has ended, whoever has resumed it. If the host has stopped the script, what the coroutine has left for its end must not run: a Rust function starts without any of the
+/// places where [`interrupt`] could prevent that.
+unsafe extern "C-unwind" fn after_resume(coroutine: *mut lua_State) {
+    // SAFETY: called by Luau with a coroutine that is alive, and only a limiter sets this.
+    unsafe {
+        if limiter_of(coroutine).is_stopped_by_host() {
+            drop_finalizers(coroutine);
+        }
+    }
+}
+
+/// What the watchdog and a [`StopHandle`] set in place of [`interrupt`]. Nothing takes its place until the script has ended.
 unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
     // SAFETY: as in `interrupt`.
     unsafe {

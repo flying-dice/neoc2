@@ -21,6 +21,7 @@ use crate::{
         NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at, try_copy_text,
     },
+    stop::StopHandle,
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
 };
@@ -138,6 +139,27 @@ impl Vm {
     pub fn share_threads(&mut self, threads: SharedThreads) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
         unsafe { (*self.tasks).shared_threads = Some(threads) };
+    }
+
+    /// To end the script of this VM from another thread, also one that never ends by itself.
+    ///
+    /// ```
+    /// # use std::{thread, time::Duration};
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// let handle = vm.stop_handle();
+    /// thread::spawn(move || {
+    ///     thread::sleep(Duration::from_millis(50));
+    ///     handle.stop();
+    /// });
+    /// let error = vm.run(c"=app", b"while true do end").unwrap_err();
+    /// assert_eq!(error, "app:1: the host has stopped the script");
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    ///
+    /// Like [limits](Self::limit), this has scripts get an error if they want to create a VM: that would not end with this one.
+    pub fn stop_handle(&self) -> StopHandle {
+        // SAFETY: the VM is open, and its main state is attached.
+        unsafe { self.limiter.stop_handle() }
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.

@@ -31,6 +31,7 @@ mod require;
 mod room;
 mod schedule;
 mod state;
+mod stop;
 mod tags;
 mod tasks;
 #[cfg(test)]
@@ -59,6 +60,7 @@ pub use room::{
     Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
 };
 pub use state::{Returned, State, flush_output};
+pub use stop::StopHandle;
 pub use tasks::task_functions;
 pub use time::time_functions;
 pub use typed::{Copied, Either, Named, TextError, Value, copied};
