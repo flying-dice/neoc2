@@ -386,7 +386,14 @@ fn stderr_does_not_contain(world: &mut World, text: String) {
     assert!(!world.stderr().contains(&text), "{world:?}");
 }
 
-/// One run is enough, because a busy machine only makes a program slower, never faster.
+#[then(regex = "^it succeeds with a performance target of ([0-9]+) ms$")]
+fn performance_target(world: &mut World, limit: u64) {
+    assert!(world.output().status.success(), "{world:?}");
+    if check_speed() {
+        finishes_within(world, limit);
+    }
+}
+
 #[then(regex = "^it finishes within ([0-9]+) ms$")]
 fn finishes_within(world: &mut World, limit: u64) {
     let run = |_| {
@@ -406,6 +413,10 @@ fn finishes_within(world: &mut World, limit: u64) {
     });
     println!("the fastest run took {fastest:.1?}, limit {limit:?}");
     assert!(is_within);
+}
+
+fn check_speed() -> bool {
+    env::var("NEOC_CHECK_SPEED").as_deref() == Ok("1")
 }
 
 fn build_programs() {
@@ -428,6 +439,7 @@ fn main() {
 
     build_programs();
     let native = luau_vm::Vm::supports_native_code();
+    let performance_only = check_speed();
     let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
     // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
     let name = options.re_filter.take();
@@ -444,7 +456,8 @@ fn main() {
             let is_of_neoc = !has_tag("module-bindgen") && !has_tag("neoc-install");
             let is_left_out = has_tag("next") || (has_tag("native") && !native);
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
-            is_of_neoc && !is_left_out && has_name(&scenario.name)
+            let selected = !performance_only || has_tag("performance");
+            is_of_neoc && !is_left_out && selected && has_name(&scenario.name)
         });
     let result = futures::executor::block_on(run);
 

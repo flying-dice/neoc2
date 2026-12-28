@@ -8,9 +8,10 @@ Feature: Run scripts as native code
 
   Luau can make native code on ARM64, and on x86-64 with AVX. A scenario with `@native` is only for these machines.
 
-  The limits are first targets. They are for release builds. The interpreter misses the ones for arithmetic, and native code the one for a large script.
+  The limits are first targets. They are measured only in performance tests of release builds. The interpreter misses the ones for arithmetic, and native code the one for a large script.
 
   @native
+  @performance
   Scenario: Ten million rounds of arithmetic
     Given a file `main.luau` containing:
       """
@@ -23,9 +24,10 @@ Feature: Run scripts as native code
       """
     When I run `neoc main.luau`
     Then stdout is "true"
-    And it finishes within 50 ms
+    And it succeeds with a performance target of 50 ms
 
   @native
+  @performance
   Scenario: Ten million rounds of arithmetic in a file that the script loads
     Given a file `rounds.luau` containing:
       """
@@ -42,7 +44,7 @@ Feature: Run scripts as native code
       """
     When I run `neoc main.luau`
     Then stdout is "true"
-    And it finishes within 50 ms
+    And it succeeds with a performance target of 50 ms
 
   Scenario: An error in a script says where it happened
     Given a file `main.luau` containing:
@@ -59,8 +61,9 @@ Feature: Run scripts as native code
     Then it exits with status 1
     And stderr contains "main.luau:2: attempt to index nil with 'price'"
 
+  @performance
   Scenario: A large script is done soon without native code
     Given a file `main.luau` with 8000 functions one after another
     When I run `neoc --no-native main.luau`
     Then it exits with status 0
-    And it finishes within 150 ms
+    And it succeeds with a performance target of 150 ms
