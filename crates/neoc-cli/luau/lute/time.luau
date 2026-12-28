@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/time`. How its results compare to those of Lute 1.0.0 is at the top of `crates/luau-vm/src/time/timespec.rs`.
 local time = require("@neoc/time")
 

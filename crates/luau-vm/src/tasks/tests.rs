@@ -1380,7 +1380,7 @@ fn an_error_can_show_the_stack() {
     let mut vm = vm();
     vm.show_stack();
     let source = "
-        local function fails(depth) if depth > 0 then fails(depth - 1) end error('no', 0) end
+        local function fails(depth, ...) if depth > 0 then fails(depth - 1) end error('no', 0) end
         task.spawn(function() task.wait() fails(1) end)
         task.wait(0.01)
         fails(30)";
@@ -1396,7 +1396,7 @@ fn an_error_can_show_the_stack() {
     assert_eq!(result, Err(long));
     // As in Luau, however long a name is.
     let name = "x".repeat(10_000);
-    let source = format!("local function {name}() error('no', 0) end {name}()");
+    let source = format!("local function {name}(...) error('no', 0) end {name}()");
     let error = run_in(&mut vm, &source).1.unwrap_err();
     assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
     // Here the line about the skipped functions goes over the limit.

@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/process`. A program that reads its standard input gets none, and so goes on. In Lute 1.0.0 it waits for ever, which Lute has
 -- corrected since.
 local lute = require("@rust/lute")

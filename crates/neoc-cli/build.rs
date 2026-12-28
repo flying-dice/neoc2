@@ -36,6 +36,15 @@ fn list_library() {
         let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
         add_files(alias, &folder, &mut files);
     }
+    for (name, path) in &files {
+        let is_ours = name.starts_with("@lute/") || name.starts_with("@internal/");
+        let source = fs::read_to_string(path).unwrap();
+        assert!(
+            !is_ours || source.starts_with("--!strict\n--!optimize 1\n"),
+            "{name} has to start with the comments `--!strict` and `--!optimize 1`. Without the second, Luau can put a function where it is \
+             called, and then `error` with a level names another line."
+        );
+    }
     // In the order that paths have, by their names one after the other.
     files.sort_by(|(a, _), (b, _)| Path::new(a).cmp(Path::new(b)));
 

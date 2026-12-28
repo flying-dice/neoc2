@@ -115,7 +115,11 @@ static void run(lua_State* L, const char* name, const char* source, size_t lengt
         protect(script, [=](lua_State* L) {
             luaL_sandboxthread(L);
             size_t code_size = 0;
-            char* code = luau_compile(source, length, nullptr, &code_size);
+            lua_CompileOptions options = {};
+            options.optimizationLevel = 2;
+            options.debugLevel = 2;
+            options.typeInfoLevel = 1;
+            char* code = luau_compile(source, length, &options, &code_size);
             if (!code) fail("not enough memory");
             bool loaded = luau_load(L, name, code, code_size, 0) == LUA_OK;
             if (loaded) luau_codegen_compile(L, -1);
