@@ -17,6 +17,8 @@ pub struct Alternatives {
 pub struct Fitting<'a> {
     pub function: DefPathHash,
     pub path: &'a str,
+    /// What the function needs memory for, if Rust would end the program without it.
+    pub room: Option<Room>,
     pub parameters: Vec<(Parameter, Passed)>,
     pub result: Type,
     pub result_in_source: Returns,
@@ -27,6 +29,35 @@ pub struct Fitting<'a> {
     pub is_async: bool,
 }
 
+/// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
+pub enum Room {
+    /// For parts of a small size, such as what an `Rc` or the next values of a channel are in.
+    Parts,
+    /// For one more value in the container that is the first argument.
+    One,
+    /// For what is in the container at this place of the arguments, too.
+    Append(usize),
+    /// For a new container with its values, or with those from the place on that this argument has.
+    Split(Option<usize>),
+    /// For the same values in less memory: as much as this argument says, or as they need.
+    Shrink(Option<usize>),
+}
+
+impl Room {
+    /// The statement in front of the call.
+    fn check(&self) -> String {
+        let number =
+            |place: Option<usize>| place.map_or("0".to_owned(), |place| format!("a{place}"));
+        match *self {
+            Self::Parts => "::luau_vm::room_for_parts();".to_owned(),
+            Self::One => "::luau_vm::room_for_one(a0);".to_owned(),
+            Self::Append(place) => format!("::luau_vm::room_to_append(a0, a{place});"),
+            Self::Split(at) => format!("::luau_vm::room_to_split(a0, {});", number(at)),
+            Self::Shrink(to) => format!("::luau_vm::room_to_shrink(a0, {});", number(to)),
+        }
+    }
+}
+
 /// How the binding gets an argument for the function.
 pub enum Passed {
     /// `luau-vm` gives this type, as Rust source finds it everywhere.
@@ -35,6 +66,13 @@ pub enum Passed {
     Copied(String),
     /// The function has the value of this type for itself.
     Taken(String),
+    /// What the script chooses, as an `Item`, or an `Option` of that. If the function orders or hashes it, it comes as a `Key`, which
+    /// has an `Item` that is no NaN. To ask whether two are equal, no `Key` is needed: NaN is equal to itself there.
+    Chosen {
+        needs_key: bool,
+        is_borrowed: bool,
+        is_optional: bool,
+    },
 }
 
 impl Passed {
@@ -44,6 +82,18 @@ impl Passed {
             Self::AsItIs(of) => of.clone(),
             Self::Copied(of) => format!("&{of}"),
             Self::Taken(of) => format!("::luau_vm::Object<{of}>"),
+            Self::Chosen {
+                needs_key,
+                is_optional,
+                ..
+            } => {
+                let of = if *needs_key { "Key" } else { "Item" };
+                if *is_optional {
+                    format!("::std::option::Option<::luau_vm::{of}>")
+                } else {
+                    format!("::luau_vm::{of}")
+                }
+            }
         }
     }
 
@@ -53,6 +103,22 @@ impl Passed {
             Self::AsItIs(_) => name.to_owned(),
             Self::Copied(_) => format!("*{name}"),
             Self::Taken(_) => format!("{name}.into_inner()"),
+            Self::Chosen {
+                needs_key,
+                is_borrowed,
+                is_optional,
+            } => match (is_optional, is_borrowed, needs_key) {
+                (false, false, false) => name.to_owned(),
+                (false, false, true) => format!("{name}.0"),
+                (false, true, false) => format!("&{name}"),
+                (false, true, true) => format!("&{name}.0"),
+                (true, false, false) => name.to_owned(),
+                (true, false, true) => format!("::std::option::Option::map({name}, |key| key.0)"),
+                (true, true, false) => format!("::std::option::Option::as_ref(&{name})"),
+                (true, true, true) => format!(
+                    "::std::option::Option::map(::std::option::Option::as_ref(&{name}), |key| &key.0)"
+                ),
+            },
         }
     }
 }
@@ -61,8 +127,11 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
-    /// A value that the script holds from now on.
-    Object,
+    /// A value of this type, which the script holds from now on. The binding names the type, since nothing else in the call has to
+    /// say what its parameters are.
+    Object(String),
+    /// A `&Item`, of which the script gets a copy.
+    BorrowedItem,
     /// An `Option`.
     Optional(Box<Self>),
     Pair(Box<[Self; 2]>),
@@ -77,7 +146,9 @@ impl Returns {
             Self::Optional(inside) => matches!(**inside, Self::Pair(_)),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Object | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::Object(_) | Self::BorrowedItem | Self::AsItIs(_) => {
+                false
+            }
         }
     }
 
@@ -85,7 +156,7 @@ impl Returns {
     pub fn as_it_is(&self) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
-            Self::Never | Self::Text | Self::Object => None,
+            Self::Never | Self::Text | Self::Object(_) | Self::BorrowedItem => None,
             Self::Optional(inside) => {
                 Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
             }
@@ -98,8 +169,8 @@ impl Returns {
 
     fn has_object(&self) -> bool {
         match self {
-            Self::Object => true,
-            Self::Never | Self::Text | Self::AsItIs(_) => false,
+            Self::Object(_) => true,
+            Self::Never | Self::Text | Self::BorrowedItem | Self::AsItIs(_) => false,
             Self::Optional(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
@@ -119,7 +190,7 @@ impl Returns {
                 let (one, other) = (one.converted("one"), other.converted("other"));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            Self::Never | Self::Text | Self::Object | Self::AsItIs(_) => {
+            Self::Never | Self::Text | Self::Object(_) | Self::BorrowedItem | Self::AsItIs(_) => {
                 format!("{}({value})", self.converter())
             }
         }
@@ -130,7 +201,8 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => "::luau_vm::copied".to_owned(),
-            Self::Object => "::luau_vm::Object::new".to_owned(),
+            Self::Object(of) => format!("::luau_vm::Object::<{of}>::new"),
+            Self::BorrowedItem => "::std::clone::Clone::clone".to_owned(),
             Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result"))
             }
@@ -149,12 +221,15 @@ impl Fitting<'_> {
             })
             .unzip();
         let typed = typed.join(", ");
-        let call = format!("::{}({})", self.path, passed.join(", "));
-        let (parameters, call) = if self.is_async {
-            (format!("async |{typed}|"), format!("{call}.await"))
-        } else {
-            (format!("|{typed}|"), call)
-        };
+        let mut call = format!("::{}({})", self.path, passed.join(", "));
+        let mut parameters = format!("|{typed}|");
+        if self.is_async {
+            call += ".await";
+            parameters.insert_str(0, "async ");
+        }
+        if let Some(room) = &self.room {
+            call = format!("{{ {} {call} }}", room.check());
+        }
         match &self.code {
             Some(code) => self.for_fallible_result(&parameters, &call, code),
             None => self.for_plain_result(&parameters, &call),

@@ -220,6 +220,50 @@ Feature: Check scripts against a crate
         | mine:pour(shop.age(mine))  |
         | print(mine["@type"])       |
 
+  Rule: A container has `any` for what is inside
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub struct Stock<K, V>(std::collections::BTreeMap<K, V>);
+        impl<K: Ord, V> Stock<K, V> {
+            pub fn new() -> Self { Self(Default::default()) }
+            pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
+            pub fn len(&self) -> usize { self.0.len() }
+        }
+        """
+      And the Luau types of `shop` are in my project
+
+    Scenario: A correct script is accepted, and can name the type
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local function fill(stock: shop.Stock): number?
+          return stock:put("pears", 3)
+        end
+        print(fill(shop.Stock.new()))
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it finds nothing
+
+    Scenario Outline: A mistake is reported with its line
+      Given a file `main.luau` containing:
+        """
+        --!strict
+        local shop = require("@rust/shop")
+        local mine = shop.Stock.new()
+        <mistake>
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports line 4, and no other
+
+      Examples:
+        | mistake                       |
+        | mine:push("pears", 3)         |
+        | shop.Stock.put(3, mine, mine) |
+        | print(mine:len() .. mine)     |
+
   Rule: A type of another crate is the same one in the types of both
 
     Background:

@@ -28,7 +28,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
-   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered.
+   only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. What is [in a
+   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -97,8 +98,9 @@ A line of the report says one of these:
   If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
   and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
   `nil` after a `None`, and the first one says whether there is any.
-  If it takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. Bindings do not take an
-  object in an `Option` yet.
+  If it takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too. Bindings do not take an object in
+  an `Option` yet. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. For a `Vec<T>` where the caller chooses `T`, a script passes
+  such a table. If another argument or the result is a container with `T` in it, a script passes a `Vec` that it holds instead.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
@@ -114,8 +116,8 @@ A line of the report says one of these:
   - "it aborts the program": the bindgen knows this of `std::process::abort` and `std::alloc::handle_alloc_error`. A function that calls one of
     them is still offered, because a compiled crate does not say so. `std::process::exit` is offered too. A second `Module` can refuse them, as
     described below.
-  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": `with_capacity`, `reserve` or `reserve_exact` of a type
-    of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
+  - "it aborts the program if there is too little memory, and `try_reserve` fails instead": such as `with_capacity`, `reserve` or `resize` of a
+    type of Rust's own that has a `try_reserve`. In Rust, an allocation that fails ends the program. Others that allocate as much as a script says are
     still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
@@ -160,8 +162,8 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
 
 ## Values that scripts hold
 
-A script can hold a value of any struct, enum or union without type, const or lifetime parameters, such as `Basket` or `Duration`. A function can
-give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
+A script can hold a value of any struct, enum or union without const or lifetime parameters, such as `Basket`, `Duration` or `BTreeMap`. A function
+can give one, take one for itself as `Basket`, or use it as `&Basket` or `&mut Basket`. `String` is a text in scripts and no such value, so `&String`
 and `&mut String` are not available. Nor are types without a fixed size, such as `Path`.
 
 A program that offers such values needs the allocator of `luau-vm`. Luau's collector does not see the memory of Rust values, so without it, those
@@ -171,8 +173,20 @@ that a script has thrown away can pile up until memory runs out:
     static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
-  types and for those that it passes on with `pub use`. If `shop` has functions
-  with `Duration` but does not pass it on, a `Duration` from it has no methods until a script has `require("@rust/std")`.
+  types and for those that it passes on with `pub use`. If `shop` has functions with `Duration` but does not pass it on, a `Duration` from it has
+  no methods until a script has `require("@rust/std")`.
+- A type parameter without a default is always [one type](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), `luau-vm`'s `Item`: a
+  number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. A type parameter with a default always has its default, such as
+  the hasher of a `HashMap`. So one `BTreeMap` can have all kinds of `Item`, and `BTreeMap<u32, u32>` is another type, which no script can hold.
+- If a function orders or hashes an argument, as a map does with its keys, NaN is an error there. One that is already in a container comes after all
+  other numbers. For a function that only asks whether two are equal, such as `VecDeque::contains`, NaN is equal to itself.
+- If there is no memory for what a function does with the values of a script, the script gets the error `not enough memory`. This holds for what
+  Rust's own functions add to a container, as `BTreeMap.insert` does, for all of another one that they append, and for small parts, as of `Rc.new`
+  or `Sender.send`. A function of another crate finds its arguments as they were. If it needs more than a few small parts at once, it can still end
+  the program then, as in any Rust program.
+- What Rust documents as a panic, such as `Vec.remove` with an index that is not there, is an error in the script too. Rust also shows it on stderr.
+- These are not available: a type that demands more than `Item` has, as `Holder<T: Copy>` does, and one with parameters for which neither this crate
+  nor Rust itself has a public name of its own. An alias for one choice of the parameters, such as `type Clock = hidden::Clock<u8>`, is no such name.
 - To the checker too, a type is the same one in the files of all crates, whatever name each of them has for it, with two exceptions:
   - if a crate uses two versions of another one, their types get an id that the files of others do not have.
   - a type that each system defines somewhere else is only the same one in the files of two crates if both have it on the same systems.
@@ -193,6 +207,7 @@ that a script has thrown away can pile up until memory runs out:
   - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
   - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
     `Functions`, or another type has it already
+- What is in a container is `any` in Luau: `stock:get("pears")` of a `BTreeMap` gives `any?`.
 
 What borrows from a value, as `basket:first()` does with a `&Fruit`, is not available yet.
 
@@ -218,8 +233,8 @@ by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
     { "aliases": { "rust": "./rust" } }
 
 The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
-functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, take the package out of `loom.config.luau`, run
-`neoc install`, and save its `std.luau` next to your file.
+functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, save the package's `std.luau` from
+`neoc_packages` next to your file, take the package out of `loom.config.luau`, run `neoc install`, and then add this alias.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
@@ -251,8 +266,8 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 [Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
 
-1. What borrows from an object, and loops over it
-2. `BTreeMap`
+1. Loops over what an object has inside, such as the entries of a `BTreeMap`, and the Luau types of what is inside
+2. What borrows from an object
 
 ## Later
 
