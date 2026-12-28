@@ -8,7 +8,7 @@
 use std::{
     any::Any,
     collections::HashMap,
-    ffi::c_int,
+    ffi::{CStr, c_int},
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
@@ -163,7 +163,8 @@ type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
 pub struct Failure {
-    code: String,
+    /// Nothing if the script gets the message alone.
+    code: Option<String>,
     message: String,
 }
 
@@ -401,7 +402,14 @@ fn deliver<'call, V: Value>(
 ) -> Returned<'call> {
     match result {
         Ok(value) => V::give(value, state),
-        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
+        Err(Failure {
+            code: Some(code),
+            message,
+        }) => state.raise_with_code(&code, &message),
+        Err(Failure {
+            code: None,
+            message,
+        }) => state.raise_as_it_is(&message),
     }
 }
 
@@ -792,6 +800,32 @@ impl<A: Value, B: Value> Value for (A, B) {
     }
 }
 
+/// One table with all results of `T`, each under the name at its place.
+///
+/// ```
+/// use luau_vm::Named;
+///
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"pear", || Named { names: &[c"kind", c"count"], values: ("Conference".to_owned(), 3.0) })?;
+/// vm.run(c"=example", b"assert(pear().kind == 'Conference' and pear().count == 3)")?;
+/// vm.offer(c"sold", || (true, Named { names: &[c"count"], values: 3.0 }))?;
+/// vm.run(c"=example", b"local is_sold, what = sold() assert(is_sold == true and what.count == 3)")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Named<T> {
+    pub names: &'static [&'static CStr],
+    pub values: T,
+}
+
+impl<T: Value> Value for Named<T> {
+    type During<'call> = Named<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        state.return_named(value.names, |state| T::give(value.values, state))
+    }
+}
+
 /// A result that waits while another one is given. That can raise an error of Luau, which nothing may panic during.
 struct Pending<T>(Option<T>);
 
@@ -986,8 +1020,31 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     #[inline]
     fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
         result.map_err(|error| Failure {
-            code: error.code().to_owned(),
+            code: Some(error.code().to_owned()),
             message: error.to_string(),
+        })
+    }
+}
+
+/// An error that a script gets as this text alone, without a code or the line of the call.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"buy", || Err::<(), _>(luau_vm::TextError("sold out".into())))?;
+/// vm.run(c"=example", b"assert(select(2, pcall(buy)) == 'sold out')")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct TextError(pub String);
+
+impl<T: Value> Outcome for Result<T, TextError> {
+    type During<'call> = Result<T::During<'call>, TextError>;
+    type Value = T;
+
+    fn into_result(result: Result<T::During<'_>, TextError>) -> Result<T::During<'_>, Failure> {
+        result.map_err(|TextError(message)| Failure {
+            code: None,
+            message,
         })
     }
 }
