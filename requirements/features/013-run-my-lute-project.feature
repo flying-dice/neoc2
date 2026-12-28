@@ -21,8 +21,13 @@ Feature: Run my Lute project
   An error of `@lute` is a text, with the words of Lute wherever Lute has an error too, but for a few that
   [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
-  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and the errors of `@lute/fs` only on Linux, because the system decides some of it, and `resolveModule` with links only on Unix.
+  `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
+  cannot wait: while a module loads, or in a metamethod. That is an error, but what was asked happens all the same, and in a metamethod its result goes to
+  whatever the script waits for next. A script that catches such an error should not wait for anything afterwards.
+  One thing is not as in Lute: a file whose coroutine was closed while it opened is closed too. In Lute it stays open, so whoever reads from a pipe that is open there waits for ever.
+
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it, and `resolveModule` with links only on Unix.
   The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
@@ -138,6 +143,40 @@ Feature: Run my Lute project
       true	true	true
       true	true	true	true
       """
+
+  Scenario: Others go on while a script waits for a file
+    Given a file `main.luau` containing:
+      """
+      local fs, task = require("@lute/fs"), require("@lute/task")
+      task.spawn(function()
+        print("asks")
+        print(fs.exists("main.luau"))
+      end)
+      print("goes on")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      asks
+      goes on
+      true
+      """
+
+  Scenario: A script cannot wait for a file where Luau cannot wait
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local kinds = setmetatable({}, { __index = function(_, path) return fs.type(path) end })
+      print(pcall(function() return kinds.shop end))
+      print(select(2, pcall(require, "./prices")))
+      """
+    And a file `prices.luau` containing:
+      """
+      return { are_there = require("@lute/fs").exists("shop") }
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then it prints a line containing "attempt to yield across metamethod/C-call boundary"
+    And it prints a line containing "module can not yield"
 
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:

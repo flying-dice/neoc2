@@ -185,7 +185,7 @@ pub(super) fn to_int(number: f64) -> Option<i32> {
 }
 
 /// Without its fraction. `None` if there is no room for it.
-fn to_integer(number: f64) -> Option<i64> {
+pub fn to_integer(number: f64) -> Option<i64> {
     const LIMIT: f64 = -(i64::MIN as f64);
 
     (-LIMIT..LIMIT).contains(&number).then_some(number as i64)

@@ -8,6 +8,7 @@
 //! happens there, and values are then moved to the coroutine, which never raises.
 
 use std::{
+    any::Any,
     collections::TryReserveError,
     ffi::{CStr, c_int},
     io::{self, Write},
@@ -54,6 +55,8 @@ pub(crate) struct Tasks {
     pub children: Children,
     /// Where the calls come from if this is such a VM itself.
     pub parent: Option<Rc<Parent>>,
+    /// What [`State::keep_for_turn`](crate::State::keep_for_turn) got, until the turn is there that it is for.
+    pub kept: Option<Box<dyn Any>>,
     /// Luau's own `coroutine.resume`.
     coroutine_resume: Option<lua_CFunction>,
 }
@@ -72,6 +75,7 @@ impl Tasks {
             new_child: None,
             children: Children::default(),
             parent: None,
+            kept: None,
             coroutine_resume: None,
         }
     }
@@ -146,6 +150,7 @@ pub(crate) unsafe fn run(
             coroutine,
             reference,
             resume_with: ResumeWith::Values(count),
+            kept: None,
         };
         let result = add_turn(main, turn).and_then(|()| run_turns(main));
         with_tasks(main, |tasks| {
@@ -257,6 +262,7 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
             // There was no memory for the protected call.
             lua_unref(main, turn.reference);
         }
+        drop(turn.kept);
         result?;
         let last_error = with_tasks(main, |tasks| tasks.last_error.take());
         check_not_stopped(main)?;
@@ -536,6 +542,7 @@ unsafe extern "C-unwind" fn defer(l: *mut lua_State) -> c_int {
             coroutine: prepared.coroutine,
             reference: lua_ref(l, prepared.place),
             resume_with: ResumeWith::Values(prepared.arguments),
+            kept: None,
         };
         with_tasks(l, |tasks| tasks.schedule.add(turn));
     }
@@ -569,6 +576,7 @@ unsafe extern "C-unwind" fn defer_self(l: *mut lua_State) -> c_int {
             coroutine: l,
             reference: reference_to_running(l),
             resume_with: ResumeWith::Values(0),
+            kept: None,
         };
         with_tasks(l, |tasks| tasks.schedule.add(turn));
         lua_yield(l, 0)
