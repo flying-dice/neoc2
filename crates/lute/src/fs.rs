@@ -277,8 +277,20 @@ async fn on_a_thread<T: Send + 'static>(
     answer.unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
+/// More than any system takes: Windows 32,767 units of UTF-16, each up to three bytes here, and the others less.
+const MAX_PATH_SIZE: usize = 128 << 10;
+
+/// Without the end of a path that no system takes. The rest is too long as well, so the system says why, and a script cannot use up the memory.
 fn path_of(bytes: &[u8]) -> Result<PathBuf, Error> {
-    let path = os_text::from_bytes(bytes).map(|path| PathBuf::from(path.into_owned()));
+    let end = if bytes.len() > MAX_PATH_SIZE {
+        // Between two characters, which have four bytes at most. What is no text can end anywhere.
+        let mut ends = (MAX_PATH_SIZE - 3..=MAX_PATH_SIZE).rev();
+        ends.find(|&end| bytes[end] & 0xC0 != 0x80)
+            .unwrap_or(MAX_PATH_SIZE)
+    } else {
+        bytes.len()
+    };
+    let path = os_text::from_bytes(&bytes[..end]).map(|path| PathBuf::from(path.into_owned()));
     path.ok_or_else(|| Error::File(io::ErrorKind::InvalidInput.into()))
 }
 

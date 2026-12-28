@@ -156,6 +156,28 @@ fn a_copy_that_ends_too_early_is_an_error_and_leaves_nothing() {
     assert!(!wait(exists(&target)).unwrap());
 }
 
+/// A path can be most of the memory that there is, and the system refuses it anyway.
+#[test]
+fn only_the_start_of_a_path_that_is_too_long_is_copied() {
+    for text in ["x", "ä", "€", "🍐"] {
+        for before in ["", "x", "xx", "xxx"] {
+            let path = before.to_owned() + &text.repeat(MAX_PATH_SIZE);
+            let start = path_of(path.as_bytes()).unwrap();
+            let size = start.as_os_str().len();
+            assert!((MAX_PATH_SIZE - 3..=MAX_PATH_SIZE).contains(&size));
+            assert!(path.starts_with(start.to_str().unwrap()));
+            assert_eq!(
+                kind_of_error(wait(exists(path.as_bytes()))),
+                Some(ErrorKind::InvalidFilename)
+            );
+        }
+    }
+    // The first path is still what the system looks at first.
+    let long = vec![b'x'; MAX_PATH_SIZE + 1];
+    let copied = wait(copy(b"no such file", &long));
+    assert_eq!(kind_of_error(copied), Some(ErrorKind::NotFound));
+}
+
 #[cfg(windows)]
 #[test]
 fn the_null_device_is_there() {
