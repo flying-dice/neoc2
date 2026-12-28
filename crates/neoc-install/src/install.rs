@@ -209,8 +209,8 @@ fn users_of(line: &ReleaseLine, lock: &Lock) -> Vec<String> {
     project.into_iter().chain(packages).collect()
 }
 
-/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing, and
-/// warnings.
+/// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing, with
+/// what else to tell about it.
 fn prepare_packages(
     missing: &BTreeSet<&Release>,
     packages: &Packages,
@@ -228,9 +228,9 @@ fn prepare_packages(
         }
         let folder = prepared.add_folder(&place)?;
         write_file(&folder.join(ConfigurationFile::Json.name()), &aliases)?;
-        let warnings = downloads.write(package, &folder)?;
+        let lines = downloads.write(package, &folder)?;
         report.push(installed_line(package));
-        report.extend(warnings);
+        report.extend(lines);
     }
     Ok(report)
 }
