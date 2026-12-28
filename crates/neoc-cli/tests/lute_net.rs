@@ -219,6 +219,16 @@ fn ask(port: u16, parts: &[String]) -> (Vec<u8>, &'static str) {
         if send(&mut stream, part).is_err() || part == "<reset>" {
             return (answer, "closed");
         }
+        if part.starts_with("<socket ") {
+            // As in Lute, what comes before the server is ready for it is lost.
+            stream.set_read_timeout(Some(TOO_LONG)).unwrap();
+            let mut byte = [0];
+            while !answer.ends_with(b"\r\n\r\n")
+                && stream.read(&mut byte).is_ok_and(|size| size > 0)
+            {
+                answer.push(byte[0]);
+            }
+        }
         if parts.len() > 1 {
             read_until(&mut stream, &mut answer, PAUSE);
         }
