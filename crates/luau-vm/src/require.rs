@@ -14,6 +14,7 @@ use std::{
 mod configuration;
 mod module_path;
 mod navigator;
+mod relative_path;
 mod resolve;
 #[cfg(test)]
 mod tests;
@@ -31,7 +32,10 @@ use crate::{
     object::{ObjectType, push_loop, push_prepared_metatable, set_methods},
     permissions::Permissions,
     place::stack_lines,
-    state::{abort_on_panic, bytes_at, raise, raise_text, set_function, text_at},
+    state::{
+        NO_MEMORY, abort_on_panic, bytes_at, raise, raise_text, set_function, text_at,
+        text_of_error,
+    },
     vm::{Offer, load_source},
 };
 
@@ -61,7 +65,8 @@ pub trait Files {
         Some(".".into())
     }
 
-    /// The name of a file, which errors show. [`Self::locate`] must find the file by it.
+    /// The name of a file, which errors show unless the script that needs it has a relative path as its name, such as `./main.luau`. Then the
+    /// file gets one from there. [`Self::locate`] must find the file by both.
     fn name(&self, file: &Path) -> PathBuf;
 
     /// The one path that tells this file from others, whichever path leads to it. `None` for a folder, and if
@@ -552,7 +557,7 @@ unsafe fn write(
 unsafe extern "C-unwind" fn load(
     l: *mut lua_State,
     context: *mut c_void,
-    _required: *const c_char,
+    required: *const c_char,
     chunk_name: *const c_char,
     _load_name: *const c_char,
 ) -> c_int {
@@ -578,7 +583,14 @@ unsafe extern "C-unwind" fn load(
         match with_navigator(context, |navigator| navigator.source()) {
             Ok(ModuleSource::Rust { name, layers }) => push_module(l, context, name, &layers),
             Ok(ModuleSource::File(source)) => {
-                abort_on_panic(|| run_file(l, CStr::from_ptr(chunk_name), source));
+                abort_on_panic(|| {
+                    run_file(
+                        l,
+                        CStr::from_ptr(required),
+                        CStr::from_ptr(chunk_name),
+                        source,
+                    )
+                });
             }
             Err(message) => raise(l, &message),
         }
@@ -586,12 +598,13 @@ unsafe extern "C-unwind" fn load(
     1
 }
 
-/// Runs the source in a state with globals of its own, and leaves its result on top of `l`. Raises an error if
-/// the source does not load, fails, yields, or does not return exactly one value.
+/// Runs the source in a state with globals of its own, and leaves its result on top of `l`. If the source does not load, fails, waits, or does not
+/// return exactly one value, that is an error with the texts of Lute, and with the lines where the module was. `required` is what the script has
+/// written to get it.
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values.
-unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
+unsafe fn run_file(l: *mut lua_State, required: &CStr, chunk_name: &CStr, source: Vec<u8>) {
     // SAFETY: as above. The stack of `l` keeps `state` alive. A failed run leaves its error on top
     // of `state`, whatever kind of value that is.
     unsafe {
@@ -604,30 +617,40 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
         let is_loaded = load_source(state, chunk_name, &source);
         // The file can load others, which would keep the sources of all of them in memory.
         drop(source);
-        if is_loaded {
-            let status = lua_resume(state, l, 0);
-            match status {
-                LUA_OK if lua_gettop(state) == 1 => {
-                    lua_xmove(state, l, 1);
-                    lua_remove(l, -2);
-                    return;
-                }
-                // The line in front of the error is the one of the `require`, so this names the module.
-                LUA_OK => {
-                    let name = chunk_name.to_string_lossy();
-                    let name = name.strip_prefix('@').unwrap_or(&name);
-                    raise(l, format_args!("{name}: module must return a single value"))
-                }
-                // As in Lute, it goes on later all the same, once what it waits for is there.
-                LUA_YIELD => {
-                    let text = [b"module can not yield\n", &*stack_lines(state)].concat();
-                    raise_text(l, &text)
-                }
-                _ => {}
+        // Without one, its error is on top as after a failed run.
+        let status = is_loaded.then(|| lua_resume(state, l, 0));
+        let mut problem = match status {
+            Some(LUA_OK) if lua_gettop(state) == 1 => {
+                lua_xmove(state, l, 1);
+                lua_remove(l, -2);
+                return;
             }
+            Some(LUA_OK) => {
+                /// Lute makes this text in a buffer of Luau, which cuts it.
+                const MOST_BYTES: usize = 511;
+
+                let required = required.to_bytes();
+                let mut text = [
+                    b"module ",
+                    &required[..required.len().min(MOST_BYTES)],
+                    b" must return a single value, if it has no return value, you should explicitly return `nil`\n",
+                ]
+                .concat();
+                text.truncate(MOST_BYTES);
+                text
+            }
+            // It goes on later all the same, once what it waits for is there.
+            Some(LUA_YIELD) => b"module can not yield\n".to_vec(),
+            _ => text_of_error(state, lua_gettop(state))
+                .unwrap_or_else(|| b"unknown error while running module\n".to_vec()),
+        };
+        let lines = stack_lines(state);
+        // The error is of any size, but a failed `reserve` would end the program.
+        if problem.try_reserve_exact(lines.len()).is_err() {
+            problem = NO_MEMORY.into();
         }
-        lua_xmove(state, l, 1);
-        lua_error(l)
+        problem.extend(lines);
+        raise_text(l, &problem)
     }
 }
 

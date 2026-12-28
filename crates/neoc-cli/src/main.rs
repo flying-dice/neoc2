@@ -157,8 +157,8 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         permissions.of_all_vms().native_origins(),
     );
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
-    let (sign, name) = match files.path_of_script(file) {
-        Some(path) => (b"@", files.name(&path)),
+    let (sign, name) = match files.name_of_script(file) {
+        Some(name) => (b"@", name),
         None => (b"=", file.to_owned()),
     };
     // `luau_vm` only notes the sources of the modules that this one loads.

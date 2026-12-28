@@ -21,6 +21,81 @@ fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (Strin
     (text(output.stdout), text(output.stderr))
 }
 
+/// `lute_reference.rs` has more names, all of a script in the current folder.
+#[test]
+fn names_start_where_the_script_does_as_in_lute() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir_all(dir.join("shop/deep")).unwrap();
+    fs::write(
+        dir.join("shop/main.luau"),
+        "print(debug.info(1, 's')) print(require('./pears')) print(require('../plums'))",
+    )
+    .unwrap();
+    for file in ["shop/pears.luau", "plums.luau"] {
+        fs::write(dir.join(file), "return debug.info(1, 's')").unwrap();
+    }
+
+    for (folder, script, names) in [
+        (
+            ".",
+            "shop/main.luau",
+            ["./shop/main.luau", "./shop/pears.luau", "./plums.luau"],
+        ),
+        (
+            "shop",
+            "main.luau",
+            ["./main.luau", "./pears.luau", "../plums.luau"],
+        ),
+        (
+            "shop",
+            "../shop/main.luau",
+            ["../shop/main.luau", "../shop/pears.luau", "../plums.luau"],
+        ),
+        (
+            "shop/deep",
+            "../main.luau",
+            ["../main.luau", "../pears.luau", "../../plums.luau"],
+        ),
+        (
+            ".",
+            "shop/deep/../main.luau",
+            ["./shop/main.luau", "./shop/pears.luau", "./plums.luau"],
+        ),
+    ] {
+        let (stdout, stderr) = run(&dir.join(folder), Path::new(script));
+        assert_eq!(
+            stdout,
+            names.join("\n") + "\n",
+            "{script} in {folder}: {stderr}"
+        );
+    }
+
+    let names = ["shop/main.luau", "shop/pears.luau", "plums.luau"];
+    let names = names.map(|name| dir.join(name).to_str().unwrap().replace('\\', "/"));
+    let (stdout, stderr) = run(dir, &dir.join("shop/main.luau"));
+    assert_eq!(stdout, names.join("\n") + "\n", "{stderr}");
+}
+
+/// Lute gives the same.
+#[test]
+fn the_module_of_a_folder_above_has_two_slashes_in_its_name() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("shop")).unwrap();
+    fs::write(dir.join("shop/main.luau"), "print(require('../'))").unwrap();
+    fs::write(dir.join("init.luau"), "return debug.info(1, 's')").unwrap();
+
+    for (folder, script, name) in [
+        ("shop", "main.luau", "..//init.luau\n"),
+        ("shop", "../shop/main.luau", "..//init.luau\n"),
+        (".", "shop/main.luau", ".//init.luau\n"),
+    ] {
+        let (stdout, stderr) = run(&dir.join(folder), Path::new(script));
+        assert_eq!(stdout, name, "{script} in {folder}: {stderr}");
+    }
+}
+
 /// The system follows the link before the `..`, so the script is not where its path seems to lead.
 #[cfg(unix)]
 #[test]
@@ -47,7 +122,7 @@ fn a_script_behind_a_link_loads_the_files_next_to_it() {
     ] {
         let (stdout, stderr) = run(dir, Path::new(script));
         assert_eq!(stdout, "mine\n", "{script}: {stderr}");
-        assert!(stderr.starts_with("real/main.luau:1: sold out"), "{stderr}");
+        assert!(stderr.contains("/real/main.luau:1: sold out"), "{stderr}");
     }
     assert_eq!(run(dir, &full).0, "mine\n");
     assert_eq!(

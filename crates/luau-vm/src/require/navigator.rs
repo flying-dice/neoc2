@@ -16,6 +16,7 @@ use luau_sys::{
 use super::{
     Files, Module, NativeLibrary,
     module_path::{self, ModulePath},
+    relative_path::RelativePath,
 };
 use crate::{native::NativeModule, permissions::Permissions};
 
@@ -35,6 +36,9 @@ pub(crate) struct Navigator {
     permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
+    /// The same path as errors show it, from where relative paths start, such as `./pears` or `../pears`. `None` if they show the whole one. As in Lute, that
+    /// is so if the way here started with a whole path, or went over one in a configuration.
+    relative: Option<RelativePath>,
     /// Configurations outside of this folder are not for the script that the way started at.
     outermost_configuration_folder: Option<PathBuf>,
     place: Place,
@@ -104,6 +108,7 @@ impl Navigator {
             modules,
             permissions,
             path: PathBuf::new(),
+            relative: None,
             outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
@@ -324,8 +329,18 @@ impl Navigator {
         self.outermost_configuration_folder = self.files.outermost_configuration_folder(&file);
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
-        let module = self.module_path(&file).unwrap_or(file);
-        self.arrive(module, Place::Files, Found::Nothing);
+        let relative = RelativePath::of_name(name);
+        let (module, relative) = match self.module_path(&file) {
+            Some(folder) if self.folder_of_init(&file).is_some() => {
+                (folder, relative.map(|path| path.folder_of_file()))
+            }
+            Some(module) => {
+                let suffix = file.as_os_str().len() - module.as_os_str().len();
+                (module, relative.map(|path| path.without_suffix(suffix)))
+            }
+            None => (file, relative),
+        };
+        self.arrive(module, relative, Place::Files, Found::Nothing);
         self.followed_aliases = 0;
         NAVIGATE_SUCCESS
     }
@@ -382,7 +397,12 @@ impl Navigator {
         file == other || is_alike && is_one_file()
     }
 
-    fn go_to(&mut self, path: PathBuf, place: Place) -> NavigateResult {
+    fn go_to(
+        &mut self,
+        path: PathBuf,
+        relative: Option<RelativePath>,
+        place: Place,
+    ) -> NavigateResult {
         let found = match place {
             Place::Files => self.find_file(&path),
             Place::Rust => self.find_rust(&path),
@@ -393,12 +413,19 @@ impl Navigator {
             Found::Several => NAVIGATE_AMBIGUOUS,
             Found::Folder | Found::File(_) | Found::Rust(_) => NAVIGATE_SUCCESS,
         };
-        self.arrive(path, place, found);
+        self.arrive(path, relative, place, found);
         result
     }
 
-    fn arrive(&mut self, path: PathBuf, place: Place, found: Found) {
+    fn arrive(
+        &mut self,
+        path: PathBuf,
+        relative: Option<RelativePath>,
+        place: Place,
+        found: Found,
+    ) {
         self.path = path;
+        self.relative = relative;
         self.place = place;
         self.found = found;
     }
@@ -416,13 +443,13 @@ impl Navigator {
         // A folder can have a name with such a suffix too.
         let file = self.file_at(path.clone());
         let Some((file, module)) = file.zip(self.module_path(&path)) else {
-            return self.go_to(path, Place::Files);
+            return self.go_to(path, None, Place::Files);
         };
         if self.is_luau_configuration(&path) {
             return NAVIGATE_NOT_FOUND;
         }
         // The path names this file, so another one with the same name and the other suffix does not matter.
-        self.arrive(module, Place::Files, Found::File(file));
+        self.arrive(module, None, Place::Files, Found::File(file));
         NAVIGATE_SUCCESS
     }
 
@@ -438,11 +465,11 @@ impl Navigator {
         let name = &name.to_ascii_lowercase();
         let rust_path = PathBuf::from(format!("@{name}"));
         if self.is_rust_folder(&rust_path) {
-            return self.go_to(rust_path, Place::Rust);
+            return self.go_to(rust_path, None, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
         match path.and_then(|path| from_host(&path)) {
-            Some(path) => self.go_to(path, Place::Files),
+            Some(path) => self.go_to(path, None, Place::Files),
             None => NAVIGATE_NOT_FOUND,
         }
     }
@@ -470,7 +497,8 @@ impl Navigator {
         let Some(parent) = self.path.parent().map(Path::to_owned) else {
             return NAVIGATE_NOT_FOUND;
         };
-        match self.go_to(parent, self.place) {
+        let relative = self.relative.as_ref().map(RelativePath::parent);
+        match self.go_to(parent, relative, self.place) {
             // On the way up it does not matter which file a folder has for itself.
             NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
             result => result,
@@ -489,7 +517,8 @@ impl Navigator {
                 _ => return NAVIGATE_NOT_FOUND,
             }
         }
-        self.go_to(path, self.place)
+        let relative = self.relative.as_ref().map(|path| path.join(name));
+        self.go_to(path, relative, self.place)
     }
 
     fn find_file(&self, path: &Path) -> Found {
@@ -533,7 +562,17 @@ impl Navigator {
 
     /// How errors show the module. For a file it is also how `start_at_script` gets it back.
     pub(super) fn chunk_name(&self) -> Option<Vec<u8>> {
-        self.tagged_name(|file| self.files.name(&file.path))
+        self.tagged_name(|file| self.name(file))
+    }
+
+    fn name(&self, file: &File) -> PathBuf {
+        let relative = self.relative.as_ref().and_then(|relative| {
+            // Such as `.luau`, or `/init.luau` for a folder.
+            let file = file.path.as_os_str().as_encoded_bytes();
+            let suffix = file.strip_prefix(self.path.as_os_str().as_encoded_bytes())?;
+            Some(path_from_bytes(&relative.with_suffix(suffix))?.into_owned())
+        });
+        relative.unwrap_or_else(|| self.files.name(&file.path))
     }
 
     /// What tells the module from all others.
@@ -563,11 +602,11 @@ impl Navigator {
                 name: found.name,
                 layers: self.modules_named(found.name),
             }),
-            Found::File(File { path, real_path }) => {
+            Found::File(file @ File { path, real_path }) => {
                 let source = self.files.read(real_path);
                 let source = source
                     .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
-                self.files.note_source(&self.files.name(path), &source);
+                self.files.note_source(&self.name(file), &source);
                 Ok(ModuleSource::File(source))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
@@ -580,16 +619,19 @@ impl Navigator {
             return Ok(None);
         };
         let library = self.files.native_library(&file.real_path);
-        library.map_err(|error| {
-            let name = self.files.name(&file.path);
-            could_not_load(&name, &error)
-        })
+        library.map_err(|error| could_not_load(&self.name(file), &error))
     }
 
     /// Only for a library that scripts are allowed to load.
     pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
         let module = self.files.load_native(&library.path);
-        module.map_err(|error| could_not_load(&self.files.name(&library.path), &error))
+        module.map_err(|error| {
+            let name = match &self.found {
+                Found::File(file) => self.name(file),
+                _ => self.files.name(&library.path),
+            };
+            could_not_load(&name, &error)
+        })
     }
 
     fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {

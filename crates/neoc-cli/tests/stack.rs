@@ -17,5 +17,5 @@ fn source_nested_too_deeply_is_an_error_even_with_little_stack() {
     let neoc = shell.arg(env!("CARGO_BIN_EXE_neoc")).current_dir(&dir);
     let output = neoc.output().unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.starts_with("main.luau:1:"), "{stderr}");
+    assert!(stderr.starts_with("./main.luau:1:"), "{stderr}");
 }

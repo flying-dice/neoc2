@@ -307,7 +307,7 @@ Feature: Run my Lute project
       """
       3	5
       process.run requires a non-empty command as the first argument
-      main.luau:5: Failed to set environment variable: invalid argument
+      ./main.luau:5: Failed to set environment variable: invalid argument
       """
 
   Scenario: An empty option is none, and a number counts as its text, as in Lute
@@ -342,7 +342,7 @@ Feature: Run my Lute project
       print(pcall(function() require("@lute/process").run({ "./no such program" }) end))
       """
     When I run `neoc --allow @lute/process main.luau`
-    Then stdout is "false	main.luau:1: Failed to spawn process: no such file or directory"
+    Then stdout is "false	./main.luau:1: Failed to spawn process: no such file or directory"
 
   Scenario: A program runs to its end, even if the script no longer waits for it, as in Lute
     Given a file `main.luau` containing:
@@ -375,10 +375,10 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is:
       """
-      main.luau:3: duration is too large
-      main.luau:4: duration is too large
-      main.luau:5: duration is too large
-      main.luau:6: duration is too large
+      ./main.luau:3: duration is too large
+      ./main.luau:4: duration is too large
+      ./main.luau:5: duration is too large
+      ./main.luau:6: duration is too large
       """
 
   Scenario: A duration has the digits that it has in Lute
@@ -442,7 +442,7 @@ Feature: Run my Lute project
       """
       duration	instant	The metatable is locked
       invalid argument #1 to 'clone' (table expected, got instant)
-      main.luau:6: attempt to index duration with 'seconds'
+      ./main.luau:6: attempt to index duration with 'seconds'
       invalid argument #1 to 'since' (instant expected, got table)
       invalid argument #1 to 'since' (instant expected, got userdata)
       """
@@ -481,9 +481,9 @@ Feature: Run my Lute project
     When I run `neoc main.luau`
     Then stdout is:
       """
-      main.luau:4: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
-      main.luau:5: invalid argument #2 to 'Duration__add' (duration expected, got number)
-      main.luau:6: attempt to compare duration < instant
+      ./main.luau:4: invalid argument #2 to 'Instant__sub' (instant expected, got duration)
+      ./main.luau:5: invalid argument #2 to 'Duration__add' (duration expected, got number)
+      ./main.luau:6: attempt to compare duration < instant
       invalid argument #1 to 'since' (instant expected, got duration)
       invalid argument #1 to 'Duration__toSeconds' (duration expected, got instant)
       false
@@ -806,9 +806,9 @@ Feature: Run my Lute project
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is:
       """
-      main.luau:4: File handle is closed
-      main.luau:5: File handle is closed
-      main.luau:6: File handle is already closed
+      ./main.luau:4: File handle is closed
+      ./main.luau:5: File handle is closed
+      ./main.luau:6: File handle is already closed
       """
 
   Scenario: What is not built yet is not there
