@@ -231,6 +231,18 @@ Feature: Check scripts against a crate
             pub fn put(&mut self, name: K, count: V) -> Option<V> { self.0.insert(name, count) }
             pub fn len(&self) -> usize { self.0.len() }
         }
+        impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
+            type Item = (&'a K, &'a V);
+            type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+            fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+        }
+        pub struct Days(Vec<u32>);
+        impl Days { pub fn new() -> Self { Self(Vec::new()) } }
+        impl<'a> IntoIterator for &'a Days {
+            type Item = &'a u32;
+            type IntoIter = std::slice::Iter<'a, u32>;
+            fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+        }
         """
       And the Luau types of `shop` are in my project
 
@@ -243,6 +255,8 @@ Feature: Check scripts against a crate
           return stock:put("pears", 3)
         end
         print(fill(shop.Stock.new()))
+        for fruit, many in shop.Stock.new() do print(fruit, many) end
+        for day in shop.Days.new() do print(day + 1) end
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing
@@ -259,10 +273,11 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                       |
-        | mine:push("pears", 3)         |
-        | shop.Stock.put(3, mine, mine) |
-        | print(mine:len() .. mine)     |
+        | mistake                                                   |
+        | mine:push("pears", 3)                                     |
+        | shop.Stock.put(3, mine, mine)                             |
+        | print(mine:len() .. mine)                                 |
+        | print(mine) for day in shop.Days.new() do day:upper() end |
 
   Rule: A type of another crate is the same one in the types of both
 

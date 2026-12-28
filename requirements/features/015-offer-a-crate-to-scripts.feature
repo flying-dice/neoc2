@@ -49,6 +49,7 @@ Feature: Offer a crate to scripts
           pub fn count(&self, name: &K) -> Option<&V> { self.0.get(name) }
           pub fn count_or_first(&self, name: Option<&K>) -> Option<&V> { name.map_or_else(|| self.0.values().next(), |name| self.0.get(name)) }
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
+          pub fn into_count(self) -> usize { self.0.len() }
           pub fn is_before(&self, one: Option<K>, other: Option<K>) -> bool where Option<K>: Ord { one < other }
           pub fn is_below<W>(&self, one: K, other: &Stock<K, W>) -> bool where W: PartialOrd<K> { other.0.values().any(|other| *other > one) }
       }
@@ -61,6 +62,16 @@ Feature: Offer a crate to scripts
       pub trait Name: Ord {}
       impl<T: Ord> Name for T {}
       impl<K: Name, V> Stock<K, V> { pub fn put_named(&mut self, name: K, count: V) { self.0.insert(name, count); } }
+      impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
+          type Item = (&'a K, &'a V);
+          type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
+      impl<'a> IntoIterator for &'a Basket {
+          type Item = &'a String;
+          type IntoIter = std::slice::Iter<'a, String>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
       pub struct Queue<T, P = Option<T>>(Vec<P>, std::marker::PhantomData<T>);
       impl<T> Queue<T> { pub fn new() -> Self { Self(Vec::new(), Default::default()) } }
       impl<T, P: Ord> Queue<T, P> { pub fn is_last(&self, place: P) -> bool { self.0.iter().all(|other| *other < place) } }
@@ -180,6 +191,43 @@ Feature: Offer a crate to scripts
       true	five
       nan
       """
+
+  Scenario: A script loops over a value as Rust does over a reference to it
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put("pears", 3)
+      stock:put("apples", 5)
+      for name, count in stock do print(name, count, stock:count(name)) end
+      local basket = shop.Basket.new()
+      basket:put("plum")
+      for fruit in basket do print(fruit) end
+      """
+    Then it prints:
+      """
+      apples	5	5
+      pears	3	3
+      plum
+      """
+
+  Scenario Outline: To change or give away a value ends the loops over it
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put("pears", 3)
+      for name in stock do
+        <change>
+      end
+      """
+    Then it fails with "main.luau:4:"
+    And it fails with "'<function>' ended this loop"
+
+    Examples:
+      | change              | function   |
+      | stock:put(name, 4)  | put        |
+      | stock:into_count()  | into_count |
 
   Scenario: A function finds a container as it was
     When the package runs a script `main.luau` containing:

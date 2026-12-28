@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 202 | 130 |
+| all | 211 | 130 |
 | associated constant | 0 | 2 |
 | associated function | 15 | 9 |
 | associated type | 0 | 10 |
@@ -10,11 +10,11 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 87 | 63 |
+| function | 88 | 63 |
 | method | 31 | 9 |
-| module | 14 | 0 |
+| module | 15 | 0 |
 | static | 0 | 3 |
-| struct | 42 | 0 |
+| struct | 49 | 0 |
 | trait | 0 | 12 |
 | type alias | 2 | 3 |
 | union | 2 | 0 |
@@ -231,6 +231,15 @@
 - trait `signatures::kept::Rare`: not available: scripts only get functions
 - function `signatures::kept::text`: not available: a call does not meet its conditions for lifetimes
 - function `signatures::kept::value`: offered as `(f64) -> ()`
+- module `signatures::loops`: a table
+- struct `signatures::loops::Fruit`: a table, and a loop over a value gives `&u8`
+- struct `signatures::loops::Gaps`: a table, without loops over a value: each entry would be `&Option<u32>`, and Luau ends a loop at the first `nil`
+- struct `signatures::loops::Lines`: a table, without loops over a value: each entry would be `Result<String, std::fmt::Error>`, which a script cannot have
+- struct `signatures::loops::Moves`: a table, without loops over a value: each entry would be `(&(u32, Option<(f64, f64)>), &bool)`, which a script cannot have
+- struct `signatures::loops::Names`: a table, and a loop over a value gives `&String`
+- struct `signatures::loops::Prices`: a table, and a loop over a value gives `(Fruit, Option<u32>)`
+- struct `signatures::loops::Unseen`: a table
+- function `signatures::loops::all`: offered as `() -> ((signatures::loops::Names, Prices), ((Gaps, signatures::loops::Lines), Moves))`
 - module `signatures::never`: a table
 - static `signatures::never::CHANGES`: not available: scripts only get functions
 - static `signatures::never::UNKNOWN`: not available: scripts only get functions

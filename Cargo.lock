@@ -1133,6 +1133,7 @@ dependencies = [
  "md-5",
  "nix",
  "rustix",
+ "same-file",
  "sha1",
  "sha2",
  "subtle",

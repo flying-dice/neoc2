@@ -1,6 +1,6 @@
 use std::{
+    any::Any,
     borrow::Cow,
-    cell::RefCell,
     collections::TryReserveError,
     ffi::{CStr, c_int, c_void},
     fmt::{self, Display, Write as _},
@@ -17,10 +17,10 @@ use neoc_module::{forget_function, forgotten_function};
 use crate::{
     integer::{Integer, Kind},
     memory,
-    object::{self, Content, Stored},
+    object::{self, Owned, Stored},
     place::line_of_caller,
     schedule::{Call, Finish},
-    tasks::{coroutine_of_results, wait_for_call},
+    tasks::{coroutine_of_results, wait_for_call, with_tasks},
     time::{self, Timespec},
 };
 
@@ -245,10 +245,18 @@ impl<'call> State<'call> {
 
     /// Nothing if it is something else, an object of another type too.
     #[inline]
-    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call RefCell<Content<T>>> {
+    pub(crate) fn object<T: 'static>(&self, argument: c_int) -> Option<&'call Owned<T>> {
         check_index(argument);
         // SAFETY: as in `number`. Nothing here removes an argument, so it is there until the call ends.
-        unsafe { object::content(self.0, argument) }
+        unsafe { object::owned(self.0, argument) }
+    }
+
+    /// What [`Self::return_step`] kept for the function that is running.
+    pub(crate) fn kept_for_step<T: 'static>(&self) -> &'call Owned<T> {
+        // SAFETY: the call is running, and Luau has nothing at the index of an upvalue that is not there. The function keeps it, and
+        // the call keeps the function.
+        unsafe { object::owned(self.0, FIRST_UPVALUE - 1) }
+            .expect("only `return_step` sets the function")
     }
 
     /// Nothing if it is something else.
@@ -299,6 +307,13 @@ impl<'call> State<'call> {
         let name = self.type_name(argument);
         let text = try_text(format_args!("{name}: 0x{address:016x}"));
         Some(text.unwrap_or_else(|| self.raise(NO_MEMORY)))
+    }
+
+    /// For what an async function returns: drops this once the turn is over that the coroutine gets with the result, or at once if it gets none,
+    /// because it was closed. So a script that has not used the result by then never will. The destructor must not panic.
+    pub fn keep_for_turn(&self, value: impl Any) {
+        // SAFETY: the call is running, and this asks Luau for nothing.
+        unsafe { with_tasks(self.0, |tasks| tasks.kept = Some(Box::new(value))) };
     }
 
     #[inline]
@@ -411,6 +426,19 @@ impl<'call> State<'call> {
     pub(crate) fn return_object<T: 'static>(self, value: T) -> Returned<'call> {
         // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
         unsafe { object::push(self.0, value) };
+        Returned(1, PhantomData)
+    }
+
+    /// The function for each step of a loop over the first argument, which it keeps, and `kept` too.
+    pub(crate) fn return_step<T: 'static>(self, step: lua_CFunction, kept: T) -> Returned<'call> {
+        // SAFETY: the call is running, and has room for a few values. A `Vm` prepares its state for objects.
+        unsafe {
+            // As in `set_function`.
+            lua_pushstring(self.0, c"for".as_ptr());
+            object::push(self.0, kept);
+            lua_pushvalue(self.0, 1);
+            lua_pushcclosurek(self.0, Some(step), c"for".as_ptr(), 3, None);
+        }
         Returned(1, PhantomData)
     }
 
@@ -761,7 +789,7 @@ pub(crate) struct NativeFunction {
 /// Makes a Rust function one that Luau can call. It must be set with [`set_function`].
 ///
 /// It cannot capture anything, so that a call to it goes straight to its code.
-pub(crate) fn c_function<F>(function: F) -> NativeFunction
+pub(crate) const fn c_function<F>(function: F) -> NativeFunction
 where
     F: for<'call> Fn(State<'call>) -> Returned<'call> + 'static,
 {
