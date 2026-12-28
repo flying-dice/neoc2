@@ -2697,6 +2697,7 @@ version = "0.0.1"
 dependencies = [
  "app-databases",
  "cucumber",
+ "futures-util",
  "getrandom 0.4.4",
  "neoc-module",
  "sqlx",

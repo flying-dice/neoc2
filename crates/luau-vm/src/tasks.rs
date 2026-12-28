@@ -9,7 +9,7 @@
 
 use std::{
     any::Any,
-    collections::TryReserveError,
+    collections::{HashSet, TryReserveError},
     ffi::{CStr, c_int},
     io::{self, Write},
     mem, ptr,
@@ -22,9 +22,13 @@ use luau_sys::*;
 use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
+    native::SharedThreads,
     place::{running_c_function, stack_lines},
+    requests::{LateRequest, ON_STOPPED_IN_TABLE, Stopped},
     schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
-    state::{NO_MEMORY, NativeFunction, abort_on_panic, raise, raise_text, text_of_error},
+    state::{
+        NO_MEMORY, NativeFunction, abort_on_panic, push_text, raise, raise_text, text_of_error,
+    },
     tags::userdata::HASH,
     time::seconds_of_duration,
     vm::{Error, Offer, protect},
@@ -57,6 +61,8 @@ pub(crate) struct Tasks {
     pub parent: Option<Rc<Parent>>,
     /// What [`State::keep_for_turn`](crate::State::keep_for_turn) got, until the turn is there that it is for.
     pub kept: Option<Box<dyn Any>>,
+    /// All of the process, if there is none.
+    pub shared_threads: Option<SharedThreads>,
     /// Luau's own `coroutine.resume`.
     coroutine_resume: Option<lua_CFunction>,
 }
@@ -76,6 +82,7 @@ impl Tasks {
             children: Children::default(),
             parent: None,
             kept: None,
+            shared_threads: None,
             coroutine_resume: None,
         }
     }
@@ -187,9 +194,13 @@ unsafe fn add_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
 pub(crate) unsafe fn drop_turns(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        with_tasks(l, |tasks| mem::take(&mut tasks.schedule)).end(|reference| {
+        let release = |reference| {
             lua_unref(l, reference);
-        });
+        };
+        with_tasks(l, |tasks| mem::take(&mut tasks.schedule)).end(release);
+        with_tasks(l, |tasks| tasks.limiter.clone())
+            .requests
+            .end(release);
     }
 }
 
@@ -199,12 +210,18 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     // SAFETY: as for `run`.
     unsafe {
         loop {
-            if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
+            // Also at the end, when only that is left to do.
+            stop_late_requests(main)?;
+            // A request that waits for another coroutine still ends, or is stopped.
+            if has_nothing_to_do(main) {
                 return Ok(());
             }
+            check_not_stopped_by_host(main)?;
             let ready = with_tasks(main, |tasks| {
-                let end = tasks.limiter.deadline();
-                tasks.schedule.take_ended_waits(end)
+                let limiter = &tasks.limiter;
+                let ends = [limiter.deadline(), limiter.requests.first_end()];
+                let stop = limiter.stop().map(|stop| &**stop);
+                (tasks.schedule).take_ended_waits(ends.into_iter().flatten().min(), stop)
             })
             .map_err(|error| cannot_wait(&error))?;
             let has_open_timer = ready
@@ -220,6 +237,9 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                     return Err(error);
                 }
             }
+            // The time of a request can have come while the loop waited, and then none of its turns may begin.
+            stop_late_requests(main)?;
+            check_not_stopped_by_host(main)?;
             // Only one, because in Lute whatever has finished waiting gets its turn, and its values, before each.
             if let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next()) {
                 run_turn(main, turn)?;
@@ -229,6 +249,100 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             }
         }
     }
+}
+
+/// For before each turn, because one that is only a Rust function does not begin with a place where Luau stops. Fails if there is to be none. The limiter tells the reason.
+///
+/// # Safety
+/// As for [`with_tasks`].
+unsafe fn check_not_stopped_by_host(l: *mut lua_State) -> Result<(), Error> {
+    // SAFETY: as above.
+    if unsafe { with_tasks(l, |tasks| tasks.limiter.is_stopped_by_host()) } {
+        return Err("the script was stopped between two turns".into());
+    }
+    Ok(())
+}
+
+/// Also forgets each request that a script has closed, which would keep the loop waiting for nothing. With something else to do, looking for them each time would take too long.
+///
+/// # Safety
+/// As for [`with_tasks`].
+unsafe fn has_nothing_to_do(l: *mut lua_State) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        if !with_tasks(l, |tasks| tasks.schedule.is_empty()) {
+            return false;
+        }
+        while let Some(reference) = with_tasks(l, |tasks| tasks.limiter.requests.take_closed(l)) {
+            lua_unref(l, reference);
+        }
+        with_tasks(l, |tasks| tasks.limiter.requests.first_end().is_none())
+    }
+}
+
+/// Drops what is left of each request whose time is up, and gives a turn to what its host wants to call then. Fails if there is no memory for that.
+///
+/// # Safety
+/// As for [`run`].
+unsafe fn stop_late_requests(main: *mut lua_State) -> Result<(), Error> {
+    // SAFETY: as for `run`.
+    unsafe {
+        let limiter = with_tasks(main, |tasks| tasks.limiter.clone());
+        let requests = &limiter.requests;
+        let late = requests.late(main);
+        if late.is_empty() {
+            return Ok(());
+        }
+        let stopped: HashSet<_> = (late.iter())
+            .filter(|request| request.reason.is_some())
+            .map(|request| request.number)
+            .collect();
+        // Taken out meanwhile, because dropping a call can run any code of Rust.
+        let mut schedule = with_tasks(main, |tasks| mem::take(&mut tasks.schedule));
+        // Of all at once, because this goes through all that waits.
+        schedule.drop_waits(
+            |coroutine| stopped.contains(&requests.number_of(coroutine)),
+            |reference| {
+                lua_unref(main, reference);
+            },
+        );
+        with_tasks(main, |tasks| tasks.schedule = schedule);
+        for request in late {
+            let LateRequest {
+                number,
+                reference,
+                reason,
+            } = request;
+            let Some(reason) = reason else {
+                requests.forget(number);
+                lua_unref(main, reference);
+                continue;
+            };
+            let mut on_stopped = None;
+            let result = protect(main, |l| {
+                requests.close_coroutines(l, number);
+                lua_rawgeti(l, LUA_REGISTRYINDEX, reference);
+                let coroutine = lua_newthread(l);
+                lua_rawgeti(l, 1, ON_STOPPED_IN_TABLE);
+                push_text(l, reason.as_bytes());
+                lua_xmove(l, coroutine, 2);
+                on_stopped = Some((coroutine, lua_ref(l, 2)));
+            });
+            requests.forget(number);
+            lua_unref(main, reference);
+            result?;
+            if let Some((coroutine, reference)) = on_stopped {
+                let turn = Turn {
+                    coroutine,
+                    reference,
+                    resume_with: ResumeWith::Values(1),
+                    kept: None,
+                };
+                add_turn(main, turn)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Fails if a limit has stopped the script. The limiter tells the reason.
@@ -251,15 +365,18 @@ unsafe fn run_turn(main: *mut lua_State, turn: Turn) -> Result<(), Error> {
     // SAFETY: as for `run`.
     unsafe {
         let mut is_referenced = true;
-        let result = protect(main, |l| {
-            lua_rawgeti(l, LUA_REGISTRYINDEX, turn.reference);
-            // A turn can take long. Once the coroutine has ended or waits, this must not be what keeps it.
-            lua_unref(l, turn.reference);
-            is_referenced = false;
-            take_turn(l, turn.coroutine, &turn.resume_with);
+        let begun = with_tasks(main, |tasks| tasks.limiter.begin_turn());
+        let result = begun.and_then(|()| {
+            protect(main, |l| {
+                lua_rawgeti(l, LUA_REGISTRYINDEX, turn.reference);
+                // A turn can take long. Once the coroutine has ended or waits, this must not be what keeps it.
+                lua_unref(l, turn.reference);
+                is_referenced = false;
+                take_turn(l, turn.coroutine, &turn.resume_with);
+            })
         });
         if is_referenced {
-            // There was no memory for the protected call.
+            // There was no memory for the protected call, or nothing can watch the time.
             lua_unref(main, turn.reference);
         }
         drop(turn.kept);
@@ -345,7 +462,11 @@ unsafe fn resume_within_limits(l: *mut lua_State, coroutine: Coroutine, argument
 /// # Safety
 /// `l` must be running a protected call, with the coroutine on top of its stack and room for a few values. The coroutine must have as many arguments on its stack. It need not be suspended: then Luau
 /// does not run it, and the error is that it cannot be resumed.
-unsafe fn resume_with_finalizers(l: *mut lua_State, coroutine: Coroutine, arguments: c_int) {
+pub(crate) unsafe fn resume_with_finalizers(
+    l: *mut lua_State,
+    coroutine: Coroutine,
+    arguments: c_int,
+) {
     // SAFETY: as above.
     unsafe {
         let status = resume_within_limits(l, coroutine, arguments);
@@ -369,7 +490,9 @@ unsafe fn settle(l: *mut lua_State, mut coroutine: Coroutine, mut status: c_int)
             // Not so if it could not be resumed at all, such as with too many inside each other.
             let has_ended = status == LUA_OK || lua_costatus(l, coroutine) == LUA_COERR;
             let has_finalizers = has_ended && lua_hasfinalizers(coroutine) != 0;
-            let error = (status != LUA_OK).then(|| text_of_failure(l, coroutine));
+            let error = (status != LUA_OK)
+                .then(|| text_of_failure(l, coroutine))
+                .flatten();
             if !has_finalizers {
                 if let Some(error) = error {
                     record_failure(l, is_turn, error);
@@ -405,17 +528,26 @@ unsafe fn make_finalizer(l: *mut lua_State, coroutine: Coroutine) -> (Coroutine,
     // SAFETY: as above.
     unsafe {
         let finalizer = lua_newthread(l);
+        with_tasks(l, |tasks| {
+            tasks.limiter.requests.share(coroutine, finalizer)
+        });
         (finalizer, move_finalizers(l, coroutine, finalizer))
     }
 }
 
 /// How the error shows itself that is on top of the stack of a coroutine that has failed. As in Lute, only texts and numbers do, and the errors of Rust functions, which are texts there.
+/// Nothing if its request was stopped: `on_stopped` of [`request_functions`](crate::request_functions) tells that.
 ///
 /// # Safety
 /// `l` must be running a call, with room for a few values. The coroutine must be alive.
-unsafe fn text_of_failure(l: *mut lua_State, coroutine: Coroutine) -> String {
+unsafe fn text_of_failure(l: *mut lua_State, coroutine: Coroutine) -> Option<String> {
     // SAFETY: as above.
     unsafe {
+        match with_tasks(l, |tasks| tasks.limiter.requests.why_stopped(coroutine)) {
+            Some(Stopped::Request) => return None,
+            Some(Stopped::Background(reason)) => return Some(reason),
+            None => {}
+        }
         lua_xpush(coroutine, l, -1);
         let mut text = text_of_error(l, lua_gettop(l)).unwrap_or_default();
         lua_settop(l, -2);
@@ -426,7 +558,7 @@ unsafe fn text_of_failure(l: *mut lua_State, coroutine: Coroutine) -> String {
             }
             text.extend(stack);
         }
-        into_string(text)
+        Some(into_string(text))
     }
 }
 
@@ -463,7 +595,7 @@ unsafe fn record_failure(l: *mut lua_State, can_be_result: bool, error: String) 
         if with_tasks(l, |tasks| tasks.limiter.was_stopped()) {
             return;
         }
-        if can_be_result && with_tasks(l, |tasks| tasks.schedule.is_empty()) {
+        if can_be_result && has_nothing_to_do(l) {
             with_tasks(l, |tasks| {
                 tasks.last_error = Some(error);
                 tasks.is_last_error_ignored = tasks.has_open_timer;
@@ -757,4 +889,4 @@ unsafe fn give_arguments(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

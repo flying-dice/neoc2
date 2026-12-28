@@ -21,6 +21,8 @@ pub enum Error {
         name: String,
         problem: String,
     },
+    /// The rows of a query have more than this.
+    TooManyBytes(usize),
     /// Only a script that calls the native module itself can get this.
     NoPool,
     Runtime(&'static io::Error),
@@ -48,6 +50,11 @@ impl Display for Error {
             Self::Column { name, problem } => {
                 write!(formatter, "cannot read column \"{name}\": {problem}")
             }
+            Self::TooManyBytes(most) => write!(
+                formatter,
+                "the rows of this query have more than {} MiB. Select fewer at a time, with `LIMIT`. What it has written stays",
+                most >> 20
+            ),
             Self::NoPool => formatter.write_str("there is no such pool"),
             Self::Runtime(error) => write!(formatter, "cannot start threads: {error}"),
             Self::Random(error) => write!(formatter, "cannot make a key: {error}"),
@@ -74,7 +81,7 @@ impl ErrorCode for Error {
             Self::Parameters { .. } | Self::Parameter { .. } => "encode",
             Self::Column { .. } => "column_decode",
             Self::Runtime(_) | Self::Random(_) => "io",
-            Self::Sqlx(_) | Self::NoPool => "error",
+            Self::Sqlx(_) | Self::TooManyBytes(_) | Self::NoPool => "error",
         }
     }
 }

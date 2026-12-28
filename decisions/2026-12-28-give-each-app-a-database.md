@@ -31,6 +31,7 @@ PostgreSQL has no right for `LISTEN` that we could take away, and tools need tho
 ## Consequences
 
 - With PostgreSQL 16 on a cloud machine, a new database took about 0.07 s and 7.5 MB.
+- PostgreSQL lets the login of an app have 30 connections at a time. The server uses 10 for each version of an app that runs.
 - PostgreSQL shows every login the names of all logins and databases. So an app can find out which other apps there are, but nothing of what is in them.
 - A connection is for one database, so apps cannot share a pool of connections. With a login for each app, they could not do so either.
 - Two servers with the same PostgreSQL would take the passwords from each other. More than one server needs a password that they share.

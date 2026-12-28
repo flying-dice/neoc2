@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Condvar, Mutex, OnceLock,
+        Barrier, Condvar, LazyLock, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
 };
@@ -19,7 +19,7 @@ use neoc_module::{
 
 use tokio::sync::Semaphore;
 
-use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments};
+use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments, SharedThreads};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 /// Every file is this module, and none has a content.
@@ -575,8 +575,8 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
     });
     let mut vm = Vm::new().unwrap();
     vm.limit(crate::Limits {
-        time: None,
         memory: Some(16 << 20),
+        ..crate::Limits::default()
     });
     const TASK: crate::Module = crate::Module {
         name: c"@lute/task",
@@ -705,6 +705,79 @@ fn all_vms_together_have_only_so_many_threads() {
     });
     assert_eq!(CALLS.load(Ordering::Relaxed), 0);
     assert!(MOST.load(Ordering::Relaxed) <= MOST_THREADS as u32);
+}
+
+#[test]
+fn vms_that_share_threads_leave_the_others_to_the_rest() {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static MOST: AtomicU32 = AtomicU32::new(0);
+    fn work() {
+        MOST.fetch_max(CALLS.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        CALLS.fetch_sub(1, Ordering::Relaxed);
+    }
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("work", work)
+            .into_library()
+    });
+    let threads = SharedThreads::new(2);
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            let threads = threads.clone();
+            let run = move || {
+                let mut vm = Vm::new().unwrap();
+                vm.add_require(Library(module), &[], Everything).unwrap();
+                vm.share_threads(threads);
+                let script = b"local native = require('./native')
+                    for _ = 1, 20 do coroutine.resume(coroutine.create(native.work)) end";
+                vm.run(c"@main.luau", script).unwrap();
+            };
+            let thread = std::thread::Builder::new().stack_size(Vm::STACK_SIZE);
+            thread.spawn_scoped(scope, run).unwrap();
+        }
+    });
+    // All have run, and none was refused.
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    assert!(MOST.load(Ordering::Relaxed) <= 2);
+}
+
+#[test]
+fn an_answer_keeps_its_shared_thread_until_the_script_has_it() {
+    static THREADS: LazyLock<SharedThreads> = LazyLock::new(|| SharedThreads::new(2));
+    static BOTH: Barrier = Barrier::new(2);
+    static FREE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    static MODULE: OnceLock<&Module> = OnceLock::new();
+    fn meet() {
+        BOTH.wait();
+    }
+    fn note_free() {
+        // Enough for the function on the other thread to return.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        FREE.lock().unwrap().push(THREADS.0.available_permits());
+    }
+    let module = MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function_on_thread("return_now", || {})
+            .function_on_thread("meet", meet)
+            .function("meet_in_script", meet)
+            .function("note_free", note_free)
+            .into_library()
+    });
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(Library(module), &[], Everything).unwrap();
+    vm.share_threads(THREADS.clone());
+    let script = b"local native = require('./native')
+        coroutine.resume(coroutine.create(function()
+            native.return_now()
+            native.meet_in_script()
+            native.note_free()
+        end))
+        native.meet()
+        native.note_free()";
+    vm.run(c"@main.luau", script).unwrap();
+    assert_eq!(*FREE.lock().unwrap(), [1, 2]);
 }
 
 #[test]

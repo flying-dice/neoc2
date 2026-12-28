@@ -160,7 +160,6 @@ print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000, (pca
 fn the_long_error_of_a_module_does_not_end_the_program() {
     const MEMORY: u32 = 300_000;
     const FILL: &str = r#"
-require("@std/fs").writeStringToFile("fails.luau", "error(string.rep('x', 20_000_000), 0)")
 local texts = {}
 while #texts < MOST do
     local fits, text = pcall(string.rep, "x", 5_000_000 + #texts)
@@ -169,13 +168,22 @@ while #texts < MOST do
 end
 "#;
 
+    // Not by the script: `@std/fs` starts a thread, which takes more memory in some programs than in others.
+    let dir = TempDir::new().unwrap();
+    let module = "error(string.rep('x', 20_000_000), 0)";
+    fs::write(dir.path().join("fails.luau"), module).unwrap();
+
     let fill = |most: &str| FILL.replace("MOST", most);
-    let count = printed_with(MEMORY, &format!("{} print(#texts)", fill("math.huge")));
+    let count = printed_in(
+        &dir,
+        MEMORY,
+        &format!("{} print(#texts)", fill("math.huge")),
+    );
     let count: usize = count.trim().parse().unwrap();
     let fails = |room: usize| {
         let fill = fill(&count.saturating_sub(room).to_string());
         let script = format!("{fill} print(#select(2, pcall(require, './fails')) > 20_000_000)");
-        printed_with(MEMORY, &script)
+        printed_in(&dir, MEMORY, &script)
     };
     let printed: Vec<_> = (0..count).step_by(2).map(fails).collect();
     assert_eq!(printed.first().unwrap(), "false\n");
@@ -233,14 +241,17 @@ fn printed_with_full_memory(script: &str) -> String {
 
 /// The memory is in kilobytes.
 fn printed_with(memory: u32, script: &str) -> String {
-    let dir = TempDir::new().unwrap();
+    printed_in(&TempDir::new().unwrap(), memory, script)
+}
+
+fn printed_in(dir: &TempDir, memory: u32, script: &str) -> String {
     fs::write(dir.path().join("main.luau"), script).unwrap();
     let command = format!(r#"ulimit -v {memory} && exec "$0" -A main.luau"#);
     let output = Command::new("sh")
         .args(["-c", &command])
         .arg(env!("CARGO_BIN_EXE_neoc"))
         .env_remove("NEOC_ALLOW")
-        .current_dir(&dir)
+        .current_dir(dir)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);

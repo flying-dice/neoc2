@@ -51,7 +51,9 @@ and goes on. Three things differ:
 - **Over a limit, the script ends.** Each turn of a loop, call and return raises again, so catching it does not help. The script gets no time to
   clean up, and no warning before. The error names the limit, its value and the line. If no line runs, because the script has already ended or
   not begun yet, there is none to name.
-- **The VM goes on.** After a script was stopped, we forget its modules and collect all garbage, so what it held is
+- **A host can stop a script itself**, from any thread, with `Vm::stop_handle`. A server needs that for an app that it replaces or removes, and that never ends by itself. It works as when the time is
+  up, and also wakes a script that waits. The VM runs nothing after that, so a script that is about to begin cannot escape.
+- **The VM goes on after a limit.** After a script was stopped, we forget its modules and collect all garbage, so what it held is
   released. Then the next script can run.
 
 ## Consequences

@@ -36,3 +36,7 @@ local sqlx = require("@sqlx")
 local pool = sqlx.PgPool.connect("postgres://localhost/shop") -- on NeoCloud, always the app's own
 local row = sqlx.query("SELECT name FROM users WHERE id = $1"):bind(7):fetch_one(pool)
 ```
+
+## Next
+
+- Limit the size of one value that a query returns, before the server holds all of it ([#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13))

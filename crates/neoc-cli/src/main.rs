@@ -48,6 +48,7 @@ const MODULES: &[Module] = &[
     lute_library::TIME,
     lute_library::CRYPTO,
     lute_library::HANDLES,
+    lute_library::REQUESTS,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];

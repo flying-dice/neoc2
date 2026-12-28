@@ -10,8 +10,8 @@ pub mod names;
 use std::ffi::CStr;
 
 use luau_vm::{
-    Module, handle_functions, hash_functions, luau_functions, task_functions, time_functions,
-    vm_functions,
+    Module, handle_functions, hash_functions, luau_functions, request_functions, task_functions,
+    time_functions, vm_functions,
 };
 
 /// The generated bindings of the crate `lute`.
@@ -40,6 +40,11 @@ pub const TIME: Module = Module {
 pub const CRYPTO: Module = Module {
     functions: hash_functions,
     ..nothing_in(c"@neoc/crypto")
+};
+
+pub const REQUESTS: Module = Module {
+    functions: request_functions,
+    ..nothing_in(c"@neoc/requests")
 };
 
 pub const HANDLES: Module = Module {

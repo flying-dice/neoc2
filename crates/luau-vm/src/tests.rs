@@ -828,14 +828,14 @@ fn an_error_keeps_its_message() {
 pub(crate) fn time_limit(time: Duration) -> Limits {
     Limits {
         time: Some(time),
-        memory: None,
+        ..Limits::default()
     }
 }
 
 pub(crate) fn memory_limit(memory: usize) -> Limits {
     Limits {
-        time: None,
         memory: Some(memory),
+        ..Limits::default()
     }
 }
 

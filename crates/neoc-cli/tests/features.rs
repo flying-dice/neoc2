@@ -204,6 +204,11 @@ fn a_time_limit(world: &mut World, limit: String) {
     world.limits.extend(["--time".into(), limit]);
 }
 
+#[given(regex = "^a time limit of ([0-9]+) ms for each request$")]
+fn a_time_limit_for_requests(world: &mut World, limit: String) {
+    world.limits.extend(["--request".into(), limit]);
+}
+
 #[given(regex = "^a memory limit of ([0-9]+) MiB$")]
 fn a_memory_limit(world: &mut World, limit: String) {
     world.limits.extend(["--memory".into(), limit]);

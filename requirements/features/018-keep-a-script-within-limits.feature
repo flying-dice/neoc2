@@ -18,6 +18,12 @@ Feature: Keep a script within limits
   It gets no time to clean up, while destructors in Rust run. Until it stops, a Rust function that is an error handler or a metamethod of the script
   may still run. A script that ends by itself, but after its time, has failed too.
 
+  A server runs one script for many requests, so it sets a time for each request instead of one for the whole run. A Luau file of the program starts each request with
+  a function to call if that takes too long. The time includes waiting. A request that takes longer is stopped, busy or not, with all coroutines it has made, and everything else goes on.
+  A request is over when its function has returned. What it has left running then is background work, as is what never was in a request: that may wait for as long as it
+  likes, but it is stopped if it is busy for longer than the same time without a wait. While one request is busy, the others of the same VM have to wait, and their time goes on.
+  The memory limit is for the whole VM: whoever needs too much, all requests end with the script.
+
   This does not make a hostile script safe to run. The time limit does not stop these, but the script fails after them if they took too long:
   - a Rust function, or one of Luau's own, until it returns. To find a long text in a longer one with `string.find(text, long, 1, true)` can take
     many seconds
@@ -113,3 +119,42 @@ Feature: Keep a script within limits
       | script                                                                        |
       | while true do end                                                             |
       | own = {} while true do table.insert(own, string.rep("x", 1000) .. #own) end   |
+
+  Scenario: A request that takes too long is stopped, and the others go on
+    Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`
+    And a time limit of 200 ms for each request
+    And a file `main.luau` containing:
+      """
+      local requests = require("@program/requests")
+      local function answer(name, handler)
+        requests.spawn(function()
+          print(`{name}: {handler()}`)
+        end, function(reason)
+          print(`{name}: {reason}`)
+        end)
+      end
+
+      answer("busy", function()
+        while true do pcall(error) end
+      end)
+      answer("waiting", function()
+        return fetch("a page", 60000)
+      end)
+      answer("quick", function()
+        return fetch("tea", 10)
+      end)
+      """
+    When I run the script
+    Then stdout is:
+      """
+      busy: main.luau:11: the request takes longer than its limit of 200ms
+      quick: fresh tea
+      waiting: the request takes longer than its limit of 200ms
+      """
+
+  Scenario: Work outside of a request may wait for longer, but not be busy
+    Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`
+    And a time limit of 100 ms for each request
+    When a script runs `coroutine.wrap(function() fetch("a page", 300) print("waited") end)() while true do end`
+    Then it prints "waited"
+    And stderr contains "main.luau:1: a task was busy for longer than its limit of 100ms"
