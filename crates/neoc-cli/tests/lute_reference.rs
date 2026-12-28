@@ -39,6 +39,16 @@ fn modules_behind_links_are_missing_as_in_lute() {
     compare("luau-resolve-links");
 }
 
+#[test]
+fn modules_have_the_types_that_they_have_in_lute() {
+    compare("luau-types");
+}
+
+#[test]
+fn files_have_the_names_that_they_have_in_lute() {
+    compare("names");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]
@@ -67,15 +77,27 @@ fn what_has_finished_comes_in_the_order_of_lute() {
     compare("order");
 }
 
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
     // Some of them write into the folder that they run in, and some look for the others.
-    let scripts = TempDir::new().unwrap();
-    for entry in fs::read_dir(&dir).unwrap() {
-        let entry = entry.unwrap();
-        fs::copy(entry.path(), scripts.path().join(entry.file_name())).unwrap();
-    }
+    let temporary_scripts = TempDir::new().unwrap();
+    // One looks for this folder by its name.
+    let scripts = temporary_scripts.path().join("lute-1.0.0");
+    copy_folder(&dir, &scripts);
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["-A", &format!("{name}.luau")])
         .current_dir(&scripts);

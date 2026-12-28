@@ -121,21 +121,37 @@ Feature: Split a script into files
       | pears    | return 3          | require path must start with a valid prefix |
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |
-      | ./pears  | local count = 3   | pears.luau: module must return a single value |
+      | ./pears  | local count = 3   | module ./pears must return a single value    |
       | ./pears  | coroutine.yield() | module can not yield                        |
 
-  Scenario: An error from another file keeps its value
+  Scenario: An error from another file is a text with the lines where that was, as in Lute
     Given a file `main.luau` containing:
       """
-      local _, problem = pcall(require, "./pears")
-      print(problem.code)
+      print(select(2, pcall(require, "./pears")))
+      print(select(2, pcall(require, "./plums")))
+      print("still open")
       """
     And a file `pears.luau` containing:
       """
+      error("sold out")
+      """
+    And a file `plums.luau` containing:
+      """
+
       error({ code = "sold_out" })
       """
     When I run `neoc main.luau`
-    Then stdout is "sold_out"
+    Then stdout is:
+      """
+      ./pears.luau:1: sold out[C] function error
+      ./pears.luau:1
+
+      unknown error while running module
+      [C] function error
+      ./plums.luau:2
+
+      still open
+      """
 
   Scenario: Files that load each other are an error, not a crash
     Given a file `main.luau` containing:

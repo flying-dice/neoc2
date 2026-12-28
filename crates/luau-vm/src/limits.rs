@@ -25,14 +25,13 @@ pub struct Limits {
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
     /// Arguments of native functions on other threads count too, until the function has returned and the script has the result, if it still waits. A call that they do not fit for is an error that a script can catch.
-    /// What Luau's parser and compiler hold for a script that calls them counts too, until they are done.
+    /// What Luau's parser, compiler and type checker hold for a script that calls them counts too, until they are done.
     /// What Rust functions hold themselves, compiling the script itself, native code and the VM of a `.config.luau`
     /// do not count.
     ///
     /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
-    /// piece that is larger than half of what is free can be refused before that, and all that Luau's parser or
-    /// compiler takes in one call is such a piece. With less than an eighth
-    /// of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
+    /// piece that is larger than half of what is free can be refused before that, and all that one of these
+    /// takes in one call is such a piece. With less than an eighth of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
     /// script would do nothing but collect. So choose a limit well above what a script keeps.
     pub memory: Option<usize>,
 }
@@ -572,7 +571,7 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
 
 /// # Safety
 /// `l` must be from [`Limiter::new_state`], and its VM open for as long as the result is used.
-unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
+pub(crate) unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
     let mut limiter = ptr::null_mut();
     // SAFETY: as above. `new_state` gave the limiter with the allocator.
     unsafe {
@@ -632,6 +631,20 @@ fn size_text(size: usize) -> String {
         _ if size.is_multiple_of(1 << 10) => format!("{} KiB", size >> 10),
         _ => format!("{size} bytes"),
     }
+}
+
+/// How long the script on `l` may still take. Infinite without a limit.
+///
+/// # Safety
+/// As [`limiter_of`].
+pub(crate) unsafe fn seconds_left(l: *mut lua_State) -> f64 {
+    // SAFETY: as above.
+    let deadline = unsafe { limiter_of(l) }.deadline();
+    deadline.map_or(f64::INFINITY, |deadline| {
+        deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+    })
 }
 
 /// Ends the time of the script that runs on `l`, as if its limit had just passed.

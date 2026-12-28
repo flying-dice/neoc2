@@ -1,0 +1,82 @@
+./names.luau
+./named/shop	true	./named/shop.luau
+./named/shop	true	./named/shop.luau
+named/shop	false	error requiring module "named/shop": require path must start with a valid prefix: ./, ../, or @
+named/shop	false	error requiring module "named/shop": require path must start with a valid prefix: ./, ../, or @
+./named/../named/./shop	true	./named/shop.luau
+./named/../named/./shop	true	./named/shop.luau
+../lute-1.0.0/named/shop	true	./named/shop.luau
+../lute-1.0.0/named/shop	true	./named/shop.luau
+./named/fruit	true	./named/fruit/init.luau ./named/fruit/pears.luau ./named/fruit/plums/init.luau ./named/shop.luau
+./named/fruit	true	./named/fruit/init.luau ./named/fruit/pears.luau ./named/fruit/plums/init.luau ./named/shop.luau
+./named/through_aliases	true	./named/shop.luau ./named/fruit/pears.luau ./named/fruit/plums/init.luau ./named/fruit/plums/init.luau
+./named/through_aliases	true	./named/shop.luau ./named/fruit/pears.luau ./named/fruit/plums/init.luau ./named/fruit/plums/init.luau
+./named/fails	false	./named/fails.luau:1: sold out[C] function error
+./named/fails.luau:1
+
+./named/fails	false	./named/fails.luau:1: sold out[C] function error
+./named/fails.luau:1
+
+./named/fails_with_table	false	unknown error while running module
+[C] function error
+./named/fails_with_table.luau:1
+
+./named/fails_with_table	false	unknown error while running module
+[C] function error
+./named/fails_with_table.luau:1
+
+./named/fails_with_number	false	./named/fails_with_number.luau:1: 7[C] function error
+./named/fails_with_number.luau:1
+
+./named/fails_with_number	false	./named/fails_with_number.luau:1: 7[C] function error
+./named/fails_with_number.luau:1
+
+./named/fails_below	false	./named/fails.luau:1: sold out[C] function error
+./named/fails.luau:1
+[C] function require
+./named/fails_below.luau:1
+
+./named/fails_below	false	./named/fails.luau:1: sold out[C] function error
+./named/fails.luau:1
+[C] function require
+./named/fails_below.luau:1
+
+./named/fails_in_a_function	false	./named/fails_in_a_function.luau:3: sold out[C] function error
+./named/fails_in_a_function.luau:3 function sell
+./named/fails_in_a_function.luau:5
+
+./named/fails_in_a_function	false	./named/fails_in_a_function.luau:3: sold out[C] function error
+./named/fails_in_a_function.luau:3 function sell
+./named/fails_in_a_function.luau:5
+
+./named/is_not_luau	false	./named/is_not_luau.luau:1: Expected identifier when parsing expression, got 'return'
+./named/is_not_luau	false	./named/is_not_luau.luau:1: Expected identifier when parsing expression, got 'return'
+./named/gives_nothing	false	module ./named/gives_nothing must return a single value, if it has no return value, you should explicitly return `nil`
+
+./named/gives_nothing	false	module ./named/gives_nothing must return a single value, if it has no return value, you should explicitly return `nil`
+
+./named/gives_two	false	module ./named/gives_two must return a single value, if it has no return value, you should explicitly return `nil`
+
+./named/gives_two	false	module ./named/gives_two must return a single value, if it has no return value, you should explicitly return `nil`
+
+./named/waits	false	module can not yield
+[C] function yield
+./named/waits.luau:1
+
+./named/waits	false	module can not yield
+[C] function yield
+./named/waits.luau:1
+
+./named/is_not_there	false	error requiring module "./named/is_not_there": could not resolve child component "is_not_there"
+./named/is_not_there	false	error requiring module "./named/is_not_there": could not resolve child component "is_not_there"
+@self/named/shop	false	error requiring module "@self/named/shop": could not resolve child component "named"
+@self/named/shop	false	error requiring module "@self/named/shop": could not resolve child component "named"
+@nowhere/shop	false	error requiring module "@nowhere/shop": @nowhere is not a valid alias
+@nowhere/shop	false	error requiring module "@nowhere/shop": @nowhere is not a valid alias
+./named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/gives_nothing	false	module ./named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/.
+./named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/gives_nothing	false	module ./named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/../named/.
+./names.luau:31
+
+false	sold out
+false	./names.luau:34: sold out
+@std/tableext.luau

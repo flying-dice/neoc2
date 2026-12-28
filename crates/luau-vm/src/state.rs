@@ -392,6 +392,19 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
+    /// A new userdata without content. The argument is its metatable, which must be a table.
+    pub(crate) fn return_empty_userdata(self, metatable: c_int) -> Returned<'call> {
+        assert!(self.is_table(metatable));
+        // SAFETY: the call is running, and has room for these two values. No tag has 0, so nothing here takes this one for
+        // something else.
+        unsafe {
+            lua_newuserdatatagged(self.0, 0, 0);
+            lua_pushvalue(self.0, metatable);
+            lua_setmetatable(self.0, -2);
+        }
+        Returned(1, PhantomData)
+    }
+
     #[inline]
     pub(crate) fn return_boolean(self, boolean: bool) -> Returned<'call> {
         // SAFETY: as in `return_number`.

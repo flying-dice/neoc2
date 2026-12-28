@@ -108,7 +108,7 @@ fn each_module_is_asked_for_once_per_run() {
     let dir = shop(script);
     let shown = run(dir.path(), &["o\n", "o\n"]);
     assert!(
-        shown.contains("at main.luau:1   require('@lute/process')"),
+        shown.contains("at ./main.luau:1   require('@lute/process')"),
         "{shown}"
     );
     assert!(shown.ends_with("2\r\n"), "{shown}");
@@ -141,7 +141,7 @@ fn an_answer_typed_before_the_question_does_not_count() {
         // Nothing of it is shown behind the question, which could push that off the screen.
         assert!(
             shown.contains(
-                "allow [o]nce > n\r\nmain.luau:4: permission denied for module `@lute/process`"
+                "allow [o]nce > n\r\n./main.luau:4: permission denied for module `@lute/process`"
             ),
             "{shown}"
         );
@@ -155,7 +155,7 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
     symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
     let shown = run(dir.path(), &["n\n"]);
     assert!(
-        shown.contains("at pears.luau:2   require('@lute/fs')"),
+        shown.contains("at ./pears.luau:2   require('@lute/fs')"),
         "{shown}"
     );
 }
@@ -166,10 +166,10 @@ fn a_loaded_source_does_not_pass_for_a_line_of_the_script() {
     let dir = shop(
         "local luau = require('@lute/luau')
         local source = '\\n\\nrequire(\"@lute/process\")'
-        print('a line of the script') luau.load(luau.compile(source), '@main.luau')()",
+        print('a line of the script') luau.load(luau.compile(source), '@./main.luau')()",
     );
     let shown = run(dir.path(), &["o\n", "n\n"]);
-    let place = "at main.luau:3, or source that a script has loaded under this name";
+    let place = "at ./main.luau:3, or source that a script has loaded under this name";
     assert!(shown.contains(place), "{shown}");
     assert!(!shown.contains("a line of the script')"), "{shown}");
 }
@@ -183,7 +183,7 @@ fn after_very_many_loaded_sources_any_place_can_be_one() {
         require('@lute/process')",
     );
     let shown = run(dir.path(), &["o\n", "n\n"]);
-    let place = "at main.luau:3, or source that a script has loaded under this name";
+    let place = "at ./main.luau:3, or source that a script has loaded under this name";
     assert!(shown.contains(place), "{shown}");
 }
 
@@ -211,6 +211,18 @@ fn the_question_for_a_native_module_shows_where_it_is_from() {
     assert!(shown.contains("Allow pears?"), "{shown}");
     let shown = run_on((2, 60), dir.path(), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
+}
+
+/// Not in the home folder, and not in the library.
+#[test]
+fn the_question_for_a_native_module_shows_that_a_strange_folder_is_a_folder() {
+    for folder in ["~", "@lute"] {
+        let dir = shop(&format!("require('./{folder}/pears/native')"));
+        native_module(&dir.path().join("shop").join(folder).join("pears"));
+        let shown = run(dir.path(), &["n\n"]);
+        let place = format!("  from ./{folder}/pears/native.luau\r\n");
+        assert!(shown.contains(&place), "{shown}");
+    }
 }
 
 #[test]

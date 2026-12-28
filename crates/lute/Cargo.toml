@@ -9,12 +9,18 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 blake2 = "0.11"
 crypto_secretbox = "0.1.1"
+curl = { version = "0.4.51", default-features = false, features = ["protocol-ftp", "ssl", "static-curl", "static-ssl"] }
+# The one nearest to the libcurl 8.13.0 of Lute 1.0.0 that has the fix of CVE-2026-6253. Newer ones have other texts for errors.
+curl-sys = "=0.4.89"
 getrandom = "0.4"
+httpdate = "1"
 md-5 = "0.11"
+openssl = { version = "0.10.83", features = ["vendored"] }
 sha1 = "0.11"
 sha2 = "0.11"
+socket2 = { version = "0.6", features = ["all"] }
 subtle = "2.6"
-tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

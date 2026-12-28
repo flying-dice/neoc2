@@ -1,0 +1,826 @@
+upgrade /yes => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /yes => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /yes => upgrade	true
+upgrade /yes => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /yes => message 2 string "hi" true
+upgrade /yes => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /yes => send: 2 true number "0"
+upgrade /yes => close: 1 true nil "nil"
+upgrade /after => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /after => request GET /after connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /after => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /after => message 2 string "hi" true
+upgrade /after => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /after => send: 2 true number "0"
+upgrade /after => close: 1 true nil "nil"
+upgrade /no => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response tableHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /no => request GET /no connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /refuse => closed HTTP/1.1 403 Forbidden\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 2\r\n\r\nnoHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /refuse => request GET /refuse connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /text => closed HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 5\r\n\r\nplainHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /text => request GET /text connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /error => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 16\r\n\r\nServer error: ohHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /error => request GET /error connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /errorafter => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /errorafter => request GET /errorafter connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /errorafter => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /errorafter => message 2 string "hi" true
+upgrade /errorafter => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /errorafter => send: 2 true number "0"
+upgrade /errorafter => close: 1 true nil "nil"
+upgrade /errortable => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 26\r\n\r\nServer error: Server errorHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /errortable => request GET /errortable connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /yield => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 28\r\n\r\nupgrade handler cannot yieldHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /yield => request GET /yield connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /yieldafter => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /yieldafter => request GET /yieldafter connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /yieldafter => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /yieldafter => message 2 string "hi" true
+upgrade /yieldafter => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /yieldafter => send: 2 true number "0"
+upgrade /yieldafter => close: 1 true nil "nil"
+upgrade /upgradelater => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 28\r\n\r\nupgrade handler cannot yieldHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+upgrade /upgradelater => request GET /upgradelater connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /dot => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /dot => request GET /dot connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /dot => dot: 2 true boolean "true"
+upgrade /dot => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /dot => message 2 string "hi" true
+upgrade /dot => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /dot => send: 2 true number "0"
+upgrade /dot => close: 1 true nil "nil"
+upgrade /anytable => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /anytable => request GET /anytable connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /anytable => other tables: 2 true boolean "true"
+upgrade /anytable => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /anytable => message 2 string "hi" true
+upgrade /anytable => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /anytable => send: 2 true number "0"
+upgrade /anytable => close: 1 true nil "nil"
+upgrade /options => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /options => request GET /options connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /options => options: 2 true boolean "true"
+upgrade /options => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /options => message 2 string "hi" true
+upgrade /options => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /options => send: 2 true number "0"
+upgrade /options => close: 1 true nil "nil"
+upgrade /spawn => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+upgrade /spawn => request GET /spawn connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+upgrade /spawn => spawned: 2 true boolean "true"
+upgrade /spawn => open 1 ServerWebSocketHandle userdata function function nil true
+upgrade /spawn => message 2 string "hi" true
+upgrade /spawn => close 3 ServerWebSocketHandle number "1000" string ""
+upgrade /spawn => send: 2 true number "0"
+upgrade /spawn => close: 1 true nil "nil"
+plain request => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response table
+plain request => request GET /yes host=a
+plain request => upgrade	false
+plain body => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response table
+plain body => request POST /yes content-length=2,host=a
+plain body => upgrade	false
+no key => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response table
+no key => request GET /yes connection=Upgrade,host=a,upgrade=websocket
+no key => upgrade	false
+no upgrade header => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+no upgrade header => request GET /yes host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==
+no upgrade header => upgrade	true
+no upgrade header => open 1 ServerWebSocketHandle userdata function function nil true
+no upgrade header => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+no upgrade header => send: 2 true number "0"
+no upgrade header => close: 1 true nil "nil"
+other upgrade => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+other upgrade => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,upgrade=h2c
+other upgrade => upgrade	true
+other upgrade => open 1 ServerWebSocketHandle userdata function function nil true
+other upgrade => message 2 string "hi" true
+other upgrade => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+other upgrade => send: 2 true number "0"
+other upgrade => close: 1 true nil "nil"
+upper upgrade => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+upper upgrade => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=WebSocket
+upper upgrade => upgrade	true
+upper upgrade => open 1 ServerWebSocketHandle userdata function function nil true
+upper upgrade => message 2 string "hi" true
+upper upgrade => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+upper upgrade => send: 2 true number "0"
+upper upgrade => close: 1 true nil "nil"
+no connection header => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+no connection header => request GET /yes host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,upgrade=websocket
+no connection header => upgrade	true
+no connection header => open 1 ServerWebSocketHandle userdata function function nil true
+no connection header => message 2 string "hi" true
+no connection header => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+no connection header => send: 2 true number "0"
+no connection header => close: 1 true nil "nil"
+short key => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response tableHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+short key => request GET /yes connection=Upgrade,host=a,sec-websocket-key=abc,sec-websocket-version=13,upgrade=websocket
+short key => upgrade	false
+version 8 => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+version 8 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=8,upgrade=websocket
+version 8 => upgrade	true
+version 8 => open 1 ServerWebSocketHandle userdata function function nil true
+version 8 => message 2 string "hi" true
+version 8 => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+version 8 => send: 2 true number "0"
+version 8 => close: 1 true nil "nil"
+no version => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+no version => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,upgrade=websocket
+no version => upgrade	true
+no version => open 1 ServerWebSocketHandle userdata function function nil true
+no version => message 2 string "hi" true
+no version => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+no version => send: 2 true number "0"
+no version => close: 1 true nil "nil"
+post => closed HTTP/1.1 500 Internal Server Error\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 48\r\n\r\nHandler must return a string or a response tableHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\n<h1>HTTP Version Not Supported</h1><p>This server does not support HTTP/1.0.</p><hr><i>uWebSockets/20 Server</i>
+post => request POST /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+post => upgrade	false
+protocol => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: a\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+protocol => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-protocol=a, b,sec-websocket-version=13,upgrade=websocket
+protocol => upgrade	true
+protocol => open 1 ServerWebSocketHandle userdata function function nil true
+protocol => message 2 string "hi" true
+protocol => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+protocol => send: 2 true number "0"
+protocol => close: 1 true nil "nil"
+extensions => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+extensions => request GET /yes connection=Upgrade,host=a,sec-websocket-extensions=permessage-deflate; client_max_window_bits,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+extensions => upgrade	true
+extensions => open 1 ServerWebSocketHandle userdata function function nil true
+extensions => message 2 string "hi" true
+extensions => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+extensions => send: 2 true number "0"
+extensions => close: 1 true nil "nil"
+query => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+query => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+query => upgrade	true
+query => open 1 ServerWebSocketHandle userdata function function nil true
+query => close 3 ServerWebSocketHandle number "1000" string ""
+query => send: 2 true number "0"
+query => close: 1 true nil "nil"
+with handshake => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+with handshake => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+with handshake => upgrade	true
+with handshake => open 1 ServerWebSocketHandle userdata function function nil true
+with handshake => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+with handshake => send: 2 true number "0"
+with handshake => close: 1 true nil "nil"
+frame text => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame text => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame text => upgrade	true
+frame text => open 1 ServerWebSocketHandle userdata function function nil true
+frame text => message 2 string "hi" true
+frame text => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame text => send: 2 true number "0"
+frame text => close: 1 true nil "nil"
+frame binary => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame binary => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame binary => upgrade	true
+frame binary => open 1 ServerWebSocketHandle userdata function function nil true
+frame binary => message 2 buffer "a\000b" true
+frame binary => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame binary => send: 2 true number "0"
+frame binary => close: 1 true nil "nil"
+frame empty => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame empty => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame empty => upgrade	true
+frame empty => open 1 ServerWebSocketHandle userdata function function nil true
+frame empty => message 2 string "" true
+frame empty => message 2 buffer "" true
+frame empty => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame empty => send: 2 true number "0"
+frame empty => close: 1 true nil "nil"
+frame bad utf8 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame bad utf8 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame bad utf8 => upgrade	true
+frame bad utf8 => open 1 ServerWebSocketHandle userdata function function nil true
+frame bad utf8 => close 3 ServerWebSocketHandle number "1006" string "Received invalid UTF-8"
+frame bad utf8 => send: 2 true number "0"
+frame bad utf8 => close: 1 true nil "nil"
+frame split utf8 => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame split utf8 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame split utf8 => upgrade	true
+frame split utf8 => open 1 ServerWebSocketHandle userdata function function nil true
+frame split utf8 => message 2 string "ä" true
+frame split utf8 => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame split utf8 => send: 2 true number "0"
+frame split utf8 => close: 1 true nil "nil"
+frame fragments => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame fragments => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame fragments => upgrade	true
+frame fragments => open 1 ServerWebSocketHandle userdata function function nil true
+frame fragments => message 2 string "abcdef" true
+frame fragments => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame fragments => send: 2 true number "0"
+frame fragments => close: 1 true nil "nil"
+frame fragments with ping => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x8a\x01p
+frame fragments with ping => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame fragments with ping => upgrade	true
+frame fragments with ping => open 1 ServerWebSocketHandle userdata function function nil true
+frame fragments with ping => message 2 string "abcd" true
+frame fragments with ping => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame fragments with ping => send: 2 true number "0"
+frame fragments with ping => close: 1 true nil "nil"
+frame continuation alone => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame continuation alone => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame continuation alone => upgrade	true
+frame continuation alone => open 1 ServerWebSocketHandle userdata function function nil true
+frame continuation alone => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame continuation alone => send: 2 true number "0"
+frame continuation alone => close: 1 true nil "nil"
+frame text in fragments => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame text in fragments => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame text in fragments => upgrade	true
+frame text in fragments => open 1 ServerWebSocketHandle userdata function function nil true
+frame text in fragments => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame text in fragments => send: 2 true number "0"
+frame text in fragments => close: 1 true nil "nil"
+frame ping => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x8a\x02pp
+frame ping => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame ping => upgrade	true
+frame ping => open 1 ServerWebSocketHandle userdata function function nil true
+frame ping => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame ping => send: 2 true number "0"
+frame ping => close: 1 true nil "nil"
+frame ping 0 => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x8a\x00
+frame ping 0 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame ping 0 => upgrade	true
+frame ping 0 => open 1 ServerWebSocketHandle userdata function function nil true
+frame ping 0 => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame ping 0 => send: 2 true number "0"
+frame ping 0 => close: 1 true nil "nil"
+frame ping 126 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame ping 126 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame ping 126 => upgrade	true
+frame ping 126 => open 1 ServerWebSocketHandle userdata function function nil true
+frame ping 126 => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame ping 126 => send: 2 true number "0"
+frame ping 126 => close: 1 true nil "nil"
+frame pong => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame pong => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame pong => upgrade	true
+frame pong => open 1 ServerWebSocketHandle userdata function function nil true
+frame pong => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame pong => send: 2 true number "0"
+frame pong => close: 1 true nil "nil"
+frame ping fragment => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame ping fragment => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame ping fragment => upgrade	true
+frame ping fragment => open 1 ServerWebSocketHandle userdata function function nil true
+frame ping fragment => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame ping fragment => send: 2 true number "0"
+frame ping fragment => close: 1 true nil "nil"
+frame rsv => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame rsv => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame rsv => upgrade	true
+frame rsv => open 1 ServerWebSocketHandle userdata function function nil true
+frame rsv => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame rsv => send: 2 true number "0"
+frame rsv => close: 1 true nil "nil"
+frame op 3 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame op 3 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame op 3 => upgrade	true
+frame op 3 => open 1 ServerWebSocketHandle userdata function function nil true
+frame op 3 => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame op 3 => send: 2 true number "0"
+frame op 3 => close: 1 true nil "nil"
+frame op 11 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame op 11 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame op 11 => upgrade	true
+frame op 11 => open 1 ServerWebSocketHandle userdata function function nil true
+frame op 11 => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame op 11 => send: 2 true number "0"
+frame op 11 => close: 1 true nil "nil"
+frame unmasked => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame unmasked => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame unmasked => upgrade	true
+frame unmasked => open 1 ServerWebSocketHandle userdata function function nil true
+frame unmasked => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame unmasked => send: 2 true number "0"
+frame unmasked => close: 1 true nil "nil"
+frame close => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+frame close => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close => upgrade	true
+frame close => open 1 ServerWebSocketHandle userdata function function nil true
+frame close => close 3 ServerWebSocketHandle number "1000" string ""
+frame close => send: 2 true number "0"
+frame close => close: 1 true nil "nil"
+frame close empty => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close empty => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close empty => upgrade	true
+frame close empty => open 1 ServerWebSocketHandle userdata function function nil true
+frame close empty => close 3 ServerWebSocketHandle number "1005" string ""
+frame close empty => send: 2 true number "0"
+frame close empty => close: 1 true nil "nil"
+frame close 1 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close 1 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 1 => upgrade	true
+frame close 1 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 1 => close 3 ServerWebSocketHandle number "1005" string ""
+frame close 1 => send: 2 true number "0"
+frame close 1 => close: 1 true nil "nil"
+frame close bye => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x05\x03\xe9bye
+frame close bye => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close bye => upgrade	true
+frame close bye => open 1 ServerWebSocketHandle userdata function function nil true
+frame close bye => close 3 ServerWebSocketHandle number "1001" string "bye"
+frame close bye => send: 2 true number "0"
+frame close bye => close: 1 true nil "nil"
+frame close 4000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x03\x0f\xa0x
+frame close 4000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 4000 => upgrade	true
+frame close 4000 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 4000 => close 3 ServerWebSocketHandle number "4000" string "x"
+frame close 4000 => send: 2 true number "0"
+frame close 4000 => close: 1 true nil "nil"
+frame close 1005 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close 1005 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 1005 => upgrade	true
+frame close 1005 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 1005 => close 3 ServerWebSocketHandle number "1006" string "Received invalid close payload"
+frame close 1005 => send: 2 true number "0"
+frame close 1005 => close: 1 true nil "nil"
+frame close 1006 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close 1006 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 1006 => upgrade	true
+frame close 1006 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 1006 => close 3 ServerWebSocketHandle number "1006" string "Received invalid close payload"
+frame close 1006 => send: 2 true number "0"
+frame close 1006 => close: 1 true nil "nil"
+frame close 999 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close 999 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 999 => upgrade	true
+frame close 999 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 999 => close 3 ServerWebSocketHandle number "1006" string "Received invalid close payload"
+frame close 999 => send: 2 true number "0"
+frame close 999 => close: 1 true nil "nil"
+frame close 5000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close 5000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close 5000 => upgrade	true
+frame close 5000 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close 5000 => close 3 ServerWebSocketHandle number "1006" string "Received invalid close payload"
+frame close 5000 => send: 2 true number "0"
+frame close 5000 => close: 1 true nil "nil"
+frame close bad utf8 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+frame close bad utf8 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close bad utf8 => upgrade	true
+frame close bad utf8 => open 1 ServerWebSocketHandle userdata function function nil true
+frame close bad utf8 => close 3 ServerWebSocketHandle number "1006" string "Received invalid close payload"
+frame close bad utf8 => send: 2 true number "0"
+frame close bad utf8 => close: 1 true nil "nil"
+frame close long => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88}\x03\xe8{123:r}
+frame close long => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close long => upgrade	true
+frame close long => open 1 ServerWebSocketHandle userdata function function nil true
+frame close long => close 3 ServerWebSocketHandle number "1000" string "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+frame close long => send: 2 true number "0"
+frame close long => close: 1 true nil "nil"
+frame close too long => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame close too long => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame close too long => upgrade	true
+frame close too long => open 1 ServerWebSocketHandle userdata function function nil true
+frame close too long => close 3 ServerWebSocketHandle number "1006" string "Received invalid WebSocket frame"
+frame close too long => send: 2 true number "0"
+frame close too long => close: 1 true nil "nil"
+frame message after close => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+frame message after close => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame message after close => upgrade	true
+frame message after close => open 1 ServerWebSocketHandle userdata function function nil true
+frame message after close => close 3 ServerWebSocketHandle number "1000" string ""
+frame message after close => send: 2 true number "0"
+frame message after close => close: 1 true nil "nil"
+frame drop => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame drop => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame drop => upgrade	true
+frame drop => open 1 ServerWebSocketHandle userdata function function nil true
+frame drop => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame drop => send: 2 true number "0"
+frame drop => close: 1 true nil "nil"
+frame reset => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame reset => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame reset => upgrade	true
+frame reset => open 1 ServerWebSocketHandle userdata function function nil true
+frame reset => close 3 ServerWebSocketHandle number "1006" string ""
+frame reset => send: 2 true number "0"
+frame reset => close: 1 true nil "nil"
+frame 70000 => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame 70000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame 70000 => upgrade	true
+frame 70000 => open 1 ServerWebSocketHandle userdata function function nil true
+frame 70000 => message 2 string "aaaaaaaaaaaa...70000" true
+frame 70000 => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame 70000 => send: 2 true number "0"
+frame 70000 => close: 1 true nil "nil"
+frame 16 MiB => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame 16 MiB => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame 16 MiB => upgrade	true
+frame 16 MiB => open 1 ServerWebSocketHandle userdata function function nil true
+frame 16 MiB => message 2 string "aaaaaaaaaaaa...16777216" true
+frame 16 MiB => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame 16 MiB => send: 2 true number "0"
+frame 16 MiB => close: 1 true nil "nil"
+frame 16 MiB and 1 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame 16 MiB and 1 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame 16 MiB and 1 => upgrade	true
+frame 16 MiB and 1 => open 1 ServerWebSocketHandle userdata function function nil true
+frame 16 MiB and 1 => close 3 ServerWebSocketHandle number "1006" string "Received too big message"
+frame 16 MiB and 1 => send: 2 true number "0"
+frame 16 MiB and 1 => close: 1 true nil "nil"
+frame 8 and 9 MiB => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame 8 and 9 MiB => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame 8 and 9 MiB => upgrade	true
+frame 8 and 9 MiB => open 1 ServerWebSocketHandle userdata function function nil true
+frame 8 and 9 MiB => close 3 ServerWebSocketHandle number "1006" string "Received too big message"
+frame 8 and 9 MiB => send: 2 true number "0"
+frame 8 and 9 MiB => close: 1 true nil "nil"
+frame split => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+frame split => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+frame split => upgrade	true
+frame split => open 1 ServerWebSocketHandle userdata function function nil true
+frame split => message 2 string "hello" true
+frame split => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+frame split => send: 2 true number "0"
+frame split => close: 1 true nil "nil"
+say send => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x04text\x81\x00\x82\x02b\x00\x82\x00\x81\x015\x81\x01\xff
+say send => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say send => upgrade	true
+say send => open 1 ServerWebSocketHandle userdata function function nil true
+say send => message 2 string "send" true
+say send => send 1: 2 true number "4"
+say send => send 2: 2 true number "1"
+say send => send 3: 2 true number "2"
+say send => send 4: 2 true number "1"
+say send => send 5: 2 true number "1"
+say send => send 6: 2 false string "invalid argument #2 to 'ServerWebSocketHandle.send' (string or buffer expected, got boolean)"
+say send => send 7: 2 true number "1"
+say send => nothing: 2 false string "websocket send expects exactly 1 payload argument"
+say send => two: 2 false string "websocket send expects exactly 1 payload argument"
+say send => dot: 2 false string "invalid argument #1 to 'ServerWebSocketHandle.send' (userdata expected, got string)"
+say send => no arguments: 2 false string "websocket send expects exactly 1 payload argument"
+say send => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+say send => send: 2 true number "0"
+say send => close: 1 true nil "nil"
+say bare => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+say bare => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say bare => upgrade	true
+say bare => open 1 ServerWebSocketHandle userdata function function nil true
+say bare => message 2 string "bare" true
+say bare => bare: 1 true nil "nil"
+say bare => dot: 2 false string "missing argument #1 to 'ServerWebSocketHandle.close' (userdata expected)"
+say bare => two: 2 false string "invalid argument #1 to 'ServerWebSocketHandle.close' (userdata expected, got number)"
+say bare => close 3 ServerWebSocketHandle number "1000" string ""
+say bare => send: 2 true number "0"
+say bare => close: 1 true nil "nil"
+say error => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n
+say error => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say error => upgrade	true
+say error => open 1 ServerWebSocketHandle userdata function function nil true
+say error => message 2 string "error" true
+say error => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+say error => send: 2 true number "0"
+say error => close: 1 true nil "nil"
+say error => error: in message
+say error => error: stacktrace:
+say error => error: [C] function error
+say error => error: ./net-server-sockets.luau:110 function error
+say error => error: ./net-server-sockets.luau:151 function message
+say error => error: 
+say wait => open HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x01w
+say wait => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say wait => upgrade	true
+say wait => open 1 ServerWebSocketHandle userdata function function nil true
+say wait => message 2 string "wait" true
+say wait => send after the wait: 2 true number "1"
+say wait => close 3 ServerWebSocketHandle number "1006" string "Received TCP FIN before WebSocket close frame"
+say wait => send: 2 true number "0"
+say wait => close: 1 true nil "nil"
+say close => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+say close => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close => upgrade	true
+say close => open 1 ServerWebSocketHandle userdata function function nil true
+say close => message 2 string "close" true
+say close => close: 1 true nil "nil"
+say close => send after: 2 true number "0"
+say close => close after: 1 true nil "nil"
+say close => close 3 ServerWebSocketHandle number "1000" string ""
+say close => send: 2 true number "0"
+say close => close: 1 true nil "nil"
+say close word => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x01x\x88\x02\x03\xe8
+say close word => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close word => upgrade	true
+say close word => open 1 ServerWebSocketHandle userdata function function nil true
+say close word => message 2 string "close word" true
+say close word => close: 2 false string "invalid argument #2 to 'ServerWebSocketHandle.close' (number expected, got string)"
+say close word => send after: 2 true number "1"
+say close word => close after: 1 true nil "nil"
+say close word => close 3 ServerWebSocketHandle number "1000" string ""
+say close word => send: 2 true number "0"
+say close word => close: 1 true nil "nil"
+say close text => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x03\x0f\xa1t
+say close text => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close text => upgrade	true
+say close text => open 1 ServerWebSocketHandle userdata function function nil true
+say close text => message 2 string "close text" true
+say close text => close: 1 true nil "nil"
+say close text => send after: 2 true number "0"
+say close text => close after: 1 true nil "nil"
+say close text => close 3 ServerWebSocketHandle number "4001" string "t"
+say close text => send: 2 true number "0"
+say close text => close: 1 true nil "nil"
+say close table => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x01x\x88\x02\x03\xe8
+say close table => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close table => upgrade	true
+say close table => open 1 ServerWebSocketHandle userdata function function nil true
+say close table => message 2 string "close table" true
+say close table => close: 2 false string "invalid argument #3 to 'ServerWebSocketHandle.close' (string expected, got table)"
+say close table => send after: 2 true number "1"
+say close table => close after: 1 true nil "nil"
+say close table => close 3 ServerWebSocketHandle number "1000" string ""
+say close table => send: 2 true number "0"
+say close table => close: 1 true nil "nil"
+say close fraction => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x0f\xa0
+say close fraction => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close fraction => upgrade	true
+say close fraction => open 1 ServerWebSocketHandle userdata function function nil true
+say close fraction => message 2 string "close fraction" true
+say close fraction => close: 1 true nil "nil"
+say close fraction => send after: 2 true number "0"
+say close fraction => close after: 1 true nil "nil"
+say close fraction => close 3 ServerWebSocketHandle number "4000" string ""
+say close fraction => send: 2 true number "0"
+say close fraction => close: 1 true nil "nil"
+say close long => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88}\x03\xe8{123:r}
+say close long => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close long => upgrade	true
+say close long => open 1 ServerWebSocketHandle userdata function function nil true
+say close long => message 2 string "close long" true
+say close long => close: 1 true nil "nil"
+say close long => send after: 2 true number "0"
+say close long => close after: 1 true nil "nil"
+say close long => close 3 ServerWebSocketHandle number "1000" string "rrrrrrrrrrrr...200"
+say close long => send: 2 true number "0"
+say close long => close: 1 true nil "nil"
+say close big => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x01x\x88\x02\x03\xe8
+say close big => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close big => upgrade	true
+say close big => open 1 ServerWebSocketHandle userdata function function nil true
+say close big => message 2 string "close big" true
+say close big => close: 2 false string "invalid websocket close code -2147483648"
+say close big => send after: 2 true number "1"
+say close big => close after: 1 true nil "nil"
+say close big => close 3 ServerWebSocketHandle number "1000" string ""
+say close big => send: 2 true number "0"
+say close big => close: 1 true nil "nil"
+say close minus => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x81\x01x\x88\x02\x03\xe8
+say close minus => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close minus => upgrade	true
+say close minus => open 1 ServerWebSocketHandle userdata function function nil true
+say close minus => message 2 string "close minus" true
+say close minus => close: 2 false string "invalid websocket close code -1"
+say close minus => send after: 2 true number "1"
+say close minus => close after: 1 true nil "nil"
+say close minus => close 3 ServerWebSocketHandle number "1000" string ""
+say close minus => send: 2 true number "0"
+say close minus => close: 1 true nil "nil"
+say close 0 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+say close 0 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 0 => upgrade	true
+say close 0 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 0 => message 2 string "close 0" true
+say close 0 => close: 1 true nil "nil"
+say close 0 => send after: 2 true number "0"
+say close 0 => close after: 1 true nil "nil"
+say close 0 => close 3 ServerWebSocketHandle number "0" string ""
+say close 0 => send: 2 true number "0"
+say close 0 => close: 1 true nil "nil"
+say close 999 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe7
+say close 999 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 999 => upgrade	true
+say close 999 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 999 => message 2 string "close 999" true
+say close 999 => close: 1 true nil "nil"
+say close 999 => send after: 2 true number "0"
+say close 999 => close after: 1 true nil "nil"
+say close 999 => close 3 ServerWebSocketHandle number "999" string ""
+say close 999 => send: 2 true number "0"
+say close 999 => close: 1 true nil "nil"
+say close 1000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe8
+say close 1000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1000 => upgrade	true
+say close 1000 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1000 => message 2 string "close 1000" true
+say close 1000 => close: 1 true nil "nil"
+say close 1000 => send after: 2 true number "0"
+say close 1000 => close after: 1 true nil "nil"
+say close 1000 => close 3 ServerWebSocketHandle number "1000" string ""
+say close 1000 => send: 2 true number "0"
+say close 1000 => close: 1 true nil "nil"
+say close 1001 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xe9
+say close 1001 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1001 => upgrade	true
+say close 1001 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1001 => message 2 string "close 1001" true
+say close 1001 => close: 1 true nil "nil"
+say close 1001 => send after: 2 true number "0"
+say close 1001 => close after: 1 true nil "nil"
+say close 1001 => close 3 ServerWebSocketHandle number "1001" string ""
+say close 1001 => send: 2 true number "0"
+say close 1001 => close: 1 true nil "nil"
+say close 1002 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xea
+say close 1002 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1002 => upgrade	true
+say close 1002 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1002 => message 2 string "close 1002" true
+say close 1002 => close: 1 true nil "nil"
+say close 1002 => send after: 2 true number "0"
+say close 1002 => close after: 1 true nil "nil"
+say close 1002 => close 3 ServerWebSocketHandle number "1002" string ""
+say close 1002 => send: 2 true number "0"
+say close 1002 => close: 1 true nil "nil"
+say close 1003 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xeb
+say close 1003 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1003 => upgrade	true
+say close 1003 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1003 => message 2 string "close 1003" true
+say close 1003 => close: 1 true nil "nil"
+say close 1003 => send after: 2 true number "0"
+say close 1003 => close after: 1 true nil "nil"
+say close 1003 => close 3 ServerWebSocketHandle number "1003" string ""
+say close 1003 => send: 2 true number "0"
+say close 1003 => close: 1 true nil "nil"
+say close 1004 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xec
+say close 1004 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1004 => upgrade	true
+say close 1004 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1004 => message 2 string "close 1004" true
+say close 1004 => close: 1 true nil "nil"
+say close 1004 => send after: 2 true number "0"
+say close 1004 => close after: 1 true nil "nil"
+say close 1004 => close 3 ServerWebSocketHandle number "1004" string ""
+say close 1004 => send: 2 true number "0"
+say close 1004 => close: 1 true nil "nil"
+say close 1005 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+say close 1005 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1005 => upgrade	true
+say close 1005 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1005 => message 2 string "close 1005" true
+say close 1005 => close: 1 true nil "nil"
+say close 1005 => send after: 2 true number "0"
+say close 1005 => close after: 1 true nil "nil"
+say close 1005 => close 3 ServerWebSocketHandle number "1005" string ""
+say close 1005 => send: 2 true number "0"
+say close 1005 => close: 1 true nil "nil"
+say close 1006 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x00
+say close 1006 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1006 => upgrade	true
+say close 1006 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1006 => message 2 string "close 1006" true
+say close 1006 => close: 1 true nil "nil"
+say close 1006 => send after: 2 true number "0"
+say close 1006 => close after: 1 true nil "nil"
+say close 1006 => close 3 ServerWebSocketHandle number "1006" string ""
+say close 1006 => send: 2 true number "0"
+say close 1006 => close: 1 true nil "nil"
+say close 1007 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xef
+say close 1007 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1007 => upgrade	true
+say close 1007 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1007 => message 2 string "close 1007" true
+say close 1007 => close: 1 true nil "nil"
+say close 1007 => send after: 2 true number "0"
+say close 1007 => close after: 1 true nil "nil"
+say close 1007 => close 3 ServerWebSocketHandle number "1007" string ""
+say close 1007 => send: 2 true number "0"
+say close 1007 => close: 1 true nil "nil"
+say close 1011 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xf3
+say close 1011 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1011 => upgrade	true
+say close 1011 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1011 => message 2 string "close 1011" true
+say close 1011 => close: 1 true nil "nil"
+say close 1011 => send after: 2 true number "0"
+say close 1011 => close after: 1 true nil "nil"
+say close 1011 => close 3 ServerWebSocketHandle number "1011" string ""
+say close 1011 => send: 2 true number "0"
+say close 1011 => close: 1 true nil "nil"
+say close 1012 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xf4
+say close 1012 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1012 => upgrade	true
+say close 1012 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1012 => message 2 string "close 1012" true
+say close 1012 => close: 1 true nil "nil"
+say close 1012 => send after: 2 true number "0"
+say close 1012 => close after: 1 true nil "nil"
+say close 1012 => close 3 ServerWebSocketHandle number "1012" string ""
+say close 1012 => send: 2 true number "0"
+say close 1012 => close: 1 true nil "nil"
+say close 1014 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xf6
+say close 1014 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1014 => upgrade	true
+say close 1014 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1014 => message 2 string "close 1014" true
+say close 1014 => close: 1 true nil "nil"
+say close 1014 => send after: 2 true number "0"
+say close 1014 => close after: 1 true nil "nil"
+say close 1014 => close 3 ServerWebSocketHandle number "1014" string ""
+say close 1014 => send: 2 true number "0"
+say close 1014 => close: 1 true nil "nil"
+say close 1015 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xf7
+say close 1015 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1015 => upgrade	true
+say close 1015 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1015 => message 2 string "close 1015" true
+say close 1015 => close: 1 true nil "nil"
+say close 1015 => send after: 2 true number "0"
+say close 1015 => close after: 1 true nil "nil"
+say close 1015 => close 3 ServerWebSocketHandle number "1015" string ""
+say close 1015 => send: 2 true number "0"
+say close 1015 => close: 1 true nil "nil"
+say close 1016 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x03\xf8
+say close 1016 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 1016 => upgrade	true
+say close 1016 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 1016 => message 2 string "close 1016" true
+say close 1016 => close: 1 true nil "nil"
+say close 1016 => send after: 2 true number "0"
+say close 1016 => close after: 1 true nil "nil"
+say close 1016 => close 3 ServerWebSocketHandle number "1016" string ""
+say close 1016 => send: 2 true number "0"
+say close 1016 => close: 1 true nil "nil"
+say close 2999 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x0b\xb7
+say close 2999 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 2999 => upgrade	true
+say close 2999 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 2999 => message 2 string "close 2999" true
+say close 2999 => close: 1 true nil "nil"
+say close 2999 => send after: 2 true number "0"
+say close 2999 => close after: 1 true nil "nil"
+say close 2999 => close 3 ServerWebSocketHandle number "2999" string ""
+say close 2999 => send: 2 true number "0"
+say close 2999 => close: 1 true nil "nil"
+say close 3000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x0b\xb8
+say close 3000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 3000 => upgrade	true
+say close 3000 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 3000 => message 2 string "close 3000" true
+say close 3000 => close: 1 true nil "nil"
+say close 3000 => send after: 2 true number "0"
+say close 3000 => close after: 1 true nil "nil"
+say close 3000 => close 3 ServerWebSocketHandle number "3000" string ""
+say close 3000 => send: 2 true number "0"
+say close 3000 => close: 1 true nil "nil"
+say close 4000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x0f\xa0
+say close 4000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 4000 => upgrade	true
+say close 4000 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 4000 => message 2 string "close 4000" true
+say close 4000 => close: 1 true nil "nil"
+say close 4000 => send after: 2 true number "0"
+say close 4000 => close after: 1 true nil "nil"
+say close 4000 => close 3 ServerWebSocketHandle number "4000" string ""
+say close 4000 => send: 2 true number "0"
+say close 4000 => close: 1 true nil "nil"
+say close 4999 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x13\x87
+say close 4999 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 4999 => upgrade	true
+say close 4999 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 4999 => message 2 string "close 4999" true
+say close 4999 => close: 1 true nil "nil"
+say close 4999 => send after: 2 true number "0"
+say close 4999 => close after: 1 true nil "nil"
+say close 4999 => close 3 ServerWebSocketHandle number "4999" string ""
+say close 4999 => send: 2 true number "0"
+say close 4999 => close: 1 true nil "nil"
+say close 5000 => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x02\x13\x88
+say close 5000 => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close 5000 => upgrade	true
+say close 5000 => open 1 ServerWebSocketHandle userdata function function nil true
+say close 5000 => message 2 string "close 5000" true
+say close 5000 => close: 1 true nil "nil"
+say close 5000 => send after: 2 true number "0"
+say close 5000 => close after: 1 true nil "nil"
+say close 5000 => close 3 ServerWebSocketHandle number "5000" string ""
+say close 5000 => send: 2 true number "0"
+say close 5000 => close: 1 true nil "nil"
+say close bye => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x05\x0f\xa0bye
+say close bye => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close bye => upgrade	true
+say close bye => open 1 ServerWebSocketHandle userdata function function nil true
+say close bye => message 2 string "close bye" true
+say close bye => close: 1 true nil "nil"
+say close bye => send after: 2 true number "0"
+say close bye => close after: 1 true nil "nil"
+say close bye => close 3 ServerWebSocketHandle number "4000" string "bye"
+say close bye => send: 2 true number "0"
+say close bye => close: 1 true nil "nil"
+say close reason => closed HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nDate: X\r\nuWebSockets: 20\r\n\r\n\x88\x03\x13\x88x
+say close reason => request GET /yes connection=Upgrade,host=a,sec-websocket-key=dGhlIHNhbXBsZSBub25jZQ==,sec-websocket-version=13,upgrade=websocket
+say close reason => upgrade	true
+say close reason => open 1 ServerWebSocketHandle userdata function function nil true
+say close reason => message 2 string "close reason" true
+say close reason => close: 1 true nil "nil"
+say close reason => send after: 2 true number "0"
+say close reason => close after: 1 true nil "nil"
+say close reason => close 3 ServerWebSocketHandle number "5000" string "x"
+say close reason => send: 2 true number "0"
+say close reason => close: 1 true nil "nil"

@@ -1,6 +1,7 @@
 use std::{
     env, io,
-    path::{self, Component, Path, PathBuf},
+    path::{self, Component, Path, PathBuf, is_separator},
+    sync::LazyLock,
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
@@ -9,10 +10,21 @@ use crate::{
     native::{self, NativeOrigins},
     sources::Sources,
     start_directory::StartDirectory,
+    stdio,
 };
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
+
+/// What Luau's type checker reads instead of our own `@lute`.
+const DEFINITIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/definitions.rs"));
+
+static LIBRARY_WITH_TYPES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    let is_same =
+        |(file, _): &&(&str, _)| !file.starts_with("@lute/") && !file.starts_with("@internal/");
+    let same = LIBRARY.iter().filter(is_same);
+    same.chain(DEFINITIONS).copied().collect()
+});
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
@@ -42,6 +54,26 @@ impl FilesAndLibrary {
 
     pub fn start_directory(&self) -> &StartDirectory {
         &self.start_directory
+    }
+
+    /// How errors show a file for people: as short as it can be.
+    fn short_name(&self, file: &Path) -> PathBuf {
+        let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
+        // A folder on the disk can have a name like one of the library, or like the home folder.
+        if name.starts_with("~") || has_library_prefix(&name) {
+            name = Path::new(".").join(name);
+        }
+        with_slashes(name)
+    }
+
+    /// The name of the script that neoc runs, which must exist. As in Lute it is a relative path if `file` is one. `None` if the system does not say where
+    /// it is, such as when the current directory was deleted.
+    pub fn name_of_script(&self, file: &Path) -> Option<PathBuf> {
+        let path = self.path_of_script(file)?;
+        let relative = file.is_relative().then(|| relative_name(file));
+        // A `..` behind a link leads to where the system says, but only from the whole path.
+        let relative = relative.filter(|name| self.locate(name).as_ref() == Some(&path));
+        Some(relative.unwrap_or_else(|| self.name(&path)))
     }
 
     /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
@@ -91,6 +123,21 @@ impl FilesAndLibrary {
             Some(around.join(rest))
         })
     }
+
+    /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.
+    fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        // Only a folder has such a path, and that has no source. A `Path` forgets how it ends.
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let end = bytes.rsplit(|byte| is_separator(char::from(*byte))).next();
+        // Windows takes away a `.` before it looks.
+        if end == Some(b"") || cfg!(unix) && end == Some(b".") {
+            return None;
+        }
+        if path.is_absolute() {
+            return Some(path.to_owned());
+        }
+        Some(self.locate(&self.current_directory()?)?.join(path))
+    }
 }
 
 impl Files for FilesAndLibrary {
@@ -116,18 +163,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn name(&self, file: &Path) -> PathBuf {
-        let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
-        // A folder on the disk can have a name like one of the library, or like the home folder.
-        if name.starts_with("~") || has_library_prefix(&name) && !has_library_prefix(file) {
-            name = Path::new(".").join(name);
-        }
-        match name.to_str() {
-            // Windows takes no `/` in a path that starts like this.
-            Some(name) if cfg!(windows) && !name.starts_with(r"\\?\") => {
-                name.replace('\\', "/").into()
-            }
-            _ => name,
-        }
+        with_slashes(file.to_owned())
     }
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
@@ -179,7 +215,7 @@ impl Files for FilesAndLibrary {
         }
         native::find_and_reserve(
             file,
-            |types| self.name(types),
+            |types| self.short_name(types),
             &self.start_directory,
             &self.native_origins,
         )
@@ -198,6 +234,27 @@ impl Files for FilesAndLibrary {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
+    }
+
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.read(&self.as_written(path).ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.as_written(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
+    }
+
+    fn module_for_input(&self) -> Option<&'static str> {
+        Some("@lute/io")
+    }
+
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        stdio::read_source()
+    }
+
+    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
+        &LIBRARY_WITH_TYPES
     }
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
@@ -221,6 +278,29 @@ fn module_of_lute(file: &str) -> Option<String> {
     let name = file.strip_suffix(".luau")?;
     let name = name.strip_suffix("/init").unwrap_or(name);
     name.starts_with("@lute/").then(|| name.to_owned())
+}
+
+/// Starts with `./` or `../`, as in Lute. Without that it could be of the library, or in the home folder.
+fn relative_name(file: &Path) -> PathBuf {
+    let mut name = PathBuf::from(".");
+    for part in file.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if name == Path::new(".") => name = part.as_os_str().into(),
+            Component::ParentDir if !name.ends_with("..") => _ = name.pop(),
+            part => name.push(part),
+        }
+    }
+    with_slashes(name)
+}
+
+/// As Lute shows a path on Windows.
+fn with_slashes(path: PathBuf) -> PathBuf {
+    match path.to_str() {
+        // Windows takes no `/` in a path that starts like this.
+        Some(path) if cfg!(windows) && !path.starts_with(r"\\?\") => path.replace('\\', "/").into(),
+        _ => path,
+    }
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
