@@ -2,7 +2,7 @@
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::plan::{Binding, CodeSource, HeldType, Parameter, Type};
+use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -321,9 +321,19 @@ impl Fitting<'_> {
 
     fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {
         let parameters = self.parameters.iter().map(|(parameter, _)| parameter);
+        let mut result = self.result.clone();
+        // No argument tells the checker what the script chooses here, as in `BTreeMap::new()`. With `any`, the result fits the
+        // type that the script writes for it. TypeScript has the same for `new Map()`.
+        let is_told = |name: &str| {
+            let mut types = parameters.clone().flat_map(|one| one.of.luau.chosen());
+            types.any(|told| told == name)
+        };
+        result
+            .luau
+            .forget(&|of| matches!(of, LuauType::Chosen(name) if !is_told(name)));
         Binding {
             parameters: parameters.cloned().collect(),
-            result: self.result.clone(),
+            result,
             error,
             is_async: self.is_async,
             source,

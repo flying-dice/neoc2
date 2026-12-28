@@ -56,7 +56,7 @@ pub enum Offer {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Loop {
     /// Its `result` is what a script gets from each entry. There are no parameters, and `source` is the `ObjectType` for the type.
-    Offered(Binding),
+    Offered(Box<Binding>),
     /// Why they cannot.
     NotAvailable(String),
 }
@@ -65,7 +65,7 @@ impl Offer {
     fn bindings(&self) -> &[Binding] {
         match self {
             Self::Function(bindings) => bindings,
-            Self::Table(Some(Loop::Offered(entries))) => slice::from_ref(entries),
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_ref(&**entries),
             Self::Table(_) => &[],
         }
     }
@@ -73,7 +73,7 @@ impl Offer {
     fn bindings_mut(&mut self) -> &mut [Binding] {
         match self {
             Self::Function(bindings) => bindings,
-            Self::Table(Some(Loop::Offered(entries))) => slice::from_mut(entries),
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_mut(&mut **entries),
             Self::Table(_) => &mut [],
         }
     }
@@ -136,9 +136,12 @@ pub enum LuauType {
     Texts,
     U64,
     I64,
-    /// A value of this type, which the script holds.
-    Held(HeldType),
-    /// What the script chooses: a boolean, a number, a text or a 64-bit integer.
+    /// A value of this type, which the script holds, and what its type parameters are in the signature.
+    Held(HeldType, Vec<Self>),
+    /// What the script chooses, by the name that the function has for this type parameter: a boolean, a number, a text or a 64-bit
+    /// integer.
+    Chosen(String),
+    /// The same if no parameter has a name for it, or if no argument says what it is.
     Any,
     /// Or `nil`. Never for `Nothing`, another `Optional` or `Several`, and for a parameter not for `Held` yet.
     Optional(Box<Self>),
@@ -156,9 +159,11 @@ impl LuauType {
             }
             // A number does for an integer.
             (Self::Number | Self::U64 | Self::I64, Self::Number | Self::U64 | Self::I64) => true,
-            (Self::Any, other) | (other, Self::Any) => {
-                !matches!(other, Self::Held(_) | Self::Texts | Self::Nothing)
+            (Self::Any | Self::Chosen(_), other) | (other, Self::Any | Self::Chosen(_)) => {
+                !matches!(other, Self::Held(..) | Self::Texts | Self::Nothing)
             }
+            // Nothing says at run time what is in a container.
+            (Self::Held(one, _), Self::Held(other, _)) => one == other,
             (one, other) => one == other,
         }
     }
@@ -184,7 +189,7 @@ impl LuauType {
     /// The types of the values in it that scripts hold.
     pub(crate) fn held(&self) -> Vec<&HeldType> {
         match self {
-            Self::Held(of) => vec![of],
+            Self::Held(of, _) => vec![of],
             Self::Optional(inside) => inside.held(),
             Self::Several(all) => all.iter().flat_map(Self::held).collect(),
             _ => Vec::new(),
@@ -193,9 +198,54 @@ impl LuauType {
 
     fn held_mut(&mut self) -> Vec<&mut HeldType> {
         match self {
-            Self::Held(of) => vec![of],
+            Self::Held(of, _) => vec![of],
             Self::Optional(inside) => inside.held_mut(),
             Self::Several(all) => all.iter_mut().flat_map(Self::held_mut).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The names of the type parameters in it, in the order in which it has them.
+    pub(crate) fn chosen_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Self::Chosen(name) => vec![name],
+            Self::Optional(inside) => inside.chosen_mut(),
+            Self::Held(_, all) | Self::Several(all) => {
+                all.iter_mut().flat_map(Self::chosen_mut).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Makes `any` of the types in it, and of itself, for which `is_unknown` holds.
+    pub(crate) fn forget(&mut self, is_unknown: &impl Fn(&Self) -> bool) {
+        if is_unknown(self) {
+            *self = Self::Any;
+        }
+        match self {
+            Self::Optional(inside) => inside.forget(is_unknown),
+            Self::Held(_, all) | Self::Several(all) => {
+                all.iter_mut().for_each(|one| one.forget(is_unknown));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether they only differ in the names of type parameters.
+    pub(crate) fn has_shape_of(&self, other: &Self) -> bool {
+        let without_names = |of: &Self| {
+            let mut of = of.clone();
+            of.chosen_mut().into_iter().for_each(String::clear);
+            of
+        };
+        without_names(self) == without_names(other)
+    }
+
+    pub(crate) fn chosen(&self) -> Vec<&str> {
+        match self {
+            Self::Chosen(name) => vec![name],
+            Self::Optional(inside) => inside.chosen(),
+            Self::Held(_, all) | Self::Several(all) => all.iter().flat_map(Self::chosen).collect(),
             _ => Vec::new(),
         }
     }
@@ -210,8 +260,8 @@ pub struct HeldType {
     /// Where a function has it, but the crate has no public path to it. If the crate has something at the path there, that is something
     /// else, such as the type of a newer version of itself.
     pub hidden_on: Systems,
-    /// How many type parameters it has without a default. The bindings have `luau-vm`'s `Item` for each of them.
-    pub item_count: usize,
+    /// The names of its type parameters without a default, as Luau has them. The bindings have `luau-vm`'s `Item` for each of them.
+    pub parameters: Vec<String>,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
 }
@@ -233,10 +283,10 @@ impl HeldType {
     /// As the bindings name it. A type parameter with a default is not there, since that is what the bindings have for it.
     pub(crate) fn in_source(&self) -> String {
         let path = &self.path;
-        if self.item_count == 0 {
+        if self.parameters.is_empty() {
             return format!("::{path}");
         }
-        let items = vec!["::luau_vm::Item"; self.item_count];
+        let items = vec!["::luau_vm::Item"; self.parameters.len()];
         format!("::{path}<{}>", items.join(", "))
     }
 
@@ -427,7 +477,7 @@ fn unify_held_types(plans: &mut [Plan]) -> Result<(), String> {
     let mut unified: BTreeMap<_, HeldType> = BTreeMap::new();
     for of in of_plans.iter().flat_map(BTreeMap::keys) {
         let before = unified.get(&key(of));
-        if before.is_some_and(|before| before.item_count != of.item_count) {
+        if before.is_some_and(|before| before.parameters.len() != of.parameters.len()) {
             let path = &of.path;
             return Err(format!(
                 "`{path}` does not have the same type parameters on all systems"
@@ -443,10 +493,37 @@ fn unify_held_types(plans: &mut [Plan]) -> Result<(), String> {
         let entry = unified.entry(key(of)).and_modify(add);
         entry.or_insert_with(|| (*of).clone());
     }
-    for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
-        *of = unified[&key(of)].clone();
+    for plan in plans {
+        let held_types = plan.held_types().into_keys();
+        let parameters = held_types.map(|of| {
+            let unified = unified[&key(of)].parameters.clone();
+            (of.path.clone(), (of.parameters.clone(), unified))
+        });
+        let parameters = parameters.collect();
+        rename_in_loops(&mut plan.items, &parameters);
+        for of in plan.each_held_type_mut() {
+            *of = unified[&key(of)].clone();
+        }
     }
     Ok(())
+}
+
+/// What a loop gives has the names that the type has for its parameters. For each path of a type, `parameters` has those of this plan and
+/// those that take their place.
+fn rename_in_loops(items: &mut [Item], parameters: &BTreeMap<String, (Vec<String>, Vec<String>)>) {
+    for item in items {
+        let Answer::Offered(Offer::Table(Some(Loop::Offered(entries)))) = &mut item.answer else {
+            continue;
+        };
+        let Some((before, unified)) = parameters.get(&item.path) else {
+            continue;
+        };
+        for name in entries.result.luau.chosen_mut() {
+            if let Some(place) = before.iter().position(|other| other == name) {
+                name.clone_from(&unified[place]);
+            }
+        }
+    }
 }
 
 /// Those that lead to several types in one plan.
@@ -467,7 +544,7 @@ impl Binding {
         of_parameters.chain([&self.result])
     }
 
-    fn types_mut(&mut self) -> impl Iterator<Item = &mut Type> {
+    pub(crate) fn types_mut(&mut self) -> impl Iterator<Item = &mut Type> {
         let of_parameters = self
             .parameters
             .iter_mut()

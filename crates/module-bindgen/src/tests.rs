@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::plan::{
-    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, LuauType, Offer,
+    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, Loop, LuauType, Offer,
     Parameter, Plan, System, Systems, Type,
 };
 
@@ -177,19 +177,22 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
         };
         bindings[0].result = Type {
             rust: "_".to_owned(),
-            luau: LuauType::Held(HeldType {
-                path: (*path).to_owned(),
-                hidden_on: Systems::new(),
-                item_count: 0,
-                definitions: BTreeMap::from([(
-                    Definition {
-                        crate_name: "dep".to_owned(),
-                        crate_id: None,
-                        path: (*definition).to_owned(),
-                    },
-                    systems.clone(),
-                )]),
-            }),
+            luau: LuauType::Held(
+                HeldType {
+                    path: (*path).to_owned(),
+                    hidden_on: Systems::new(),
+                    parameters: Vec::new(),
+                    definitions: BTreeMap::from([(
+                        Definition {
+                            crate_name: "dep".to_owned(),
+                            crate_id: None,
+                            path: (*definition).to_owned(),
+                        },
+                        systems.clone(),
+                    )]),
+                },
+                Vec::new(),
+            ),
         };
     }
     plan
@@ -560,11 +563,110 @@ fn a_type_with_other_parameters_on_another_system_is_refused() {
     let on_linux = plan_with_types("linux", &functions);
     let mut on_windows = plan_with_types("windows", &functions);
     for of in on_windows.each_held_type_mut() {
-        of.item_count = 1;
+        of.parameters = vec!["T".to_owned()];
     }
     let error = Plan::merge([on_linux, on_windows]).err();
     assert_eq!(
         error.as_deref(),
         Some("`shop::Handle` does not have the same type parameters on all systems")
+    );
+}
+
+/// Each system can have a function of its own, whose author chooses the names.
+#[test]
+fn a_type_parameter_can_have_another_name_on_another_system() {
+    let chosen = |name: &str| LuauType::Chosen(name.to_owned());
+    let types = types_of_price([
+        ("linux", chosen("T"), optional(chosen("T"))),
+        ("windows", chosen("U"), chosen("U")),
+    ]);
+    assert!(
+        types.contains("price: <T>(T & item) -> (T? | T),"),
+        "{types}"
+    );
+    // On Windows, the caller chooses something else than on Linux.
+    let types = types_of_price_with_parameters([
+        ("linux", vec![chosen("T"), LuauType::Text], chosen("T")),
+        ("windows", vec![LuauType::Text, chosen("U")], chosen("U")),
+    ]);
+    assert!(
+        types.contains(
+            "price: (<U>(string, U & item) -> (U | any)) & (<T>(T & item, string) -> (any | T)),"
+        ),
+        "{types}"
+    );
+    let types = types_of_price_with_parameters([
+        ("linux", vec![chosen("A"), chosen("B")], chosen("B")),
+        ("windows", vec![chosen("T"), chosen("T")], LuauType::Number),
+    ]);
+    assert!(
+        types.contains("price: (<A, B>(A & item, B & item) -> (B | number)) & (<T>(T & item, T & item) -> (T | number)),"),
+        "{types}"
+    );
+}
+
+/// As from two modules of the crate, one for each system.
+#[test]
+fn what_a_loop_gives_can_have_another_name_on_another_system() {
+    let on = |os: &str, name: &str| {
+        let mut plan = plan_with_types(os, &[("shop::open", "shop::Rows", "::Rows")]);
+        for of in plan.each_held_type_mut() {
+            of.parameters = vec![name.to_owned()];
+            of.definitions = BTreeMap::from([(
+                Definition {
+                    crate_name: "shop".to_owned(),
+                    crate_id: None,
+                    path: "::Rows".to_owned(),
+                },
+                of.definitions.values().flatten().cloned().collect(),
+            )]);
+        }
+        plan.items.push(Item {
+            path: "shop::Rows".to_owned(),
+            kind: "struct",
+            documentation: String::new(),
+            systems: plan.systems.clone(),
+            answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Chosen(
+                name.to_owned(),
+            ))))),
+        });
+        plan
+    };
+    let types = Plan::merge([on("linux", "T"), on("windows", "U")])
+        .unwrap()
+        .luau_types();
+    assert!(types.contains("__iter: (Rows<T>) -> () -> T?,"), "{types}");
+}
+
+fn loop_over(luau: LuauType) -> Loop {
+    Loop::Offered(Box::new(Binding {
+        is_async: false,
+        parameters: Vec::new(),
+        result: Type {
+            rust: "_".to_owned(),
+            luau,
+        },
+        error: None,
+        source: "WITH_LOOP".to_owned(),
+    }))
+}
+
+/// As when all functions of the type are for Linux only, but another function gives it on Windows too.
+#[test]
+fn a_type_can_have_its_loop_on_one_system_only() {
+    let open = ("shop::open", "shop::Handle", "::Handle");
+    let mut on_linux = plan_with_types("linux", &[open]);
+    on_linux.items.push(Item {
+        path: "shop::Handle".to_owned(),
+        kind: "struct",
+        documentation: String::new(),
+        systems: on_linux.systems.clone(),
+        answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Number)))),
+    });
+    let on_windows = plan_with_types("windows", &[open]);
+    let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();
+    assert!(
+        bindings.contains("  methods_of: ::std::option::Option::Some(WITH_LOOP),"),
+        "{bindings}"
     );
 }
