@@ -21,6 +21,9 @@ const PREFIX: &str = "neocloud_app_";
 /// PostgreSQL cuts off what is longer, which could make one database of two.
 const LONGEST_IDENTIFIER: usize = 63;
 const LONGEST_NAME: usize = LONGEST_IDENTIFIER - PREFIX.len();
+/// For one app, so that it leaves some to the others: PostgreSQL has 100 for all, unless its settings say otherwise. Enough for two versions of an app
+/// with 10 each, and for connections that the server has given up but PostgreSQL has not.
+const MOST_CONNECTIONS: u32 = 30;
 
 /// The databases of all apps on one PostgreSQL server.
 ///
@@ -96,7 +99,9 @@ async fn prepare_login(
     let verifier = scram_sha_256(password.as_bytes());
     run(
         connection,
-        format!(r#"{verb} ROLE "{identifier}" LOGIN PASSWORD '{verifier}'"#),
+        format!(
+            r#"{verb} ROLE "{identifier}" LOGIN CONNECTION LIMIT {MOST_CONNECTIONS} PASSWORD '{verifier}'"#
+        ),
     )
     .await?;
     // Only who can act as a role can give it a database.

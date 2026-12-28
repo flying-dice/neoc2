@@ -42,6 +42,10 @@ const USAGE: &str = "usage: neocloud dev [--listen ADDRESS] FOLDER";
 const LISTEN_VARIABLE: &str = "NEOCLOUD_LISTEN";
 /// The address of a PostgreSQL, with a login that can create others and databases.
 const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
+/// As in the NeoCloud before this one.
+const LONGEST_STATEMENT: &str = "10s";
+/// Of one query, since they are in the server's memory before the limit of a VM counts them.
+const MOST_BYTES_OF_ROWS: usize = 16 << 20;
 const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
@@ -113,7 +117,9 @@ async fn open_database(app: &Name) -> Outcome<Option<Arc<Pool>>> {
     let databases = AppDatabases::new(administrator);
     let database = databases.open(&app.to_string()).await;
     let database = database.map_err(|error| format!("{app}: {error}"))?;
-    let pool = Pool::new(database).map_err(|error| format!("{app}: {error}"))?;
+    let database = database.options([("statement_timeout", LONGEST_STATEMENT)]);
+    let pool =
+        Pool::new(database, MOST_BYTES_OF_ROWS).map_err(|error| format!("{app}: {error}"))?;
     Ok(Some(Arc::new(pool)))
 }
 

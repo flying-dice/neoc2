@@ -9,6 +9,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 neoc-module = { path = "../neoc-module" }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }

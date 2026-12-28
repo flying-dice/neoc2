@@ -133,6 +133,16 @@ async fn connects(world: &mut World, app: String, other: String) {
     world.result = run(&options, "SELECT 'connected'").await;
 }
 
+#[when(expr = "`{word}` opens {int} connections at once")]
+async fn opens_connections(world: &mut World, app: String, count: usize) {
+    let options = world.options(&app).await;
+    let mut open = Vec::new();
+    for _ in 1..count {
+        open.push(options.connect().await.unwrap());
+    }
+    world.result = run(&options, "SELECT 'connected'").await;
+}
+
 #[when("the server starts again")]
 async fn starts_again(world: &mut World) {
     world.databases = AppDatabases::new(world.administrator.clone());
