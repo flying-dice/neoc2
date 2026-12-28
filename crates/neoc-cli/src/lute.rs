@@ -85,6 +85,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new_async(c"remove", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"remove_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::remove_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"symlink", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::symlink(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"take", ::lute::fs::take),
                 ::luau_vm::Offer::new_async(c"write", async |a0: usize, a1: &[u8]| ::std::result::Result::map_err(::lute::fs::write(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,

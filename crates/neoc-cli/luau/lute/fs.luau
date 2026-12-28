@@ -1,6 +1,8 @@
 --!strict
+--!optimize 1
 -- `@lute/fs`. As in Lute, a coroutine that calls one of these functions waits until the system has answered, and the others go on.
 local fs = require("@rust/lute").fs
+local open = require("@neoc/fs").open
 local handles = require("@neoc/handles")
 local native_time = require("@neoc/time")
 local task = require("@lute/task")
@@ -81,7 +83,9 @@ function library.open(...: any): FileHandle
 	local path = until_zero(text_at(1, "open", ...))
 	local mode = if select(2, ...) == nil then "r" else until_zero(text_at(2, "open", ...))
 	check_mode(mode)
-	local number = checked(`Error opening file {path}: `, "", pcall(fs.open, path, mode))
+	local number = checked(`Error opening file {path}: `, "", pcall(open, path, mode))
+	-- If this coroutine is closed before it gets here, the file is closed.
+	fs.take(number)
 	local handle = newproxy() :: any
 	numbers_of_handles[handle] = number
 	return handle

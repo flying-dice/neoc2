@@ -10,6 +10,13 @@ fn wait<T>(answer: impl Future<Output = T>) -> T {
     runtime.unwrap().block_on(answer)
 }
 
+/// As a script opens it.
+async fn open(path: &[u8], mode: &str) -> Result<usize, Error> {
+    let opened = super::open(path, mode).await?;
+    take(opened.handle);
+    Ok(opened.handle)
+}
+
 /// A path in this folder, as a script would pass it.
 fn within(folder: &TempDir, name: &str) -> Vec<u8> {
     folder
@@ -59,6 +66,16 @@ fn a_closed_handle_never_leads_to_another_file() {
     assert_eq!(kind_of_error(wait(write(closed, b""))), is_closed);
     assert_eq!(kind_of_error(wait(close(closed))), is_closed);
     wait(close(other)).unwrap();
+}
+
+#[test]
+fn a_file_that_no_script_takes_is_closed() {
+    let folder = TempDir::new().unwrap();
+    let opened = wait(super::open(&within(&folder, "file"), "w")).unwrap();
+    let handle = opened.handle;
+    assert!(is_open(handle));
+    drop(opened);
+    assert!(!is_open(handle));
 }
 
 #[test]

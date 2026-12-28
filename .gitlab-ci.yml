@@ -38,12 +38,19 @@ barricade:
     GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
     CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
     RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    # When our glue to Luau changes, cargo has all C++ of Luau compiled again, for each kind of build. This compiles only the files that come out
+    # differently: it compares their contents with all headers, the flags and the compiler.
+    CXX: ccache c++
+    CCACHE_DIR: $CI_PROJECT_DIR/.toolchain/ccache
+    CCACHE_MAXSIZE: 1G
+    CCACHE_COMPILERCHECK: content
     CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
     - *limits
     # Cargo never removes what it no longer uses.
     - if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
-    - apt-get update && apt-get install --yes --no-install-recommends valgrind
+    - apt-get update && apt-get install --yes --no-install-recommends ccache valgrind
+    - export CCACHE_EXTRAFILES="$(c++ -print-prog-name=cc1plus):$(command -v as)" # `c++` only starts these two
     - rustup toolchain install --no-self-update
 
 test:
