@@ -1,4 +1,4 @@
-use std::{fs, time::Duration};
+use std::{fs, io::Write, time::Duration};
 
 use tempfile::tempdir;
 use tokio::time::timeout;
@@ -29,7 +29,12 @@ async fn changes_in_a_folder_have_their_name() {
     assert_eq!(changes(&watcher, "pears rename").await, ["pears rename"]);
     #[cfg(target_os = "linux")]
     {
-        fs::write(folder.join("pears"), "3").unwrap();
+        // One change only: `fs::write` empties the file first, and the system can tell of that on its own.
+        let mut pears = fs::OpenOptions::new()
+            .append(true)
+            .open(folder.join("pears"))
+            .unwrap();
+        pears.write_all(b"3").unwrap();
         assert_eq!(changes(&watcher, "pears change").await, ["pears change"]);
         // What is in a folder below does not count.
         fs::write(folder.join("below/plums"), "3").unwrap();
