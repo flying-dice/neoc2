@@ -104,6 +104,19 @@ impl<'a> Downloads<'a> {
         Ok(contents.manifest.name)
     }
 
+    /// For a package that does not call itself anything. A path such as `..` does not have the name of its folder.
+    pub fn name_of(&self, source: &Source) -> String {
+        let folder = match source {
+            Source::Folder(path) => self.project.path(path).canonicalize().ok(),
+            _ => None,
+        };
+        let name = folder.as_deref().and_then(Path::file_name);
+        match name.and_then(|name| name.to_str()) {
+            Some(name) => Source::Folder(name.to_owned()).name(),
+            None => source.name(),
+        }
+    }
+
     /// Keeps the archive, because it will be needed again.
     fn unpack_and_keep(
         &mut self,
@@ -388,7 +401,7 @@ fn verify_checksum(found: &str, expected: &str, name: &str, source: &Source) -> 
                 .to_owned()
         }
         Source::Folder(_) => "Its files have changed just now. Run `neoc install` again".to_owned(),
-        _ => "It has changed since it was locked. To take it as it is now, run `neoc install` with its source as it is written in loom.config.luau, in the folder of that"
+        _ => "It has changed since it was locked. To take it as it is now, run `neoc install` with its source as it is written in your loom.config.luau, in the folder of that. If only another package names it, delete neoc.lock and run `neoc install`"
             .to_owned(),
     };
     Err(format!(

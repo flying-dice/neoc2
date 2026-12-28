@@ -170,20 +170,21 @@ fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&
 
 /// Finds out what the packages that are folders have in them now. Returns whether they still need what the lock file says.
 fn look_into_folders(lock: &mut Lock, downloads: &mut Downloads) -> Result<bool, Error> {
+    let mut failed = None;
     for package in lock.packages.values_mut() {
         if matches!(package.source, Source::Folder(_)) {
             let locked = package.record();
-            // It can be gone because nothing needs it any more. If something does, whoever chooses again finds that out.
-            let Ok(now) = downloads.describe(&package.source) else {
-                return Ok(false);
-            };
-            *package = now;
+            match downloads.describe(&package.source) {
+                Ok(now) => *package = now,
+                Err(error) => failed = failed.or(Some(error)),
+            }
             if package.record() != locked {
                 return Ok(false);
             }
         }
     }
-    Ok(true)
+    // One can be gone because another does not need it any more. Then the lock file does not fit that one, which is found out above.
+    failed.map_or(Ok(true), Err)
 }
 
 /// Versions that were locked keep their checksums, so nobody can change one unnoticed. Without those of `renewed`, and of folders.

@@ -22,9 +22,11 @@ const OF_ANOTHER_REPOSITORY: [&str; 6] = [
 ];
 
 /// The files must be the same on every computer, whatever its user has set.
-const SAME_FILES: [&str; 6] = [
+const SAME_FILES: [&str; 7] = [
     "core.autocrlf=false",
     "core.eol=lf",
+    // Without the attributes of the user. Those in the repository count.
+    "core.attributesFile=",
     // Of files in Git LFS, a package has the pointers, as in the archives of GitHub.
     "filter.lfs.smudge=",
     "filter.lfs.process=",
@@ -47,7 +49,8 @@ pub struct Checkout {
 pub fn check_out(address: &str, revision: Option<&str>) -> Result<Checkout, Error> {
     let folder = TempDir::new().map_err(|error| format!("a temporary folder: {error}"))?;
     let git = Git(folder.path());
-    git.run(&["init", "--quiet", "--bare"])?;
+    // Without the files that a user wants in each new repository.
+    git.run(&["init", "--quiet", "--bare", "--template="])?;
     let commit = match git.fetch_only(address, revision.unwrap_or("HEAD")) {
         Ok(commit) => commit,
         // Some servers do not give a single commit away, and none finds one by the start of its name.
@@ -134,7 +137,8 @@ impl Git<'_> {
             command.env_remove(variable);
         }
         // Without this it could wait for a password that nobody types, as in CI. `ssh` asks as the user has set it.
-        command.env("GIT_TERMINAL_PROMPT", "0").args(arguments);
+        command.env("GIT_TERMINAL_PROMPT", "0");
+        command.env("GIT_ATTR_NOSYSTEM", "1").args(arguments);
         command
     }
 }

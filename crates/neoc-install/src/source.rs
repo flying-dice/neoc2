@@ -60,7 +60,28 @@ impl Source {
         }
     }
 
-    /// The repository, as `example/pears`, and the tag, branch or commit.
+    /// The repository on GitHub, whichever way it is written.
+    pub fn repository_on_github(&self) -> Option<Repository> {
+        let git = match self {
+            Self::Release(release) => return Some(release.repository.clone()),
+            Self::Git(git) => git,
+            _ => return None,
+        };
+        if let Some(repository) = git.repository.strip_prefix(GITHUB_PREFIX) {
+            return repository.parse().ok();
+        }
+        let address = without_query(&git.repository);
+        let rest = address
+            .split_once("://")
+            .map_or(address, |(_scheme, rest)| rest);
+        let (server, path) = rest.split_once([':', '/'])?;
+        let server = server.rsplit_once('@').map_or(server, |(_, server)| server);
+        let is_github = server.eq_ignore_ascii_case("github.com");
+        let repository = is_github.then(|| path.trim_matches('/').parse())?;
+        repository.ok()
+    }
+
+    /// For the form of Lute: the repository, as `example/pears`, and the tag, branch or commit.
     pub fn on_github(&self) -> Option<(String, Option<String>)> {
         match self {
             Self::Release(release) => Some((release.repository.to_string(), Some(release.tag()))),
@@ -95,8 +116,8 @@ impl Source {
     pub fn is_same_package(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Git(one), Self::Git(other)) => one.repository == other.repository,
-            _ => match (self.on_github(), other.on_github()) {
-                (Some((one, _)), Some((other, _))) => one == other,
+            _ => match (self.repository_on_github(), other.repository_on_github()) {
+                (Some(one), Some(other)) => one == other,
                 _ => self == other,
             },
         }
@@ -243,7 +264,7 @@ impl FromStr for Source {
     }
 }
 
-/// A tag such as `v1.2.0` is a release. neoc gets the others with Git.
+/// A tag such as `v1.2.0` is a release. neoc gets the others with Git, also `1.2.0`: that is another tag, for Lute too.
 pub fn on_github(repository: Repository, revision: Option<&str>) -> Result<Source, Error> {
     let version = revision.filter(|revision| revision.starts_with('v'));
     let version = version.and_then(|tag| crate::release::parse_version(tag).ok());
@@ -435,7 +456,21 @@ mod tests {
         for text in ["github:example/pears", "https://github.com/example/pears/"] {
             assert_eq!(parse(text).text(), "github:example/pears", "{text}");
         }
-        assert!(parse("example/pears@v1.2.0").is_same_package(&parse("github:example/pears")));
+        for address in [
+            "github:example/pears",
+            "git+https://github.com/Example/pears.git#main",
+            "git+ssh://git@github.com/example/pears",
+            "git@github.com:example/pears.git",
+        ] {
+            assert!(parse("example/pears@v1.2.0").is_same_package(&parse(address)));
+        }
+        let elsewhere = parse("git@example.com:example/pears.git");
+        assert_eq!(elsewhere.repository_on_github(), None);
+        // As for Lute, the tag is exactly this.
+        assert_eq!(
+            parse("github:example/pears#1.2.0").text(),
+            "github:example/pears#1.2.0"
+        );
     }
 
     #[test]

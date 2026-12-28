@@ -99,7 +99,7 @@ fn new_name(
     let name = match own_name.filter(can_have) {
         Some(name) => name,
         None => {
-            let name = source.name();
+            let name = downloads.name_of(source);
             names::check_free(&name)?;
             name
         }
@@ -109,7 +109,7 @@ fn new_name(
         .find(|(existing, _)| existing.eq_ignore_ascii_case(&name))
     {
         // Another address is often only another version of the same package. Between two repositories on GitHub, neoc can tell.
-        if source.on_github().is_none() || existing.on_github().is_none() {
+        if source.repository_on_github().is_none() || existing.repository_on_github().is_none() {
             return Ok(existing_name.clone());
         }
         return Err(format!(

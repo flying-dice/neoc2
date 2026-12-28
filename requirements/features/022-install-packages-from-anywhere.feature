@@ -104,19 +104,26 @@ Feature: Install packages from anywhere
       Then stdout is "installed file:.."
       When I run `neoc install` in `libs/pears/example`
       Then stdout is "everything is installed"
+      When I run `neoc main.luau` in `libs/pears/example`
+      Then stdout is "3"
 
     Scenario: A project cannot use itself
       When I run `neoc install .`
       Then it exits with status 1
       And stderr contains "`file:.`: a project cannot use itself"
 
-    Scenario: The folder is gone
+    Scenario Outline: The folder is gone
       Given I ran `neoc install ./libs/pears`
       And I deleted `libs/pears`
-      When I run `neoc install`
+      When I run `neoc <command>`
       Then it exits with status 1
       And stderr contains "`file:libs/pears`: "
       And my project is as it was
+
+      Examples:
+        | command          |
+        | install          |
+        | install --locked |
 
     Scenario: I remove a folder that is gone
       Given I ran `neoc install ./libs/pears`
