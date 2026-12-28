@@ -1,15 +1,28 @@
 use std::{
+    fs,
     io::{Read, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
+use openssl::{
+    asn1::Asn1Time,
+    hash::MessageDigest,
+    pkey::PKey,
+    rsa::Rsa,
+    ssl::{Ssl, SslContext, SslMethod},
+    x509::{X509, X509Name},
+};
+
 use super::{
     client::{self, Heads},
-    runtime,
+    runtime, tls,
+    transport::Transport,
     websocket::{self, end_of_head},
 };
+use crate::os_text;
 
 fn values_of(lines: &str) -> Vec<String> {
     let mut heads = Heads::default();
@@ -92,4 +105,84 @@ fn a_head_can_end_its_lines_without_a_carriage_return() {
     assert_eq!(end_of_head(b"HTTP/1.1 101 A\nB: c\n\n\x81"), Some(21));
     assert_eq!(end_of_head(b"HTTP/1.1 101 A\r\nB: c\r\n\r\n\x81"), Some(24));
     assert_eq!(end_of_head(b"HTTP/1.1 101 A\nB: c\n"), None);
+}
+
+/// Longer texts move what still waits, which OpenSSL has to allow. The name of the file is no UTF-8 where the system allows that.
+#[test]
+fn an_encrypted_connection_loses_nothing_if_the_other_side_is_slow() {
+    const LONGEST: usize = 4 << 20;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut name = dir.path().as_os_str().as_encoded_bytes().to_vec();
+    name.extend(if cfg!(target_os = "linux") {
+        &b"/\xff.pem"[..]
+    } else {
+        b"/both.pem"
+    });
+    fs::write(os_text::from_bytes(&name).unwrap(), certificate_with_key()).unwrap();
+    let context = tls::context([&name, &name, b"", &name]).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (tell, is_all_written) = mpsc::channel();
+    let client = thread::spawn(move || {
+        let context = SslContext::builder(SslMethod::tls_client())
+            .unwrap()
+            .build();
+        let socket = TcpStream::connect(address).unwrap();
+        let ssl = Ssl::new(&context).unwrap();
+        let mut stream = ssl.connect(socket).unwrap();
+        stream.write_all(b"?").unwrap();
+        is_all_written.recv().unwrap();
+        let mut received = Vec::new();
+        // The other side ends the connection without a goodbye, or with one.
+        let _ = stream.read_to_end(&mut received);
+        received
+    });
+    let (socket, _) = listener.accept().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let sent = runtime().unwrap().block_on(async {
+        let socket = tokio::net::TcpStream::from_std(socket).unwrap();
+        let transport = Transport::new(socket, Some(&context)).unwrap();
+        let mut input = Vec::new();
+        while input.is_empty() {
+            transport.read(&mut input).await.unwrap();
+        }
+        let mut sent = 0;
+        while transport.write(&[1; 1000]).unwrap() == 0 {
+            sent += 1000;
+        }
+        sent += 1000;
+        for _ in 0..3 {
+            transport.write(&vec![2; LONGEST]).unwrap();
+            sent += LONGEST;
+        }
+        tell.send(()).unwrap();
+        while transport.waiting() > 0 {
+            transport.send_more().await.unwrap();
+        }
+        transport.end();
+        let _ = transport.read(&mut input).await;
+        sent
+    });
+    assert_eq!(client.join().unwrap().len(), sent);
+}
+
+/// Signed by itself.
+fn certificate_with_key() -> Vec<u8> {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let mut name = X509Name::builder().unwrap();
+    name.append_entry_by_text("CN", "pears").unwrap();
+    let name = name.build();
+    let mut certificate = X509::builder().unwrap();
+    certificate.set_subject_name(&name).unwrap();
+    certificate.set_issuer_name(&name).unwrap();
+    certificate.set_pubkey(&key).unwrap();
+    let from = Asn1Time::days_from_now(0).unwrap();
+    certificate.set_not_before(&from).unwrap();
+    let until = Asn1Time::days_from_now(1).unwrap();
+    certificate.set_not_after(&until).unwrap();
+    certificate.sign(&key, MessageDigest::sha256()).unwrap();
+    let certificate = certificate.build().to_pem().unwrap();
+    [certificate, key.private_key_to_pem_pkcs8().unwrap()].concat()
 }

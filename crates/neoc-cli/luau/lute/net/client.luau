@@ -88,6 +88,9 @@ end
 -- The number that the crate has for each.
 local numbers: { [WebSocket]: number } = setmetatable({}, { __mode = "k" }) :: any
 
+local send_or_fail = errors.with_text_errors(client.send, errors.NO_LINE)
+local close_or_fail = errors.with_text_errors(client.close, errors.NO_LINE)
+
 local function send(...: any)
 	network.check_payload_count(select("#", ...))
 	local socket, payload = ...
@@ -97,7 +100,10 @@ local function send(...: any)
 		error("Invalid or closed websocket", 2)
 	end
 	local content, is_content_text = network.check_payload(payload, "WebSocketHandle.send")
-	client.send(number, content, is_content_text)
+	-- It can have closed since.
+	if not send_or_fail(number, content, is_content_text) then
+		error("Invalid or closed websocket", 2)
+	end
 end
 
 local function close(...: any)
@@ -107,7 +113,7 @@ local function close(...: any)
 	if not number then
 		error("Invalid websocket", 2)
 	end
-	client.close(number)
+	close_or_fail(number)
 end
 
 local methods = { send = send, close = close }
