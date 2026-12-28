@@ -265,7 +265,7 @@ Feature: Run my Lute project
       """
       3	5
       process.run requires a non-empty command as the first argument
-      main.luau:5: Failed to set environment variable: invalid argument
+      ./main.luau:5: Failed to set environment variable: invalid argument
       """
 
   Scenario: An empty option is none, and a number counts as its text, as in Lute
@@ -300,7 +300,7 @@ Feature: Run my Lute project
       print(pcall(function() require("@lute/process").run({ "./no such program" }) end))
       """
     When I run `neoc --allow @lute/process main.luau`
-    Then stdout is "false	main.luau:1: Failed to spawn process: no such file or directory"
+    Then stdout is "false	./main.luau:1: Failed to spawn process: no such file or directory"
 
   Scenario: A program runs to its end, even if the script no longer waits for it, as in Lute
     Given a file `main.luau` containing:
