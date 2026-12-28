@@ -87,7 +87,7 @@ pub(crate) async fn request_any(
         body: copy(body).map_err(|_| Error::NotEnoughMemory)?,
         headers: owned(headers),
     };
-    let answer = in_background(move |is_unwanted| perform(&request, is_unwanted)).await?;
+    let answer = in_background(move |is_unwanted| perform(request, is_unwanted)).await?;
     let response = answer.map_err(|problem| Error::Network(problem.detailed()))?;
     let headers = response.headers.into_iter();
     let headers = headers.flat_map(|(name, value)| [name, value]);
@@ -248,14 +248,14 @@ fn as_in_lute(text: &str) -> String {
 }
 
 /// Waits until all has come.
-fn perform(request: &Request, is_unwanted: IsUnwanted) -> Result<Response, Problem> {
+fn perform(mut request: Request, is_unwanted: IsUnwanted) -> Result<Response, Problem> {
     let mut easy = Easy2::new(Incoming {
         heads: Heads::default(),
         body: Vec::new(),
         is_too_long: false,
         is_unwanted,
     });
-    prepare(&mut easy, request)?;
+    prepare(&mut easy, &mut request)?;
     easy.follow_location(true)?;
     // Only so that `Incoming` sees what is asked.
     easy.verbose(true)?;
@@ -279,7 +279,7 @@ fn perform(request: &Request, is_unwanted: IsUnwanted) -> Result<Response, Probl
     })
 }
 
-pub(super) fn prepare<H>(easy: &mut Easy2<H>, request: &Request) -> Result<(), Problem> {
+pub(super) fn prepare<H>(easy: &mut Easy2<H>, request: &mut Request) -> Result<(), Problem> {
     easy.url(&url_text(&request.url))?;
     easy.progress(true)?;
     trust_system(easy)?;
@@ -289,6 +289,8 @@ pub(super) fn prepare<H>(easy: &mut Easy2<H>, request: &Request) -> Result<(), P
     }
     if !request.body.is_empty() {
         easy.post_fields_copy(&request.body)?;
+        // libcurl has its own now.
+        request.body = Vec::new();
     }
     if !request.headers.is_empty() {
         let mut list = List::new();

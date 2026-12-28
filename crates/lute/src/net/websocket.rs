@@ -288,7 +288,7 @@ async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, 
 
 /// Asks for an address that is not one of WebSockets.
 async fn ask_anyway(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<CurlSocket, Error> {
-    let request = Request {
+    let mut request = Request {
         url,
         method: b"GET".to_vec(),
         body: Vec::new(),
@@ -296,7 +296,7 @@ async fn ask_anyway(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Cu
     };
     let asking = in_background(move |is_unwanted| {
         let mut easy = Easy2::new(Sockets::new(is_unwanted));
-        prepare(&mut easy, &request)?;
+        prepare(&mut easy, &mut request)?;
         easy.perform()?;
         Ok(easy)
     });
