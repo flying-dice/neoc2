@@ -14,7 +14,7 @@ use openssl::ssl::{Ssl, SslContext, SslStream};
 use socket2::{SockRef, Socket as RawSocket};
 use tokio::{io::Interest, net::TcpStream, sync::Notify};
 
-use super::{add, client::IsUnwanted, remove_first};
+use super::{buffer::Buffer, client::IsUnwanted};
 
 /// If more bytes wait to be sent, there is no room.
 const LONGEST_OUTPUT: usize = 64 << 10;
@@ -29,7 +29,7 @@ pub struct Transport {
 struct State {
     stream: Stream,
     /// What the system has not taken yet.
-    output: Vec<u8>,
+    output: Buffer,
     end: End,
 }
 
@@ -209,7 +209,7 @@ impl State {
                 Err(error) => break Err(error),
             }
         };
-        remove_first(&mut self.output, written);
+        self.output.take(written);
         result
     }
 }
@@ -239,7 +239,7 @@ impl Transport {
             socket,
             state: Mutex::new(State {
                 stream,
-                output: Vec::new(),
+                output: Buffer::default(),
                 end: End::Open,
             }),
             has_changed: Notify::new(),
@@ -269,7 +269,7 @@ impl Transport {
     pub fn write(&self, bytes: &[u8]) -> Result<usize, TryReserveError> {
         let mut state = self.state();
         let had_to_wait = !state.output.is_empty();
-        if let Err(error) = add(&mut state.output, bytes) {
+        if let Err(error) = state.output.add(bytes) {
             drop(state);
             self.close();
             return Err(error);
@@ -309,7 +309,7 @@ impl Transport {
 
     /// Adds what comes to `input`, and sends what waits. The number of bytes that came, which is 0 at the end, or nothing if only the
     /// output has got shorter.
-    pub async fn read(&self, input: &mut Vec<u8>) -> io::Result<Option<usize>> {
+    pub async fn read(&self, input: &mut Buffer) -> io::Result<Option<usize>> {
         const MOST_AT_ONCE: usize = 512 << 10;
 
         let mut buffer = [0; 16 << 10];
@@ -331,7 +331,7 @@ impl Transport {
                 loop {
                     match state.stream.as_dyn().read(&mut buffer) {
                         Ok(size) => {
-                            add(input, &buffer[..size])?;
+                            input.add(&buffer[..size])?;
                             let come = input.len() - start;
                             if size == 0 || come >= MOST_AT_ONCE {
                                 return Ok(Some(come));

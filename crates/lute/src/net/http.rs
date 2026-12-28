@@ -1,5 +1,6 @@
 //! Reads the requests that a client sends, by the rules of uWebSockets, which is the server in Lute: only HTTP/1.1, and what it refuses.
 
+use super::buffer::Buffer;
 use crate::MAX_TEXT_SIZE;
 
 /// With the line of the request, which counts as one.
@@ -71,7 +72,7 @@ enum Expected {
 #[derive(Default)]
 pub struct Parser {
     /// What has come and is not used yet.
-    pub input: Vec<u8>,
+    pub input: Buffer,
     expected: Expected,
     body: Vec<u8>,
     /// Behind the last chunk is an empty line, which is not read before the next request.
@@ -84,7 +85,7 @@ impl Parser {
         match &mut self.expected {
             Expected::Head => {
                 let skipped = self.to_skip.min(self.input.len());
-                self.input.drain(..skipped);
+                self.input.take(skipped);
                 self.to_skip -= skipped;
                 let Some((head, size)) = read_head(&self.input)? else {
                     let is_full = self.input.len() >= MAX_SIZE_OF_HEAD;
@@ -94,20 +95,20 @@ impl Parser {
                         Ok(None)
                     };
                 };
-                self.input.drain(..size);
+                self.input.take(size);
                 self.expected = expected_body(&head)?;
                 Ok(Some(Part::Head(head)))
             }
             Expected::Sized(missing) => {
                 let come = (*missing).min(self.input.len());
                 add(&mut self.body, &self.input[..come])?;
-                self.input.drain(..come);
+                self.input.take(come);
                 *missing -= come;
                 Ok((*missing == 0).then(|| self.end_body()))
             }
             Expected::Chunks(chunks) => {
                 let (used, is_last) = chunks.read(&self.input, &mut self.body)?;
-                self.input.drain(..used);
+                self.input.take(used);
                 if is_last {
                     self.to_skip = 2;
                 }

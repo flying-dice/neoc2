@@ -23,9 +23,11 @@ use tokio::{
 };
 
 use super::{
-    add, copy, frames,
+    add,
+    buffer::Buffer,
+    copy, frames,
     http::{Head, Parser, Part, Refusal},
-    pairs, query, remove_first, runtime, tls,
+    pairs, query, runtime, tls,
     transport::Transport,
     until_zero,
 };
@@ -757,7 +759,7 @@ impl Client {
     /// Lets the other side read all, until it ends too.
     async fn wait_for_end(&self) {
         let transport = &self.connection.transport;
-        let mut rest = Vec::new();
+        let mut rest = Buffer::default();
         while let Ok(Ok(None | Some(1..))) =
             timeout(ANSWER_TO_PING, transport.read(&mut rest)).await
         {
@@ -770,7 +772,7 @@ impl Client {
         let transport = &connection.transport;
         // As in uWebSockets, what came at once with the handshake is lost.
         self.parser.input.clear();
-        let mut input = Vec::new();
+        let mut input = Buffer::default();
         let mut messages = Messages::default();
         let mut has_pinged = false;
         let mut deadline = Instant::now() + SILENCE;
@@ -856,7 +858,7 @@ struct Messages {
 
 impl Messages {
     /// The next message with its kind, or nothing if more has to come first.
-    fn next(&mut self, input: &mut Vec<u8>) -> Result<Option<(u8, Vec<u8>)>, &'static str> {
+    fn next(&mut self, input: &mut Buffer) -> Result<Option<(u8, Vec<u8>)>, &'static str> {
         const INVALID_FRAME: &str = "Received invalid WebSocket frame";
         const SIZE_OF_MASK: usize = 4;
 
@@ -898,7 +900,7 @@ impl Messages {
             };
             let mask = input[head.size_of_head..].first_chunk().copied();
             frames::apply_mask(&mut content, mask.unwrap_or_default());
-            remove_first(input, end);
+            input.take(end);
             if is_control {
                 return Ok(Some((head.kind, content)));
             }

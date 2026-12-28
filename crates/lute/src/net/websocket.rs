@@ -21,11 +21,12 @@ use tokio::{
 use super::{
     add,
     address::Address,
+    buffer::Buffer,
     client::{
         Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system,
         url_text,
     },
-    copy, frames, remove_first, runtime,
+    copy, frames, runtime,
     transport::{CurlSocket, Sockets, Transport},
 };
 use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
@@ -94,7 +95,7 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
         let (transport, input, other) =
             match opened.unwrap_or_else(|_| Err(refused("Timeout was reached"))) {
                 Ok(Opened::WebSocket(transport, input)) => (Some(transport), input, None),
-                Ok(Opened::Other(socket)) => (None, Vec::new(), socket),
+                Ok(Opened::Other(socket)) => (None, Buffer::default(), socket),
                 Err(error) => {
                     let _ = tell.send(Err(error));
                     let _ = sender.send((FAILED, (Vec::new(), 0))).await;
@@ -239,7 +240,7 @@ fn no_memory(_: TryReserveError) -> Error {
 
 enum Opened {
     /// With what the server has sent already.
-    WebSocket(Transport, Vec<u8>),
+    WebSocket(Transport, Buffer),
     /// This cannot be used. It fails when anything comes, or at once if the server has ended the connection.
     Other(Option<CurlSocket>),
 }
@@ -379,10 +380,10 @@ pub(super) fn end_of_head(input: &[u8]) -> Option<usize> {
 }
 
 /// Gives what comes behind the head of the answer, or nothing if the server just ends the connection.
-async fn read_answer(transport: &Transport) -> Result<Option<Vec<u8>>, Error> {
+async fn read_answer(transport: &Transport) -> Result<Option<Buffer>, Error> {
     const LONGEST_HEAD: usize = 300 << 10;
 
-    let mut input = Vec::new();
+    let mut input = Buffer::default();
     loop {
         let start = input.first_chunk::<5>();
         if start.is_some_and(|start| start != b"HTTP/") {
@@ -391,7 +392,7 @@ async fn read_answer(transport: &Transport) -> Result<Option<Vec<u8>>, Error> {
         if let Some(end) = end_of_head(&input) {
             let status = input.split(|&byte| byte == b' ').nth(1).unwrap_or_default();
             let status = status.get(..3).unwrap_or_default().to_vec();
-            input.drain(..end);
+            input.take(end);
             match status.as_slice() {
                 b"101" => return Ok(Some(input)),
                 // Another answer comes.
@@ -412,7 +413,7 @@ async fn read_answer(transport: &Transport) -> Result<Option<Vec<u8>>, Error> {
 
 async fn run(
     connection: Arc<Connection>,
-    input: Vec<u8>,
+    input: Buffer,
     other: Option<CurlSocket>,
     events: mpsc::Sender<Happened>,
 ) {
@@ -462,7 +463,7 @@ async fn wait_for_anything(socket: Option<CurlSocket>) {
 async fn read_messages(
     connection: &Connection,
     transport: &Transport,
-    mut input: Vec<u8>,
+    mut input: Buffer,
     events: &mpsc::Sender<Happened>,
 ) -> Result<(u16, Vec<u8>), &'static str> {
     const NO_CODE: u16 = 1000;
@@ -524,7 +525,7 @@ async fn read_messages(
 }
 
 /// Whether it is the last of its message, its kind and its content. Nothing if more has to come first.
-fn take_frame(input: &mut Vec<u8>) -> Result<Option<(bool, u8, Vec<u8>)>, ()> {
+fn take_frame(input: &mut Buffer) -> Result<Option<(bool, u8, Vec<u8>)>, ()> {
     let Some(head) = frames::read_head(input) else {
         return Ok(None);
     };
@@ -544,6 +545,6 @@ fn take_frame(input: &mut Vec<u8>) -> Result<Option<(bool, u8, Vec<u8>)>, ()> {
         return Ok(None);
     };
     let content = copy(content).map_err(|_| ())?;
-    remove_first(input, end);
+    input.take(end);
     Ok(Some((head.is_last, head.kind, content)))
 }

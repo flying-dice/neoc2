@@ -88,7 +88,7 @@ fn run(allowed: &str, script: &str) -> Vec<String> {
     finish(piped(neoc))
 }
 
-/// Lute hangs at four.
+/// These are one more than usually go on at once, and each needs another one. Lute hangs at four.
 #[test]
 fn a_server_can_ask_itself_many_times_at_once() {
     let lines = run(
@@ -99,15 +99,15 @@ fn a_server_can_ask_itself_many_times_at_once() {
             return net.client.request('http://127.0.0.1:PORT/pears').body
         end })
         local count = 0
-        for _ = 1, 30 do
+        for _ = 1, 65 do
             task.spawn(function()
                 assert(net.client.request('http://127.0.0.1:PORT/').body == 'pears')
                 count += 1
-                if count == 30 then server.close() print(count) end
+                if count == 65 then server.close() print(count) end
             end)
         end",
     );
-    assert_eq!(lines, ["30"]);
+    assert_eq!(lines, ["65"]);
 }
 
 /// Its pings are not answered while it does not read, or the answers would fill the memory.

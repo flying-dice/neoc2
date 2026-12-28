@@ -4,6 +4,7 @@
 //! waiting. Its own thread gets what happens, one after the other, from an async function that it calls again and again.
 
 mod address;
+mod buffer;
 pub mod client;
 mod frames;
 mod http;
@@ -15,9 +16,13 @@ mod tls;
 mod transport;
 pub mod websocket;
 
-use std::{collections::TryReserveError, io, sync::LazyLock};
+use std::{collections::TryReserveError, io, sync::LazyLock, time::Duration};
 
-use tokio::runtime::{Builder, Runtime};
+use tokio::{
+    runtime::{Builder, Runtime},
+    sync::{Mutex, Semaphore, SemaphorePermit},
+    time::timeout,
+};
 
 use crate::error::Error;
 
@@ -28,33 +33,37 @@ fn add(all: &mut Vec<u8>, more: &[u8]) -> Result<(), TryReserveError> {
     Ok(())
 }
 
-/// Removes the first bytes. A connection can stay for long after its largest message, so the memory for that does not.
-fn remove_first(bytes: &mut Vec<u8>, count: usize) {
-    const MOST_KEPT: usize = 64 << 10;
-
-    bytes.drain(..count);
-    if bytes.len() <= MOST_KEPT {
-        bytes.shrink_to(MOST_KEPT);
-    }
-}
-
 fn copy(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
     let mut copy = Vec::new();
     add(&mut copy, bytes)?;
     Ok(copy)
 }
 
-/// So many requests go on at once, each on a thread that waits in libcurl. The others wait for one of these. If all of these wait for a server of
-/// the same program that asks others itself, nothing goes on any more. In Lute that needs four. Any number has this end, also without threads,
-/// because a program can only have so many files and sockets open: often 1,024, and here each request takes a few of them.
-const MOST_REQUESTS: usize = 64;
+/// So many requests go on at once, each on a thread that waits in libcurl. The others wait for one of these, in their order.
+const USUAL_REQUESTS: usize = 64;
+
+/// The next request waits no longer than this. All that go on may wait for a server of the same program that asks others itself, which is among those
+/// that wait. In Lute, where only four go on at once, that hangs.
+const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// Waits until one more request may go on. It counts until the result is dropped, if it is one of the usual ones.
+///
+/// So the number of requests has no limit but the files that the program can have open. Without one, a request fails.
+async fn room_for_request() -> Option<SemaphorePermit<'static>> {
+    static ROOM: Semaphore = Semaphore::const_new(USUAL_REQUESTS);
+    static IS_NEXT: Mutex<()> = Mutex::const_new(());
+
+    let _is_next = IS_NEXT.lock().await;
+    timeout(LONGEST_WAIT, ROOM.acquire()).await.ok()?.ok()
+}
 
 fn runtime() -> Result<&'static Runtime, Error> {
     static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
         let mut builder = Builder::new_multi_thread();
         builder
             .worker_threads(1)
-            .max_blocking_threads(MOST_REQUESTS)
+            // `room_for_request` says how many are used.
+            .max_blocking_threads(usize::MAX >> 4)
             .thread_name("network")
             .enable_io()
             .enable_time()

@@ -12,8 +12,9 @@ use std::{
 };
 
 use curl::easy::{Easy2, Handler, InfoType, List, SslOpt, WriteError};
+use tokio::task::spawn_blocking;
 
-use super::{add, address::Address, copy, pairs, runtime, until_zero};
+use super::{add, address::Address, copy, pairs, room_for_request, runtime, until_zero};
 use crate::{MAX_TEXT_SIZE, error::Error};
 
 /// What to ask for.
@@ -102,7 +103,7 @@ pub(super) fn owned(headers: &[&[u8]]) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// Whether nobody waits any more for what libcurl does.
 pub(super) type IsUnwanted = Arc<AtomicBool>;
 
-/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as only [some](super::MOST_REQUESTS) can run at once.
+/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as others wait for its place.
 pub(super) async fn in_background<R: Send + 'static>(
     action: impl FnOnce(IsUnwanted) -> R + Send + 'static,
 ) -> Result<R, Error> {
@@ -116,7 +117,11 @@ pub(super) async fn in_background<R: Send + 'static>(
 
     let is_unwanted = IsUnwanted::default();
     let _waiting = Waiting(is_unwanted.clone());
-    let result = runtime()?.spawn_blocking(|| action(is_unwanted)).await;
+    let working = runtime()?.spawn(async {
+        let _room = room_for_request().await;
+        spawn_blocking(|| action(is_unwanted)).await
+    });
+    let result = working.await.flatten();
     result.map_err(|error| Error::Network(error.to_string()))
 }
 
@@ -270,6 +275,9 @@ pub(super) fn trust_system<H>(easy: &mut Easy2<H>) -> Result<(), curl::Error> {
     const FOLDER: &str = "/etc/ssl/certs";
 
     easy.ssl_options(SslOpt::new().native_ca(true))?;
+    // Only the network of this computer.
+    #[cfg(test)]
+    easy.noproxy("*")?;
     if cfg!(unix) && Path::new(FILE).exists() {
         easy.cainfo(FILE)?;
         if Path::new(FOLDER).exists() {

@@ -17,7 +17,8 @@ use openssl::{
 };
 
 use super::{
-    MOST_REQUESTS,
+    USUAL_REQUESTS,
+    buffer::Buffer,
     client::{self, Heads},
     http::{Parser, Part, Refusal},
     runtime, tls,
@@ -57,20 +58,19 @@ fn the_headers_are_not_those_of_a_proxy() {
     assert_eq!(values_of(of_script), ["no"]);
 }
 
-/// Only four can ask at once. These here ask for something without an end, and then their script ends.
+/// These requests take all the usual places and have no end, but their script ends.
 #[test]
 fn nobody_waits_for_what_an_ended_script_has_asked() {
     let endless = TcpListener::bind("127.0.0.1:0").unwrap();
     endless.set_nonblocking(true).unwrap();
     let address = format!("http://{}", endless.local_addr().unwrap());
     let script = thread::spawn(move || {
-        for _ in 0..MOST_REQUESTS {
+        for _ in 0..USUAL_REQUESTS {
             websocket::connect(address.as_bytes(), Vec::new()).unwrap();
         }
-        // With a proxy, for example, nobody comes.
         let start = Instant::now();
         let mut accepted = Vec::new();
-        while accepted.len() < MOST_REQUESTS {
+        while accepted.len() < USUAL_REQUESTS {
             match endless.accept() {
                 Ok((socket, _)) => accepted.push(socket),
                 Err(error) => assert!(start.elapsed() < Duration::from_secs(20), "{error}"),
@@ -138,7 +138,7 @@ fn requests_are_the_same_byte_by_byte() {
             let mut parser = Parser::default();
             let mut result = None;
             for part in request.as_bytes().chunks(size) {
-                parser.input.extend(part);
+                parser.input.add(part).unwrap();
                 while result.is_none() {
                     match parser.next() {
                         Ok(None) => break,
@@ -197,7 +197,7 @@ fn an_encrypted_connection_loses_nothing_if_the_other_side_is_slow() {
     let sent = runtime().unwrap().block_on(async {
         let socket = tokio::net::TcpStream::from_std(socket).unwrap();
         let transport = Transport::new(socket, Some(&context)).unwrap();
-        let mut input = Vec::new();
+        let mut input = Buffer::default();
         while input.is_empty() {
             transport.read(&mut input).await.unwrap();
         }
