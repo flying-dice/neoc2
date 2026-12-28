@@ -7,8 +7,10 @@ pub(crate) fn words(error: &io::Error) -> String {
     match error.raw_os_error() {
         Some(code) => words_for_code(code),
         None => match error.kind() {
-            // Rust refuses a path with a zero byte before it asks the system.
+            // Rust refuses some things before it asks the system, such as a path with a zero byte.
+            io::ErrorKind::ArgumentListTooLong => "argument list too long".into(),
             io::ErrorKind::InvalidInput => "invalid argument".into(),
+            io::ErrorKind::NotFound => "no such file or directory".into(),
             io::ErrorKind::FileTooLarge => "file too large".into(),
             io::ErrorKind::IsADirectory => "illegal operation on a directory".into(),
             io::ErrorKind::NotADirectory => "not a directory".into(),

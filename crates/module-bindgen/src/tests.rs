@@ -17,6 +17,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
     };
     let function = |path: &str| {
         Offer::Function(vec![Binding {
+            is_async: false,
             parameters: Vec::new(),
             result: nothing.clone(),
             error: None,
