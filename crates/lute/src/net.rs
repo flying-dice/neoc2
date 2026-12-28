@@ -50,9 +50,10 @@ const USUAL_REQUESTS: usize = 64;
 /// answers, as in Lute.
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
 
+static ROOM: Semaphore = Semaphore::const_new(USUAL_REQUESTS);
+
 /// Waits until one more request may go on. If it is one of the usual ones, it counts until the result is dropped.
 async fn room_for_request() -> Option<SemaphorePermit<'static>> {
-    static ROOM: Semaphore = Semaphore::const_new(USUAL_REQUESTS);
     static IS_NEXT: Mutex<()> = Mutex::const_new(());
 
     let _is_next = IS_NEXT.lock().await;

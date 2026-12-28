@@ -26,7 +26,7 @@ use super::{
         Problem, Request, header_line, in_background, owned, prepare, refuse_file, start_of,
         trust_system, url_text,
     },
-    copy, frames, proxy, runtime,
+    copy, frames, proxy,
     transport::{CurlSocket, Sockets, Transport},
 };
 use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
@@ -40,6 +40,7 @@ const ABNORMAL: u16 = 1006;
 const FAILED: &str = "failed";
 
 struct Socket {
+    start: Option<std::pin::Pin<Box<dyn Future<Output = ()> + Send>>>,
     /// Once there is one.
     connection: Arc<OnceLock<Arc<Connection>>>,
     /// Nothing while a script waits for the next one.
@@ -74,19 +75,13 @@ pub fn connect(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
 }
 
 pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error> {
-    let runtime = runtime()?;
     let (url, headers) = (start_of(url).to_vec(), owned(headers));
     let number = next_number()?;
     let (sender, events) = mpsc::channel(WAITING_EVENTS);
     let (tell, is_connected) = oneshot::channel();
     let connection = Arc::<OnceLock<_>>::default();
-    let socket = Socket {
-        connection: connection.clone(),
-        events: Some(events),
-    };
-    SOCKETS.with_borrow_mut(|sockets| sockets.insert(number, socket));
-    ATTEMPTS.with_borrow_mut(|attempts| attempts.insert(number, is_connected));
-    runtime.spawn(async move {
+    let own_connection = connection.clone();
+    let start = Box::pin(async move {
         let opened = tokio::select! {
             opened = timeout(CONNECT_TIMEOUT, open(url, headers)) => opened,
             // The script has gone.
@@ -115,6 +110,13 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
         let _ = sender.send(("open", (Vec::new(), 0))).await;
         run(connection.clone(), input, other, sender).await;
     });
+    let socket = Socket {
+        start: Some(start),
+        connection: own_connection,
+        events: Some(events),
+    };
+    SOCKETS.with_borrow_mut(|sockets| sockets.insert(number, socket));
+    ATTEMPTS.with_borrow_mut(|attempts| attempts.insert(number, is_connected));
     Ok(number)
 }
 
@@ -125,6 +127,9 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
 /// This fails if there is no connection or the server refuses.
 pub async fn wait_for_connection(socket: usize) -> Result<(), Error> {
     let attempt = ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&socket));
+    if let Some(start) = SOCKETS.with_borrow_mut(|sockets| sockets.get_mut(&socket)?.start.take()) {
+        tokio::spawn(start);
+    }
     attempt
         .ok_or(Error::Closed)?
         .await
@@ -146,6 +151,9 @@ pub async fn next_event(socket: usize) -> Result<(String, (Vec<u8>, u16)), Error
     let take = |sockets: &mut BTreeMap<_, Socket>| sockets.get_mut(&socket)?.events.take();
     let events = SOCKETS.with_borrow_mut(take);
     let mut events = events.ok_or(Error::Closed)?;
+    if let Some(start) = SOCKETS.with_borrow_mut(|sockets| sockets.get_mut(&socket)?.start.take()) {
+        tokio::spawn(start);
+    }
     let (kind, content) = loop {
         let happened = events.recv().await;
         let (kind, content) = happened.unwrap_or(("close", (Vec::new(), ABNORMAL)));

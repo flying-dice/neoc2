@@ -3,13 +3,13 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, TryReserveError},
-    convert::Infallible,
+    future::poll_fn,
     io, mem,
     net::{SocketAddr, TcpListener, ToSocketAddrs},
+    pin::Pin,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
-        mpsc as blocking,
     },
     time::{Duration, SystemTime},
 };
@@ -27,7 +27,7 @@ use super::{
     buffer::Buffer,
     copy, frames,
     http::{Head, Parser, Part, Refusal},
-    pairs, query, runtime, tls,
+    pairs, query, tls,
     transport::Transport,
     until_zero,
 };
@@ -53,16 +53,19 @@ const LONGEST_HELD: usize = 16 << 10;
 const LONGEST_REASON: usize = 123;
 
 struct Server {
+    start: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
     /// Nothing while a script waits for the next one.
     events: Option<mpsc::Receiver<Happened>>,
     /// Without it, the server ends.
     stop: Option<Stop>,
 }
 
+/// Accepts connections once a script asks for events, on its own thread. Empty when the server is closed.
+type Listener = Arc<Mutex<Option<tokio::net::TcpListener>>>;
+
 struct Stop {
     sender: watch::Sender<()>,
-    /// Its other end is gone as soon as the port is free.
-    port_in_use: blocking::Receiver<Infallible>,
+    listener: Listener,
 }
 
 thread_local! {
@@ -136,24 +139,28 @@ pub fn listen(
     let address = listener.local_addr().map_err(|_| Error::CannotListen)?;
     let number = next_number()?;
 
-    let runtime = runtime()?;
-    let _guard = runtime.enter();
-    let listener = tokio::net::TcpListener::from_std(listener).map_err(|_| Error::CannotListen)?;
     let (events, receiver) = mpsc::channel(WAITING_EVENTS);
     let (sender, stopped) = watch::channel(());
-    let (holds_port, port_in_use) = blocking::channel();
+    let slot = Listener::default();
+    let own_slot = slot.clone();
     let settings = Settings {
         events,
         stopped,
         encryption,
         accepts_sockets,
     };
-    runtime.spawn(accept(listener, settings, holds_port));
+    let start = Box::pin(async move {
+        if let Ok(listener) = tokio::net::TcpListener::from_std(listener) {
+            *slot.lock().unwrap() = Some(listener);
+            accept(slot, settings).await;
+        }
+    });
     let server = Server {
+        start: Some(start),
         events: Some(receiver),
         stop: Some(Stop {
             sender,
-            port_in_use,
+            listener: own_slot,
         }),
     };
     SERVERS.with_borrow_mut(|servers| servers.insert(number, server));
@@ -201,8 +208,8 @@ pub fn close(server: usize) -> bool {
         return false;
     };
     drop(stop.sender);
-    // Nothing is ever sent, so this ends when the listener is gone.
-    let _ = stop.port_in_use.recv();
+    stop.listener.lock().unwrap().take();
+    SERVERS.with_borrow_mut(|servers| servers.get_mut(&server).map(|server| server.start.take()));
     true
 }
 
@@ -219,6 +226,9 @@ pub async fn next_event(server: usize) -> Result<((String, usize), (Vec<u8>, u16
     let take = |servers: &mut BTreeMap<_, Server>| servers.get_mut(&server)?.events.take();
     let events = SERVERS.with_borrow_mut(take);
     let mut events = events.ok_or(Error::Closed)?;
+    if let Some(start) = SERVERS.with_borrow_mut(|servers| servers.get_mut(&server)?.start.take()) {
+        tokio::spawn(start);
+    }
     let happened = loop {
         let Some(happened) = events.recv().await else {
             SERVERS.with_borrow_mut(|servers| servers.remove(&server));
@@ -451,14 +461,13 @@ struct Settings {
     accepts_sockets: bool,
 }
 
-async fn accept(
-    listener: tokio::net::TcpListener,
-    mut settings: Settings,
-    holds_port: blocking::Sender<Infallible>,
-) {
+async fn accept(listener: Listener, mut settings: Settings) {
     loop {
         let accepted = tokio::select! {
-            accepted = listener.accept() => accepted,
+            accepted = poll_fn(|context| match &*listener.lock().unwrap() {
+                Some(listener) => listener.poll_accept(context),
+                None => std::task::Poll::Pending,
+            }) => accepted,
             _ = settings.stopped.changed() => break,
         };
         match accepted {
@@ -469,8 +478,6 @@ async fn accept(
             Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
         }
     }
-    drop(listener);
-    drop(holds_port);
 }
 
 async fn serve(stream: TcpStream, mut settings: Settings) {

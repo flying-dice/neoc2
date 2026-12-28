@@ -129,31 +129,40 @@ pub(super) type IsUnwanted = Arc<AtomicBool>;
 pub(super) async fn in_background<R: Send + 'static>(
     action: impl FnOnce(IsUnwanted) -> R + Send + 'static,
 ) -> Result<R, Error> {
-    struct Waiting(IsUnwanted, AbortHandle);
+    struct Waiting(IsUnwanted, Option<AbortHandle>);
 
     impl Drop for Waiting {
         fn drop(&mut self) {
             self.0.store(true, Ordering::Relaxed);
-            self.1.abort();
+            if let Some(handle) = &self.1 {
+                handle.abort();
+            }
         }
     }
 
     let is_unwanted = IsUnwanted::default();
     let is_unwanted_too = is_unwanted.clone();
     let (tell, result) = oneshot::channel();
-    // Of its own, so that it also goes on while the script is busy.
-    let starting = runtime()?.spawn(async move {
-        let room = room_for_request().await;
-        // Not one of tokio's threads: if the system has no more of them, tokio would let this wait for others, maybe for ever.
+    let start = move |room: Option<tokio::sync::SemaphorePermit<'static>>| {
         let thread = thread::Builder::new().name("request".into());
         let started = thread.spawn(move || {
             let _room = room;
             let _ = tell.send(action(is_unwanted_too));
         });
         started.map(drop)
-    });
-    let _waiting = Waiting(is_unwanted, starting.abort_handle());
-    let started = starting.await.map_err(io::Error::other).flatten();
+    };
+    let mut _waiting = None;
+    let started = match super::ROOM.try_acquire() {
+        Ok(room) => {
+            _waiting = Some(Waiting(is_unwanted, None));
+            start(Some(room))
+        }
+        Err(_) => {
+            let starting = runtime()?.spawn(async move { start(room_for_request().await) });
+            _waiting = Some(Waiting(is_unwanted, Some(starting.abort_handle())));
+            starting.await.map_err(io::Error::other).flatten()
+        }
+    };
     started.map_err(|error| Error::Network(error.to_string()))?;
     result
         .await
