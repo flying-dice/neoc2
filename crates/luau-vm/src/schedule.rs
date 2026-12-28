@@ -5,6 +5,7 @@
 //! has become of the coroutine since.
 
 use std::{
+    any::Any,
     cell::RefCell,
     cmp::{Ordering, Reverse},
     collections::{BinaryHeap, HashMap, TryReserveError, VecDeque, binary_heap::PeekMut},
@@ -44,6 +45,8 @@ pub(crate) struct Turn {
     /// In Luau's registry: the coroutine.
     pub reference: c_int,
     pub resume_with: ResumeWith,
+    /// From [`State::keep_for_turn`].
+    pub kept: Option<Box<dyn Any>>,
 }
 
 /// What is on top of the stack of a coroutine for its turn.
@@ -391,6 +394,7 @@ mod tests {
             coroutine: ptr::null_mut(),
             reference,
             resume_with: ResumeWith::Values(0),
+            kept: None,
         }
     }
 
