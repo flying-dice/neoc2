@@ -1,7 +1,9 @@
 use std::{
+    borrow::Cow,
     cell::RefCell,
     collections::TryReserveError,
     ffi::{CStr, c_int, c_void},
+    fmt::{self, Display, Write as _},
     marker::PhantomData,
     mem, process, ptr, slice,
     sync::mpsc,
@@ -141,7 +143,7 @@ impl<'call> State<'call> {
     /// Raises an error if Rust got no memory for what a script passed. Without this, the program would end.
     pub(crate) fn expect_memory(&self, reserved: Result<(), TryReserveError>) {
         if reserved.is_err() {
-            self.raise("not enough memory");
+            self.raise(NO_MEMORY);
         }
     }
 
@@ -154,7 +156,7 @@ impl<'call> State<'call> {
             let found = found.to_string_lossy();
             self.refuse(
                 argument,
-                &format!("string expected at {place}, got {found}"),
+                format_args!("string expected at {place}, got {found}"),
             )
         }
         // SAFETY: it is a text. No script changes the table while the call has it, so the table keeps the text, which never
@@ -277,11 +279,11 @@ impl<'call> State<'call> {
     }
 
     /// The type of an argument as `typeof` gives it, or "no value" if it is missing.
-    pub(crate) fn type_name(&self, argument: c_int) -> String {
+    pub(crate) fn type_name(&self, argument: c_int) -> Cow<'static, str> {
         check_index(argument);
         // SAFETY: as in `number`. The name is a text that ends in 0, and is copied at once.
         let name = unsafe { CStr::from_ptr(luaL_typename(self.0, argument)) };
-        name.to_string_lossy().into_owned()
+        text_if_room(name.to_string_lossy())
     }
 
     /// As Luau's `tostring` writes a light userdata without a metatable. Nothing for any other value.
@@ -294,7 +296,9 @@ impl<'call> State<'call> {
             }
             lua_encodepointer(self.0, lua_topointer(self.0, argument).addr())
         };
-        Some(format!("{}: 0x{address:016x}", self.type_name(argument)))
+        let name = self.type_name(argument);
+        let text = try_text(format_args!("{name}: 0x{address:016x}"));
+        Some(text.unwrap_or_else(|| self.raise(NO_MEMORY)))
     }
 
     #[inline]
@@ -365,7 +369,7 @@ impl<'call> State<'call> {
             if ![LUA_TSTRING, LUA_TNUMBER].contains(&luau_type) && self.integer(argument).is_none()
             {
                 let (a, b) = (self.type_name(1), self.type_name(2));
-                self.raise(&format!("attempt to concatenate {a} with {b}"))
+                self.raise(format_args!("attempt to concatenate {a} with {b}"))
             }
         }
         // SAFETY: the call is running, and has room for these two values. Both arguments are there.
@@ -387,7 +391,10 @@ impl<'call> State<'call> {
     /// A table with these texts, in this order.
     pub(crate) fn return_texts(self, texts: &[impl AsRef<[u8]>]) -> Returned<'call> {
         let Ok(count) = c_int::try_from(texts.len()) else {
-            self.raise(&format!("{} texts are too many for a table", texts.len()))
+            self.raise(format_args!(
+                "{} texts are too many for a table",
+                texts.len()
+            ))
         };
         // SAFETY: the call is running, and has room for these two values. The table is below the text on the
         // stack.
@@ -453,7 +460,7 @@ impl<'call> State<'call> {
     ) -> Returned<'call> {
         let count = give(Self(self.0, PhantomData)).0;
         if usize::try_from(count) != Ok(names.len()) {
-            self.raise(&format!("{count} results for {} names", names.len()))
+            self.raise(format_args!("{count} results for {} names", names.len()))
         }
         // SAFETY: the call is running, and this makes room for the table and a copy of each result. The results are on top of the stack.
         unsafe {
@@ -482,7 +489,7 @@ impl<'call> State<'call> {
     }
 
     /// Raises an error in the script, at the line of the call.
-    pub fn raise(&self, message: &str) -> ! {
+    pub fn raise(&self, message: impl Display) -> ! {
         // SAFETY: the call is running, and has room for these two values.
         unsafe { raise(self.0, message) }
     }
@@ -494,9 +501,9 @@ impl<'call> State<'call> {
     }
 
     /// Raises an error that says which argument is wrong, in the words of Luau's own.
-    pub(crate) fn refuse(&self, argument: c_int, expected: &str) -> ! {
+    pub(crate) fn refuse(&self, argument: c_int, expected: impl Display) -> ! {
         let name = self.function_name();
-        self.raise(&format!(
+        self.raise(format_args!(
             "invalid argument #{argument} to '{name}' ({expected})"
         ))
     }
@@ -544,9 +551,15 @@ impl<'call> State<'call> {
     }
 
     /// The name that this function was registered with.
-    pub(crate) fn function_name(&self) -> String {
-        // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text.
-        unsafe { text_at(self.0, FIRST_UPVALUE) }
+    pub(crate) fn function_name(&self) -> Cow<'_, str> {
+        // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text. The function keeps it, and Luau
+        // keeps the function until the call ends.
+        String::from_utf8_lossy(unsafe { bytes_at(self.0, FIRST_UPVALUE) })
+    }
+
+    /// To keep it for longer than the call.
+    pub(crate) fn copy_of_function_name(&self) -> String {
+        try_copy_text(&self.function_name()).unwrap_or_else(|| self.raise(NO_MEMORY))
     }
 
     /// What [`set_function_with_data`] gave this function, or null.
@@ -590,6 +603,38 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
 
 /// What takes the place of an error that there is no memory for. Luau's words.
 pub(crate) const NO_MEMORY: &str = "not enough memory";
+
+/// What the message shows, or [`NO_MEMORY`] if there is no memory for it.
+pub(crate) fn text_if_room(message: impl Display) -> Cow<'static, str> {
+    try_text(message).map_or(NO_MEMORY.into(), Cow::from)
+}
+
+/// Nothing if there is no memory for it. `format!` and `to_string` would end the program then.
+pub(crate) fn try_text(message: impl Display) -> Option<String> {
+    struct Text {
+        text: String,
+        is_whole: bool,
+    }
+
+    impl fmt::Write for Text {
+        fn write_str(&mut self, part: &str) -> fmt::Result {
+            if self.text.try_reserve(part.len()).is_err() {
+                self.is_whole = false;
+                return Err(fmt::Error);
+            }
+            self.text.push_str(part);
+            Ok(())
+        }
+    }
+
+    let mut text = Text {
+        text: String::new(),
+        is_whole: true,
+    };
+    // A message can also fail by itself. Then what it wrote before is all there is.
+    let _ = write!(text, "{message}");
+    text.is_whole.then_some(text.text)
+}
 
 /// A script can raise a text that is so long that the system has no memory for a copy.
 fn copy_of_error(text: &[u8]) -> Vec<u8> {
@@ -655,10 +700,11 @@ pub(crate) unsafe fn raise_text(l: *mut lua_State, text: &[u8]) -> ! {
 ///
 /// # Safety
 /// `l` must be running a call, with room for two values.
-pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
+pub(crate) unsafe fn raise(l: *mut lua_State, message: impl Display) -> ! {
+    let message = text_if_room(message);
     // SAFETY: as above.
     unsafe {
-        push_with_place(l, message);
+        push_with_place(l, &message);
         lua_error(l)
     }
 }
