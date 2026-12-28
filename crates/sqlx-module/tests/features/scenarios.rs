@@ -18,7 +18,7 @@ use crate::server::Server;
 
 const FEATURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../requirements/features/024-query-postgresql.feature"
+    "/../../requirements/features/025-query-postgresql.feature"
 );
 const LUAU: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/luau");
 /// `target`, where cargo puts its `tmp`.

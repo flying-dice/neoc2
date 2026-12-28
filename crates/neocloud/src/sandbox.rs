@@ -1,4 +1,4 @@
-//! What the scripts of an app can load: its own files, and the part of Lute's library that reaches nothing outside of the app.
+//! What the scripts of an app can load: its own files, the part of Lute's library that reaches nothing outside of the app, and `@sqlx` for its own database.
 
 use std::{
     io,
@@ -6,14 +6,14 @@ use std::{
     sync::Arc,
 };
 
-use luau_vm::{Files, Module, Offer, Permissions, TextError};
+use luau_vm::{Files, Module, NativeLibrary, NativeModule, Offer, Permissions, TextError};
 use lute_library::{
     files::{self as library, has_library_prefix},
     names::{REACH_NOTHING, name_to_allow},
     nothing_in,
 };
 
-use crate::{app::App, serving};
+use crate::{app::App, database, serving};
 
 /// Nothing else is there, so that a mistake in [`Allowed`] opens nothing.
 pub const MODULES: &[Module] = &[
@@ -82,7 +82,13 @@ impl Permissions for Allowed {
     fn is_allowed(&self, module: &str) -> bool {
         let module = &*name_to_allow(module);
         // The first brings the client too, which is only there to say that it is refused.
-        ["@lute/net", "@lute/net/client", "@lute/net/server"].contains(&module)
+        [
+            database::FOLDER,
+            "@lute/net",
+            "@lute/net/client",
+            "@lute/net/server",
+        ]
+        .contains(&module)
             || REACH_NOTHING.contains(&module)
     }
 
@@ -92,7 +98,7 @@ impl Permissions for Allowed {
     }
 }
 
-/// The files of an app, whose folder is `/`, and Lute's library, whose paths start with `@`.
+/// The files of an app, whose folder is `/`, and Lute's library and `@sqlx`, whose paths start with `@`.
 pub struct FilesOfApp(pub Arc<App>);
 
 /// The path from the folder of the app, for one that [`FilesOfApp::locate`] has made or that `require` has made of that.
@@ -127,7 +133,8 @@ impl Files for FilesOfApp {
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
         if has_library_prefix(path) {
-            return library::find(path).map(|(file, _)| file.into());
+            let of_library = library::find(path).map(|(file, _)| file.into());
+            return of_library.or_else(|| Some(database::find(path)?.0.into()));
         }
         let path = path_in_app(path)?;
         self.0.files.get(&path)?;
@@ -136,22 +143,40 @@ impl Files for FilesOfApp {
 
     fn is_directory(&self, path: &Path) -> bool {
         if has_library_prefix(path) {
-            return library::is_directory(path);
+            return library::is_directory(path) || path == Path::new(database::FOLDER);
         }
         path_in_app(path).is_some_and(|path| self.0.files.is_directory(&path))
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
         let content = if has_library_prefix(file) {
-            library::find(file).map(|(_, source)| source.as_bytes())
+            let of_library = library::find(file).map(|(_, source)| source);
+            let source = of_library.or_else(|| Some(database::find(file)?.1));
+            source.map(str::as_bytes)
         } else {
             path_in_app(file).and_then(|path| self.0.files.get(&path))
         };
         Ok(content.ok_or(io::ErrorKind::NotFound)?.to_vec())
     }
 
+    fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
+        Ok(database::is_native(file).then(|| NativeLibrary {
+            path: file.to_owned(),
+            module_to_allow: database::FOLDER.to_owned(),
+            origin: file.display().to_string(),
+        }))
+    }
+
+    /// Only for the one of [`Self::native_library`].
+    fn load_native(&self, _library: &Path) -> Result<NativeModule, String> {
+        // SAFETY: `neoc_module` has made it, and it is part of this program.
+        unsafe { NativeModule::new(database::module()) }
+    }
+
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
-        library::is_offered(name, from).then(|| format!("@{name}").into())
+        let is_offered =
+            library::is_offered(name, from) || database::FOLDER.strip_prefix('@') == Some(name);
+        is_offered.then(|| format!("@{name}").into())
     }
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {

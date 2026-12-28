@@ -8,7 +8,7 @@ Proposed
 
 ## Context
 
-Apps need [SQL](../requirements/features/024-query-postgresql.feature). Lute has nothing for PostgreSQL, and [what scripts see is Lute's or Rust's](2026-12-26-be-lutes-runtime-extended-by-rust.md), so
+Apps need [SQL](../requirements/features/025-query-postgresql.feature). Lute has nothing for PostgreSQL, and [what scripts see is Lute's or Rust's](2026-12-26-be-lutes-runtime-extended-by-rust.md), so
 it has to be a Rust crate. An app also has to run with plain `neoc`, and the owner wants what is not in Lute as modules and not as features of `neoc`.
 
 The bindgen cannot offer such a crate as it is. We tried four:

@@ -1,6 +1,10 @@
 //! Runs the features about NeoCloud against the real program, from outside.
 
 mod client;
+// As for the tests of `app-databases`.
+#[cfg(unix)]
+#[path = "../../../app-databases/tests/features/server.rs"]
+mod postgresql;
 
 use std::{
     collections::HashSet,
@@ -24,6 +28,9 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 struct World {
     dir: TempDir,
     server: Option<Server>,
+    #[cfg(unix)]
+    postgresql: Option<postgresql::Server>,
+    database_url: String,
     last_response: Option<Response>,
 }
 
@@ -32,6 +39,9 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             server: None,
+            #[cfg(unix)]
+            postgresql: None,
+            database_url: String::new(),
             last_response: None,
         }
     }
@@ -62,6 +72,7 @@ impl Server {
         let mut process = Command::new(env!("CARGO_BIN_EXE_neocloud"))
             .args(arguments.split(' '))
             .env("NEOCLOUD_LISTEN", "127.0.0.1:0")
+            .env("NEOCLOUD_DATABASE_URL", &world.database_url)
             .current_dir(world.dir.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -146,6 +157,20 @@ fn a_link(world: &mut World, link: String, file: String) {
     } else {
         std::os::windows::fs::symlink_file(file, link).unwrap();
     }
+}
+
+#[cfg(unix)]
+#[given("a PostgreSQL for apps")]
+fn a_postgresql(world: &mut World) {
+    let server = postgresql::Server::start();
+    let address = sqlx::ConnectOptions::to_url_lossy(&server.administrator());
+    world.database_url = address.into();
+    world.postgresql = Some(server);
+}
+
+#[given(regex = "^`NEOCLOUD_DATABASE_URL` is `(.+)`$")]
+fn database_url_is(world: &mut World, address: String) {
+    world.database_url = address;
 }
 
 #[when(regex = "^I run `neocloud (.+)`$")]

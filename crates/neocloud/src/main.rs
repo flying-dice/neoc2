@@ -2,6 +2,7 @@
 
 mod app;
 mod body;
+mod database;
 mod http;
 mod queue;
 mod running;
@@ -21,10 +22,16 @@ use std::{
     thread,
 };
 
+use app_databases::AppDatabases;
 use luau_vm::CountingAllocator;
+use sqlx::postgres::PgConnectOptions;
+use sqlx_module::Pool;
 use tokio::net::TcpListener;
 
-use crate::{app::App, running::RunningApp};
+use crate::{
+    app::{App, Name},
+    running::RunningApp,
+};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -33,6 +40,8 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const USAGE: &str = "usage: neocloud dev [--listen ADDRESS] FOLDER";
 /// For what [`Arguments::listen`] is without the flag.
 const LISTEN_VARIABLE: &str = "NEOCLOUD_LISTEN";
+/// The address of a PostgreSQL, with a login that can create others and databases.
+const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
 const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
@@ -80,18 +89,32 @@ impl Arguments {
                 folder = Some(PathBuf::from(argument));
             }
         }
-        let from_variable = || {
-            env::var(LISTEN_VARIABLE)
-                .ok()
-                .filter(|text| !text.is_empty())
-        };
         Ok(Self {
             listen: listen
-                .or_else(from_variable)
+                .or_else(|| variable(LISTEN_VARIABLE))
                 .unwrap_or_else(|| DEFAULT_ADDRESS.to_owned()),
             folder: folder.ok_or(USAGE)?,
         })
     }
+}
+
+fn variable(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|text| !text.is_empty())
+}
+
+/// The app's own, if the server has a PostgreSQL for apps.
+async fn open_database(app: &Name) -> Outcome<Option<Arc<Pool>>> {
+    let Some(address) = variable(DATABASE_VARIABLE) else {
+        return Ok(None);
+    };
+    let administrator: PgConnectOptions = address
+        .parse()
+        .map_err(|error| format!("{DATABASE_VARIABLE}: {error}"))?;
+    let databases = AppDatabases::new(administrator);
+    let database = databases.open(&app.to_string()).await;
+    let database = database.map_err(|error| format!("{app}: {error}"))?;
+    let pool = Pool::new(database).map_err(|error| format!("{app}: {error}"))?;
+    Ok(Some(Arc::new(pool)))
 }
 
 async fn serve(app: App, address: &str) -> Outcome<Infallible> {
@@ -101,7 +124,8 @@ async fn serve(app: App, address: &str) -> Outcome<Infallible> {
     let address = listener.local_addr()?;
     let cores = thread::available_parallelism()?.get();
     let app = Arc::new(app);
-    let running = RunningApp::start(app.clone(), cores, address.port()).await?;
+    let database = open_database(&app.name).await?;
+    let running = RunningApp::start(app.clone(), cores, address.port(), database).await?;
     let name = app.name.clone();
     // Goes on if nobody can read it.
     let _ = writeln!(io::stdout(), "{name} is at http://{address}/apps/{name}/");

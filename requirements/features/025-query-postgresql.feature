@@ -11,8 +11,9 @@ Feature: Query PostgreSQL from a script
   `text` and the others for texts. For any other type, the SQL has a cast: `$1::text::jsonb` to write, and `data::text` to read.
 
   Still to come: transactions over several calls. Several statements in one `raw_sql` are one transaction, and what a
-  call leaves open is undone. And the server that gives an app
-  [its own database](023-keep-an-apps-data-private.feature), without an address or a password in the script.
+  call leaves open is undone.
+
+  On NeoCloud, an app gets the same module [with its own database](026-store-data-in-an-app.feature).
 
   Background:
     Given a database with this table:

@@ -17,6 +17,7 @@ use tempfile::TempDir;
 const PORT: u16 = 5432;
 const PASSWORD: &str = "only for tests";
 
+#[derive(Debug)]
 pub struct Server {
     /// Has the data, and the socket, so that no port is needed.
     folder: TempDir,
