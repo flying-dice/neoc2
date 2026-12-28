@@ -352,7 +352,7 @@ impl Vm {
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
     /// vm.show_stack();
-    /// let error = vm.run(c"=example", b"local function buy() error('no pears') end buy()").unwrap_err();
+    /// let error = vm.run(c"=example", b"function buy() error('no pears') end buy()").unwrap_err();
     /// assert_eq!(error, "example:1: no pears\nstacktrace:\n[C] function error\nexample:1 function buy\nexample:1\n");
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
@@ -742,12 +742,20 @@ impl Bytecode {
     /// Must be in a protected call: the compiler throws when it is out of memory.
     unsafe fn compile(source: &[u8]) -> Option<Self> {
         let mut size = 0;
-        // SAFETY: the pointers are valid, and null means the default options.
+        // As in Lute. So a function can be put where it is called, and is not in the lines of an error then.
+        let mut options = lua_CompileOptions {
+            optimization_level: 2,
+            debug_level: 2,
+            type_info_level: 1,
+            coverage_level: 0,
+            others: [ptr::null(); 10],
+        };
+        // SAFETY: the pointers are valid.
         let data = unsafe {
             luau_compile(
                 source.as_ptr().cast(),
                 source.len(),
-                ptr::null_mut(),
+                &mut options,
                 &mut size,
             )
         };
