@@ -1,10 +1,10 @@
 use std::{
     env, io,
     path::{self, Component, Path, PathBuf, is_separator},
-    sync::LazyLock,
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
+use lute_library::files::{self as library, has_library_prefix};
 
 use crate::{
     native::{self, NativeOrigins},
@@ -12,19 +12,6 @@ use crate::{
     start_directory::StartDirectory,
     stdio,
 };
-
-/// The paths and sources of Lute's library, in the order of the paths.
-const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
-
-/// What Luau's type checker reads instead of our own `@lute`.
-const DEFINITIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/definitions.rs"));
-
-static LIBRARY_WITH_TYPES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
-    let is_same =
-        |(file, _): &&(&str, _)| !file.starts_with("@lute/") && !file.starts_with("@internal/");
-    let same = LIBRARY.iter().filter(is_same);
-    same.chain(DEFINITIONS).copied().collect()
-});
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
@@ -169,7 +156,7 @@ impl Files for FilesAndLibrary {
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
         if has_library_prefix(path) {
             // On Windows the path asked for can have a `\` in it.
-            library_file(path).map(|(file, _)| file.into())
+            library::find(path).map(|(file, _)| file.into())
         } else {
             // The system knows every way to write a path: links, upper and lower case, and drives.
             let is_file = self.start_directory.is_file(path);
@@ -181,10 +168,7 @@ impl Files for FilesAndLibrary {
 
     fn is_directory(&self, path: &Path) -> bool {
         if has_library_prefix(path) {
-            // In this order, what is in a folder comes right after the folder itself.
-            let index_after = LIBRARY.partition_point(|(file, _)| Path::new(file) <= path);
-            let next = LIBRARY.get(index_after);
-            next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
+            library::is_directory(path)
         } else {
             self.start_directory.is_directory(path)
         }
@@ -196,7 +180,7 @@ impl Files for FilesAndLibrary {
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
         if has_library_prefix(file) {
-            let (_, source) = library_file(file).ok_or(io::ErrorKind::NotFound)?;
+            let (_, source) = library::find(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
             self.start_directory.read(file)
@@ -226,14 +210,11 @@ impl Files for FilesAndLibrary {
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
-        let folder = PathBuf::from(format!("@{name}"));
-        // As in Lute, a script needs its own copy of the batteries. `@internal` is no part of Lute.
-        let is_offered = !["batteries", "internal"].contains(&name) || has_library_prefix(from);
-        (is_offered && self.is_directory(&folder)).then_some(folder)
+        library::is_offered(name, from).then(|| format!("@{name}").into())
     }
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
-        module_of_lute(file.to_str()?)
+        library::module_to_allow(file.to_str()?)
     }
 
     fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
@@ -254,7 +235,7 @@ impl Files for FilesAndLibrary {
     }
 
     fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
-        &LIBRARY_WITH_TYPES
+        library::with_types()
     }
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
@@ -265,19 +246,6 @@ impl Files for FilesAndLibrary {
             .find(|folder| neoc_packages::is_package(folder))
             .map(Path::to_owned)
     }
-}
-
-/// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
-/// because they reach the system only through these.
-pub fn modules_of_lute() -> Vec<String> {
-    let files = LIBRARY.iter();
-    files.filter_map(|(file, _)| module_of_lute(file)).collect()
-}
-
-fn module_of_lute(file: &str) -> Option<String> {
-    let name = file.strip_suffix(".luau")?;
-    let name = name.strip_suffix("/init").unwrap_or(name);
-    name.starts_with("@lute/").then(|| name.to_owned())
 }
 
 /// Starts with `./` or `../`, as in Lute. Without that it could be of the library, or in the home folder.
@@ -320,13 +288,4 @@ fn without_parents(path: &Path) -> PathBuf {
         }
     }
     result
-}
-
-fn has_library_prefix(path: &Path) -> bool {
-    path.as_os_str().as_encoded_bytes().starts_with(b"@")
-}
-
-fn library_file(path: &Path) -> Option<(&'static str, &'static str)> {
-    let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
-    Some(LIBRARY[index.ok()?])
 }
