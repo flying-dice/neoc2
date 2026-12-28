@@ -10,6 +10,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# Cargo's own default changes with what the programs need of a crate that build scripts use too, such as `libc`. Then it built `cc` again, and with it
+# all C++ of Luau, whenever a crate with more of `libc` came in.
+[profile.dev.build-override]
+debug = false
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
