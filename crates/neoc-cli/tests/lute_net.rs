@@ -76,6 +76,89 @@ fn a_websocket_of_a_client_does_what_it_does_in_lute() {
     compare("net-client-sockets", &lines);
 }
 
+/// Runs a script of its own with these permissions. `PORT` in it is a free port.
+fn run(allowed: &str, script: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let script = script.replace("PORT", &free_port().to_string());
+    fs::write(dir.path().join("main.luau"), script).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["--allow", allowed, "main.luau"]);
+    neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+    finish(piped(neoc))
+}
+
+/// The callbacks belong to the socket. Lute prints the same.
+#[test]
+fn a_socket_is_there_even_if_nobody_waits_for_it() {
+    let lines = run(
+        "@lute/net,@lute/task",
+        "local net, task = require('@lute/net'), require('@lute/task')
+        local server = net.server.serve({ port = PORT, websocket = { open = function(socket) socket:send('pears') end } })
+        local waiting = task.spawn(net.client.websocket, 'ws://127.0.0.1:PORT/', {
+            onopen = function() print('open') end,
+            onmessage = function(message) print(message) server.close() end,
+            onclose = function(code) print(code) end,
+        })
+        print(coroutine.close(waiting))",
+    );
+    assert_eq!(lines, ["true", "open", "pears", "1006"]);
+}
+
+/// Lute prints the same.
+#[test]
+fn a_socket_hears_of_its_end_once_also_when_the_server_ends() {
+    let lines = run(
+        "@lute/net,@lute/task",
+        "local net, task = require('@lute/net'), require('@lute/task')
+        for _ = 1, 20 do
+            local server
+            server = net.server.serve({ port = PORT, websocket = {
+                open = function(socket) socket:close(4000, 'bye') server.close() end,
+                close = function(_, code, reason) print(code, reason) end,
+            } })
+            pcall(net.client.websocket, 'ws://127.0.0.1:PORT/', {})
+            task.wait(0.02)
+        end",
+    );
+    assert_eq!(lines, ["4000\tbye"; 20]);
+}
+
+/// Lute crashes.
+#[test]
+fn an_answer_that_cannot_be_read_is_an_error_for_the_client() {
+    let lines = run(
+        "@lute/net",
+        "local net = require('@lute/net')
+        local answer = setmetatable({}, { __index = function() error('no pears', 0) end })
+        local server = net.server.serve({ port = PORT, handler = function() return answer end })
+        local response = net.client.request('http://127.0.0.1:PORT/')
+        print(response.status, response.body)
+        server.close()",
+    );
+    assert_eq!(lines, ["500\tServer error: no pears"]);
+}
+
+#[test]
+fn each_half_of_the_network_has_its_own_permission() {
+    let script =
+        "for _, name in { 'client', 'server' } do print((pcall(require, `@lute/net/{name}`))) end
+        print(pcall(function() return type(require('@rust/lute').net_client) end))";
+    let of_client = run("@lute/net/client", script);
+    assert_eq!(of_client, ["true", "false", "true\ttable"]);
+    let of_server = run("@lute/net/server", script);
+    assert_eq!(of_server[..2], ["false", "true"]);
+    assert!(of_server[2].starts_with("false\t"), "{of_server:?}");
+
+    // Reading files does not bring the network.
+    let of_files = run(
+        "@lute/fs",
+        "local fs = require('@rust/lute').fs
+        print((pcall(fs.request_file, 'http://127.0.0.1:PORT', 'GET', '', {})))
+        print(pcall(fs.connect_file, 'ws://127.0.0.1:PORT', {}))",
+    );
+    assert_eq!(of_files, ["false", "false\tthis is no address of a file"]);
+}
+
 fn lute() -> Option<PathBuf> {
     env::var_os("LUTE").map(PathBuf::from)
 }

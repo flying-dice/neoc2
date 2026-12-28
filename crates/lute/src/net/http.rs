@@ -127,8 +127,7 @@ fn add(body: &mut Vec<u8>, more: &[u8]) -> Result<(), Refusal> {
     if body.len() + more.len() > MAX_TEXT_SIZE {
         return Err(Refusal::BadRequest);
     }
-    body.extend(more);
-    Ok(())
+    super::add(body, more).map_err(|_| Refusal::BadRequest)
 }
 
 fn expected_body(head: &Head) -> Result<Expected, Refusal> {

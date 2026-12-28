@@ -4,7 +4,7 @@ use std::{fmt::Write, mem, path::Path, str::Utf8Error};
 
 use curl::easy::{Easy2, Handler, List, SslOpt, WriteError};
 
-use super::{address::Address, pairs, runtime, until_zero};
+use super::{add, address::Address, pairs, runtime, until_zero};
 use crate::{MAX_TEXT_SIZE, error::Error};
 
 /// What to ask for.
@@ -45,6 +45,14 @@ pub async fn request(
 /// Whether this is the address of a file, as in `file:///etc/hosts`.
 pub fn is_file(url: &[u8]) -> bool {
     Address::new(url).has_scheme("file")
+}
+
+/// The opposite, for who may read files but not always use the network.
+pub(crate) fn check_file(url: &[u8]) -> Result<(), Error> {
+    if !is_file(url) {
+        return Err(Error::Network("this is no address of a file".into()));
+    }
+    Ok(())
 }
 
 pub(super) fn refuse_file(url: &[u8]) -> Result<(), Error> {
@@ -183,6 +191,7 @@ fn perform(request: &Request) -> Result<Response, Problem> {
     easy.follow_location(true)?;
     let result = easy.perform();
     let status = easy.response_code()?;
+    let used_proxy = easy.http_connectcode()? != 0;
     let incoming = easy.get_mut();
     if incoming.is_too_long {
         return Err(Problem::TooLong);
@@ -192,7 +201,7 @@ fn perform(request: &Request) -> Result<Response, Problem> {
     let headers = if is_file(&request.url) {
         Vec::new()
     } else {
-        mem::take(&mut incoming.heads).joined()
+        mem::take(&mut incoming.heads).of_first_answer(used_proxy)
     };
     Ok(Response {
         body: mem::take(&mut incoming.body),
@@ -249,12 +258,9 @@ struct Incoming {
 
 impl Handler for Incoming {
     fn write(&mut self, bytes: &[u8]) -> Result<usize, WriteError> {
-        self.is_too_long = self.body.len() + bytes.len() > MAX_TEXT_SIZE;
-        if self.is_too_long {
-            return Ok(0);
-        }
-        self.body.extend(bytes);
-        Ok(bytes.len())
+        let is_too_long = self.body.len() + bytes.len() > MAX_TEXT_SIZE;
+        self.is_too_long = is_too_long || add(&mut self.body, bytes).is_err();
+        Ok(if self.is_too_long { 0 } else { bytes.len() })
     }
 
     fn header(&mut self, line: &[u8]) -> bool {
@@ -276,67 +282,75 @@ pub(super) fn url_text(url: &[u8]) -> String {
     text
 }
 
-/// The headers of the first answer. Lute has these, even if that leads to another one.
+/// The heads of all answers, also of those that lead to another one.
 #[derive(Default)]
-struct Heads {
-    first: Vec<(Vec<u8>, Vec<u8>)>,
-    state: HeadState,
+pub(super) struct Heads {
+    all: Vec<Head>,
+    is_inside: bool,
 }
 
-#[derive(Default, PartialEq)]
-enum HeadState {
-    #[default]
-    Before,
-    /// Of an answer that only says that another one comes, or of a proxy.
-    Interim,
-    Inside,
-    After,
+#[derive(Default)]
+struct Head {
+    /// The first digit of its status.
+    kind: u8,
+    headers: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 impl Heads {
-    fn add(&mut self, line: &[u8]) {
-        if self.state == HeadState::After {
+    pub fn add(&mut self, line: &[u8]) {
+        let text = line.trim_ascii_end();
+        if !self.is_inside {
+            // Behind a body in chunks there can be more headers, which do not count.
+            if line.starts_with(b"HTTP/") {
+                let status = text.split(|&byte| byte == b' ').nth(1);
+                let kind = status.and_then(|status| status.first());
+                self.is_inside = true;
+                self.all.push(Head {
+                    kind: kind.copied().unwrap_or_default(),
+                    headers: Vec::new(),
+                });
+            }
             return;
         }
-        let text = line.trim_ascii_end();
-        if line.starts_with(b"HTTP/") && self.state != HeadState::Inside {
-            let mut words = text.splitn(3, |&byte| byte == b' ').skip(1);
-            let is_interim = words.next().is_some_and(|status| status.starts_with(b"1"));
-            let is_proxy = words
-                .next()
-                .is_some_and(|words| words.eq_ignore_ascii_case(b"Connection established"));
-            self.state = if is_interim || is_proxy {
-                HeadState::Interim
-            } else {
-                HeadState::Inside
-            };
-        } else if self.state != HeadState::Inside {
-        } else if text.is_empty() {
-            self.state = HeadState::After;
+        let Some(Head { headers, .. }) = self.all.last_mut() else {
+            return;
+        };
+        if text.is_empty() {
+            self.is_inside = false;
         } else if line.starts_with(b" ") || line.starts_with(b"\t") {
-            if let Some((_, value)) = self.first.last_mut() {
+            if let Some((_, value)) = headers.last_mut() {
                 value.push(b' ');
                 value.extend(text.trim_ascii_start());
             }
         } else if let Some(colon) = text.iter().position(|&byte| byte == b':') {
             let (name, value) = text.split_at(colon);
-            self.first
-                .push((name.to_vec(), value[1..].trim_ascii().to_vec()));
+            headers.push((name.to_vec(), value[1..].trim_ascii().to_vec()));
         }
     }
 
-    /// The values of the same name as one, with commas.
-    fn joined(self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let mut joined: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for (name, value) in self.first {
-            match joined.iter_mut().find(|(other, _)| *other == name) {
-                Some((_, values)) => {
-                    values.extend(b", ");
-                    values.extend(value);
-                }
-                None => joined.push((name, value)),
-            }
+    /// Lute has these, even if that leads to another one. A proxy answers before, up to the first time that it agrees to connect.
+    pub fn of_first_answer(self, used_proxy: bool) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut heads = self.all.into_iter();
+        if used_proxy {
+            heads.by_ref().find(|head| head.kind == b'2');
         }
-        joined
+        // One that starts with 1 only says that another one comes.
+        let first = heads.find(|head| head.kind != b'1');
+        joined(first.unwrap_or_default().headers)
     }
+}
+
+/// The values of the same name as one, with commas.
+fn joined(headers: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut joined: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for (name, value) in headers {
+        match joined.iter_mut().find(|(other, _)| *other == name) {
+            Some((_, values)) => {
+                values.extend(b", ");
+                values.extend(value);
+            }
+            None => joined.push((name, value)),
+        }
+    }
+    joined
 }

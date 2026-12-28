@@ -296,7 +296,7 @@ impl Transport {
                 loop {
                     match state.stream.as_dyn().read(&mut buffer) {
                         Ok(size) => {
-                            input.extend(&buffer[..size]);
+                            super::add(input, &buffer[..size])?;
                             let come = input.len() - start;
                             if size == 0 || come >= MOST_AT_ONCE {
                                 return Ok(Some(come));

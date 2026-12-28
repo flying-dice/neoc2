@@ -15,11 +15,24 @@ mod tls;
 mod transport;
 pub mod websocket;
 
-use std::{io, sync::LazyLock};
+use std::{collections::TryReserveError, io, sync::LazyLock};
 
 use tokio::runtime::{Builder, Runtime};
 
 use crate::error::Error;
+
+/// Adds what has come. How much that is, others say, so there may be no memory for it.
+fn add(all: &mut Vec<u8>, more: &[u8]) -> Result<(), TryReserveError> {
+    all.try_reserve(more.len())?;
+    all.extend(more);
+    Ok(())
+}
+
+fn copy(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
+    let mut copy = Vec::new();
+    add(&mut copy, bytes)?;
+    Ok(copy)
+}
 
 fn runtime() -> Result<&'static Runtime, Error> {
     static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {

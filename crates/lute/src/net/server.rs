@@ -23,7 +23,7 @@ use tokio::{
 };
 
 use super::{
-    frames,
+    add, copy, frames,
     http::{Head, Parser, Part, Refusal},
     pairs, query, runtime, tls,
     transport::Transport,
@@ -66,6 +66,9 @@ thread_local! {
     /// Those with a request that has no answer yet, and those that are WebSockets.
     static CONNECTIONS: RefCell<BTreeMap<usize, Arc<Connection>>> = RefCell::default();
 }
+
+/// Who has sent a request does not wait for the answer any more. No script hears of it, as in Lute.
+const GONE: &str = "gone";
 
 struct Happened {
     connection: Arc<Connection>,
@@ -210,9 +213,15 @@ pub async fn next_event(server: usize) -> Result<((String, usize), (Vec<u8>, u16
     let take = |servers: &mut BTreeMap<_, Server>| servers.get_mut(&server)?.events.take();
     let events = SERVERS.with_borrow_mut(take);
     let mut events = events.ok_or(Error::Closed)?;
-    let Some(happened) = events.recv().await else {
-        SERVERS.with_borrow_mut(|servers| servers.remove(&server));
-        return Ok((("end".into(), 0), (Vec::new(), 0)));
+    let happened = loop {
+        let Some(happened) = events.recv().await else {
+            SERVERS.with_borrow_mut(|servers| servers.remove(&server));
+            return Ok((("end".into(), 0), (Vec::new(), 0)));
+        };
+        if happened.kind != GONE {
+            break happened;
+        }
+        CONNECTIONS.with_borrow_mut(|connections| connections.remove(&happened.connection.number));
     };
     SERVERS.with_borrow_mut(|servers| {
         if let Some(server) = servers.get_mut(&server) {
@@ -467,17 +476,22 @@ async fn serve(stream: TcpStream, mut settings: Settings) {
         events: settings.events.clone(),
         parser: Parser::default(),
         is_socket: false,
+        end: None,
+        has_told_end: false,
+        waits_for_answer: false,
         ends: false,
         accepts_sockets: settings.accepts_sockets,
     };
-    let is_stopped = tokio::select! {
-        () = client.run() => false,
-        _ = settings.stopped.changed() => true,
-    };
-    let is_closing = connection.is_closing.swap(true, Ordering::Relaxed);
+    tokio::select! {
+        () = client.run() => {}
+        _ = settings.stopped.changed() => {}
+    }
+    let was_closing = connection.is_closing.swap(true, Ordering::Relaxed);
     connection.transport.close();
-    if is_stopped && client.is_socket && !is_closing {
-        client.tell("close", Vec::new(), ABNORMAL).await;
+    if client.is_socket {
+        client.tell_end(was_closing).await;
+    } else if client.waits_for_answer {
+        client.tell(GONE, Vec::new(), 0).await;
     }
 }
 
@@ -490,6 +504,11 @@ struct Client {
     events: mpsc::Sender<Happened>,
     parser: Parser,
     is_socket: bool,
+    /// The code and the reason with which the socket has ended.
+    end: Option<(u16, Vec<u8>)>,
+    has_told_end: bool,
+    /// The script has the request and has not answered.
+    waits_for_answer: bool,
     /// After the last request that has come.
     ends: bool,
     accepts_sockets: bool,
@@ -516,10 +535,27 @@ impl Client {
         let _ = self.events.send(happened).await;
     }
 
+    /// The script hears of the end of each socket once, also if the server is closed in the middle of that.
+    async fn tell_end(&mut self, was_closing: bool) {
+        if self.has_told_end {
+            return;
+        }
+        while self.end.is_none() && was_closing {
+            // The script has just closed it.
+            match self.commands.recv().await {
+                Some(Command::Close(code, reason)) => self.end = Some((code, reason)),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        let (code, reason) = self.end.clone().unwrap_or((ABNORMAL, Vec::new()));
+        self.tell("close", reason, code).await;
+        self.has_told_end = true;
+    }
+
     async fn run(&mut self) {
         while let Ok(head) = self.answer_one().await {
             if let Some(head) = head {
-                self.is_socket = true;
                 write_upgrade(&self.connection, &head);
                 self.tell("open", Vec::new(), 0).await;
                 self.run_socket().await;
@@ -628,6 +664,7 @@ impl Client {
         connection.can_upgrade.store(can_upgrade, Ordering::Relaxed);
         let has_more = !self.parser.input.is_empty();
         connection.holds.store(has_more, Ordering::Relaxed);
+        self.waits_for_answer = true;
         self.tell(kind, Vec::new(), 0).await;
         let mut is_later = false;
         loop {
@@ -643,8 +680,16 @@ impl Client {
                 }
             };
             match command {
-                Some(Command::Answered) => return Ok(false),
-                Some(Command::Upgraded) => return Ok(true),
+                Some(Command::Answered) => {
+                    self.waits_for_answer = false;
+                    return Ok(false);
+                }
+                Some(Command::Upgraded) => {
+                    self.waits_for_answer = false;
+                    // From here on, the script has to hear of its end.
+                    self.is_socket = true;
+                    return Ok(true);
+                }
                 Some(Command::AnswersLater) => {
                     is_later = true;
                     self.check_silence().await?;
@@ -667,23 +712,21 @@ impl Client {
     }
 
     async fn run_socket(&mut self) {
-        let (code, reason) = match self.read_messages().await {
-            End::Closed(code, reason) => (code, reason),
-            End::Lost(reason) => {
-                if self.connection.is_closing.swap(true, Ordering::Relaxed) {
-                    // The script has just closed it.
-                    if let Some(Command::Close(code, reason)) = self.commands.recv().await {
-                        self.tell("close", reason, code).await;
-                        return;
-                    }
-                }
-                self.connection.transport.close();
-                self.tell("close", reason.into(), ABNORMAL).await;
-                return;
+        match self.read_messages().await {
+            End::Closed(code, reason) => {
+                self.end = Some((code, reason));
+                self.tell_end(true).await;
+                self.wait_for_end().await;
             }
-        };
-        self.tell("close", reason, code).await;
-        self.wait_for_end().await;
+            End::Lost(reason) => {
+                let was_closing = self.connection.is_closing.swap(true, Ordering::Relaxed);
+                if !was_closing {
+                    self.connection.transport.close();
+                    self.end = Some((ABNORMAL, reason.into()));
+                }
+                self.tell_end(was_closing).await;
+            }
+        }
     }
 
     /// Lets the other side read all, until it ends too.
@@ -823,7 +866,9 @@ impl Messages {
             let Some(content) = input.get(start..end) else {
                 return Ok(None);
             };
-            let mut content = content.to_vec();
+            let Ok(mut content) = copy(content) else {
+                return Err("Received too big message");
+            };
             let mask = input[head.size_of_head..].first_chunk().copied();
             frames::apply_mask(&mut content, mask.unwrap_or_default());
             input.drain(..end);
@@ -831,7 +876,9 @@ impl Messages {
                 return Ok(Some((head.kind, content)));
             }
             let (_, message) = self.message.get_or_insert((head.kind, Vec::new()));
-            message.append(&mut content);
+            if add(message, &content).is_err() {
+                return Err("Received too big message");
+            }
             if head.is_last
                 && let Some((kind, content)) = self.message.take()
             {

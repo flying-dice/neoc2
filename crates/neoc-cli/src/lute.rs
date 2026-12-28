@@ -70,7 +70,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             name: c"fs",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new_async(c"close", async |a0: usize| ::std::result::Result::map_err(::lute::fs::close(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                ::luau_vm::Offer::new_async(c"connect_file", async |a0: &[u8], a1: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::fs::connect_file(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"connect_file", |a0: &[u8], a1: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::fs::connect_file(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"copy", async |a0: &[u8], a1: &[u8]| ::std::result::Result::map_err(::lute::fs::copy(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"create_directory", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::create_directory(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
                 ::luau_vm::Offer::new_async(c"exists", async |a0: &[u8]| ::std::result::Result::map_err(::lute::fs::exists(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
@@ -94,59 +94,40 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
-            name: c"net",
+            name: c"net_client",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"close", |a0: usize| ::std::result::Result::map_err(::lute::net_client::close(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"connect", |a0: &[u8], a1: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net_client::connect(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"is_closed", ::lute::net_client::is_closed),
+                ::luau_vm::Offer::new(c"is_file", ::lute::net_client::is_file),
+                ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net_client::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"request", async |a0: &[u8], a1: &[u8], a2: &[u8], a3: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net_client::request(a0, a1, a2, a3).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"send", |a0: usize, a1: &[u8], a2: bool| ::std::result::Result::map_err(::lute::net_client::send(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"wait_for_connection", async |a0: usize| ::std::result::Result::map_err(::lute::net_client::wait_for_connection(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![
-                ::luau_vm::Module {
-                    name: c"client",
-                    functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"is_file", ::lute::net::client::is_file),
-                        ::luau_vm::Offer::new_async(c"request", async |a0: &[u8], a1: &[u8], a2: &[u8], a3: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net::client::request(a0, a1, a2, a3).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                    ],
-                    methods_of: ::std::option::Option::None,
-                    modules: || ::std::vec![
-                    ],
-                    refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "scripts only get functions", names: "Answer" },
-                    ],
-                },
-                ::luau_vm::Module {
-                    name: c"server",
-                    functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"answer_later", ::lute::net::server::answer_later),
-                        ::luau_vm::Offer::new(c"close", ::lute::net::server::close),
-                        ::luau_vm::Offer::new(c"close_socket", ::lute::net::server::close_socket),
-                        ::luau_vm::Offer::new(c"is_socket_closed", ::lute::net::server::is_socket_closed),
-                        ::luau_vm::Offer::new(c"listen", |a0: &[u8], a1: u16, a2: bool, a3: bool, a4: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net::server::listen(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net::server::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"request", |a0: usize| ::std::result::Result::map_err(::lute::net::server::request(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"respond", ::lute::net::server::respond),
-                        ::luau_vm::Offer::new(c"send", ::lute::net::server::send),
-                        ::luau_vm::Offer::new(c"upgrade", ::lute::net::server::upgrade),
-                    ],
-                    methods_of: ::std::option::Option::None,
-                    modules: || ::std::vec![
-                    ],
-                    refused: || ::std::vec![
-                    ],
-                },
-                ::luau_vm::Module {
-                    name: c"websocket",
-                    functions: || ::std::vec![
-                        ::luau_vm::Offer::new(c"close", |a0: usize| ::std::result::Result::map_err(::lute::net::websocket::close(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new_async(c"connect", async |a0: &[u8], a1: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net::websocket::connect(a0, a1).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"is_closed", ::lute::net::websocket::is_closed),
-                        ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net::websocket::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                        ::luau_vm::Offer::new(c"send", |a0: usize, a1: &[u8], a2: bool| ::std::result::Result::map_err(::lute::net::websocket::send(a0, a1, a2), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
-                    ],
-                    methods_of: ::std::option::Option::None,
-                    modules: || ::std::vec![
-                    ],
-                    refused: || ::std::vec![
-                    ],
-                },
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Answer" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"net_server",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"answer_later", ::lute::net_server::answer_later),
+                ::luau_vm::Offer::new(c"close", ::lute::net_server::close),
+                ::luau_vm::Offer::new(c"close_socket", ::lute::net_server::close_socket),
+                ::luau_vm::Offer::new(c"is_socket_closed", ::lute::net_server::is_socket_closed),
+                ::luau_vm::Offer::new(c"listen", |a0: &[u8], a1: u16, a2: bool, a3: bool, a4: ::std::vec::Vec<&[u8]>| ::std::result::Result::map_err(::lute::net_server::listen(a0, a1, a2, a3, a4), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new_async(c"next_event", async |a0: usize| ::std::result::Result::map_err(::lute::net_server::next_event(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"request", |a0: usize| ::std::result::Result::map_err(::lute::net_server::request(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "error"))),
+                ::luau_vm::Offer::new(c"respond", ::lute::net_server::respond),
+                ::luau_vm::Offer::new(c"send", ::lute::net_server::send),
+                ::luau_vm::Offer::new(c"upgrade", ::lute::net_server::upgrade),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
             ],
             refused: || ::std::vec![
             ],

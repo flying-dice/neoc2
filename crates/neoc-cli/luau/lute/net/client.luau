@@ -1,8 +1,7 @@
 --!strict
 --!optimize 1
 -- `@lute/net/client`. libcurl does the work, as in Lute.
-local client = require("@rust/lute").net.client
-local websocket_functions = require("@rust/lute").net.websocket
+local client = require("@rust/lute").net_client
 local handles = require("@neoc/handles")
 local task = require("@neoc/task")
 local arguments = require("@internal/arguments")
@@ -43,7 +42,7 @@ local function functions_for(url: string)
 		local files = require("@rust/lute").fs
 		return files.request_file, files.connect_file
 	end
-	return client.request, websocket_functions.connect
+	return client.request, client.connect
 end
 
 local function fail_as_request(problem: string): string
@@ -54,13 +53,6 @@ local function request_of(url: string, method: string, body: string, headers: { 
 	local request = functions_for(url)
 	return request(url, method, body, headers)
 end
-
-local function connection_of(url: string, headers: { string })
-	local _, connect = functions_for(url)
-	return connect(url, headers)
-end
-
-local connect = errors.with_text_errors(connection_of, errors.NO_LINE)
 
 -- What `pcall` gives of a request.
 local function checked(ok: boolean, ...: any): ...any
@@ -101,11 +93,11 @@ local function send(...: any)
 	local socket, payload = ...
 	network.check_handle(socket, "WebSocketHandle.send", 2)
 	local number = numbers[socket]
-	if not number or websocket_functions.is_closed(number) then
+	if not number or client.is_closed(number) then
 		error("Invalid or closed websocket", 2)
 	end
 	local content, is_content_text = network.check_payload(payload, "WebSocketHandle.send")
-	websocket_functions.send(number, content, is_content_text)
+	client.send(number, content, is_content_text)
 end
 
 local function close(...: any)
@@ -115,7 +107,7 @@ local function close(...: any)
 	if not number then
 		error("Invalid websocket", 2)
 	end
-	websocket_functions.close(number)
+	client.close(number)
 end
 
 local methods = { send = send, close = close }
@@ -132,21 +124,35 @@ end
 
 -- Until it is closed, this keeps the program running. Each callback gets a coroutine of its own, so none holds up the others.
 local function tell(number: number, callbacks: { [string]: (...any) -> () })
-	task.defer(callbacks.onopen)
 	while true do
-		local kind, content, code = websocket_functions.next_event(number)
+		local kind, content, code = client.next_event(number)
 		if kind == "text" then
 			task.defer(callbacks.onmessage, content)
 		elseif kind == "bytes" then
 			task.defer(callbacks.onmessage, buffer.fromstring(content))
+		elseif kind == "open" then
+			task.defer(callbacks.onopen)
 		elseif kind == "error" then
 			task.defer(callbacks.onerror, content)
+		elseif kind == "failed" then
+			return
 		else
 			task.defer(callbacks.onclose, code, content)
 			return
 		end
 	end
 end
+
+local function connect_and_tell(url: string, headers: { string }, callbacks: { [string]: (...any) -> () }): number
+	local _, connect = functions_for(url)
+	local number = connect(url, headers)
+	-- As in Lute, the callbacks hear of the socket even if the coroutine that waits here is closed.
+	task.spawn(tell, number, callbacks)
+	client.wait_for_connection(number)
+	return number
+end
+
+local connect = errors.with_text_errors(connect_and_tell, errors.NO_LINE)
 
 local function websocket(...: any): WebSocket
 	local url = text_at(1, "websocket", ...)
@@ -157,10 +163,9 @@ local function websocket(...: any): WebSocket
 	for _, name in { "onopen", "onmessage", "onclose", "onerror" } do
 		callbacks[name] = if_function(options[name])
 	end
-	local number = connect(url, headers)
+	local number = connect(url, headers, callbacks)
 	local socket = handles.with_metatable(metatable)
 	numbers[socket] = number
-	task.defer(tell, number, callbacks)
 	return socket
 end
 

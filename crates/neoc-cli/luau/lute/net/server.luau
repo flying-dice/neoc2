@@ -1,7 +1,7 @@
 --!strict
 --!optimize 1
 -- `@lute/net/server`.
-local server = require("@rust/lute").net.server
+local server = require("@rust/lute").net_server
 local handles = require("@neoc/handles")
 local task = require("@neoc/task")
 local arguments = require("@internal/arguments")
@@ -123,21 +123,20 @@ local function until_zero(text: string): string
 	return string.match(text, "^%Z*") :: string
 end
 
-local function answer(connection: number, response: any)
+-- The status, the headers and the body for what a handler has returned. A metatable of it can raise an error.
+local function answer_of(response: any): (string, { string }, string)
 	if is_text(response) then
-		server.respond(connection, STATUS_TEXTS[200], { "Content-Type", "text/html" }, until_zero(tostring(response)))
-		return
+		return STATUS_TEXTS[200], { "Content-Type", "text/html" }, until_zero(tostring(response))
 	end
 	if type(response) ~= "table" then
-		server.respond(connection, STATUS_TEXTS[500], {}, "Handler must return a string or a response table")
-		return
+		return STATUS_TEXTS[500], {}, "Handler must return a string or a response table"
 	end
 	local given_status = tonumber(response.status)
 	local status = if given_status then network.to_int(given_status) else 200
 	-- Lute crashes on a header whose name is a number.
 	local headers = network.flat_headers(response.headers, true)
 	local body = response.body
-	server.respond(connection, STATUS_TEXTS[status] or `{status} Status`, headers, if is_text(body) then tostring(body) else "")
+	return STATUS_TEXTS[status] or `{status} Status`, headers, if is_text(body) then tostring(body) else ""
 end
 
 local function answer_error(connection: number, problem: unknown)
@@ -201,12 +200,23 @@ local function handle(connection: number, can_upgrade: boolean, handler: Handler
 		if is_over then
 			return
 		end
-		is_over = true
+		local problem: any = ...
+		local status, headers, body = "", {}, ""
 		if ok then
 			local count = select("#", ...)
-			answer(connection, if count > 0 then (select(count, ...)) else nil)
+			local response = if count > 0 then (select(count, ...)) else nil
+			ok, status, headers, body = pcall(answer_of, response)
+			problem = status
+		end
+		-- What reads the response can wait too.
+		if is_over then
+			return
+		end
+		is_over = true
+		if ok then
+			server.respond(connection, status, headers, body)
 		else
-			answer_error(connection, (...))
+			answer_error(connection, problem)
 		end
 	end
 	local coroutine_of_handler = task.spawn(function()

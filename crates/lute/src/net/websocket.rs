@@ -5,7 +5,7 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -14,17 +14,18 @@ use std::{
 use curl::easy::Easy2;
 use openssl::base64;
 use tokio::{
-    sync::{Notify, mpsc},
+    sync::{Notify, mpsc, oneshot},
     time::timeout,
 };
 
 use super::{
+    add,
     address::Address,
     client::{
         Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system,
         url_text,
     },
-    frames, runtime,
+    copy, frames, runtime,
     transport::{CurlSocket, Sockets, Transport},
 };
 use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
@@ -35,9 +36,13 @@ const WAITING_EVENTS: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
 /// The code of a socket that was not closed in the way it should be.
 const ABNORMAL: u16 = 1006;
+const FAILED: &str = "failed";
 
 struct Socket {
-    connection: Arc<Connection>,
+    /// Once there is one.
+    connection: Arc<OnceLock<Arc<Connection>>>,
+    /// Whether there is one, until somebody asks.
+    is_connected: Option<oneshot::Receiver<Result<(), Error>>>,
     /// Nothing while a script waits for the next one.
     events: Option<mpsc::Receiver<Happened>>,
 }
@@ -57,46 +62,69 @@ thread_local! {
     static SOCKETS: RefCell<BTreeMap<usize, Socket>> = RefCell::default();
 }
 
-/// Connects, and gives the number of the socket. `headers` has each name with its value behind it.
+/// Starts to connect, and gives the number of the socket. `headers` has each name with its value behind it. [`wait_for_connection`] says how that ends, but as
+/// in Lute, the socket is there and has events whether anybody waits for that or not.
 ///
 /// As in Lute, an address that is not one of WebSockets is asked like any other. If there is an answer, the socket fails right after that.
+pub fn connect(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
+    refuse_file(url)?;
+    connect_any(url, &headers)
+}
+
+pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error> {
+    let runtime = runtime()?;
+    let (url, headers) = (url.to_vec(), owned(headers));
+    let number = next_number()?;
+    let (sender, events) = mpsc::channel(WAITING_EVENTS);
+    let (tell, is_connected) = oneshot::channel();
+    let connection = Arc::<OnceLock<_>>::default();
+    let socket = Socket {
+        connection: connection.clone(),
+        is_connected: Some(is_connected),
+        events: Some(events),
+    };
+    SOCKETS.with_borrow_mut(|sockets| sockets.insert(number, socket));
+    runtime.spawn(async move {
+        let opened = tokio::select! {
+            opened = timeout(CONNECT_TIMEOUT, open(url, headers)) => opened,
+            // The script has gone.
+            () = sender.closed() => return,
+        };
+        let (transport, input, other) =
+            match opened.unwrap_or_else(|_| Err(refused("Timeout was reached"))) {
+                Ok(Opened::WebSocket(transport, input)) => (Some(transport), input, None),
+                Ok(Opened::Other(socket)) => (None, Vec::new(), socket),
+                Err(error) => {
+                    let _ = tell.send(Err(error));
+                    let _ = sender.send((FAILED, (Vec::new(), 0))).await;
+                    return;
+                }
+            };
+        let connection = connection.get_or_init(|| {
+            Arc::new(Connection {
+                transport,
+                is_closed: AtomicBool::new(false),
+                closed_by_script: AtomicBool::new(false),
+                has_closed: Notify::new(),
+                cannot_send: Notify::new(),
+            })
+        });
+        let _ = tell.send(Ok(()));
+        let _ = sender.send(("open", (Vec::new(), 0))).await;
+        run(connection.clone(), input, other, sender).await;
+    });
+    Ok(number)
+}
+
+/// Waits until the socket is connected. This can be asked once.
 ///
 /// # Errors
 ///
 /// This fails if there is no connection or the server refuses.
-pub async fn connect(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
-    refuse_file(url)?;
-    connect_any(url, &headers).await
-}
-
-pub(crate) async fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error> {
-    let runtime = runtime()?;
-    let (url, headers) = (url.to_vec(), owned(headers));
-    let connecting = runtime.spawn(timeout(CONNECT_TIMEOUT, open(url, headers)));
-    let connected = connecting.await;
-    let connected = connected.map_err(|error| Error::Network(error.to_string()))?;
-    let opened = connected.unwrap_or_else(|_| Err(refused("Timeout was reached")))?;
-
-    let number = next_number()?;
-    let (sender, events) = mpsc::channel(WAITING_EVENTS);
-    let (transport, input, other) = match opened {
-        Opened::WebSocket(transport, input) => (Some(transport), input, None),
-        Opened::Other(socket) => (None, Vec::new(), socket),
-    };
-    let connection = Arc::new(Connection {
-        transport,
-        is_closed: AtomicBool::new(false),
-        closed_by_script: AtomicBool::new(false),
-        has_closed: Notify::new(),
-        cannot_send: Notify::new(),
-    });
-    runtime.spawn(run(connection.clone(), input, other, sender));
-    let socket = Socket {
-        connection,
-        events: Some(events),
-    };
-    SOCKETS.with_borrow_mut(|sockets| sockets.insert(number, socket));
-    Ok(number)
+pub async fn wait_for_connection(socket: usize) -> Result<(), Error> {
+    let take = |sockets: &mut BTreeMap<_, Socket>| sockets.get_mut(&socket)?.is_connected.take();
+    let is_connected = SOCKETS.with_borrow_mut(take).ok_or(Error::Closed)?;
+    is_connected.await.unwrap_or(Err(Error::Closed))
 }
 
 fn refused(reason: &str) -> Error {
@@ -105,6 +133,8 @@ fn refused(reason: &str) -> Error {
 
 /// What happens next:
 ///
+/// - `open`: the socket is connected. This comes first.
+/// - `failed`: it could not be connected. Nothing comes after it.
 /// - `text` and `bytes`: a message with this content.
 /// - `error`: the connection has failed, with the reason. `close` comes after it.
 /// - `close`: the socket is closed, with the code and the reason. Nothing comes after it.
@@ -121,7 +151,7 @@ pub async fn next_event(socket: usize) -> Result<(String, (Vec<u8>, u16)), Error
         }
     };
     SOCKETS.with_borrow_mut(|sockets| {
-        if kind == "close" {
+        if matches!(kind, "close" | FAILED) {
             sockets.remove(&socket);
         } else if let Some(socket) = sockets.get_mut(&socket) {
             socket.events = Some(events);
@@ -132,8 +162,10 @@ pub async fn next_event(socket: usize) -> Result<(String, (Vec<u8>, u16)), Error
 
 fn was_closed_by_script(socket: usize) -> bool {
     SOCKETS.with_borrow(|sockets| {
-        let socket = sockets.get(&socket);
-        socket.is_some_and(|socket| socket.connection.closed_by_script.load(Ordering::Relaxed))
+        let connection = sockets
+            .get(&socket)
+            .and_then(|socket| socket.connection.get());
+        connection.is_some_and(|connection| connection.closed_by_script.load(Ordering::Relaxed))
     })
 }
 
@@ -170,7 +202,7 @@ pub fn close(socket: usize) -> Result<(), Error> {
 }
 
 fn find(socket: usize) -> Option<Arc<Connection>> {
-    let find = |sockets: &BTreeMap<_, Socket>| Some(sockets.get(&socket)?.connection.clone());
+    let find = |sockets: &BTreeMap<_, Socket>| sockets.get(&socket)?.connection.get().cloned();
     let connection = SOCKETS.with_borrow(find)?;
     let is_closed = connection.is_closed.load(Ordering::Relaxed);
     (!is_closed).then_some(connection)
@@ -327,6 +359,18 @@ fn handshake(
     Ok(lines.join(&b"\r\n"[..]))
 }
 
+/// Where the empty line ends that is behind a head. As for libcurl, a line can end with only a `\n`.
+pub(super) fn end_of_head(input: &[u8]) -> Option<usize> {
+    let mut end = 0;
+    for line in input.split_inclusive(|&byte| byte == b'\n') {
+        end += line.len();
+        if matches!(line, b"\n" | b"\r\n") {
+            return Some(end);
+        }
+    }
+    None
+}
+
 /// Gives what comes behind the head of the answer, or nothing if the server just ends the connection.
 async fn read_answer(transport: &Transport) -> Result<Option<Vec<u8>>, Error> {
     const LONGEST_HEAD: usize = 300 << 10;
@@ -337,10 +381,10 @@ async fn read_answer(transport: &Transport) -> Result<Option<Vec<u8>>, Error> {
         if start.is_some_and(|start| start != b"HTTP/") {
             return Err(refused("Unsupported protocol"));
         }
-        if let Some(end) = input.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+        if let Some(end) = end_of_head(&input) {
             let status = input.split(|&byte| byte == b' ').nth(1).unwrap_or_default();
             let status = status.get(..3).unwrap_or_default().to_vec();
-            input.drain(..end + 4);
+            input.drain(..end);
             match status.as_slice() {
                 b"101" => return Ok(Some(input)),
                 // Another answer comes.
@@ -415,15 +459,15 @@ async fn read_messages(
     events: &mpsc::Sender<Happened>,
 ) -> Result<(u16, Vec<u8>), &'static str> {
     const NO_CODE: u16 = 1000;
-    const FAILED: &str = "Failure when receiving data from the peer";
+    const NO_FRAME: &str = "Failure when receiving data from the peer";
 
     let mut message = None;
     loop {
-        while let Some((is_last, kind, content)) = take_frame(&mut input).map_err(|()| FAILED)? {
+        while let Some((is_last, kind, content)) = take_frame(&mut input).map_err(|()| NO_FRAME)? {
             match kind {
                 frames::PING => connection
                     .write_frame(frames::PONG, &content)
-                    .map_err(|_| FAILED)?,
+                    .map_err(|_| NO_FRAME)?,
                 frames::PONG => {}
                 frames::CLOSE => {
                     let closed = frames::read_close(&content);
@@ -433,17 +477,17 @@ async fn read_messages(
                 _ => {
                     let (first, all): &mut (u8, Vec<u8>) = match &mut message {
                         Some(message) => message,
-                        None if kind == frames::CONTINUATION => return Err(FAILED),
+                        None if kind == frames::CONTINUATION => return Err(NO_FRAME),
                         None => message.insert((kind, Vec::new())),
                     };
                     // Lute takes another beginning for a continuation.
                     if kind != frames::CONTINUATION && kind != *first {
                         return Err("websocket received mixed message types");
                     }
-                    if all.len() + content.len() > MAX_TEXT_SIZE {
+                    let is_too_long = all.len() + content.len() > MAX_TEXT_SIZE;
+                    if is_too_long || add(all, &content).is_err() {
                         return Err("Out of memory");
                     }
-                    all.extend(content);
                     if is_last && let Some((kind, content)) = message.take() {
                         let kind = if kind == frames::TEXT {
                             "text"
@@ -483,7 +527,7 @@ fn take_frame(input: &mut Vec<u8>) -> Result<Option<(bool, u8, Vec<u8>)>, ()> {
     let Some(content) = input.get(head.size_of_head..end) else {
         return Ok(None);
     };
-    let content = content.to_vec();
+    let content = copy(content).map_err(|_| ())?;
     input.drain(..end);
     Ok(Some((head.is_last, head.kind, content)))
 }
