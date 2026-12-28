@@ -56,9 +56,9 @@ pub trait Files {
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// Where the relative paths start that a script gives Lute's `resolveModule`. A folder for [`Self::locate`]. As in Lute, a program that goes to another
-    /// folder changes it.
-    fn current_directory(&self) -> PathBuf {
-        ".".into()
+    /// folder changes it. `None` if the system does not say, such as when the folder was deleted.
+    fn current_directory(&self) -> Option<PathBuf> {
+        Some(".".into())
     }
 
     /// The name of a file, which errors show. [`Self::locate`] must find the file by it.

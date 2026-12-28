@@ -194,10 +194,13 @@ impl Navigator {
     }
 
     fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        if path.is_absolute() {
+            return Some(path.to_owned());
+        }
         // Joined with nothing, a folder would only get a `/` behind it.
         let is_path = !path.as_os_str().is_empty();
-        let folder = self.files.current_directory();
-        is_path.then(|| Some(self.files.locate(&folder)?.join(path)))?
+        let folder = is_path.then(|| self.files.current_directory())??;
+        Some(self.files.locate(&folder)?.join(path))
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
@@ -242,7 +245,7 @@ impl Navigator {
         // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
         let is_relative = !written.has_root() && !written.starts_with("~");
         let mut path = if is_relative {
-            self.files.current_directory()
+            self.files.current_directory()?
         } else {
             PathBuf::new()
         };

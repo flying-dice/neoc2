@@ -400,3 +400,22 @@ fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
     let shown = run(dir.path(), Path::new("main.luau"));
     assert_eq!(shown, ("true\n".to_owned(), String::new()));
 }
+
+/// Lute gives an error too. Windows does not delete a folder that a program is in.
+#[cfg(unix)]
+#[test]
+fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("gone")).unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let script = "local luau = require('@lute/luau')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        require('@rust/std').env.set_current_dir('gone')
+        require('@lute/fs').rmdir('../gone')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        print(luau.typeofModule('pears.luau'))";
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\nfalse\nnil\n", "{stderr}");
+}
