@@ -20,3 +20,12 @@ time
 read
 program
 time
+# a change in a folder
+change	a
+file
+time
+# a watcher that is closed after a change still tells of it
+later	a
+closed
+change	b
+later	b

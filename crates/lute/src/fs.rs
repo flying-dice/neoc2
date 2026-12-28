@@ -7,6 +7,7 @@ mod handles;
 #[cfg_attr(unix, path = "fs/unix.rs")]
 #[cfg_attr(windows, path = "fs/windows.rs")]
 mod platform;
+mod watch;
 
 use std::{
     fs,
@@ -21,6 +22,7 @@ use std::{
 
 use tokio::{sync::oneshot, task::spawn_blocking};
 
+pub use self::watch::{WatchGroup, Watcher, has_changes, new_watch_group, take_changes};
 use crate::{
     MAX_TEXT_SIZE,
     error::Error,
