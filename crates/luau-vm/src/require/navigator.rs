@@ -250,7 +250,8 @@ impl Navigator {
     /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
     fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
         // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
-        let is_relative = !written.has_root() && !written.starts_with("~");
+        // On Windows, one that starts with a `/` is on the current drive, which is not always the one where neoc has started.
+        let is_relative = !written.is_absolute() && !written.starts_with("~");
         let mut path = if is_relative {
             self.files.current_directory()?
         } else {
