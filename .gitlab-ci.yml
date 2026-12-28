@@ -67,12 +67,13 @@ barricade:
 
 # Compare with test on the same commit. GitLab remains authoritative during the trial.
 github-actions:wait:
+  tags: [GitHub]
   allow_failure: true
   timeout: 40m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
       changes: *test_files
-      when: manual # it holds one of the runner's two places for as long as it waits
+      when: manual
 
 test:
   extends: .rust
