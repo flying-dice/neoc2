@@ -9,7 +9,9 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     future::poll_fn,
-    io, mem,
+    io,
+    marker::PhantomData,
+    mem,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
 };
@@ -29,10 +31,11 @@ pub struct Watcher {
 }
 
 /// Makes watchers whose changes come together, in the order of the system. A script can have several, and must not hear that a file came to one folder
-/// before it went from the other. What another group watches is not mixed in.
+/// before it went from the other. What another group watches is not mixed in. It stays on its thread, as [`next_changes`] finds it only there.
 pub struct WatchGroup {
     number: usize,
     queue: Arc<Queue>,
+    on_one_thread: PhantomData<*const ()>,
 }
 
 /// What has happened to all that one group watches.
@@ -75,7 +78,11 @@ pub fn new_watch_group() -> Result<WatchGroup, Error> {
     let number = next_number()?;
     let queue = Arc::<Queue>::default();
     QUEUES.with_borrow_mut(|queues| queues.insert(number, queue.clone()));
-    Ok(WatchGroup { number, queue })
+    Ok(WatchGroup {
+        number,
+        queue,
+        on_one_thread: PhantomData,
+    })
 }
 
 impl WatchGroup {

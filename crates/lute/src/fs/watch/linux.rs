@@ -14,7 +14,7 @@ use rustix::{
     io::Errno,
 };
 
-use super::{Change, Happened, Queue, lock};
+use super::{Change, Happened, MAX_WAITING, Queue, lock};
 
 /// Linux allows a user few of its `inotify` instances, often 128 for all programs together. So all watchers share one. As in Lute, it stays when nobody
 /// watches any more: the system takes a while to end one, and a script that starts again and again would have too many.
@@ -62,6 +62,12 @@ impl Source {
         // The thread waits for this too, so it knows the path before it tells of its first change.
         let mut followers = lock(&shared.followers);
         let place = inotify::add_watch(&shared.events, path, changes)?;
+        let is_new = |path: &Followed| path.own_name(&queue).is_none();
+        if followers.paths.get(&place).is_some_and(is_new) {
+            // Others watch it already, and what is waiting to be read has happened before this group does.
+            // The thread finds the same error.
+            let _ = read_all(&shared.events, &followers, MAX_WAITING);
+        }
         let followed = followers.paths.entry(place).or_default();
         if followed.own_name(&queue).is_none() {
             let path = path.as_os_str().as_encoded_bytes();
@@ -134,7 +140,7 @@ impl Shared {
 
 fn tell_all(events: &OwnedFd, followers: &Mutex<Followers>) {
     let error = loop {
-        if let Err(error) = wait(events).and_then(|()| read_all(events, followers)) {
+        if let Err(error) = wait(events).and_then(|()| read_all(events, &lock(followers), 1000)) {
             break error;
         }
     };
@@ -157,13 +163,13 @@ fn wait(events: &OwnedFd) -> Result<(), Errno> {
     }
 }
 
-/// Tells of all changes that there are by now.
-fn read_all(events: &OwnedFd, followers: &Mutex<Followers>) -> Result<(), Errno> {
+/// Tells those who follow by now of all changes that there are. About `most` of them, as they can come faster than this reads them.
+fn read_all(events: &OwnedFd, followers: &Followers, most: usize) -> Result<(), Errno> {
     let mut buffer = [MaybeUninit::uninit(); 4096];
     let mut reader = inotify::Reader::new(events, &mut buffer);
     let mut changes = Vec::new();
-    // Not for ever, if changes come faster than this reads them. The system gives several at once, which are lost with the reader.
-    while changes.len() < 1000 || !reader.is_buffer_empty() {
+    // The system gives several at once, which are lost with the reader.
+    while changes.len() < most || !reader.is_buffer_empty() {
         let event = match reader.next() {
             Ok(event) => event,
             Err(Errno::AGAIN) => break,
@@ -177,7 +183,6 @@ fn read_all(events: &OwnedFd, followers: &Mutex<Followers>) -> Result<(), Errno>
         let name = event.file_name().map(|name| name.to_bytes().to_owned());
         changes.push((event.wd(), name, event.events()));
     }
-    let followers = lock(followers);
     // Each thread hears of all of it at once.
     let mut told: Vec<(&Arc<Queue>, Vec<Happened>)> = Vec::new();
     for (path, name, happened) in changes {

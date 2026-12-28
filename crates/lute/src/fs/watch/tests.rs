@@ -176,15 +176,39 @@ async fn groups_do_not_mix() {
     );
 
     first.close();
+    told(next_changes(group.number()).await);
     let again = watcher(&group, &plums);
     fs::write(&pears, "33").unwrap();
     assert_eq!(
         changes(&group, &again, "plums change").await,
-        [" closed", "plums change"][1..]
+        ["plums change"]
     );
     let number = other.number();
     drop(other);
     assert!(next_changes(number).await.is_err());
+}
+
+/// All groups share what tells of changes, and it can be behind.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_new_group_hears_only_of_what_comes_after_it() {
+    let folder = tempdir().unwrap();
+    let folder = folder.path();
+    let group = new_watch_group().unwrap();
+    let other = new_watch_group().unwrap();
+    let path = folder.to_str().unwrap().as_bytes();
+    for number in 0..200 {
+        let first = group.watch(path).unwrap();
+        let [before, after] = ["before", "after"].map(|name| format!("{name}{number}"));
+        fs::create_dir(folder.join(before)).unwrap();
+        let second = other.watch(path).unwrap();
+        fs::create_dir(folder.join(&after)).unwrap();
+        let after = format!("{after} rename");
+        assert_eq!(changes(&other, &second, &after).await, [after]);
+        first.close();
+        second.close();
+        told(next_changes(other.number()).await);
+    }
 }
 
 /// The system takes a while to end what tells of changes, and allows only so many.

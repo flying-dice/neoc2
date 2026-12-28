@@ -1,6 +1,8 @@
 //! `notify` asks `ReadDirectoryChangesW`, as libuv does. This differs from Lute:
 //!
 //! - A short name of DOS, such as `PEARSA~1.TXT`, stays as the system tells it, and is not taken for the file with the long one.
+//! - Of several watchers, one can hear of two changes before another hears of the first. The system tells each by itself, in Lute too, but here each also
+//!   has a thread.
 //! - That a file was only read is not told, nor that only the time of that has changed. `notify` does not ask the system for it, and has no option to.
 
 use std::{
