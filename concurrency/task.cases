@@ -1,0 +1,288 @@
+=== spawn runs at once, returns the coroutine
+local task = require("@lute/task")
+print("a"); local t = task.spawn(function(...) print("b", ...) return 1 end, 1, nil, "x", nil) print("c", type(t), coroutine.status(t))
+=== spawn that waits, order
+local task = require("@lute/task")
+local t = task.spawn(function() print(1) task.wait() print(3) end) print(2, coroutine.status(t))
+=== spawn and defer and wait order
+local task = require("@lute/task")
+for i = 1, 3 do task.defer(print, "defer", i) task.spawn(function() print("spawn", i) task.wait() print("waited", i) task.deferSelf() print("deferred self", i) end) task.delay(0, print, "delay0", i) end
+print("end") task.wait() print("main waited") task.deferSelf() print("main deferSelf")
+=== defer within defer
+local task = require("@lute/task")
+task.defer(function() print(1) task.defer(print, 4) task.spawn(print, 2) print(3) end) task.defer(print, "b") print(0)
+=== deferSelf order against defer
+local task = require("@lute/task")
+task.defer(print, "d1") task.deferSelf() print("self") task.defer(print, "d2") print("end")
+=== deferSelf results and arguments
+local task = require("@lute/task")
+print("r", task.deferSelf(1, 2, 3))
+=== wait results
+local task = require("@lute/task")
+local r = table.pack(task.wait(0.05)) print(r.n, type(r[1]), r[1] and r[1] >= 0.05, r[1] and r[1] < 0.2)
+r = table.pack(task.wait()) print(r.n, type(r[1]), r[1] and r[1] >= 0, r[1] and r[1] < 0.05)
+=== wait surplus arguments
+local task = require("@lute/task")
+local r = table.pack(task.wait(0, "a", 2)) print(r.n, type(r[1]), type(r[2]))
+=== wait odd arguments
+local task = require("@lute/task")
+for _, v in { true, "0.01", "x", {}, print, buffer.create(1), vector.create(1,2,3), coroutine.create(print) } do print(typeof(v), pcall(function() local r = task.wait(v :: any) return type(r), r and r < 0.05 end)) end
+print("nil", pcall(function() return type(task.wait(nil)) end))
+=== wait negative
+local task = require("@lute/task")
+local r = task.wait(-1) print(type(r))
+=== wait nan
+local task = require("@lute/task")
+local r = task.wait(0/0) print(type(r))
+=== wait infinite
+local task = require("@lute/task")
+task.delay(0.2, function() print("other") end)
+local r = task.wait(math.huge) print(type(r))
+=== wait of a text is no wait
+local task = require("@lute/task")
+local r = task.wait("0.3" :: any) print(r < 0.1)
+=== wait less than a millisecond
+local task = require("@lute/task")
+local r = task.wait(0.0005) print(r < 0.05)
+=== waits end in order of time
+local task = require("@lute/task")
+for _, t in { 0.09, 0.03, 0.06, 0 } do task.spawn(function() task.wait(t) print(t) end) end
+=== equal delays in order
+local task = require("@lute/task")
+for i = 1, 5 do task.delay(0.02, print, i) end
+=== delay returns the coroutine, arguments
+local task = require("@lute/task")
+local t = task.delay(0.01, function(...) print(select("#", ...), ...) end, 1, nil, 3, nil) print(type(t), coroutine.status(t))
+=== delay results
+local task = require("@lute/task")
+print(select("#", task.delay(0, print)), select("#", task.defer(print)), select("#", task.spawn(function() return 1, 2 end)))
+=== delay with a coroutine
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("ran", ...) end) print(task.delay(0.01, t, 5) == t)
+=== spawn, defer return a given coroutine
+local task = require("@lute/task")
+local a, b = coroutine.create(print), coroutine.create(print) print(task.spawn(a, 1) == a, task.defer(b, 2) == b)
+=== delay wrong durations
+local task = require("@lute/task")
+for _, v in { true, "0.01", "x", {}, print } do print(typeof(v), pcall(task.delay, v :: any, print, "ran")) end print(pcall(task.delay :: any, nil, print))
+=== delay text number
+local task = require("@lute/task")
+print(pcall(task.delay, "0.01" :: any, print, "ran"))
+=== delay negative
+local task = require("@lute/task")
+task.delay(-1, print, "ran")
+=== delay nan
+local task = require("@lute/task")
+task.delay(0/0, print, "ran")
+=== delay infinite and end
+local task = require("@lute/task")
+local t = task.delay(math.huge, print, "ran") print("end")
+=== spawn wrong arguments
+local task = require("@lute/task") :: any
+for _, n in { "spawn", "defer", "resume" } do for _, v in { 1, "x", true, {} } do print(n, typeof(v), pcall(task[n], v)) end print(n, "nil", pcall(task[n], nil)) print(n, "none", pcall(task[n])) end
+print("delay", pcall(task.delay, 0, 1)) print("delay", pcall(task.delay, 0)) print("delay", pcall(task.delay))
+=== resume with a function
+local task = require("@lute/task") :: any
+print(pcall(task.resume, print))
+=== resume a yielded coroutine
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("got", ...) print("got", coroutine.yield(1)) return 7 end)
+print(task.resume(t, "a") == t) print(task.resume(t, "b") == t, coroutine.status(t))
+=== results of resume
+local task = require("@lute/task")
+print(select("#", task.resume(coroutine.create(function() return 1, 2, 3 end))))
+=== resume a dead coroutine
+local task = require("@lute/task")
+local t = coroutine.create(function() end) coroutine.resume(t)
+for _, n in { "resume", "spawn", "defer" } do print(n, pcall((task :: any)[n], t)) end print("delay", pcall(task.delay, 0, t))
+=== resume itself
+local task = require("@lute/task")
+for _, n in { "resume", "spawn" } do print(n, pcall((task :: any)[n], coroutine.running())) end
+=== defer itself
+local task = require("@lute/task")
+print(pcall(task.defer, coroutine.running(), 5)) print("yield", coroutine.yield())
+=== delay itself
+local task = require("@lute/task")
+print(pcall(task.delay, 0.01, coroutine.running(), 5)) print("yield", coroutine.yield())
+=== spawn a parent
+local task = require("@lute/task")
+local main = coroutine.running()
+task.spawn(function() print(pcall(task.spawn, main)) end)
+=== yield in a task and wake it with spawn
+local task = require("@lute/task")
+local t = task.spawn(function() print("got", coroutine.yield()) end) task.defer(t, "x") task.wait(0.01) print(coroutine.status(t))
+=== wake main with a value
+local task = require("@lute/task")
+local main = coroutine.running() task.delay(0.01, main, 1, 2) print(coroutine.yield())
+=== error in spawn
+local task = require("@lute/task")
+task.spawn(function() error("bad") end) print("after") task.defer(print, "later")
+=== error in spawn, caught
+local task = require("@lute/task")
+print(pcall(task.spawn, function() error("bad") end)) print("after")
+=== error in spawn after a wait
+local task = require("@lute/task")
+task.spawn(function() task.wait() error("bad") end) print("after") task.wait(0.02) print("later")
+=== error in defer
+local task = require("@lute/task")
+task.defer(function() error("bad") end) print("after") task.wait(0.02) print("later")
+=== error in defer is last
+local task = require("@lute/task")
+task.defer(function() error("bad") end)
+=== error in delay is last
+local task = require("@lute/task")
+task.delay(0.01, function() error("bad") end)
+=== error in delay, others go on
+local task = require("@lute/task")
+task.delay(0.01, function() error("bad") end) task.delay(0.03, print, "later")
+=== errors that are no texts
+local task = require("@lute/task")
+task.defer(error, { a = 1 }) task.defer(error, nil) task.defer(error, 5) task.defer(error, true) task.defer(print, "last")
+=== error of main while tasks wait
+local task = require("@lute/task")
+task.delay(0.02, print, "task") error("main")
+=== error of main after a wait
+local task = require("@lute/task")
+task.delay(0.02, print, "task") task.wait() error("main")
+=== error table of main
+error({ 1 })
+=== error nil of main
+error(nil)
+=== error in resume
+local task = require("@lute/task")
+task.resume(coroutine.create(function() error("bad") end)) print("after")
+=== error in resume caught
+local task = require("@lute/task")
+print(pcall(task.resume, coroutine.create(function() error({ 1 }) end))) print("after")
+=== main yields for ever
+print(1) coroutine.yield() print(2)
+=== task yields for ever
+local task = require("@lute/task")
+task.spawn(function() coroutine.yield() print("never") end) print("end")
+=== main waits for ever while a task ends
+local task = require("@lute/task")
+task.delay(0.01, print, "task") coroutine.yield() print("never")
+=== cancel a delay
+local task = require("@lute/task")
+local t = task.delay(0.02, print, "never") print(coroutine.close(t)) print(coroutine.status(t))
+=== cancel a defer
+local task = require("@lute/task")
+local t = task.defer(print, "never") print(coroutine.close(t)) task.wait(0.01) print("end")
+=== cancel a wait
+local task = require("@lute/task")
+local t = task.spawn(function() task.wait(0.02) print("never") end) print(coroutine.close(t), coroutine.status(t)) task.wait(0.04) print("end")
+=== cancel a long wait does not hold up the end
+local task = require("@lute/task")
+local t = task.spawn(function() task.wait(100) end) coroutine.close(t) print("end")
+=== cancel deferSelf
+local task = require("@lute/task")
+local t = task.spawn(function() task.deferSelf() print("never") end) print(coroutine.close(t)) print("end")
+=== cancel twice
+local task = require("@lute/task")
+local t = task.defer(print, "never") print(coroutine.close(t)) print(coroutine.close(t)) print("end")
+=== close itself, a running one
+print(pcall(coroutine.close, coroutine.running()))
+=== coroutine.resume of one that waits
+local task = require("@lute/task")
+local t = task.spawn(function() print("r", type(task.wait(0.02))) end) print(coroutine.resume(t, 5)) print(coroutine.status(t)) task.wait(0.04) print("end")
+=== task.resume of one that waits
+local task = require("@lute/task")
+local t = task.spawn(function() print("r", type(task.wait(0.02))) end) print(pcall(task.resume, t, 5)) print(coroutine.status(t)) task.wait(0.04) print("end")
+=== task.spawn of one that waits
+local task = require("@lute/task")
+local t = task.spawn(function() print("r", type(task.wait(0.02))) end) print(pcall(task.spawn, t, 5)) task.wait(0.04) print("end")
+=== task.defer of one that waits
+local task = require("@lute/task")
+local t = task.spawn(function() print("r", type(task.wait(0.02))) end) print(pcall(task.defer, t, 5)) task.wait(0.04) print("end")
+=== coroutine.resume of a deferred one
+local task = require("@lute/task")
+local t = task.defer(function(...) print("run", ...) print("again", coroutine.yield()) end, 1) print(coroutine.resume(t, 2)) print("end")
+=== coroutine.resume of a deferred one that ends
+local task = require("@lute/task")
+local t = task.defer(function(...) print("run", ...) end, 1) print(coroutine.resume(t, 2)) print("end")
+=== defer twice
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("run", ...) print("again", coroutine.yield()) end) print(pcall(task.defer, t, 1)) print(pcall(task.defer, t, 2)) print("end")
+=== defer and spawn the same
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("run", ...) print("again", coroutine.yield()) end) task.defer(t, 1) print(pcall(task.spawn, t, 2)) print("end")
+=== delay twice
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("run", ...) print("again", coroutine.yield()) end) print(pcall(task.delay, 0.01, t, 1)) print(pcall(task.delay, 0.02, t, 2)) print("end")
+=== delay and then spawn
+local task = require("@lute/task")
+local t = coroutine.create(function(...) print("run", ...) print("again", coroutine.yield()) end) task.delay(0.02, t, 1) print(pcall(task.spawn, t, 2)) print("end")
+=== wait in pcall
+local task = require("@lute/task")
+print(pcall(function() task.wait(0.01) error("bad", 0) end)) print(xpcall(function() task.wait() error("bad", 0) end, function(e) return "handled " .. e end))
+=== wait in coroutine.wrap
+local task = require("@lute/task")
+local f = coroutine.wrap(function() task.wait(0.01) print("in") return 5 end) print("r", f()) print("out")
+=== wait in coroutine.resume
+local task = require("@lute/task")
+local c = coroutine.create(function() task.wait(0.01) print("in") return 5 end) print("r", coroutine.resume(c)) print(coroutine.status(c)) task.wait(0.03) print(coroutine.status(c))
+=== iterator that waits
+local task = require("@lute/task")
+for i in coroutine.wrap(function() for i = 1, 2 do task.wait() coroutine.yield(i) end end) do print(i) end print("end")
+=== wait in a metamethod
+local task = require("@lute/task")
+local t = setmetatable({}, { __index = function() task.wait() return 1 end }) print(pcall(function() return t.x end))
+=== wait in table.sort
+local task = require("@lute/task")
+print(pcall(table.sort, { 2, 1 }, function(a, b) task.wait() return a < b end))
+=== wait in iter
+local task = require("@lute/task")
+for k in function(_, i) task.wait() i = (i or 0) + 1 return i < 3 and i or nil end do print(k) end
+=== wait in a module
+print(pcall(require, "./m")) print("end")
+--- m.luau
+local task = require("@lute/task") print("loading") task.wait(0.01) print("loaded") return { 1 }
+=== wait in a module, plain require
+local m = require("./m") print(m[1])
+--- m.luau
+local task = require("@lute/task") task.wait(0.01) return { 1 }
+=== spawn in a module
+local m = require("./m") print("main", m)
+--- m.luau
+local task = require("@lute/task") task.spawn(function() print(1) task.wait() print(3) end) return 2
+=== the module tables
+local task, vm = require("@lute/task"), require("@lute/vm")
+local n = {} for k, v in task :: any do table.insert(n, k .. " " .. type(v)) end table.sort(n) print(table.concat(n, ", ")) print(table.isfrozen(task), table.isfrozen(vm)) for k, v in vm :: any do print(k, type(v)) end
+print(pcall(function() (task :: any).x = 1 end))
+print(debug.info(task.spawn, "n"), debug.info(task.wait, "n"), debug.info(vm.create, "n"), debug.info(task.spawn, "s"))
+=== std task
+local task = require("@std/task")
+local t = task.delay(0.02, print, "never") task.cancel(t) task.spawn(print, 1) task.defer(print, 3) print(2, table.isfrozen(task)) print(type(task.wait(0.01)))
+=== std task cancel itself
+local task = require("@std/task")
+print(pcall(task.cancel, coroutine.running()))
+=== std task cancel an ended one
+local task = require("@std/task")
+local t = task.spawn(print, 1) print(pcall(task.cancel, t)) print(pcall(task.cancel :: any, 1))
+=== std task wait nil
+local task = require("@std/task")
+print(type(task.wait()), type(task.wait(nil)))
+=== nested spawns, errors of the inner
+local task = require("@lute/task")
+task.spawn(function() print(pcall(function() task.spawn(function() error("inner", 0) end) print("inner went on") end)) print("outer") end) print("main")
+=== many tasks
+local task = require("@lute/task")
+local n = 0 for i = 1, 2000 do task.spawn(function() task.wait(0.001 * (i % 5)) n += 1 end) end task.wait(0.3) print(n)
+=== starved by a deferring task
+local task = require("@lute/task")
+local on = true task.delay(0.02, function() on = false print("timer") end) local n = 0 while on do task.deferSelf() n += 1 end print("ended", n > 10)
+=== wait while busy, late timer
+local task = require("@lute/task")
+local r task.spawn(function() r = task.wait(0.01) end) local s = os.clock() while os.clock() - s < 0.05 do end task.wait() task.wait() print(r and r >= 0.05)
+=== exit in a task
+local task = require("@lute/task") local process = require("@lute/process")
+task.delay(0.02, print, "never") task.spawn(function() task.wait() print("x") process.exit(3) end) task.wait(1) print("never")
+=== delay a waiting coroutine
+local task = require("@lute/task")
+local t = task.spawn(function() print("r", type(task.wait(0.02))) end) print(pcall(task.delay, 0.01, t, 5)) task.wait(0.05) print("end")
+=== debug.traceback and names in tasks
+local task = require("@lute/task")
+task.spawn(function() print(coroutine.running() ~= nil, coroutine.isyieldable()) end) print(coroutine.isyieldable())
+=== duration for wait and delay
+local task, time = require("@lute/task"), require("@lute/time")
+local d = time.duration.milliseconds(50) local r = task.wait(d) print(type(r), r >= 0.05) task.delay(d, print, "delayed") print("end")

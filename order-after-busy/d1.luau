@@ -1,0 +1,10 @@
+local fs, task, io, process = require("@lute/fs"), require("@lute/task"), require("@lute/io"), require("@lute/process")
+local function busy(s) local t = os.clock() while os.clock() - t < s do end end
+task.wait(0.01)
+task.spawn(function() io.write("") print("w0") io.write("a\n") print("w1") io.write("b\n") print("w2") end)
+task.spawn(function() fs.stat("g") print("stat") task.deferSelf() print("after self") end)
+task.spawn(function() task.wait() print("wait nil") end)
+task.spawn(function() task.wait(0.1) print("wait .1") fs.stat("g") print("s2") end)
+task.defer(function() busy(0.2) print("defer") fs.stat("g") print("s3") end)
+task.defer(function() print("defer2") end)
+busy(0.2)

@@ -1,0 +1,225 @@
+DIFF  call and results
+ lute:
+  out| 1	x	true	nil	2.5
+  out| 0
+  out| 0
+  out| 
+  out| 0
+  status 0
+ neoc:
+  out| 1	x	true	nil	2.5
+  out| 0
+  out| 0
+  out| nil
+  out| 2
+  status 0
+
+DIFF  nil at the end of arguments and results
+ lute:
+  out| 1
+  out| 1
+  status 0
+ neoc:
+  out| 3
+  out| 3
+  status 0
+
+DIFF  function as a result
+ lute:
+  err| terminate called after throwing an instance of 'lua_exception'
+  err|   what():  Failed to copy arguments between VMs
+  status -6
+ neoc:
+  out| false	Failed to copy arguments between VMs
+  out| end
+  status 0
+
+DIFF  error in a call that nobody catches
+ lute:
+  err| m.luau:1: bad <stacktrace>
+  status 1
+ neoc:
+  err| m.luau:1: bad
+  status 1
+
+DIFF  globals stay apart
+ lute:
+  out| 
+  status 0
+ neoc:
+  out| nil
+  status 0
+
+DIFF  function from elsewhere of its table
+ lute:
+  out| f	[C]	-1
+  status 0
+ neoc:
+  out| function of another VM	[C]	-1
+  status 0
+
+DIFF  module that fails, not caught
+ lute:
+  err| main.luau:1: Failed to spawn, target module error: error requiring module "missing": could not resolve child component "missing" <stacktrace>
+  err|  <stacktrace>
+  status 1
+ neoc:
+  err| main.luau:1: Failed to spawn, target module error: error requiring module "missing": could not resolve child component "missing" <stacktrace>
+  status 1
+
+DIFF  module that starts tasks as it loads
+ lute:
+  out| 0
+  status 0
+ neoc:
+  out| 3
+  status 0
+
+DIFF  background task of a VM and the end of the script
+ lute:
+  out| end
+  out| background
+  status 0
+ neoc:
+  out| end
+  status 0
+
+DIFF  failed task in another VM
+ lute:
+  out| 1
+  out| end	2
+  err| bad <stacktrace>
+  err| worse <stacktrace>
+  status 0
+ neoc:
+  out| 1
+  out| end	2
+  err| bad
+  err| worse
+  status 0
+
+DIFF  path from a module in a folder
+ lute:
+  out| b in d via a
+  status 0
+ neoc:
+  err| main.luau:1: d/a.luau: module can not yield
+  status 1
+
+DIFF  a library
+ lute:
+  out| false	main.luau:1: Failed to spawn, target module error: error requiring module "@std/path": could not resolve child component "path" <stacktrace>
+  status 0
+ neoc:
+  out| true	true
+  status 0
+
+DIFF  call where one cannot wait
+ lute:
+  out| false	attempt to yield across metamethod/C-call boundary
+  out| false	attempt to yield across metamethod/C-call boundary
+  err| attempt to call a number value <stacktrace>
+  status 1
+ neoc:
+  out| false	main.luau:1: cannot wait here: a metamethod, or a function that Luau's library calls, must return at once
+  out| false	cannot wait here: a metamethod, or a function that Luau's library calls, must return at once
+  status 0
+
+DIFF  cancel a call
+ lute:
+  out| true
+  out| 1
+  status 0
+ neoc:
+  out| true
+  out| 0
+  status 0
+
+DIFF  resume a coroutine that waits for a call
+ lute:
+  out| got	9
+  out| true
+  out| true	thread: PTR
+  out| end
+  err| cannot resume dead coroutine <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+ neoc:
+  out| false	cannot resume waiting coroutine
+  out| false	cannot resume thread with status waiting
+  out| got	1
+  out| end
+  status 0
+
+DIFF  call that yields and is resumed there
+ lute:
+  err| terminate called after throwing an instance of 'lua_exception'
+  err|   what():  Failed to copy arguments between VMs
+  status -6
+ neoc:
+  out| a	b
+  out| end
+  status 0
+
+DIFF  call that yields and is spawned there with a value
+ lute:
+  err| terminate called after throwing an instance of 'lua_exception'
+  err|   what():  Failed to copy arguments between VMs
+  status -6
+ neoc:
+  out| a	b
+  out| end
+  status 0
+
+DIFF  error here while another VM is busy
+ lute:
+  out| f ended
+  err| main.luau:1: here <stacktrace>
+  status 0
+ neoc:
+  err| main.luau:1: here
+  status 1
+
+DIFF  busy loop in another VM at the end
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| end
+  status 0
+
+DIFF  many calls
+ lute:
+  status 0
+ neoc:
+  out| 2001000
+  status 0
+
+DIFF  current directory and environment in a VM
+ lute:
+  out| yes	true
+  status 0
+ neoc:
+  err| main.luau:1: attempt to index nil with 'NEW_ONE'
+  status 1
+
+DIFF  the module sees its caller
+ lute:
+  out| m.luau
+  status 0
+ neoc:
+  err| Failed to copy arguments between VMs
+  status 1
+
+DIFF  traceback in a call
+ lute:
+  out| m.luau:1 function f
+  out| 
+  status 0
+ neoc:
+  out| m.luau:1 function f
+  out| main.luau:36 function call_and_reply
+  out| main.luau:41 function run
+  out| 
+  status 0
+
+59 the same, 23 different

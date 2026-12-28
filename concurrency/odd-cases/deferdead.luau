@@ -1,0 +1,6 @@
+local task=require("@lute/task")
+local c=task.spawn(function() end)
+task.defer(c, 42) print(coroutine.status(c)) print(pcall(coroutine.resume,c)) print(coroutine.status(c))
+local d=task.spawn(function() end) task.defer(d, 42) coroutine.close(d) print(coroutine.status(d))
+local e=task.spawn(function() end) task.defer(e, print) print(coroutine.resume(e,"called")) print(coroutine.status(e))
+local f=task.spawn(function() end) task.defer(f, 1) task.defer(f) task.defer(f,2,3)

@@ -1,0 +1,307 @@
+DIFF  call and results
+ lute:
+  out| 1	x	true	nil	2.5	1	x	true	nil	2.5
+  out| 0
+  out| 0
+  out| nil
+  out| 2
+  status 0
+ neoc:
+  out| 1	x	true	nil	2.5
+  out| 0
+  out| 0
+  out| 
+  out| 0
+  status 0
+
+DIFF  results do not bring the arguments
+ lute:
+  out| 1	2	3
+  out| 3
+  status 0
+ neoc:
+  out| 3
+  out| 1
+  status 0
+
+DIFF  nil at the end of arguments and results
+ lute:
+  out| 1	nil	nil	1
+  out| 1
+  status 0
+ neoc:
+  out| 1
+  out| 1
+  status 0
+
+DIFF  nil in the middle
+ lute:
+  out| nil	1	nil	2	nil	1	nil	2
+  status 0
+ neoc:
+  out| nil	1	nil	2
+  status 0
+
+DIFF  tables
+ lute:
+  out| 3	1	b	true	1	table	true
+  status 0
+ neoc:
+  out| 3	1	b	true	1	table	false
+  status 0
+
+DIFF  a table twice, a table as key
+ lute:
+  out| true
+  out| table	1	2
+  status 0
+ neoc:
+  out| false
+  out| table	1	2
+  status 0
+
+DIFF  metatable and frozen
+ lute:
+  out| 1	5	table: PTR	true
+  status 0
+ neoc:
+  out| 1	nil	nil	false
+  status 0
+
+DIFF  vector argument
+ lute:
+  out| false	Failed to copy arguments between VMs
+  status 0
+ neoc:
+  out| true	1, 2, 3
+  status 0
+
+DIFF  buffer argument
+ lute:
+  out| false	main.luau:1: Failed to copy arguments between VMs
+  status 0
+ neoc:
+  out| true	abc
+  status 0
+
+DIFF  a good call after a refused one
+ lute:
+  out| 1	1
+  status 0
+ neoc:
+  out| 1
+  status 0
+
+DIFF  function as a result
+ lute:
+  err| terminate called after throwing an instance of 'lua_exception'
+  err|   what():  Failed to copy arguments between VMs
+  status -6
+ neoc:
+  out| false	Failed to copy arguments between VMs
+  out| end
+  status 0
+
+DIFF  vector as a result
+ lute:
+  err| terminate called after throwing an instance of 'lua_exception'
+  err|   what():  Failed to copy arguments between VMs
+  status -6
+ neoc:
+  out| true	1, 2, 3
+  out| end
+  status 0
+
+DIFF  table that contains itself, argument
+ lute:
+  status -11
+ neoc:
+  out| false	Failed to copy arguments between VMs
+  out| end
+  status 0
+
+DIFF  deep table
+ lute:
+  status -11
+ neoc:
+  out| true	table
+  out| end
+  status 0
+
+DIFF  many arguments
+ lute:
+  err| realloc(): invalid next size
+  status -6
+ neoc:
+  out| 300
+  out| end
+  status 0
+
+DIFF  error in a call
+ lute:
+  err| m.luau:1: bad <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| false	m.luau:1: bad
+  out| end
+  status 0
+
+DIFF  error in a call that nobody catches
+ lute:
+  err| m.luau:1: bad <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  err| m.luau:1: bad <stacktrace>
+  status 1
+
+DIFF  error without a place, number, table, nil
+ lute:
+  err| bad <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| text	false	bad
+  out| number	false	m.luau:1: 5
+  out| table	false	cross-VM call failed
+  out| nothing	false	cross-VM call failed
+  out| yes	false	cross-VM call failed
+  out| end
+  status 0
+
+DIFF  error after a wait
+ lute:
+  err| m.luau:1: bad <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| false	m.luau:1: bad
+  out| end
+  status 0
+
+DIFF  error of Luau's own
+ lute:
+  err| m.luau:1: attempt to index nil with 'x' <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| false	m.luau:1: attempt to index nil with 'x'
+  out| end
+  status 0
+
+DIFF  the VM goes on after an error
+ lute:
+  err| m.luau:1: bad <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| 1
+  out| end
+  status 0
+
+DIFF  waits in calls, others go on here
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| main
+  out| b
+  out| a
+  status 0
+
+DIFF  function of the library in the table
+ lute:
+  out| 1	3	2	3
+  out| a	A
+  status 0
+ neoc:
+  out| 3
+  out| A
+  status 0
+
+DIFF  module that starts tasks as it loads
+ lute:
+  out| 0
+  status 0
+ neoc:
+  out| 3
+  status 0
+
+DIFF  call still running at the end, nobody waits
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| end
+  out| slow ended
+  status 0
+
+DIFF  VM in a VM
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| 11
+  status 0
+
+DIFF  a module in several VMs, itself
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| 3 2 1 0
+  status 0
+
+DIFF  cancel a call
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| true
+  out| 1
+  status 0
+
+DIFF  resume a coroutine that waits for a call
+ lute:
+  err| cannot resume dead coroutine <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| got	9
+  out| true
+  out| true	thread: PTR
+  out| end
+  err| cannot resume dead coroutine <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+
+DIFF  call that yields and is resumed there
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| 
+  out| end
+  status 0
+
+DIFF  call that yields and is spawned there with a value
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| 
+  out| end
+  status 0
+
+DIFF  error here while another VM is busy
+ lute:
+  err| main.luau:1: here <stacktrace>
+  status HANGS (10 s)
+ neoc:
+  out| f ended
+  err| main.luau:1: here <stacktrace>
+  status 0
+
+DIFF  current directory and environment in a VM
+ lute:
+  out| yes	true
+  status 0
+ neoc:
+  err| main.luau:1: attempt to index nil with 'NEW_ONE' <stacktrace>
+  status 1
+
+DIFF  task functions of another VM are its own
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| 1 2 3
+  status 0
+
+48 the same, 34 different

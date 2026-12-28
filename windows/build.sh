@@ -1,0 +1,2 @@
+cd ${1:-/home/user/pr}; export CARGO_TARGET_DIR=/tmp/relw CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-Wl,--start-group -C link-arg=-lmingw32 -C link-arg=-lgcc -C link-arg=-lmingwex -C link-arg=-lmsvcrt -C link-arg=-lkernel32 -C link-arg=-Wl,--end-group"
+cargo build -q --release -p neoc-cli --target x86_64-pc-windows-gnu 2>&1 | grep -v "= note:  \"" | tail -20 | cut -c1-500; cp /tmp/relw/x86_64-pc-windows-gnu/release/neoc.exe /tmp/lutewin/

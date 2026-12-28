@@ -1,0 +1,151 @@
+DIFF  wait negative
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| number
+  status 0
+
+DIFF  wait nan
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| number
+  status 0
+
+DIFF  delay returns the coroutine, arguments
+ lute:
+  out| 4	1	nil	3	nil
+  err| main.luau:2: invalid argument #1 to 'status' (thread expected, got function) <stacktrace>
+  status 0
+ neoc:
+  out| thread	suspended
+  out| 4	1	nil	3	nil
+  status 0
+
+DIFF  delay with a coroutine
+ lute:
+  out| false
+  out| ran	5
+  status 0
+ neoc:
+  out| true
+  out| ran	5
+  status 0
+
+DIFF  delay negative
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| ran
+  status 0
+
+DIFF  delay nan
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| ran
+  status 0
+
+DIFF  resume a dead coroutine
+ lute:
+  out| resume	false	cannot resume thread with status dead
+  out| spawn	false	cannot resume thread with status dead
+  out| defer	true	thread: PTR
+  out| delay	true	function: PTR
+  status 0
+ neoc:
+  out| resume	false	cannot resume thread with status dead
+  out| spawn	false	cannot resume thread with status dead
+  out| defer	true	thread: PTR
+  out| delay	true	thread: PTR
+  status 0
+
+DIFF  defer itself
+ lute:
+  out| true	5
+  out| yield	function: PTR
+  status 0
+ neoc:
+  out| true	5
+  out| yield
+  status 0
+
+DIFF  delay itself
+ lute:
+  out| true	5
+  out| yield	function: PTR
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| yield
+  status 0
+
+DIFF  wake main with a value
+ lute:
+  out| function: PTR	function: PTR
+  status 0
+ neoc:
+  out| 
+  status 0
+
+DIFF  cancel a delay
+ lute:
+  out| never
+  err| main.luau:2: invalid argument #1 to 'close' (thread expected, got function) <stacktrace>
+  status 0
+ neoc:
+  out| true
+  out| dead
+  status 0
+
+DIFF  delay twice
+ lute:
+  out| true	function: PTR
+  out| true	function: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| true	thread: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+
+DIFF  wait in iter
+ lute:
+  err| attempt to yield across metamethod/C-call boundary <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+ neoc:
+  out| 1
+  out| 2
+  status 0
+
+DIFF  std task
+ lute:
+  out| never
+  err| @std/task.luau:32: invalid argument #1 to 'close' (thread expected, got function) <stacktrace>
+  status 0
+ neoc:
+  out| 1
+  out| 2	true
+  out| 3
+  out| number
+  status 0
+
+DIFF  delay a waiting coroutine
+ lute:
+  out| true	function: PTR
+  out| r	number
+  out| end
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| r	number
+  out| end
+  status 0
+
+78 the same, 15 different

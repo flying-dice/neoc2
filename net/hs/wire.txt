@@ -1,0 +1,28 @@
+GET /conn HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Connection: x||
+GET /accept HTTP/1.1|Host: 127.0.0.1:18350|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Accept: x||
+GET /auth HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Authorization: x||
+GET /ua HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|User-Agent: x||
+GET /empty HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /emptyhost HTTP/1.1|Host: |Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /emptyupgrade HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /emptyaccept HTTP/1.1|Host: 127.0.0.1:18350|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /emptyconn HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /cl HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Content-Length: 5||
+GET /te HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Transfer-Encoding: chunked||0||
+GET /line HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|X: a|Y: b||
+GET /colon HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|X;: a||
+GET /zero HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|X: a||
+GET /b/c HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /%c3%a4?Ã¶%C3%b6 HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /u HTTP/1.1|Host: 127.0.0.1:18350|Authorization: Basic dXNAZXI6|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /p HTTP/1.1|Host: 127.0.0.1:18350|Authorization: Basic OnB3|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /p2 HTTP/1.1|Host: 127.0.0.1:18350|Authorization: Basic dTphOmI=|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /case HTTP/1.1|Host: LOCALHOST:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET / HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /one HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /short HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /both HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|Cookie: c|Authorization: z||
+GET /z HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /x HTTP/1.1|Host: 127.0.0.1:18350|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /opt HTTP/1.1|Host: 127.0.0.1:18350|Authorization: Basic dTtBVVRIPXg6cA==|Accept: */*|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K||
+GET /lower HTTP/1.1|Host: h2|Accept: */*|Connection: Upgrade|Sec-WebSocket-Version: 13|Sec-WebSocket-Key: K|upgrade: u2||

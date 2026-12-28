@@ -1,0 +1,1 @@
+return {count=function(...) return "n", select("#", ...) end, make=function() return 1,nil,2,nil end, make2=function() return 1,2,nil,nil,5,nil,nil end, make3=function() return nil,2,3,nil end, make4=function() return nil,nil,nil,4,nil,6,7,8,nil,10,nil end}

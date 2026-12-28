@@ -1,0 +1,64 @@
+DIFF  background task of a VM that nothing can call any more
+ lute:
+  out| background
+  out| end
+  status 0
+ neoc:
+  out| end
+  status 0
+
+DIFF  deferred task of a VM at the end
+ lute:
+  out| deferred
+  out| end
+  status 0
+ neoc:
+  out| end
+  out| deferred
+  status 0
+
+DIFF  background task of a VM after an error here
+ lute:
+  out| background
+  err| main.luau:1: here <stacktrace>
+  status 1
+ neoc:
+  err| main.luau:1: here
+  status 1
+
+DIFF  background task of a VM that fails at the end
+ lute:
+  out| end
+  err| bad <stacktrace>
+  status 0
+ neoc:
+  out| end
+  status 0
+
+DIFF  background task of a VM in a VM
+ lute:
+  out| end
+  out| background
+  status 0
+ neoc:
+  out| end
+  status 0
+
+DIFF  getfenv and setfenv
+ lute:
+  out| nil	nil	Luau	nil	function	nil
+  status 0
+ neoc:
+  out| function: PTR	function: PTR	Luau	nil	function	nil
+  status 0
+
+DIFF  error of main, tasks that are deferred
+ lute:
+  out| deferred
+  err| main <stacktrace>
+  status 0
+ neoc:
+  err| main
+  status 1
+
+2 the same, 7 different

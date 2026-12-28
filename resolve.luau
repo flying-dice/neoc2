@@ -1,0 +1,8 @@
+local luau=require("@lute/luau")
+local R="/tmp/cmp/res"
+local from={R.."/a.luau",R.."/a",R,R.."/dir",R.."/dir/x.luau",R.."/init/init.luau",R.."/init",R.."/init/w.luau",R.."/both.luau",R.."/both",R.."/both/z.luau",R.."/amb/init.luau",R.."/amb",R.."/key",R.."/text.txt",R.."/nope.luau",R.."/nope/x.luau",R.."/a.lua",R.."/b.lua","res/a.luau","./res/a.luau","res","~","~/x","/","","/tmp","/tmp/",R.."/",R.."//dir//x.luau",R.."/dir/../a.luau",R.."\\a.luau","/etc/passwd",R.."/alias/m.luau",R.."/alias/in/n.luau",R.."/bad/m.luau",R.."/two/m.luau",R.."/cl/m.luau",R.."/init.luau",R.."/odd.name.luau",R.."/odd.name","@std/fs.luau","@lute/fs","stdin",R.."/two/.config.luau",R.."/two/.config"}
+local to={"./a","./b","./dir","./dir/","./dir/x","./dir/x.luau","../a","..","../","../..","../../../../../..","./","." ,"@self","@self/","@self/x","@self/..","@self/w","./both","./both/z","./amb","./init","./init/w","./init/deep","./nope","./nope/x","./dir/nope","./.config","./odd.name","./odd.name/q","a","","/abs","/tmp/cmp/res/a","~/a","@","@/","@std","@std/fs","@lute/fs","@batteries/json","@rust/std","@neoc/luau","@dir","@dir/x","@DIR/x","@abs","@absn","@plain","@plain/y","@home","@self2","@self2/y","@cyc","@none","@txt","@q","@q/z","./dir\\x","./dir//x","./dir/./x","./dir/../a","@self/../dir","./\0a","./a\0b",5,"./text.txt","./text","./key","./x/../../a","@dir/../m"}
+for _,f in from do for _,t in to do
+ local r=table.pack(pcall(luau.resolveModule,t,"@"..f))
+ print(string.format("%q %q",tostring(t),f),table.unpack(r,1,r.n)) end end
+for _,a in {{},{1},{"./a"},{"./a",nil},{nil,"@x"},{{},"@x"},{"./a","=x"},{"./a","x"},{"./a",""},{"./a","@"..R.."/a.luau\0b"}} do print(pcall(luau.resolveModule,table.unpack(a,1,2))) end

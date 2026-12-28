@@ -1,0 +1,13 @@
+pipeline => open b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 4\r\n\r\ntextHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 29\r\n\r\n"GET" "/x" [] ["host"="a"] ""'
+pipeline yield => closed b''
+chunked trailer => closed b'HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'
+pipeline bad => closed b'HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'
+pipeline two bad => closed b'HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'
+pipeline large bad => closed b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 100000\r\n\r\nXX' ... 100268
+pipeline string large bad => closed b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 4\r\n\r\ntextHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 100000\r\n\r\nXX' ... 100361
+pipeline yield bad => closed b'HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'
+pipeline string half => open b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 4\r\n\r\ntext'
+pipeline close more => open b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 4\r\n\r\ntextHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 0\r\n\r\n'
+pipeline version => closed b'HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'
+pipeline host => closed b'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\nH'
+parts then bad => closed b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 4\r\n\r\ntextHTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\n\r\nH'

@@ -1,0 +1,32 @@
+=== background task of a VM that nothing can call any more
+local task = require("@lute/task") do local m = require("@lute/vm").create("./m") m.start() end for i = 1, 300 do local _ = table.create(20000, i) end task.wait(0.2) for i = 1, 300 do local _ = table.create(20000, i) end print("end")
+--- m.luau
+local task = require("@lute/task") return { start = function() task.delay(0.05, function() print("background") end) end }
+=== deferred task of a VM at the end
+local m = require("@lute/vm").create("./m") m.start() print("end")
+--- m.luau
+local task = require("@lute/task") return { start = function() task.defer(print, "deferred") end }
+=== background task of a VM after an error here
+local m = require("@lute/vm").create("./m") m.start() error("here")
+--- m.luau
+local task = require("@lute/task") return { start = function() task.delay(0.05, print, "background") end }
+=== background task of a VM that fails at the end
+local m = require("@lute/vm").create("./m") m.start() print("end")
+--- m.luau
+local task = require("@lute/task") return { start = function() task.delay(0.05, error, "bad", 0) end }
+=== background task of a VM in a VM
+local m = require("@lute/vm").create("./a") m.start() print("end")
+--- a.luau
+return { start = function() require("@lute/vm").create("./b").start() end }
+--- b.luau
+local task = require("@lute/task") return { start = function() task.delay(0.05, print, "background") end }
+=== getfenv and setfenv
+print(getfenv, setfenv, _VERSION, type(loadstring), type(newproxy), type(collectgarbage))
+=== a call that is closed there
+local m = require("@lute/vm").create("./m") print(pcall(m.f)) print("end")
+--- m.luau
+local task = require("@lute/task") return { f = function() local t = coroutine.running() task.defer(function() coroutine.close(t) end) coroutine.yield() end }
+=== main ends early, tasks go on
+local task = require("@lute/task") task.delay(0.02, function() print("one") task.wait(0.01) print("two") end) print("main")
+=== error of main, tasks that are deferred
+local task = require("@lute/task") task.defer(print, "deferred") error("main", 0)

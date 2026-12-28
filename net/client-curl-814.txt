@@ -1,0 +1,212 @@
+get /plain => 2 true 200 true "hi" {"Content-Length"="2"} body headers ok status false false false
+get /empty => 2 true 200 true "" {"Content-Length"="0"} body headers ok status false false false
+get /204 => 2 true 204 true "" {} body headers ok status false false false
+get /304 => 2 true 304 false "" {} body headers ok status false false false
+get /404 => 2 true 404 false "no" {"Content-Length"="2"} body headers ok status false false false
+get /500 => 2 true 500 false "no" {"Content-Length"="2"} body headers ok status false false false
+get /299 => 2 true 299 true "" {"Content-Length"="0"} body headers ok status false false false
+get /300 => 2 true 300 false "" {"Content-Length"="0"} body headers ok status false false false
+get /199 => 2 true 200 true "after" {"Content-Length"="5"} body headers ok status false false false
+get /100 => 2 true 200 true "after" {"B"="2","Content-Length"="5"} body headers ok status false false false
+get /103 => 2 true 200 true "after" {"B"="2","Content-Length"="5"} body headers ok status false false false
+get /999 => 2 true 999 false "" {"Content-Length"="0"} body headers ok status false false false
+get /1000 => 2 false string "network request failed: Empty reply from server"
+get /99 => 2 false string "network request failed: Unsupported HTTP/1 subversion in response"
+get /20 => 2 false string "network request failed: Unsupported HTTP/1 subversion in response"
+get /nostatus => 2 false string "network request failed: Unsupported HTTP/1 subversion in response"
+get /noreason => 2 true 200 true "a" {"Content-Length"="1"} body headers ok status false false false
+get /two => 2 true 200 true "" {"Content-Length"="0","X-A"="1, 3","x-a"="2"} body headers ok status false false false
+get /names => 2 true 200 true "" {"Content-Length"="0","T"="a","X-aB"="c","Y"="","Z"="a b"} body headers ok status false false false
+get /bytes => 2 true 200 true "" {"Content-Length"="0","X"="ä"} body headers ok status false false false
+get /folded => 2 true 200 true "" {"Content-Length"="0","X"="a b"} body headers ok status false false false
+get /nocolon => 2 false string "network request failed: Header without colon"
+get /spacename => 2 true 200 true "q" {"Content-Length"="1","X y"="1","Z "="2"} body headers ok status false false false
+get /cookies => 2 true 200 true "" {"Content-Length"="0","Set-Cookie"="a=1, b=2"} body headers ok status false false false
+get /nul => 2 false string "network request failed: Nul byte in header"
+get /lf => 2 true 200 true "z" {"A"="b","Content-Length"="1"} body headers ok status false false false
+get /binary => 2 true 200 true "\000	\n\r !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ" {"Content-Length"="256"} body headers ok status false false false
+get /chunked => 2 true 200 true "abcde" {"Transfer-Encoding"="chunked"} body headers ok status false false false
+get /trailer => 2 true 200 true "ab" {"Trailer"="X","Transfer-Encoding"="chunked"} body headers ok status false false false
+get /chunkbad => 2 false string "network request failed: chunk hex-length char not a hex digit: 0x7a"
+get /chunkcut => 2 false string "network request failed: transfer closed with outstanding read data remaining"
+get /both => 2 true 200 true "ab" {"Content-Length"="1","Transfer-Encoding"="chunked"} body headers ok status false false false
+get /untilclose => 2 true 200 true "all of it" {} body headers ok status false false false
+get /short => 2 false string "network request failed: end of response with 7 bytes missing"
+get /long => 2 true 200 true "a" {"Content-Length"="1"} body headers ok status false false false
+get /lengthword => 2 false string "network request failed: Invalid Content-Length: value"
+get /lengthminus => 2 false string "network request failed: Invalid Content-Length: value"
+get /lengthtwo => 2 true 200 true "ab" {"Content-Length"="1, 2"} body headers ok status false false false
+get /lengthhuge => 2 true 200 true "abc" {"Content-Length"="99999999999999999999"} body headers ok status false false false
+get /nothing => 2 false string "network request failed: Empty reply from server"
+get /garbage => 2 false string "network request failed: Received HTTP/0.9 when not allowed"
+get /http09 => 2 false string "network request failed: Received HTTP/0.9 when not allowed"
+get /http10 => 2 true 200 true "old" {} body headers ok status false false false
+get /http2 => 2 false string "network request failed: Unsupported HTTP version (2.0) in response"
+get /http12 => 2 false string "network request failed: Unsupported HTTP/1 subversion in response"
+get /http3 => 2 true 200 true "x" {} body headers ok status false false false
+get /headercut => 2 true 200 true "" {"A"="b"} body headers ok status false false false
+get /gzip => 2 true 200 true "zipped" {"Content-Encoding"="gzip","Content-Length"="6"} body headers ok status false false false
+get /teencoding => 2 false string "network request failed: Unsolicited Transfer-Encoding (foo) found"
+get /tegzip => 2 false string "network request failed: Unsolicited Transfer-Encoding (gzip) found"
+get /bigheader => 2 false string "network request failed: A value or data field grew larger than allowed"
+get /manyheaders => 2 false string "network request failed: Too many response headers, 5000 is max"
+get /r301 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r302 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r303 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r307 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r308 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r300 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r304 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r305 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /r306 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+get /rrel => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="echo"} body headers ok status false false false
+get /rdot => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="../echo"} body headers ok status false false false
+get /rabs => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="http://127.0.0.1:PORT/echo"} body headers ok status false false false
+get /rother => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: localhost:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="http://localhost:PORT/echo"} body headers ok status false false false
+get /rnoscheme => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="//127.0.0.1:PORT/echo"} body headers ok status false false false
+get /rftp => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 21 after 0 ms: Could not connect to server"
+get /rfile => 2 false string "network request failed: Protocol \"file\" disabled (in redirect)"
+get /rempty => 2 true 302 false "moved" {"Content-Length"="5","From"="r","Location"=""} body headers ok status false false false
+get /rquery => 2 false string "network request failed: Maximum (30) redirects followed"
+get /rfrag => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo#f"} body headers ok status false false false
+get /rspace => 2 true 200 true "#2 GET /echo%20a%20b HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo a b"} body headers ok status false false false
+get /rloop => 2 false string "network request failed: Maximum (30) redirects followed"
+get /rbad => 2 false string "network request failed: The redirect target URL could not be parsed: Bad IPv6 address"
+get /rchain => 2 true 200 true "#3 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/r302"} body headers ok status false false false
+get /ruser => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAuthorization: Basic dTpw\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="http://u:p@127.0.0.1:PORT/echo"} body headers ok status false false false
+get /rutf => 2 true 200 true "#2 GET /echo/%c3%a4 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo/Ã¤"} body headers ok status false false false
+get /slow => 2 true 200 true "#1 GET /slow HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+get /reset => 2 false string "network request failed: Recv failure: Connection reset by peer"
+get /echo => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+POST body r301 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST r301 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT body r301 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT r301 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+GET body r301 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE body r301 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE r301 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST body r302 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST r302 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT body r302 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT r302 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+GET body r302 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE body r302 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE r302 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST body r303 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST r303 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT body r303 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT r303 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+GET body r303 => 2 true 200 true "#2 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE body r303 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE r303 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST body r307 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST r307 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT body r307 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT r307 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+GET body r307 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE body r307 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE r307 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST body r308 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST r308 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT body r308 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+PUT r308 => 2 true 200 true "#2 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+GET body r308 => 2 true 200 true "#2 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE body r308 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: y\r\nAuthorization: t\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+DELETE r308 => 2 true 200 true "#2 DELETE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="5","From"="r","Location"="/echo"} body headers ok status false false false
+POST rother => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: localhost:PORT\r\nAccept: */*\r\nX: y\r\n\r\n" {"Content-Length"="5","From"="r","Location"="http://localhost:PORT/echo"} body headers ok status false false false
+method get => 2 true 200 true "#1 get /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+method post => 2 true 200 true "#1 post /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="62"} body headers ok status false false false
+method PUT => 2 true 200 true "#1 PUT /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+method OPTIONS => 2 true 200 true "#1 OPTIONS /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="65"} body headers ok status false false false
+method FOO => 2 true 200 true "#1 FOO /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+method a b => 2 true 200 true "#1 a b /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+method  => 2 true 200 true "#1  /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="58"} body headers ok status false false false
+method TRACE => 2 true 200 true "#1 TRACE /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="63"} body headers ok status false false false
+option unknown => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option header_close => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nConnection: close\r\n\r\n" {"Content-Length"="80"} body headers ok status false false false
+option body_empty => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="62"} body headers ok status false false false
+option body_number => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Length: 1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n5" {"Content-Length"="131"} body headers ok status false false false
+option header_number => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: 5\r\n\r\n" {"Content-Length"="67"} body headers ok status false false false
+option headers_word => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option header_expect => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nExpect: 100-continue\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nabc" {"Content-Length"="155"} body headers ok status false false false
+option header_encoding => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nAccept-Encoding: gzip\r\n\r\n" {"Content-Length"="84"} body headers ok status false false false
+option body_zero => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Length: 1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\na" {"Content-Length"="131"} body headers ok status false false false
+option header_chunked => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nTransfer-Encoding: chunked\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n3\r\nabc\r\n0\r\n\r\n" {"Content-Length"="152"} body headers ok status false false false
+option header_nul => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: a\r\n\r\n" {"Content-Length"="67"} body headers ok status false false false
+option header_spaces => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX:   a  \r\n\r\n" {"Content-Length"="71"} body headers ok status false false false
+option bool_method => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option header_badname => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX y: 1\r\n\r\n" {"Content-Length"="69"} body headers ok status false false false
+option header_empty => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\n\r\n" {"Content-Length"="48"} body headers ok status false false false
+option header_length => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Length: 2\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nxyz" {"Content-Length"="133"} body headers ok status false false false
+option header_agent => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUser-Agent: me\r\n\r\n" {"Content-Length"="77"} body headers ok status false false false
+option header_semi => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option header_colon => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX:: 1\r\n\r\n" {"Content-Length"="68"} body headers ok status false false false
+option header_accept => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: x\r\n\r\n" {"Content-Length"="59"} body headers ok status false false false
+option header_bytes => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: Ã¤\r\n\r\n" {"Content-Length"="69"} body headers ok status false false false
+option body_table => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="62"} body headers ok status false false false
+option header_host => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: h\r\nAccept: */*\r\n\r\n" {"Content-Length"="47"} body headers ok status false false false
+option header_table => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option body_get => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Length: 1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nx" {"Content-Length"="131"} body headers ok status false false false
+option header_emptyname => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+option body_1mb => 2 false string "./glue.luau:16: Failed to spawn process: argument list too long"
+option header_list => 2 false string "invalid key to 'next'"
+option header_type => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Type: a/b\r\nContent-Length: 1\r\n\r\nx" {"Content-Length"="101"} body headers ok status false false false
+option number_method => 2 true 200 true "#1 5 /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="59"} body headers ok status false false false
+option body_large => 2 false string "./glue.luau:16: Failed to spawn process: argument list too long"
+option header_line => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nX: a\r\nY: b\r\n\r\n" {"Content-Length"="73"} body headers ok status false false false
+url "" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "x" => 2 false string "network request failed: Could not resolve host: x"
+url "127.0.0.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "HTTP://127.0.0.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT" => 2 true 200 true "#1 GET / HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="57"} body headers ok status false false false
+url "http://127.0.0.1:PORT?a=b" => 2 true 200 true "#1 GET /?a=b HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT/echo?a b" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "http://127.0.0.1:PORT/echo#x" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT/a/../echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT/./echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT/Ã¤" => 2 true 200 true "#1 GET /%c3%a4 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="63"} body headers ok status false false false
+url "http://127.0.0.1:PORT/%zz" => 2 true 200 true "#1 GET /%zz HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="60"} body headers ok status false false false
+url "http://127.0.0.1:PORT/a b" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "http://u:p@127.0.0.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAuthorization: Basic dTpw\r\nAccept: */*\r\n\r\n" {"Content-Length"="88"} body headers ok status false false false
+url "http://u@127.0.0.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAuthorization: Basic dTo=\r\nAccept: */*\r\n\r\n" {"Content-Length"="88"} body headers ok status false false false
+url "ftp://127.0.0.1:1/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 1 after 0 ms: Could not connect to server"
+url "file:///etc/hostname" => 2 true 0 false "HOST\n" {"Accept-ranges"="bytes","Content-Length"="3","Last-Modified"="Sat, 26 Dec 2026 12:14:39 GMT"} body headers ok status false false false
+url "gopher://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"gopher\" not supported"
+url "foo://x" => 2 false string "network request failed: Protocol \"foo\" not supported"
+url "http://" => 2 false string "network request failed: URL rejected: No host part in the URL"
+url "http:///x" => 2 false string "network request failed: Could not resolve host: x"
+url "http://127.0.0.1:99999/" => 2 false string "network request failed: URL rejected: Port number was not a decimal number between 0 and 65535"
+url "http://127.0.0.1:x/" => 2 false string "network request failed: URL rejected: Port number was not a decimal number between 0 and 65535"
+url "http://127.0.0.1:1/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 1 after 0 ms: Could not connect to server"
+url "http://127.0.0.1:/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 80 after 0 ms: Could not connect to server"
+url "http://[::1]:1/" => 2 false string "network request failed: Failed to connect to ::1 port 1 after 0 ms: Could not connect to server"
+url "http://[" => 2 false string "network request failed: URL rejected: Bad IPv6 address"
+url "http://no-such-host.invalid/" => 2 false string "network request failed: Could not resolve host: no-such-host.invalid"
+url "http://a b/" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "http://127.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://2130706433:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://localhost:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: localhost:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "https://127.0.0.1:PORT/echo" => 2 false string "network request failed: TLS connect error: error:0A000126:SSL routines::unexpected eof while reading"
+url " http://127.0.0.1:PORT" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "http://127.0.0.1:PORT/echo\nx" => 2 false string "network request failed: URL rejected: Malformed input to a URL function"
+url "http://127.0.0.1:PORT/echo\000x" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http:/127.0.0.1:PORT/echo" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http:127.0.0.1:PORT" => 2 false string "network request failed: URL rejected: Port number was not a decimal number between 0 and 65535"
+url "dict://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"dict\" not supported"
+url "ws://127.0.0.1:PORT/echo" => 2 false string "network request failed: Refused WebSockets upgrade: 200"
+url "http://127.0.0.1.:PORT/echo" => 2 false string "network request failed: Could not resolve host: 127.0.0.1."
+url "http://Ã¤.invalid/" => 2 false string "network request failed: Could not resolve host: Ã¤.invalid"
+url "http://127.0.0.1:PORT//echo" => 2 true 200 true "#1 GET //echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="62"} body headers ok status false false false
+url "http://127.0.0.1:PORT/echo?" => 2 true 200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+url "http://127.0.0.1:PORT/echo?Ã¤=Ã¶" => 2 true 200 true "#1 GET /echo?Ã¤=Ã¶ HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="67"} body headers ok status false false false
+call number	true	table: 0x0000564f184a2250
+call options_nil	true	200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+call table	false	./client2.luau:139: invalid argument #1 to 'request' (string expected, got table)
+call three	true	200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+call options_number	true	200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+call options_text	true	200 true "#1 GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\n\r\n" {"Content-Length"="61"} body headers ok status false false false
+call none	false	./client2.luau:139: missing argument #1 to 'request' (string expected)
+net	server	table	false
+net	client	table	false
+client	request	function	false
+client	websocket	function	false

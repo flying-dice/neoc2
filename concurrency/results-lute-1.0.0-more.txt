@@ -1,0 +1,9 @@
+DIFF  background task of a VM in a VM
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| end
+  out| background
+  status 0
+
+8 the same, 1 different

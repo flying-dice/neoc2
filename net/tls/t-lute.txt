@@ -1,0 +1,8 @@
+self	false	network request failed: SSL certificate problem: self signed certificate
+leaf	false	network request failed: SSL certificate problem: unable to get local issuer certificate
+chain	false	network request failed: SSL certificate problem: self signed certificate in certificate chain
+old	false	network request failed: Failed to connect to localhost port 18504 after 0 ms: Could not connect to server
+tls11	false	network request failed: TLS connect error: error:1000042e:SSL routines:OPENSSL_internal:TLSV1_ALERT_PROTOCOL_VERSION
+close	false	network request failed: TLS connect error: error:00000000:invalid library (0):OPENSSL_internal:invalid library (0)
+http	false	network request failed: TLS connect error: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER
+reset	false	network request failed: Recv failure: Connection reset by peer

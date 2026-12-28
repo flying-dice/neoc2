@@ -1,0 +1,592 @@
+DIFF  spawn runs at once, returns the coroutine
+ lute:
+  out| a
+  out| b	1	nil	x	nil
+  out| c	thread	suspended
+  status 0
+ neoc:
+  out| a
+  out| b	1	nil	x	nil
+  out| c	thread	dead
+  status 0
+
+DIFF  deferSelf results and arguments
+ lute:
+  err| main.luau:2: task.deferSelf: Expected a thread or function as the first argument. <stacktrace>
+  status 1
+ neoc:
+  err| main.luau:2: task.deferSelf does not take any arguments
+  status 1
+
+DIFF  wait negative
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| number
+  status 0
+
+DIFF  wait nan
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| number
+  status 0
+
+DIFF  wait infinite
+ lute:
+  out| number
+  out| other
+  status 0
+ neoc:
+  status HANGS (10 s)
+
+DIFF  delay returns the coroutine, arguments
+ lute:
+  out| 4	1	nil	3	nil
+  err| main.luau:2: invalid argument #1 to 'status' (thread expected, got function) <stacktrace>
+  status 0
+ neoc:
+  out| thread	suspended
+  out| 4	1	nil	3	nil
+  status 0
+
+DIFF  delay with a coroutine
+ lute:
+  out| false
+  out| ran	5
+  status 0
+ neoc:
+  out| true
+  out| ran	5
+  status 0
+
+DIFF  delay negative
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| ran
+  status 0
+
+DIFF  delay nan
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| ran
+  status 0
+
+DIFF  delay infinite and end
+ lute:
+  out| end
+  out| ran
+  status 0
+ neoc:
+  status HANGS (10 s)
+
+DIFF  resume a yielded coroutine
+ lute:
+  out| got	a
+  out| true
+  out| got	b
+  out| true	suspended
+  status 0
+ neoc:
+  out| got	a
+  out| true
+  out| got	b
+  out| true	dead
+  status 0
+
+DIFF  resume a dead coroutine
+ lute:
+  out| resume	false	cannot resume thread with status dead
+  out| spawn	false	cannot resume thread with status dead
+  out| defer	true	thread: PTR
+  out| delay	true	function: PTR
+  status 0
+ neoc:
+  out| resume	false	cannot resume thread with status dead
+  out| spawn	false	cannot resume thread with status dead
+  out| defer	false	cannot resume dead coroutine
+  out| delay	false	cannot resume dead coroutine
+  status 0
+
+DIFF  defer itself
+ lute:
+  out| true	5
+  out| yield	function: PTR
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| yield	5
+  status 0
+
+DIFF  delay itself
+ lute:
+  out| true	5
+  out| yield	function: PTR
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| yield	5
+  status 0
+
+DIFF  wake main with a value
+ lute:
+  out| function: PTR	function: PTR
+  status 0
+ neoc:
+  out| 1	2
+  status 0
+
+DIFF  error in spawn
+ lute:
+  out| after
+  out| later
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| after
+  out| later
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in spawn, caught
+ lute:
+  out| true	thread: PTR
+  out| after
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| after
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in spawn after a wait
+ lute:
+  out| after
+  out| later
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| after
+  out| later
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in defer
+ lute:
+  out| after
+  out| later
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| after
+  out| later
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in defer is last
+ lute:
+  err| main.luau:2: bad <stacktrace>
+  status 1
+ neoc:
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in delay is last
+ lute:
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in delay, others go on
+ lute:
+  out| later
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| later
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  errors that are no texts
+ lute:
+  out| last
+  err|  <stacktrace>
+  err|  <stacktrace>
+  err| 5 <stacktrace>
+  err|  <stacktrace>
+  status 0
+ neoc:
+  out| last
+  err| table: PTR
+  err| nil
+  err| 5
+  err| true
+  err| a task of the script failed
+  status 1
+
+DIFF  error of main while tasks wait
+ lute:
+  out| task
+  err| main.luau:2: main <stacktrace>
+  status 0
+ neoc:
+  err| main.luau:2: main
+  status 1
+
+DIFF  error of main after a wait
+ lute:
+  out| task
+  err| main.luau:2: main <stacktrace>
+  status 0
+ neoc:
+  err| main.luau:2: main
+  status 1
+
+DIFF  error table of main
+ lute:
+  err|  <stacktrace>
+  status 1
+ neoc:
+  err| table: PTR
+  status 1
+
+DIFF  error nil of main
+ lute:
+  err|  <stacktrace>
+  status 1
+ neoc:
+  err| nil
+  status 1
+
+DIFF  error in resume
+ lute:
+  out| after
+  err| main.luau:2: bad <stacktrace>
+  status 0
+ neoc:
+  out| after
+  err| main.luau:2: bad
+  err| a task of the script failed
+  status 1
+
+DIFF  error in resume caught
+ lute:
+  out| true	thread: PTR
+  out| after
+  err|  <stacktrace>
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| after
+  err| table: PTR
+  err| a task of the script failed
+  status 1
+
+DIFF  main yields for ever
+ lute:
+  out| 1
+  status 0
+ neoc:
+  out| 1
+  err| the script waits for something that never happens
+  status 1
+
+DIFF  main waits for ever while a task ends
+ lute:
+  out| task
+  status 0
+ neoc:
+  out| task
+  err| the script waits for something that never happens
+  status 1
+
+DIFF  cancel a delay
+ lute:
+  out| never
+  err| main.luau:2: invalid argument #1 to 'close' (thread expected, got function) <stacktrace>
+  status 0
+ neoc:
+  out| true
+  out| dead
+  status 0
+
+DIFF  cancel a long wait does not hold up the end
+ lute:
+  status HANGS (10 s)
+ neoc:
+  out| end
+  status 0
+
+DIFF  coroutine.resume of one that waits
+ lute:
+  out| r	number
+  out| true
+  out| dead
+  out| end
+  status 0
+ neoc:
+  out| false	cannot resume waiting coroutine
+  out| suspended
+  out| r	number
+  out| end
+  status 0
+
+DIFF  task.resume of one that waits
+ lute:
+  out| r	number
+  out| true	thread: PTR
+  out| dead
+  out| end
+  status 0
+ neoc:
+  out| false	cannot resume thread with status waiting
+  out| suspended
+  out| r	number
+  out| end
+  status 0
+
+DIFF  task.spawn of one that waits
+ lute:
+  out| r	number
+  out| true	thread: PTR
+  out| end
+  status 0
+ neoc:
+  out| false	cannot resume thread with status waiting
+  out| r	number
+  out| end
+  status 0
+
+DIFF  task.defer of one that waits
+ lute:
+  out| true	thread: PTR
+  out| r	number
+  out| end
+  status 0
+ neoc:
+  out| false	this coroutine is already waiting or deferred
+  out| r	number
+  out| end
+  status 0
+
+DIFF  coroutine.resume of a deferred one
+ lute:
+  out| false	attempt to call a number value
+  out| end
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 1
+ neoc:
+  out| run	2
+  out| true
+  out| end
+  out| again	1
+  status 0
+
+DIFF  coroutine.resume of a deferred one that ends
+ lute:
+  out| false	attempt to call a number value
+  out| end
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 1
+ neoc:
+  out| run	2
+  out| true
+  out| end
+  status 0
+
+DIFF  defer twice
+ lute:
+  out| true	thread: PTR
+  out| true	thread: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 1
+ neoc:
+  out| true	thread: PTR
+  out| false	this coroutine is already waiting or deferred
+  out| end
+  out| run	1
+  status 0
+
+DIFF  defer and spawn the same
+ lute:
+  out| true	thread: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 1
+ neoc:
+  out| run	2
+  out| true	thread: PTR
+  out| end
+  status 0
+
+DIFF  delay twice
+ lute:
+  out| true	function: PTR
+  out| true	function: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+ neoc:
+  out| true	thread: PTR
+  out| false	this coroutine is already waiting or deferred
+  out| end
+  out| run	1
+  status 0
+
+DIFF  delay and then spawn
+ lute:
+  out| true	thread: PTR
+  out| end
+  err| attempt to call a number value <stacktrace>
+  err| cannot resume non-suspended coroutine <stacktrace>
+  status 0
+ neoc:
+  out| run	2
+  out| true	thread: PTR
+  out| end
+  status 0
+
+DIFF  wait in coroutine.resume
+ lute:
+  out| r	true
+  out| suspended
+  out| in
+  out| suspended
+  status 0
+ neoc:
+  out| r	true
+  out| suspended
+  out| in
+  out| dead
+  status 0
+
+DIFF  wait in a metamethod
+ lute:
+  out| false	attempt to yield across metamethod/C-call boundary
+  status 0
+ neoc:
+  out| false	main.luau:2: cannot wait here: a metamethod, or a function that Luau's library calls, must return at once
+  status 0
+
+DIFF  wait in table.sort
+ lute:
+  out| false	attempt to yield across metamethod/C-call boundary
+  status 0
+ neoc:
+  out| false	main.luau:2: cannot wait here: a metamethod, or a function that Luau's library calls, must return at once
+  status 0
+
+DIFF  wait in a module
+ lute:
+  out| loading
+  out| loaded
+  out| true	table: PTR
+  out| end
+  status 0
+ neoc:
+  out| loading
+  out| false	m.luau: module can not yield
+  out| end
+  status 0
+
+DIFF  wait in a module, plain require
+ lute:
+  out| 1
+  status 0
+ neoc:
+  err| main.luau:1: m.luau: module can not yield
+  status 1
+
+DIFF  std task
+ lute:
+  err| error requiring module "@std/task": could not resolve child component "task" <stacktrace>
+  status 1
+ neoc:
+  out| 1
+  out| 2	true
+  out| 3
+  out| number
+  status 0
+
+DIFF  std task cancel itself
+ lute:
+  err| error requiring module "@std/task": could not resolve child component "task" <stacktrace>
+  status 1
+ neoc:
+  out| false	@std/task.luau:32: cannot close running coroutine
+  status 0
+
+DIFF  std task cancel an ended one
+ lute:
+  err| error requiring module "@std/task": could not resolve child component "task" <stacktrace>
+  status 1
+ neoc:
+  out| 1
+  out| true
+  out| false	@std/task.luau:32: invalid argument #1 to 'close' (thread expected, got number)
+  status 0
+
+DIFF  std task wait nil
+ lute:
+  err| error requiring module "@std/task": could not resolve child component "task" <stacktrace>
+  status 1
+ neoc:
+  out| number	number
+  status 0
+
+DIFF  nested spawns, errors of the inner
+ lute:
+  out| inner went on
+  out| true
+  out| outer
+  out| main
+  err| inner <stacktrace>
+  status 0
+ neoc:
+  out| inner went on
+  out| true
+  out| outer
+  out| main
+  err| inner
+  err| a task of the script failed
+  status 1
+
+DIFF  delay a waiting coroutine
+ lute:
+  out| true	function: PTR
+  out| r	number
+  out| end
+  status 0
+ neoc:
+  out| false	this coroutine is already waiting or deferred
+  out| r	number
+  out| end
+  status 0
+
+DIFF  duration for wait and delay
+ lute:
+  out| number	true
+  out| end
+  out| delayed
+  status 0
+ neoc:
+  err| error requiring module "@lute/time": could not resolve child component "time"
+  status 1
+
+38 the same, 55 different

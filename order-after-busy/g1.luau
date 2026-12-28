@@ -1,0 +1,12 @@
+local fs, task, vm = require("@lute/fs"), require("@lute/task"), require("@lute/vm")
+local function busy(s) local t = os.clock() while os.clock() - t < s do end end
+local v = vm.create("./v") v.f(1)
+local a, b = fs.open("small"), fs.open("small")
+task.spawn(function() fs.close(a) print("close") end)
+task.spawn(function() fs.type("g") print("type") end)
+busy(0.2)
+task.spawn(function() fs.close(b) print("close b") end)
+busy(0.2)
+task.spawn(function() v.f(1) print("vm") end)
+task.delay(0, print, "t")
+busy(0.3)

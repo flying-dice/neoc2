@@ -1,0 +1,12 @@
+local fs, task = require("@lute/fs"), require("@lute/task")
+local function busy(s) local t = os.clock() while os.clock() - t < s do end end
+local h = fs.open("small") local w = fs.open("out", "w") local w2 = fs.open("out2", "w") local e = fs.open("empty")
+task.spawn(function() fs.read(h) print("read") end)
+task.spawn(function() fs.read(e) print("read empty") end)
+task.spawn(function() fs.write(w, "x") print("write") end)
+task.spawn(function() fs.write(w2, string.rep("x", 5000)) print("write 5000") end)
+task.spawn(function() fs.listdir("g") print("list") end)
+task.spawn(function() fs.exists("g") print("exists") end)
+task.spawn(function() fs.close(fs.open("small")) print("open close") end)
+task.delay(0, print, "t")
+busy(0.3)

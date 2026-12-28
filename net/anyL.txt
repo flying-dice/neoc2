@@ -1,0 +1,20 @@
+ab
+/keep nil	true		open
+ab
+/late nil	true		open | error A libcurl function was given a bad argument | close 1006 
+ab
+/drop nil	true		open | error A libcurl function was given a bad argument | close 1006 
+ab
+/close nil	false	failed to get websocket socket	
+ab
+/until nil	false	failed to get websocket socket	
+ab
+/302 nil	true		open
+ab
+/500 nil	true		open
+ab
+/keep 1	true		send 1 nil | open | error websocket send failed: Failed sending data to the peer | close 1006  | send 2 Invalid or closed websocket
+ab
+/keep 2	true		send 1 nil | close true | open | error websocket send failed: Failed sending data to the peer | close 1006  | send 2 Invalid or closed websocket
+ab
+/drop 1	true		send 1 nil | open | error websocket send failed: Failed sending data to the peer | close 1006  | send 2 Invalid or closed websocket

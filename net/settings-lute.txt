@@ -1,0 +1,56 @@
+0  [status 139]
+1 none	=>	false	serve requires a handler function or config table
+2 number	=>	false	serve requires a handler function or config table
+3 text	=>	false	serve requires a handler function or config table
+4 empty	=>	false	config table requires a handler function, websocket config, or both
+5 handler text	=>	false	config table requires a handler function, websocket config, or both
+6 function	=>	true	127.0.0.1 3000 function true
+7 websocket only	=>	true	127.0.0.1 port function true
+8 websocket text	=>	false	config table requires a handler function, websocket config, or both
+9 port 0	=>	true	127.0.0.1 port function true
+10 port text	=>	true	127.0.0.1 port function true
+11 port word	=>	true	127.0.0.1 3000 function true
+12 port fraction	=>	true	127.0.0.1 port function true
+13 port minus	=>	false	failed to listen on port -1, is it already in use? consider the reuseport option
+14 port 70000	=>	true	127.0.0.1 4464 function true
+15 port 65536	=>	true	127.0.0.1 port function true
+16 port 2^40	=>	false	failed to listen on port -2147483648, is it already in use? consider the reuseport option
+17 host localhost	=>	true	localhost port function true
+18 host 0.0.0.0	=>	true	0.0.0.0 port function true
+19 host ::	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+20 host ::1	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+21 host 	=>	true	 port function true
+22 host no-such-host.invalid	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+23 host 8.8.8.8	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+24 host 127.0.0.2	=>	true	127.0.0.2 port function true
+25 host [::1]	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+26 host 5	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+27 host bool	=>	true	127.0.0.1 port function true
+28 used	=>	false	failed to listen on port 18028, is it already in use? consider the reuseport option
+29 used reuse	=>	false	failed to listen on port 18029, is it already in use? consider the reuseport option
+30 both reuse	=>	true	127.0.0.1 18030 function true
+31 tls number	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+32 tls pass_unneeded	=>	true	127.0.0.1 port function true
+33 tls cert_only	=>	false	tls config requires 'keyfilename' (string)
+34 tls pass_none	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+35 tls missing	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+36 tls wrong_key	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+37 tls ca	=>	true	127.0.0.1 port function true
+38 tls bad	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+39 tls pass_wrong	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+40 tls ok	=>	true	127.0.0.1 port function true
+41 tls empty	=>	false	tls config requires 'certfilename' (string)
+42 tls pass_right	=>	true	127.0.0.1 port function true
+43 tls ca_missing	=>	false	failed to listen on port 0, is it already in use? consider the reuseport option
+44 tls text	=>	true	127.0.0.1 port function true
+45 
+46 
+47 
+48 
+49 
+50 
+51 
+52 
+53 
+54 
+55 

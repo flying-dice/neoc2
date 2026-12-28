@@ -1,0 +1,7 @@
+local task=require("@lute/task")
+local failed = coroutine.create(error)
+coroutine.resume(failed)
+task.defer(failed)
+print(task.defer(failed, 1, 2) == failed)
+print(coroutine.resume(failed))
+print('open')

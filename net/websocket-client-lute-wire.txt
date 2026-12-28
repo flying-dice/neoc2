@@ -1,0 +1,227 @@
+/?11 got 129 1 b'late' 4
+/?11 got 136 1 b'' 0
+/?11 got None EOFError b'' 0
+/?11 handshake b'GET /?11 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/afterclose got 136 1 b'' 0
+/afterclose got None EOFError b'' 0
+/afterclose handshake b'GET /afterclose HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/bad8 got 136 1 b'' 0
+/bad8 got None EOFError b'' 0
+/bad8 handshake b'GET /bad8 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/badaccept got 136 1 b'' 0
+/badaccept got None EOFError b'' 0
+/badaccept handshake b'GET /badaccept HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/binary got 136 1 b'' 0
+/binary got None EOFError b'' 0
+/binary handshake b'GET /binary HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close got 136 1 b'' 0
+/close got None EOFError b'' 0
+/close handshake b'GET /close HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close0 got 136 1 b'' 0
+/close0 got None EOFError b'' 0
+/close0 handshake b'GET /close0 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close1 got 129 1 b'late' 4
+/close1 got 136 1 b'' 0
+/close1 got None EOFError b'' 0
+/close1 handshake b'GET /close1 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close1005 got 136 1 b'' 0
+/close1005 got None EOFError b'' 0
+/close1005 handshake b'GET /close1005 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close3000 got 129 1 b'late' 4
+/close3000 got 136 1 b'' 0
+/close3000 got None EOFError b'' 0
+/close3000 handshake b'GET /close3000 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/close65535 got 136 1 b'' 0
+/close65535 got None EOFError b'' 0
+/close65535 handshake b'GET /close65535 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/closebye got 136 1 b'' 0
+/closebye got None EOFError b'' 0
+/closebye handshake b'GET /closebye HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/closelong got 136 1 b'' 0
+/closelong got None EOFError b'' 0
+/closelong handshake b'GET /closelong HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/closetoolong got 136 1 b'' 0
+/closetoolong got None EOFError b'' 0
+/closetoolong handshake b'GET /closetoolong HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/cont got None EOFError b'' 0
+/cont handshake b'GET /cont HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/drop got None EOFError b'' 0
+/drop handshake b'GET /drop HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/dropafter got None EOFError b'' 0
+/dropafter handshake b'GET /dropafter HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/dropfrag got None EOFError b'' 0
+/dropfrag handshake b'GET /dropfrag HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/dropmid got None EOFError b'' 0
+/dropmid handshake b'GET /dropmid HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo BrokenPipeError
+/echo got 129 1 b'late' 4
+/echo got 136 1 b'' 0
+/echo handshake b'GET /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?1 BrokenPipeError
+/echo?1 got 129 1 b'' 0
+/echo?1 got 129 1 b'5' 1
+/echo?1 got 129 1 b'a\x00b' 3
+/echo?1 got 129 1 b'hello' 5
+/echo?1 got 129 1 b'late' 4
+/echo?1 got 130 1 b'' 0
+/echo?1 got 130 1 b'bin' 3
+/echo?1 got 136 1 b'' 0
+/echo?1 handshake b'GET /echo?1 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?10 BrokenPipeError
+/echo?10 got 129 1 b'late' 4
+/echo?10 got 136 1 b'' 0
+/echo?10 handshake b'GET /echo?10 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAuthorization: Basic dTpw\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?12 got None TimeoutError b'' 0
+/echo?12 handshake b'GET /echo?12 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*'
+/echo?13 got None TimeoutError b'' 0
+/echo?13 handshake b'GET /echo?13 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*'
+/echo?14 BrokenPipeError
+/echo?14 got 129 1 b'late' 4
+/echo?14 got 136 1 b'' 0
+/echo?14 handshake b'GET /echo?14 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?2 BrokenPipeError
+/echo?2 got 129 1 b'late' 4
+/echo?2 got 136 1 b'' 0
+/echo?2 handshake b'GET /echo?2 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?3 BrokenPipeError
+/echo?3 got 129 1 b'\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08\xf4\xf8S\x08' 500000
+/echo?3 got 129 1 b'late' 4
+/echo?3 got 129 1 b'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' 200
+/echo?3 got 129 1 b'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' 70000
+/echo?3 got 136 1 b'' 0
+/echo?3 handshake b'GET /echo?3 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?4 got 136 1 b'' 0
+/echo?4 handshake b'GET /echo?4 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?5 BrokenPipeError
+/echo?5 got 129 1 b'late' 4
+/echo?5 got 136 1 b'' 0
+/echo?5 handshake b'GET /echo?5 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?6 got 136 1 b'' 0
+/echo?6 handshake b'GET /echo?6 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?7 BrokenPipeError
+/echo?7 got 129 1 b'one' 3
+/echo?7 got 129 1 b'two' 3
+/echo?7 handshake b'GET /echo?7 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/echo?8 BrokenPipeError
+/echo?8 got 129 1 b'late' 4
+/echo?8 got 136 1 b'' 0
+/echo?8 handshake b'GET /echo?8 HTTP/1.1\r\nHost: h\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24\r\nX: y\r\nN: 5\r\nSec-WebSocket-Protocol: zz'
+/echo?9 BrokenPipeError
+/echo?9 got 129 1 b'late' 4
+/echo?9 got 136 1 b'' 0
+/echo?9 handshake b'GET /echo?9 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24\r\nSec-WebSocket-Version: 8\r\nSec-WebSocket-Key: 3\r\nUpgrade: no'
+/empty got 136 1 b'' 0
+/empty got None EOFError b'' 0
+/empty handshake b'GET /empty HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/frag got 136 1 b'' 0
+/frag got None EOFError b'' 0
+/frag handshake b'GET /frag HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragbin got 136 1 b'' 0
+/fragbin got None EOFError b'' 0
+/fragbin handshake b'GET /fragbin HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragempty got 136 1 b'' 0
+/fragempty got None EOFError b'' 0
+/fragempty handshake b'GET /fragempty HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragmixed got None EOFError b'' 0
+/fragmixed handshake b'GET /fragmixed HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragping got 138 1 b'p' 1
+/fragping got None EOFError b'' 0
+/fragping handshake b'GET /fragping HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragtext got 136 1 b'' 0
+/fragtext got None EOFError b'' 0
+/fragtext handshake b'GET /fragtext HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/fragwait got 136 1 b'' 0
+/fragwait got None EOFError b'' 0
+/fragwait handshake b'GET /fragwait HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/h200 got None EOFError b'' 0
+/h200 handshake b'GET /h200 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/h302 got None EOFError b'' 0
+/h302 handshake b'GET /h302 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/h401 got None EOFError b'' 0
+/h401 handshake b'GET /h401 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/h404 got None EOFError b'' 0
+/h404 handshake b'GET /h404 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/hbad got None EOFError b'' 0
+/hbad handshake b'GET /hbad HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/hnone got None TimeoutError b'' 0
+/hnone handshake b'GET /hnone HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/huge got 136 1 b'' 0
+/huge got None EOFError b'' 0
+/huge handshake b'GET /huge HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/l125 got 136 1 b'' 0
+/l125 got None EOFError b'' 0
+/l125 handshake b'GET /l125 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/l126 got 136 1 b'' 0
+/l126 got None EOFError b'' 0
+/l126 handshake b'GET /l126 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/l20000 got 136 1 b'' 0
+/l20000 got None EOFError b'' 0
+/l20000 handshake b'GET /l20000 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/l70000 got 136 1 b'' 0
+/l70000 got None EOFError b'' 0
+/l70000 handshake b'GET /l70000 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/masked got None EOFError b'' 0
+/masked handshake b'GET /masked HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/noaccept got 136 1 b'' 0
+/noaccept got None EOFError b'' 0
+/noaccept handshake b'GET /noaccept HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/noupgrade got 136 1 b'' 0
+/noupgrade got None EOFError b'' 0
+/noupgrade handshake b'GET /noupgrade HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/nul got 136 1 b'' 0
+/nul got None EOFError b'' 0
+/nul handshake b'GET /nul HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/only101 got 136 1 b'' 0
+/only101 got None EOFError b'' 0
+/only101 handshake b'GET /only101 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/op11 got None EOFError b'' 0
+/op11 handshake b'GET /op11 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/op3 got None EOFError b'' 0
+/op3 handshake b'GET /op3 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/ping got 136 1 b'' 0
+/ping got 138 1 b'pp' 2
+/ping got None EOFError b'' 0
+/ping handshake b'GET /ping HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/ping0 got 136 1 b'' 0
+/ping0 got 138 1 b'' 0
+/ping0 got None EOFError b'' 0
+/ping0 handshake b'GET /ping0 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/ping125 got 136 1 b'' 0
+/ping125 got 138 1 b'pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp' 125
+/ping125 got None EOFError b'' 0
+/ping125 handshake b'GET /ping125 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/ping126 got 136 1 b'' 0
+/ping126 got 138 1 b'pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp' 126
+/ping126 got None EOFError b'' 0
+/ping126 handshake b'GET /ping126 HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/pingfrag got None EOFError b'' 0
+/pingfrag handshake b'GET /pingfrag HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/pong got 136 1 b'' 0
+/pong got None EOFError b'' 0
+/pong handshake b'GET /pong HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/protocol got 136 1 b'' 0
+/protocol got None EOFError b'' 0
+/protocol handshake b'GET /protocol HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/rsv got 129 1 b'late' 4
+/rsv got 136 1 b'' 0
+/rsv got None EOFError b'' 0
+/rsv handshake b'GET /rsv HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/split got 136 1 b'' 0
+/split got None EOFError b'' 0
+/split handshake b'GET /split HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/text got 136 1 b'' 0
+/text got None EOFError b'' 0
+/text got None TimeoutError b'' 0
+/text got None TimeoutError b'' 0
+/text got None TimeoutError b'' 0
+/text handshake b'GET /text HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/text handshake b'GET /text HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/text handshake b'GET /text HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/text handshake b'GET /text HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/two got 136 1 b'' 0
+/two got None EOFError b'' 0
+/two handshake b'GET /two HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'
+/with got 129 1 b'late' 4
+/with got 136 1 b'' 0
+/with got None EOFError b'' 0
+/with handshake b'GET /with HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: 24'

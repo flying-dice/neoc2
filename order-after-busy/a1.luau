@@ -1,0 +1,11 @@
+local fs, task, process = require("@lute/fs"), require("@lute/task"), require("@lute/process")
+task.spawn(function() local h = fs.open("big") fs.read(h) print("big") end)
+task.spawn(function() process.run({"true"}) print("true") end)
+task.spawn(function() fs.stat("g") print("stat1") end)
+task.spawn(function() process.run({"sh","-c","echo hi; sleep 0.1"}) print("sleep") end)
+task.spawn(function() fs.stat("g") print("stat2") end)
+task.defer(function() print("deferred") end)
+task.delay(0.1, print, "delay0.1")
+task.delay(0, print, "delay0")
+local t = os.clock() while os.clock() - t < 0.8 do end
+task.wait(0.2) print("waited")

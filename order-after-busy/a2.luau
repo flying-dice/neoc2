@@ -1,0 +1,7 @@
+local fs, task = require("@lute/fs"), require("@lute/task")
+task.wait(0.01)
+task.spawn(function() fs.type("g") print("type") fs.type("g") print("type again") end)
+task.delay(0.05, function() print("0.05") local t = os.clock() while os.clock() - t < 0.2 do end end)
+task.delay(0.05, print, "0.05 b")
+task.delay(0.1, print, "0.1")
+task.spawn(function() task.wait(0.06) print("0.06") fs.type("g") print("type c") end)
