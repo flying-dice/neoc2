@@ -95,7 +95,7 @@ pub(crate) struct Stored {
 /// A `RefCell<Content<T>>` of any type.
 trait Slot {
     /// Nobody else can use the value while the result is there.
-    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String>;
+    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String>;
 }
 
 /// Takes a value of any type out of an object.
@@ -107,14 +107,13 @@ pub trait Taker {
 pub struct HeldToTake<'a, T> {
     /// Always `Here` until [`HeldToTake::take`]: whoever makes this has checked it.
     content: RefMut<'a, Content<T>>,
-    /// The name of the function.
-    function: String,
+    function_name: String,
 }
 
 impl<T> HeldToTake<'_, T> {
     /// To be called once.
     fn take(&mut self) -> T {
-        let taken = Content::TakenBy(mem::take(&mut self.function));
+        let taken = Content::TakenBy(mem::take(&mut self.function_name));
         match mem::replace(&mut *self.content, taken) {
             Content::Here(value) => value,
             Content::TakenBy(_) => unreachable!("only what is there is held to be taken"),
@@ -123,10 +122,13 @@ impl<T> HeldToTake<'_, T> {
 }
 
 impl<T: 'static> Slot for RefCell<Content<T>> {
-    fn taker(&self, function: String) -> Result<Box<dyn Taker + '_>, String> {
+    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String> {
         let content = self.try_borrow_mut().map_err(|_| about_used::<T>())?;
         match &*content {
-            Content::Here(_) => Ok(Box::new(HeldToTake { content, function })),
+            Content::Here(_) => Ok(Box::new(HeldToTake {
+                content,
+                function_name,
+            })),
             Content::TakenBy(earlier) => Err(about_taken::<T>(earlier)),
         }
     }
@@ -561,7 +563,7 @@ impl<T: 'static> Argument for Object<T> {
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state> {
         HeldToTake {
             content: borrow_exclusively(state, argument),
-            function: state.function_name(),
+            function_name: state.function_name(),
         }
     }
 
