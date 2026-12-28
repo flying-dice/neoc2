@@ -10,10 +10,10 @@ pub use neoc_packages::{DEPTH, PACKAGES};
 
 use crate::{
     aliases::Aliases,
-    lock::{Package, Packages},
+    lock::{Lock, Package, Packages},
     names::{Dependencies, is_taken},
     release::Release,
-    system,
+    rust_types, system,
 };
 
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
@@ -70,9 +70,26 @@ pub fn record_of(package: &Package) -> String {
     record
 }
 
-/// The aliases for what a project or a package names, without names that are taken already. `to_packages` leads from
-/// there to the folder of all packages.
-pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages: &str) -> Aliases {
+/// The aliases for what the project names, without names that are taken already. It can name the [types of `@rust/std`](rust_types).
+pub fn aliases_for_project(lock: &Lock) -> Aliases {
+    let is_free = |name: &str| !is_taken(name) || rust_types::is_named(name);
+    aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT, is_free)
+}
+
+/// The same for what a package names. The types are not for it: they fit the `neoc` of whoever works on the project.
+pub fn aliases_for_package(package: &Package, packages: &Packages) -> Aliases {
+    aliases_for(&package.dependencies, packages, FROM_PACKAGE, |name| {
+        !is_taken(name)
+    })
+}
+
+/// `to_packages` leads to the folder of all packages.
+fn aliases_for(
+    dependencies: &Dependencies,
+    packages: &Packages,
+    to_packages: &str,
+    is_free: impl Fn(&str) -> bool,
+) -> Aliases {
     let alias = |(name, wanted): (&String, &Release)| {
         // The lock file has a package for everything that anyone names.
         let package = &packages[&wanted.release_line()];
@@ -85,7 +102,7 @@ pub fn aliases_for(dependencies: &Dependencies, packages: &Packages, to_packages
         );
         (name.clone(), path)
     };
-    let free = dependencies.iter().filter(|(name, _)| !is_taken(name));
+    let free = dependencies.iter().filter(|(name, _)| is_free(name));
     free.map(alias).collect()
 }
 

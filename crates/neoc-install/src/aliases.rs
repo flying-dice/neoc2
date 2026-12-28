@@ -8,7 +8,7 @@ use jsonc_parser::{
 use crate::{
     Error,
     luau_data::{self, Field, Table},
-    manifest,
+    manifest, rust_types,
 };
 
 /// Where Luau looks for aliases. It takes no folder that has both.
@@ -191,9 +191,16 @@ impl<'a> Wanted<'a> {
         let wanted = self.names.get(&name.to_ascii_lowercase()).copied();
         Ok(match wanted {
             Some(wanted) if !is_ours => {
+                let advice = if rust_types::is_named(wanted) {
+                    "Remove it to use these types".to_owned()
+                } else {
+                    format!(
+                        "Give the package another name than `{wanted}` in {}",
+                        manifest::FILE
+                    )
+                };
                 return Err(format!(
-                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
-                    manifest::FILE
+                    "it already has an alias `{name}` for something else. {advice}"
                 ));
             }
             Some(wanted) if wanted == name => {
