@@ -24,6 +24,7 @@ Feature: Run my Lute project
   `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
   cannot wait: while a module loads, or in a metamethod. That is an error, but what was asked happens all the same, and in a metamethod its result goes to
   whatever the script waits for next. A script that catches such an error should not wait for anything afterwards.
+  One thing is not as in Lute: a file whose coroutine was closed while it opened is closed too. In Lute it stays open, so whoever reads from a pipe that is open there waits for ever.
 
   Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, line by line, with
   [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it, and `resolveModule` with links only on Unix.
