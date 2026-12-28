@@ -107,4 +107,9 @@ mod tests {
             assert!(!is_package(Path::new(folder)), "{folder}");
         }
     }
+
+    #[test]
+    fn cache_trial_rejects_a_leading_zero_in_the_minor_version() {
+        assert!(!is_package(&folder_of("owner/fruit@v1.02.3")));
+    }
 }
