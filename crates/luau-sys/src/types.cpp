@@ -9,12 +9,16 @@
 // - A pipe and a file of over 1 GiB have no source. Lute waits for a program that writes to the pipe before it says so, and crashes with some such files.
 // - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -55,7 +59,15 @@ struct Deadline
 
     bool hasPassed() const
     {
-        return std::chrono::duration<double>(Clock::now() - start).count() > seconds;
+        return Clock::now() >= end();
+    }
+
+    // Without a limit, or with a longer one, it is this far away. The clock could not count further than about 292 years.
+    Clock::time_point end() const
+    {
+        constexpr double kLongest = 1e9;
+
+        return start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(std::min(seconds, kLongest)));
     }
 };
 
@@ -85,28 +97,38 @@ static std::optional<std::string> readFile(lua_State* L, const lute_ModuleFiles&
     return popSource(L);
 }
 
-// Nothing for a source that is wrong, nested too deeply, or too large for the VM of a configuration.
-static std::optional<std::string> compileConfiguration(const std::string& source)
+struct CompiledConfiguration
+{
+    // Nothing for a source that is wrong or has a problem.
+    std::optional<std::string> bytecode;
+    // Why Luau must not run it.
+    const char* problem = nullptr;
+};
+
+static CompiledConfiguration compileConfiguration(const char* source, size_t size)
 {
     // The limit of that VM only counts once it has the bytecode. Loaded, small constants take about 16 times as much.
     constexpr size_t kMostBytecode = size_t(4) << 20;
 
     Luau::Allocator allocator;
     Luau::AstNameTable names(allocator);
-    Luau::ParseResult result = Luau::Parser::parse(source.data(), source.size(), names, allocator);
-    if (!result.errors.empty() || findTooDeep(result.root))
-        return std::nullopt;
+    Luau::ParseResult result = Luau::Parser::parse(source, size, names, allocator);
+    // After some errors there is no tree.
+    if (result.root && findTooDeep(result.root))
+        return {std::nullopt, "the syntax of a `.config.luau` is nested too deeply"};
+    if (!result.errors.empty())
+        return {};
     try
     {
         Luau::BytecodeBuilder bytecode;
         Luau::compileOrThrow(bytecode, result, names, Luau::CompileOptions{});
         if (bytecode.getBytecode().size() > kMostBytecode)
-            return std::nullopt;
-        return bytecode.getBytecode();
+            return {std::nullopt, "a `.config.luau` is too large"};
+        return {bytecode.getBytecode()};
     }
     catch (const Luau::CompileError&)
     {
-        return std::nullopt;
+        return {};
     }
 }
 
@@ -118,7 +140,7 @@ static void runConfiguration(
     const Luau::ConfigOptions::AliasOptions& aliases
 )
 {
-    std::optional<std::string> bytecode = compileConfiguration(source);
+    std::optional<std::string> bytecode = compileConfiguration(source.data(), source.size()).bytecode;
     if (!bytecode)
         return;
 
@@ -281,6 +303,40 @@ private:
     mutable std::unordered_map<std::string, Luau::Config> configurations;
 };
 
+// Ends the checker at the deadline of the script. The checker has a time limit of its own, but that begins again with each module.
+class CancellationAtDeadline
+{
+public:
+    CancellationAtDeadline(const Deadline& deadline, std::shared_ptr<Luau::FrontendCancellationToken> token)
+        : thread(
+              [this, deadline, token = std::move(token)]
+              {
+                  std::unique_lock<std::mutex> lock(mutex);
+                  if (!ended.wait_until(lock, deadline.end(), [this] { return hasEnded; }))
+                      token->cancel();
+              }
+          )
+    {
+    }
+
+    ~CancellationAtDeadline()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            hasEnded = true;
+        }
+        ended.notify_one();
+        thread.join();
+    }
+
+private:
+    std::mutex mutex;
+    std::condition_variable ended;
+    bool hasEnded = false;
+    // The last one, as it uses the others.
+    std::thread thread;
+};
+
 static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seconds)
 {
     std::string path = luaL_checkstring(L, 1);
@@ -290,22 +346,17 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
     ConfigurationFiles configurationFiles(L, files, deadline);
     Luau::FrontendOptions options;
     options.retainFullTypeGraphs = true;
-    // Luau looks at it before each statement.
+    std::optional<CancellationAtDeadline> cancellation;
     if (std::isfinite(seconds))
     {
-        options.moduleTimeLimitSec = seconds;
+        // Luau looks at it before each statement.
         options.cancellationToken = std::make_shared<Luau::FrontendCancellationToken>();
+        cancellation.emplace(deadline, options.cancellationToken);
     }
     // The types that Lute 1.0.0 returns are those of the old solver.
     Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFinder, &configurationFiles, options);
     Luau::registerBuiltinGlobals(frontend, frontend.globals);
     Luau::freeze(frontend.globals.globalTypes);
-    // The limit is for each module. When it is over, no further one is checked.
-    frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr&, bool)
-    {
-        if (deadline.hasPassed())
-            options.cancellationToken->cancel();
-    };
 
     frontend.check(path);
 
@@ -320,12 +371,10 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
 
 } // namespace
 
-extern "C" bool lute_is_nested_too_deeply(const char* source, size_t size)
+// For `require` and `resolveModule`, where Luau's library runs configurations.
+extern "C" const char* lute_configuration_problem(const char* source, size_t size)
 {
-    Luau::Allocator allocator;
-    Luau::AstNameTable names(allocator);
-    Luau::ParseResult result = Luau::Parser::parse(source, size, names, allocator);
-    return result.root && findTooDeep(result.root);
+    return compileConfiguration(source, size).problem;
 }
 
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.

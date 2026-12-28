@@ -643,7 +643,7 @@ impl Navigator {
         self.configuration.as_deref()
     }
 
-    /// For when the library has it.
+    /// For when the library has it, or must not have it.
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
     }

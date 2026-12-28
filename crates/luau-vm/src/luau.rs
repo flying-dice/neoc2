@@ -541,6 +541,37 @@ mod tests {
         );
     }
 
+    /// Its many small constants would take far more memory than the VM of a configuration has.
+    #[test]
+    fn a_configuration_that_is_too_large_to_load_runs_nowhere() {
+        static LARGE: LazyLock<String> = LazyLock::new(|| {
+            let constants = (0..400_000).map(|n| format!("'{n}',"));
+            let parts = constants.collect::<Vec<_>>();
+            let functions = parts.chunks(1000).map(|part| {
+                let part = part.concat();
+                format!("function() return {{ {part} }} end,\n")
+            });
+            let functions = functions.collect::<String>();
+            format!(
+                "local more = {{ {functions} }}
+                return {{ luau = {{ languagemode = 'nocheck', aliases = {{ a = '.' }} }} }}"
+            )
+        });
+        static FILES: LazyLock<[(&str, &str); 3]> = LazyLock::new(|| {
+            [
+                ("/.luaurc", "{ \"languageMode\": \"strict\" }"),
+                ("/market/.config.luau", &LARGE),
+                ("/market/pears.luau", "local price = 3 return price"),
+            ]
+        });
+        run_with(
+            &*FILES,
+            "assert(type_of('/market/pears.luau') == 'number')
+            local ok, message = pcall(luau.resolveModule, '@a/pears', '@/market/pears.luau')
+            assert(not ok and string.find(message, 'too large'), message)",
+        );
+    }
+
     /// As in Lute, for the types and for the aliases.
     #[test]
     fn a_configuration_can_start_with_a_line_for_unix() {
