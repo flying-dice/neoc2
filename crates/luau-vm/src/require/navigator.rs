@@ -112,8 +112,15 @@ impl Navigator {
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.followed_aliases = 0;
         let file = self.locate_to_resolve(name);
-        let folder = |file: &PathBuf| self.files.outermost_configuration_folder(file);
-        self.outermost_configuration_folder = file.as_ref().and_then(folder);
+        self.outermost_configuration_folder = file.as_ref().and_then(|file| {
+            if self.files.is_directory(file) {
+                // Then it is the module `init.luau` in there, which the folder itself can limit.
+                let init = file.join(INIT).with_extension(SUFFIXES[0]);
+                self.files.outermost_configuration_folder(&init)
+            } else {
+                self.files.outermost_configuration_folder(file)
+            }
+        });
         self.resolved = file.and_then(|file| self.module_to_resolve(&file, name));
         if self.resolved.is_some() {
             NAVIGATE_SUCCESS
@@ -164,7 +171,7 @@ impl Navigator {
         // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
         let is_relative = !written.has_root() && !written.starts_with("~");
         let mut path = if is_relative {
-            self.files.current_directory()
+            self.files.current_directory()?
         } else {
             PathBuf::new()
         };
