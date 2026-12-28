@@ -16,6 +16,8 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use tokio::task::JoinHandle;
+
 use super::path_of;
 use crate::{
     error::Error,
@@ -50,12 +52,18 @@ struct Queue(Mutex<Waiting>);
 struct Waiting {
     open: BTreeSet<usize>,
     happened: Vec<Happened>,
-    /// So many of `happened` were there when [`has_changes`] ended. [`take_changes`] gives only these, and the others are for the next time, as in libuv.
+    /// So many of `happened` were there when the runtime last ran, before the turn of the script that runs now. [`take_changes`] gives only these.
+    /// The others are for the next time, as in libuv.
     told: usize,
+    /// `told` has become more since [`has_changes`] last ended. It has to say so even if [`take_changes`] was faster, as before the end of a watcher.
+    is_untold: bool,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
     /// Who waits in [`has_changes`].
     waker: Option<Waker>,
+    /// Runs [`Queue::follow`].
+    follower: Option<JoinHandle<()>>,
+    waker_of_follower: Option<Waker>,
 }
 
 struct Happened {
@@ -155,15 +163,17 @@ impl Drop for Watcher {
 /// group.
 pub async fn has_changes(group: usize) -> Result<bool, Error> {
     let queue = queue_of(group)?;
+    queue.clone().start_to_follow();
     let found = poll_fn(|context| queue.poll(context)).await;
     let_others_first(Kind::File).await;
     let mut waiting = queue.lock();
     waiting.told = waiting.happened.len();
+    waiting.is_untold = false;
     found.map_err(Error::File)
 }
 
-/// All that had happened when [`has_changes`] ended, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed after
-/// `has_changes` has ended still hears of it, so take these before closing one.
+/// All that had happened when the script's turn began, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed in this
+/// turn still hears of it, so take these before closing one. [`has_changes`] says when there are some, also if they were taken meanwhile.
 ///
 /// Many watchers of a path would make this long, so it has each list of them only once. The results are these lists, each with the numbers of its
 /// watchers and a space between them, then for each change the place of its list, which counts from 1, then the names, and then what happened:
@@ -225,12 +235,41 @@ impl Queue {
         waiting.wake();
     }
 
+    /// A task of its own, because a script that is told of some changes can have other turns before it waits in [`has_changes`] again. More can change
+    /// in each of these.
+    fn start_to_follow(self: Arc<Self>) {
+        let mut waiting = self.lock();
+        let runs = |follower: &JoinHandle<()>| !follower.is_finished();
+        if !waiting.follower.as_ref().is_some_and(runs) {
+            let queue = self.clone();
+            waiting.follower = Some(tokio::spawn(poll_fn(move |context| queue.follow(context))));
+        }
+    }
+
+    /// Until no watcher is left.
+    fn follow(&self, context: &mut Context<'_>) -> Poll<()> {
+        let mut waiting = self.lock();
+        if waiting.told < waiting.happened.len() {
+            waiting.told = waiting.happened.len();
+            waiting.is_untold = true;
+            // It can wait already, although the changes are taken before it looks again.
+            if let Some(waker) = waiting.waker.take() {
+                waker.wake();
+            }
+        }
+        if waiting.open.is_empty() {
+            return Poll::Ready(());
+        }
+        waiting.waker_of_follower = Some(context.waker().clone());
+        Poll::Pending
+    }
+
     fn poll(&self, context: &mut Context<'_>) -> Poll<io::Result<bool>> {
         let mut waiting = self.lock();
         if let Some(problem) = waiting.problem.take() {
             return Poll::Ready(Err(problem));
         }
-        if !waiting.happened.is_empty() {
+        if waiting.is_untold || !waiting.happened.is_empty() {
             return Poll::Ready(Ok(true));
         }
         if waiting.open.is_empty() {
@@ -243,8 +282,10 @@ impl Queue {
 
 impl Waiting {
     fn wake(&mut self) {
-        if let Some(waker) = self.waker.take() {
-            waker.wake();
+        for waker in [&mut self.waker, &mut self.waker_of_follower] {
+            if let Some(waker) = waker.take() {
+                waker.wake();
+            }
         }
     }
 }

@@ -28,4 +28,7 @@ time
 later	a
 closed
 change	b
+# it also tells of what has changed before the turn that closes it, and of nothing after that
 later	b
+change	c
+change	d

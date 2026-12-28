@@ -99,6 +99,25 @@ task.defer(function()
 	print("closed")
 end)
 task.wait(0.1)
-fs.rmdir("order-watched/a")
-fs.rmdir("order-watched/b")
+
+print("# it also tells of what has changed before the turn that closes it, and of nothing after that")
+watcher = fs.watch("order-watched", function(name)
+	print("change", name)
+	if name == "c" then
+		task.spawn(process.run, { "mkdir", "order-watched/e" })
+		be_busy(LONG)
+		watcher:close()
+	end
+end)
+task.spawn(process.run, { "mkdir", "order-watched/c" })
+be_busy(LONG)
+task.defer(function()
+	task.spawn(process.run, { "mkdir", "order-watched/d" })
+	be_busy(LONG)
+end)
+task.wait(0.1)
+task.wait(0.1)
+for _, name in { "a", "b", "c", "d", "e" } do
+	fs.rmdir(`order-watched/{name}`)
+end
 fs.rmdir("order-watched")
