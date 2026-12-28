@@ -32,7 +32,10 @@ use crate::{
     object::{ObjectType, push_prepared_metatable, set_methods},
     permissions::Permissions,
     place::stack_lines,
-    state::{abort_on_panic, bytes_at, raise, raise_text, set_function, text_at, text_of_error},
+    state::{
+        NO_MEMORY, abort_on_panic, bytes_at, raise, raise_text, set_function, text_at,
+        text_of_error,
+    },
     vm::{Offer, load_source},
 };
 
@@ -610,24 +613,38 @@ unsafe fn run_file(l: *mut lua_State, required: &CStr, chunk_name: &CStr, source
         drop(source);
         // Without one, its error is on top as after a failed run.
         let status = is_loaded.then(|| lua_resume(state, l, 0));
-        let problem = match status {
+        let mut problem = match status {
             Some(LUA_OK) if lua_gettop(state) == 1 => {
                 lua_xmove(state, l, 1);
                 lua_remove(l, -2);
                 return;
             }
-            Some(LUA_OK) => [
-                b"module ",
-                required.to_bytes(),
-                b" must return a single value, if it has no return value, you should explicitly return `nil`\n",
-            ]
-            .concat(),
+            Some(LUA_OK) => {
+                /// Lute makes this text in a buffer of Luau, which cuts it.
+                const MOST_BYTES: usize = 511;
+
+                let required = required.to_bytes();
+                let mut text = [
+                    b"module ",
+                    &required[..required.len().min(MOST_BYTES)],
+                    b" must return a single value, if it has no return value, you should explicitly return `nil`\n",
+                ]
+                .concat();
+                text.truncate(MOST_BYTES);
+                text
+            }
             // It goes on later all the same, once what it waits for is there.
             Some(LUA_YIELD) => b"module can not yield\n".to_vec(),
             _ => text_of_error(state, lua_gettop(state))
                 .unwrap_or_else(|| b"unknown error while running module\n".to_vec()),
         };
-        raise_text(l, &[problem, stack_lines(state)].concat())
+        let lines = stack_lines(state);
+        // The error is of any size, but a failed `reserve` would end the program.
+        if problem.try_reserve_exact(lines.len()).is_err() {
+            problem = NO_MEMORY.into();
+        }
+        problem.extend(lines);
+        raise_text(l, &problem)
     }
 }
 

@@ -152,6 +152,33 @@ print(fits, string.find(problem, "not enough memory") ~= nil, count > 1000, (pca
     }
 }
 
+/// With room for more and more copies of its error, until there is room for all that are needed.
+#[test]
+fn the_long_error_of_a_module_does_not_end_the_program() {
+    const MEMORY: u32 = 300_000;
+    const FILL: &str = r#"
+require("@std/fs").writeStringToFile("fails.luau", "error(string.rep('x', 20_000_000), 0)")
+local texts = {}
+while #texts < MOST do
+    local fits, text = pcall(string.rep, "x", 5_000_000 + #texts)
+    if not fits then break end
+    table.insert(texts, text)
+end
+"#;
+
+    let fill = |most: &str| FILL.replace("MOST", most);
+    let count = printed_with(MEMORY, &format!("{} print(#texts)", fill("math.huge")));
+    let count: usize = count.trim().parse().unwrap();
+    let fails = |room: usize| {
+        let fill = fill(&count.saturating_sub(room).to_string());
+        let script = format!("{fill} print(#select(2, pcall(require, './fails')) > 20_000_000)");
+        printed_with(MEMORY, &script)
+    };
+    let printed: Vec<_> = (0..count).step_by(2).map(fails).collect();
+    assert_eq!(printed.first().unwrap(), "false\n");
+    assert_eq!(printed.last().unwrap(), "true\n");
+}
+
 fn printed_with_full_memory(script: &str) -> String {
     printed_with(200_000, &format!("{FILL_MEMORY}{script}"))
 }

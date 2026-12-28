@@ -36,8 +36,14 @@ impl RelativePath {
         Self(self.0[..self.0.len().saturating_sub(length)].to_owned())
     }
 
+    /// The suffix is that of a file on the disk, so for a folder it can start with the separator of the system.
     pub(super) fn with_suffix(&self, suffix: &[u8]) -> Vec<u8> {
-        [&self.0, suffix].concat()
+        match suffix {
+            [first, name @ ..] if path::is_separator((*first).into()) => {
+                [&self.0, &b"/"[..], name].concat()
+            }
+            suffix => [&self.0, suffix].concat(),
+        }
     }
 
     fn from_parts<'a>(parts: impl Iterator<Item = &'a [u8]>) -> Self {
@@ -54,7 +60,12 @@ impl RelativePath {
         } else {
             b"./"
         };
-        Self([start, &kept.join(&b'/')].concat())
+        let mut path = [start, &kept.join(&b'/')].concat();
+        // So the `init.luau` of such a folder has two before it.
+        if path.ends_with(b"..") {
+            path.push(b'/');
+        }
+        Self(path)
     }
 }
 

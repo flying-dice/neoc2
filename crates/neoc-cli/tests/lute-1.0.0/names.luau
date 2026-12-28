@@ -21,6 +21,8 @@ for _, path in {
 	"./named/is_not_there",
 	"@self/named/shop",
 	"@nowhere/shop",
+	-- Lute cuts its error.
+	"./named/" .. string.rep("../named/", 60) .. "gives_nothing",
 } do
 	print(path, pcall(require, path))
 	-- Whether a second time is the same.

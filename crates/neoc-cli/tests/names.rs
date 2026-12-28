@@ -77,6 +77,25 @@ fn names_start_where_the_script_does_as_in_lute() {
     assert_eq!(stdout, names.join("\n") + "\n", "{stderr}");
 }
 
+/// Lute gives the same.
+#[test]
+fn the_module_of_a_folder_above_has_two_slashes_in_its_name() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("shop")).unwrap();
+    fs::write(dir.join("shop/main.luau"), "print(require('../'))").unwrap();
+    fs::write(dir.join("init.luau"), "return debug.info(1, 's')").unwrap();
+
+    for (folder, script, name) in [
+        ("shop", "main.luau", "..//init.luau\n"),
+        ("shop", "../shop/main.luau", "..//init.luau\n"),
+        (".", "shop/main.luau", ".//init.luau\n"),
+    ] {
+        let (stdout, stderr) = run(&dir.join(folder), Path::new(script));
+        assert_eq!(stdout, name, "{script} in {folder}: {stderr}");
+    }
+}
+
 /// The system follows the link before the `..`, so the script is not where its path seems to lead.
 #[cfg(unix)]
 #[test]
