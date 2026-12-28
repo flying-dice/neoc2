@@ -519,7 +519,7 @@ unsafe fn resume_now(l: *mut lua_State, prepared: Prepared) -> c_int {
             _ => Some("dead"),
         };
         if let Some(status) = status {
-            raise(l, &format!("cannot resume thread with status {status}"));
+            raise(l, format_args!("cannot resume thread with status {status}"));
         }
         resume_with_finalizers(l, coroutine, arguments);
     }
@@ -580,7 +580,10 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     unsafe {
         let Some(seconds) = seconds_in_first_argument(l) else {
             let name = CStr::from_ptr(luaL_typename(l, 1)).to_string_lossy();
-            raise(l, &format!("invalid type {name} passed into task.delay"));
+            raise(
+                l,
+                format_args!("invalid type {name} passed into task.delay"),
+            );
         };
         let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
