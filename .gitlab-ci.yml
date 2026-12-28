@@ -66,11 +66,12 @@ barricade:
     - rustup toolchain install --no-self-update
 
 # Only same-project detached MRs have a source commit the GitHub push mirror can verify.
+# Without the token, all waits share the 60 requests that GitHub allows an address in an hour. So until it is set, `test` runs instead, on our runner.
 github-actions:wait:
   timeout: 40m
   rules:
     - &mirrored_tests
-      if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
+      if: '$GH_ACTIONS_READ_TOKEN && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
       changes: *test_files
 
 test:
