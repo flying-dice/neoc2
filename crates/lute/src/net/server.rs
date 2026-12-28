@@ -25,7 +25,7 @@ use tokio::{
 use super::{
     add, copy, frames,
     http::{Head, Parser, Part, Refusal},
-    pairs, query, runtime, tls,
+    pairs, query, remove_first, runtime, tls,
     transport::Transport,
     until_zero,
 };
@@ -898,7 +898,7 @@ impl Messages {
             };
             let mask = input[head.size_of_head..].first_chunk().copied();
             frames::apply_mask(&mut content, mask.unwrap_or_default());
-            input.drain(..end);
+            remove_first(input, end);
             if is_control {
                 return Ok(Some((head.kind, content)));
             }

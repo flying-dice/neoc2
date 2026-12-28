@@ -130,9 +130,7 @@ fn who_only_sends_pings_gets_few_answers() {
     let neoc = piped(neoc);
 
     let mut socket = connected(port);
-    let handshake = "GET / HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-        Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-    socket.write_all(handshake.as_bytes()).unwrap();
+    send(&mut socket, "<socket />").unwrap();
     assert!(socket.read(&mut [0; 1024]).unwrap() > 0);
     // Each has 125 bytes, and zeros as its mask.
     let mut ping = vec![0x89, 0x80 | 125];
@@ -147,6 +145,38 @@ fn who_only_sends_pings_gets_few_answers() {
     // The system has some more in its own memory.
     assert!(answers.len() < PINGS * 125 / 2, "{}", answers.len());
     finish(neoc);
+}
+
+/// Servers can end a connection without that answer.
+#[test]
+fn a_ping_gets_its_answer_behind_a_long_message() {
+    const SIZE: usize = 16 << 20;
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let answers = thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        assert!(socket.read(&mut [0; 1024]).unwrap() > 0);
+        send(&mut socket, "<socket>").unwrap();
+        // The message has begun, and its rest waits.
+        socket.read_exact(&mut [0; 1]).unwrap();
+        thread::sleep(PAUSE);
+        socket.write_all(b"\x89\x01p").unwrap();
+        thread::sleep(PAUSE);
+        // The heads of the message and of the answer, each with its mask, and the content.
+        let mut rest = vec![0; 9 + 4 + SIZE + 2 + 4 + 1];
+        socket.set_read_timeout(Some(TOO_LONG)).unwrap();
+        socket.read_exact(&mut rest).unwrap();
+        socket.write_all(b"\x88\x02\x03\xe8").unwrap();
+        rest[9 + 4 + SIZE..][..2].to_vec()
+    });
+    let script = format!(
+        "local socket
+        socket = require('@lute/net').client.websocket('ws://127.0.0.1:{port}/', {{}})
+        socket:send(string.rep('a', {SIZE}))"
+    );
+    assert_eq!(run("@lute/net", &script), [""; 0]);
+    assert_eq!(answers.join().unwrap(), [0x8a, 0x81]);
 }
 
 /// The callbacks belong to the socket. Lute prints the same.
@@ -273,15 +303,7 @@ fn program(script: &str, port: u16) -> Command {
 }
 
 fn without_proxy(command: &mut Command) {
-    for proxy in [
-        "http_proxy",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ] {
-        command.env_remove(proxy);
-    }
+    command.env("no_proxy", "*").env_remove("NO_PROXY");
 }
 
 fn piped(mut command: Command) -> Child {

@@ -14,7 +14,7 @@ use openssl::ssl::{Ssl, SslContext, SslStream};
 use socket2::{SockRef, Socket as RawSocket};
 use tokio::{io::Interest, net::TcpStream, sync::Notify};
 
-use super::{add, client::IsUnwanted};
+use super::{add, client::IsUnwanted, remove_first};
 
 /// If more bytes wait to be sent, there is no room.
 const LONGEST_OUTPUT: usize = 64 << 10;
@@ -197,8 +197,6 @@ impl<T: Read + Write> ReadWrite for T {}
 impl State {
     /// Writes what the system takes now.
     fn flush(&mut self) -> io::Result<()> {
-        const MOST_KEPT: usize = 64 << 10;
-
         let mut written = 0;
         let result = loop {
             if written == self.output.len() {
@@ -211,11 +209,7 @@ impl State {
                 Err(error) => break Err(error),
             }
         };
-        self.output.drain(..written);
-        // A connection can stay for long after its largest message.
-        if self.output.is_empty() && self.output.capacity() > MOST_KEPT {
-            self.output = Vec::new();
-        }
+        remove_first(&mut self.output, written);
         result
     }
 }

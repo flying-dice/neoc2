@@ -28,6 +28,16 @@ fn add(all: &mut Vec<u8>, more: &[u8]) -> Result<(), TryReserveError> {
     Ok(())
 }
 
+/// Removes the first bytes. A connection can stay for long after its largest message, so the memory for that does not.
+fn remove_first(bytes: &mut Vec<u8>, count: usize) {
+    const MOST_KEPT: usize = 64 << 10;
+
+    bytes.drain(..count);
+    if bytes.len() <= MOST_KEPT {
+        bytes.shrink_to(MOST_KEPT);
+    }
+}
+
 fn copy(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
     let mut copy = Vec::new();
     add(&mut copy, bytes)?;

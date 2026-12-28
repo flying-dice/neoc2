@@ -61,13 +61,23 @@ fn the_headers_are_not_those_of_a_proxy() {
 #[test]
 fn nobody_waits_for_what_an_ended_script_has_asked() {
     let endless = TcpListener::bind("127.0.0.1:0").unwrap();
+    endless.set_nonblocking(true).unwrap();
     let address = format!("http://{}", endless.local_addr().unwrap());
     let script = thread::spawn(move || {
         for _ in 0..MOST_REQUESTS {
             websocket::connect(address.as_bytes(), Vec::new()).unwrap();
         }
-        let accepted = (0..MOST_REQUESTS).map(|_| endless.accept().unwrap().0);
-        accepted.collect::<Vec<_>>()
+        // With a proxy, for example, nobody comes.
+        let start = Instant::now();
+        let mut accepted = Vec::new();
+        while accepted.len() < MOST_REQUESTS {
+            match endless.accept() {
+                Ok((socket, _)) => accepted.push(socket),
+                Err(error) => assert!(start.elapsed() < Duration::from_secs(20), "{error}"),
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        accepted
     });
     let _connections = script.join().unwrap();
 
