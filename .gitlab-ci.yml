@@ -1,6 +1,9 @@
 include:
   # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
   - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
+  - component: $CI_SERVER_FQDN/flying-dice/github-actions/wait@1.0.0
+    inputs:
+      minutes: 35
 
 # The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
 # own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
@@ -20,8 +23,9 @@ barricade:
   timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: # everything that a build or a test reads, so that a change of only text runs none of them
+      changes: &test_files # everything that a build or a test reads, so that a change of only text runs none of them
         - .cargo/**/*
+        - .github/workflows/ci.yml
         - .gitlab-ci.yml
         - .gitmodules
         - Cargo.*
@@ -38,13 +42,28 @@ barricade:
     GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
     CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
     RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    # When our glue to Luau changes, cargo has all C++ of Luau compiled again, for each kind of build. This compiles only the files that come out
+    # differently: it compares their contents with all headers, the flags and the compiler.
+    CXX: ccache c++
+    CCACHE_DIR: $CI_PROJECT_DIR/.toolchain/ccache
+    CCACHE_MAXSIZE: 1G
+    CCACHE_COMPILERCHECK: content
     CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
     - *limits
     # Cargo never removes what it no longer uses.
     - if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
-    - apt-get update && apt-get install --yes --no-install-recommends valgrind
+    - apt-get update && apt-get install --yes --no-install-recommends ccache valgrind
+    - export CCACHE_EXTRAFILES="$(c++ -print-prog-name=cc1plus):$(command -v as)" # `c++` only starts these two
     - rustup toolchain install --no-self-update
+
+# Compare with test on the same commit. GitLab remains authoritative during the trial.
+github-actions:wait:
+  allow_failure: true
+  timeout: 40m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
+      changes: *test_files
 
 test:
   extends: .rust
@@ -59,15 +78,17 @@ test:
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
-    # Valgrind runs while the other tests do, and tells what it found after them.
+    # Valgrind and the tests of the bindgen run while the other tests do, and tell what they found after them.
     - |
       check() { cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
       check child:: native:: > target/valgrind-1.txt 2>&1 & first=$!
       check --skip child:: --skip native:: > target/valgrind-2.txt 2>&1 & second=$!
-      cargo test --workspace || failed=$?
+      cargo test --package module-bindgen > target/bindgen.txt 2>&1 & bindgen=$!
+      cargo test --workspace --exclude module-bindgen || failed=$?
+      wait $bindgen || failed=$?
       wait $first || failed=$?
       wait $second || failed=$?
-      cat target/valgrind-1.txt target/valgrind-2.txt
+      cat target/bindgen.txt target/valgrind-1.txt target/valgrind-2.txt
       exit ${failed:-0}
 
 # Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.
