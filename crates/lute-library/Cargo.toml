@@ -1,0 +1,9 @@
+[package]
+name = "lute-library"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+luau-vm = { path = "../luau-vm" }
+lute = { path = "../lute" }

@@ -2,8 +2,7 @@
 
 use luau_vm::{Coded, Module, Offer, Returned, State, Value};
 use lute::fs::Opened;
-
-use crate::program::nothing_in;
+use lute_library::nothing_in;
 
 pub const MODULE: Module = Module {
     functions: || vec![Offer::new_async(c"open", open)],
