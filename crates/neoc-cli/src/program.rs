@@ -27,6 +27,7 @@ pub const MODULE: Module = Module {
     refused: Vec::new,
 };
 
+const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
 /// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
 /// of ours sees it.
 pub fn as_lute_says<T>(result: Result<T, ::lute::Error>) -> Result<T, TextError> {
@@ -56,6 +57,14 @@ pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
             Module {
+                modules: changes_in_boxed,
+                ..nothing_in(c"boxed")
+            },
+            Module {
+                modules: changes_in_mem,
+                ..nothing_in(c"mem")
+            },
+            Module {
                 functions: || vec![Offer::new(c"exit", exit)],
                 refused: || refuse("abort", "it would lose what the script has printed"),
                 ..nothing_in(c"process")
@@ -73,6 +82,26 @@ pub const CHANGES_IN_STD: Module = Module {
     ..nothing_in(c"@rust/std")
 };
 
+fn changes_in_boxed() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "into_non_null into_non_null_with_allocator",
+                NOTHING_FREES_IT,
+            )
+        },
+        ..nothing_in(c"Box")
+    }]
+}
+
+fn changes_in_mem() -> Vec<Module> {
+    let without_new = |name| Module {
+        refused: || refuse("new", NOTHING_FREES_IT),
+        ..nothing_in(name)
+    };
+    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
+}
+
 fn changes_in_sync() -> Vec<Module> {
     vec![
         Module {
@@ -83,7 +112,33 @@ fn changes_in_sync() -> Vec<Module> {
             refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
             ..nothing_in(c"Once")
         },
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"OnceLock")
+        },
+        Module {
+            modules: changes_in_mpsc,
+            refused: || {
+                refuse(
+                    "sync_channel",
+                    "it aborts the program if there is too little memory, use `channel`",
+                )
+            },
+            ..nothing_in(c"mpsc")
+        },
     ]
+}
+
+fn changes_in_mpsc() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "recv recv_timeout",
+                "nothing is sent while it waits, use `try_recv`",
+            )
+        },
+        ..nothing_in(c"Receiver")
+    }]
 }
 
 pub const fn nothing_in(name: &'static CStr) -> Module {

@@ -3,7 +3,8 @@
 ## Test only what your change affects, and let Barricade see it first
 
 1. **While you work, run only the tests that your change can affect**, and after a failure only what failed. Never `cargo test --workspace`: CI runs
-   all tests on every merge request, so main stays protected without it. If no file changed since a run passed, do not run it again.
+   all tests on every merge request that changes more than text, so main stays protected without it. If no file changed since a run passed, do not
+   run it again.
 2. **When those pass, have [Barricade](.claude/skills/barricade/SKILL.md) clear the proposed change**, before you raise a merge request and before
    every later push. Answer or fix its findings, run the affected tests again, and repeat until it approves.
 3. **Then push once.** Gather what is left to do into that push, since each one costs a whole pipeline. While reviews and pipelines run, go on with
@@ -13,7 +14,7 @@
 |---|---|
 | Only text: `*.md`, `decisions/`, `docs/`, `.journal/` | nothing |
 | `crates/luau-vm`, `crates/luau-sys` | `cargo test -p luau-vm --lib MODULE`, and the scenarios of what changed |
-| The same, in `unsafe` code or in what owns memory | also the job `test`'s Valgrind command, with `MODULE` before its `--` |
+| The same, in `unsafe` code or in what owns memory | also the Valgrind command of the job `test`, once and with `MODULE` at its end |
 | `crates/lute` | `cargo test -p lute`, and `cargo test -p neoc-cli --test NAME` for the test that uses it |
 | What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
@@ -22,7 +23,7 @@
 | A `.feature` file | its scenarios |
 
 - **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen` or `neoc-install` for the
-  features with that tag, and `neoc-cli` for all others. The name also finds scenarios with `@next`, which fail because they are not built yet.
+  features with that tag, and `neoc-cli` for all others.
   If you do not know what a change affects, run the tests of the crate, and no more.
 - **Speed is checked only when a change asks for it.** Start the job `cost` when you think that the change may have slowed neoc: in how a call, an
   object, a string or the start of a script works, or in how neoc is built. It counts instructions, also on your machine with `bash bench/check.sh`.

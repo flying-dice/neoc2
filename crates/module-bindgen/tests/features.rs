@@ -7,12 +7,14 @@ mod common;
 
 use std::{
     collections::HashMap,
-    env, fs,
+    env,
+    fs::{self, File},
     path::PathBuf,
     process::{Command, Output},
+    sync::LazyLock,
 };
 
-use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
 use common::{LUAU_VM, SYSROOT, ask, ask_for_types, check_types, compile, install_types, rustc};
@@ -28,6 +30,8 @@ const TARGET: &str = concat!(
     env!("SYSTEM"),
     "/packages"
 );
+/// The same in every scenario, since no crate of a scenario changes them. rustc needs many seconds for them.
+static STD_TYPES: LazyLock<Output> = LazyLock::new(|| ask_for_types("std", &LUAU_VM));
 /// Cargo's setting `build.rustc`.
 const CARGO_BUILD_RUSTC: &str = "CARGO_BUILD_RUSTC";
 
@@ -107,7 +111,11 @@ impl World {
     }
 
     fn ask_for_types(&mut self, name: &str) {
-        self.output = Some(ask_for_types(name, &self.with_its_crates(&LUAU_VM)));
+        self.output = Some(if name == "std" {
+            STD_TYPES.clone()
+        } else {
+            ask_for_types(name, &self.with_its_crates(&LUAU_VM))
+        });
     }
 
     /// The arguments for rustc, and where it finds the crates of the scenario.
@@ -451,8 +459,11 @@ fn run_in_the_package(world: &mut World, arguments: String) {
     }
     for (variable, _) in env::vars_os() {
         let name = variable.to_string_lossy();
-        // In its home, cargo has the crates that it has downloaded. The number of jobs is a limit that CI sets.
-        let stays = matches!(&*name, "CARGO_HOME" | "CARGO_BUILD_JOBS");
+        // In its home, cargo has the crates that it has downloaded. CI sets the other two: with another profile, Luau would be built twice.
+        let stays = matches!(
+            &*name,
+            "CARGO_HOME" | "CARGO_BUILD_JOBS" | "CARGO_PROFILE_DEV_DEBUG"
+        );
         if !stays && (name.starts_with("CARGO") || name.starts_with("RUST")) {
             program.env_remove(&variable);
         }
@@ -615,15 +626,23 @@ fn remove_results_of_earlier_runs() {
 }
 
 fn main() {
+    fs::create_dir_all(RESULTS).unwrap();
+    let in_use = File::create(concat!(env!("CARGO_TARGET_TMPDIR"), "/results/in-use")).unwrap();
+    in_use.lock().unwrap(); // until the end, since another run would remove what this one still needs
     remove_results_of_earlier_runs();
+    let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
+    // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
+    let name = options.re_filter.take();
+    let has_name = move |other: &str| name.as_ref().is_none_or(|name| name.is_match(other));
     let run = World::cucumber()
         .fail_on_skipped()
+        .with_cli(options)
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
-        .filter_run(FEATURES, |feature, rule, scenario| {
+        .filter_run(FEATURES, move |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag| tags.clone().any(|other| other == tag);
-            has_tag("module-bindgen") && !has_tag("next")
+            has_tag("module-bindgen") && !has_tag("next") && has_name(&scenario.name)
         });
     let result = futures::executor::block_on(run);
     assert!(!result.execution_has_failed(), "the spec is not met");
