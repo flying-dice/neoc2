@@ -4,9 +4,10 @@
 use std::{
     ffi::{CStr, c_int},
     io::{self, Write},
+    sync::mpsc::Receiver,
 };
 
-use luau_vm::{Coded, Module, Named, Offer, Refused, TextError, flush_output};
+use luau_vm::{Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, flush_output};
 
 use crate::{arguments::Arguments, errors};
 
@@ -131,6 +132,8 @@ fn changes_in_sync() -> Vec<Module> {
 
 fn changes_in_mpsc() -> Vec<Module> {
     vec![Module {
+        // Without a loop, which could wait for ever too.
+        methods_of: Some(ObjectType::of::<Receiver<Item>>()),
         refused: || {
             refuse(
                 "recv recv_timeout",

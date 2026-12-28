@@ -19,7 +19,7 @@ pub fn build(
         preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
     };
     if let Some(error) = builder
-        .errors(&[BindingToBuild::OF_NOTHING])?
+        .errors(&[BindingToBuild::new("|| {}", false, None)])?
         .into_iter()
         .next()
     {
@@ -36,20 +36,33 @@ pub fn build(
 type Attempt = Result<Alternatives, String>;
 
 /// A binding for a build, in which rustc can still refuse it.
-#[derive(Clone, Copy)]
-struct BindingToBuild<'a> {
-    source: &'a str,
-    is_async: bool,
+#[derive(Clone)]
+struct BindingToBuild {
+    /// What gives it to `vm`, or makes it.
+    expression: String,
     /// The function that it calls, if any.
     function: Option<DefPathHash>,
 }
 
-impl BindingToBuild<'_> {
-    const OF_NOTHING: Self = Self {
-        source: "|| {}",
-        is_async: false,
-        function: None,
-    };
+impl BindingToBuild {
+    fn new(source: &str, is_async: bool, function: Option<DefPathHash>) -> Self {
+        let offer = if is_async { "offer_async" } else { "offer" };
+        Self {
+            expression: format!("vm.{offer}(c\"\", {source})"),
+            function,
+        }
+    }
+
+    fn of(call: &Alternatives) -> Self {
+        let source = &call.best.source;
+        if call.function.is_some() {
+            return Self::new(source, call.best.is_async, call.function);
+        }
+        Self {
+            expression: source.clone(),
+            function: None,
+        }
+    }
 }
 
 struct Builder<'a> {
@@ -69,7 +82,7 @@ impl Builder<'_> {
     /// before. What it refuses can hide other errors.
     fn settle(
         &self,
-        accepted: &[BindingToBuild<'_>],
+        accepted: &[BindingToBuild],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         loop {
@@ -110,7 +123,7 @@ impl Builder<'_> {
     /// The later one is refused, because the second half is built with what is accepted of the first one.
     fn settle_by_halves(
         &self,
-        accepted: &[BindingToBuild<'_>],
+        accepted: &[BindingToBuild],
         calls: &mut [Attempt],
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
@@ -118,16 +131,11 @@ impl Builder<'_> {
         self.settle(&[accepted, &best_of(one)].concat(), other)
     }
 
-    fn errors(&self, bindings: &[BindingToBuild<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
+    fn errors(&self, bindings: &[BindingToBuild]) -> Result<Vec<BindingError>, Box<dyn Error>> {
         let offers = bindings.iter().enumerate().map(|(place, binding)| {
-            let offer = if binding.is_async {
-                "offer_async"
-            } else {
-                "offer"
-            };
             format!(
-                "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.{offer}(c\"\", {}); }}\n",
-                binding.source
+                "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = {}; }}\n",
+                binding.expression
             )
         });
         let source = self.preamble.clone() + &offers.collect::<String>();
@@ -144,14 +152,9 @@ impl Builder<'_> {
 }
 
 /// The bindings to try next, without the calls that have none left.
-fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild<'_>> {
+fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild> {
     let left = calls.iter().flatten();
-    left.map(|call| BindingToBuild {
-        source: &call.best.source,
-        is_async: call.best.is_async,
-        function: Some(call.function),
-    })
-    .collect()
+    left.map(BindingToBuild::of).collect()
 }
 
 /// Goes on to the alternative, or keeps what rustc says if there is none.

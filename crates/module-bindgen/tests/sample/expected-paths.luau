@@ -49,7 +49,7 @@ type stability_CursorFunctions = {
     count: () -> number,
     method: (self: stability_Cursor) -> (),
 }
-export type stability_Cursor = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "base::stability::Cursor", __index: any }))
+export type stability_Cursor = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "base::stability::Cursor", __index: any, __iter: any }))
 
 --- Which items a script finds, and under which paths.
 return (nil :: any) :: {

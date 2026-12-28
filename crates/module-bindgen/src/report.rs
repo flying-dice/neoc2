@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, fmt};
 
 use crate::{
-    plan::{Answer, Binding, CodeSource, Item, Offer, Plan},
+    plan::{Answer, Binding, CodeSource, Item, Loop, Offer, Plan},
     systems::restriction,
 };
 
@@ -50,7 +50,22 @@ impl fmt::Display for Item {
         let path = self.path_in_report();
         write!(f, "{} `{path}`", self.kind)?;
         match &self.answer {
-            Answer::Offered(Offer::Table) => write!(f, ": a table")?,
+            Answer::Offered(Offer::Table(entries)) => {
+                write!(f, ": a table")?;
+                match entries {
+                    None => {}
+                    Some(Loop::Offered(entries)) => {
+                        write!(
+                            f,
+                            ", and a loop over a value gives `{}`",
+                            entries.result.rust
+                        )?;
+                    }
+                    Some(Loop::NotAvailable(reason)) => {
+                        write!(f, ", without loops over a value: {reason}")?;
+                    }
+                }
+            }
             Answer::Offered(Offer::Function(bindings)) => {
                 let calls = bindings.iter().map(|binding| format!("`{binding}`"));
                 write!(f, ": offered as {}", calls.collect::<Vec<_>>().join(" or "))?;

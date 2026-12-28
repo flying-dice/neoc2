@@ -76,7 +76,7 @@ pub fn room_to_shrink(container: &impl Container, to: usize) {
 
 /// Unlike a panic, this shows nothing on stderr. Every function from Rust is called where it is caught.
 #[cold]
-fn raise_no_memory() -> ! {
+pub(crate) fn raise_no_memory() -> ! {
     let message: Box<dyn Any + Send> = Box::new(NO_MEMORY);
     resume_unwind(message)
 }

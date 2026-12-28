@@ -14,6 +14,7 @@
 - associated function `std::backtrace::Backtrace::disabled`: offered as `() -> Backtrace`
 - associated function `std::backtrace::Backtrace::force_capture`: offered as `() -> Backtrace`
 - method `std::backtrace::Backtrace::status`: offered as `(&Backtrace) -> BacktraceStatus`
+- associated function `std::boxed::Box::allocator`: offered as `(&Box<T>) -> &std::alloc::Global`
 - associated function `std::boxed::Box::into_non_null`: offered as `(Box<T>) -> NonNull<T>`
 - associated function `std::boxed::Box::into_non_null_with_allocator`: offered as `(Box<T>) -> (NonNull<T>, std::alloc::Global)`
 - associated function `std::boxed::Box::new`: offered as `(T) -> Box<T>`
@@ -375,11 +376,13 @@
 - method `std::net::SocketAddr::port`: offered as `(&std::net::SocketAddr) -> u16`
 - method `std::net::SocketAddr::set_ip`: offered as `(&mut std::net::SocketAddr, IpAddr) -> ()`
 - method `std::net::SocketAddr::set_port`: offered as `(&mut std::net::SocketAddr, u16) -> ()`
+- method `std::net::SocketAddrV4::ip`: offered as `(&SocketAddrV4) -> &Ipv4Addr`
 - associated function `std::net::SocketAddrV4::new`: offered as `(Ipv4Addr, u16) -> SocketAddrV4`
 - method `std::net::SocketAddrV4::port`: offered as `(&SocketAddrV4) -> u16`
 - method `std::net::SocketAddrV4::set_ip`: offered as `(&mut SocketAddrV4, Ipv4Addr) -> ()`
 - method `std::net::SocketAddrV4::set_port`: offered as `(&mut SocketAddrV4, u16) -> ()`
 - method `std::net::SocketAddrV6::flowinfo`: offered as `(&SocketAddrV6) -> u32`
+- method `std::net::SocketAddrV6::ip`: offered as `(&SocketAddrV6) -> &Ipv6Addr`
 - associated function `std::net::SocketAddrV6::new`: offered as `(Ipv6Addr, u16, u32, u32) -> SocketAddrV6`
 - method `std::net::SocketAddrV6::port`: offered as `(&SocketAddrV6) -> u16`
 - method `std::net::SocketAddrV6::scope_id`: offered as `(&SocketAddrV6) -> u32`
@@ -436,6 +439,7 @@
 - method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
+- method `std::num::ParseIntError::kind`: offered as `(&ParseIntError) -> &IntErrorKind`
 - variant `std::ops::Bound::Excluded`: offered as `(T) -> Bound<T>`
 - variant `std::ops::Bound::Included`: offered as `(T) -> Bound<T>`
 - variant `std::ops::ControlFlow::Break`: offered as `(B) -> ControlFlow<B>`
@@ -1763,6 +1767,7 @@
 - variant `std::task::Poll::Ready`: offered as `(T) -> Poll<T>`
 - method `std::task::Poll::is_pending`: offered as `(&Poll<T>) -> bool`
 - method `std::task::Poll::is_ready`: offered as `(&Poll<T>) -> bool`
+- method `std::task::Waker::vtable`: offered as `(&Waker) -> &RawWakerVTable`
 - method `std::task::Waker::wake`: offered as `(Waker) -> ()`
 - method `std::task::Waker::wake_by_ref`: offered as `(&Waker) -> ()`
 - method `std::task::Waker::will_wake`: offered as `(&Waker, &Waker) -> bool`
@@ -1819,6 +1824,7 @@
 - method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
 - associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`
 - method `std::time::SystemTimeError::duration`: offered as `(&SystemTimeError) -> Duration`
+- method `std::vec::Vec::allocator`: offered as `(&Vec<T>) -> &std::alloc::Global`
 - method `std::vec::Vec::append`: offered as `(&mut Vec<T>, &mut Vec<T>) -> ()`
 - method `std::vec::Vec::capacity`: offered as `(&Vec<T>) -> usize`
 - method `std::vec::Vec::clear`: offered as `(&mut Vec<T>) -> ()`

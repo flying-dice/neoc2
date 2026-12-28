@@ -3,7 +3,7 @@ Feature: Hold Rust values in a script
   I want to give scripts values of my own types
   So that a script can keep them and pass them back, and Rust's rules for them still hold
 
-  How a script holds a value, and when it is used up, follows the decision "Let use of an object end its loans". What borrows from an object, such as an iterator, is still to come.
+  How a script holds a value, and when it is used up, follows the decision "Let use of an object end its loans". Loops over a value are in [Offer a crate to scripts](015-offer-a-crate-to-scripts.feature). What else borrows from an object is still to come.
 
   A function takes the value as `&T`, `&mut T` or, to have it for itself, as `Object<T>`, and gives one as `Object<T>`. Luau's collector drops a value that no script can reach any more.
 
