@@ -491,17 +491,16 @@ unsafe fn find_configuration(
         if status != CONFIG_PRESENT_LUAU {
             return status;
         }
-        let problem = with_navigator(context, |navigator| {
-            let source = navigator.configuration().unwrap_or_default();
-            let problem = lute_configuration_problem(source.as_ptr().cast(), source.len());
-            if !problem.is_null() {
-                navigator.drop_configuration();
-            }
-            problem
-        });
+        // It only goes back if it can run. So nothing keeps it after an error, also after one of C++ without memory.
+        let Some(source) = with_navigator(context, Navigator::take_configuration) else {
+            return status;
+        };
+        let problem = lute_configuration_problem(source.as_ptr().cast(), source.len());
         if !problem.is_null() {
+            drop(source);
             raise(l, CStr::from_ptr(problem).to_str().unwrap_or_default());
         }
+        with_navigator(context, |navigator| navigator.keep_configuration(source));
         status
     }
 }
@@ -518,7 +517,7 @@ unsafe extern "C-unwind" fn get_config(
         with_navigator(context, |navigator| {
             let result = write(navigator.configuration(), buffer, buffer_size, size);
             if result == WRITE_SUCCESS {
-                navigator.drop_configuration();
+                navigator.take_configuration();
             }
             result
         })
