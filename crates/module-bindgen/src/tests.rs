@@ -605,27 +605,63 @@ fn a_type_parameter_can_have_another_name_on_another_system() {
     );
 }
 
+/// As from two modules of the crate, one for each system.
+#[test]
+fn what_a_loop_gives_can_have_another_name_on_another_system() {
+    let on = |os: &str, name: &str| {
+        let mut plan = plan_with_types(os, &[("shop::open", "shop::Rows", "::Rows")]);
+        for of in plan.each_held_type_mut() {
+            of.parameters = vec![name.to_owned()];
+            of.definitions = BTreeMap::from([(
+                Definition {
+                    crate_name: "shop".to_owned(),
+                    crate_id: None,
+                    path: "::Rows".to_owned(),
+                },
+                of.definitions.values().flatten().cloned().collect(),
+            )]);
+        }
+        plan.items.push(Item {
+            path: "shop::Rows".to_owned(),
+            kind: "struct",
+            documentation: String::new(),
+            systems: plan.systems.clone(),
+            answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Chosen(
+                name.to_owned(),
+            ))))),
+        });
+        plan
+    };
+    let types = Plan::merge([on("linux", "T"), on("windows", "U")])
+        .unwrap()
+        .luau_types();
+    assert!(types.contains("__iter: (Rows<T>) -> () -> T?,"), "{types}");
+}
+
+fn loop_over(luau: LuauType) -> Loop {
+    Loop::Offered(Box::new(Binding {
+        is_async: false,
+        parameters: Vec::new(),
+        result: Type {
+            rust: "_".to_owned(),
+            luau,
+        },
+        error: None,
+        source: "WITH_LOOP".to_owned(),
+    }))
+}
+
 /// As when all functions of the type are for Linux only, but another function gives it on Windows too.
 #[test]
 fn a_type_can_have_its_loop_on_one_system_only() {
     let open = ("shop::open", "shop::Handle", "::Handle");
     let mut on_linux = plan_with_types("linux", &[open]);
-    let entries = Binding {
-        is_async: false,
-        parameters: Vec::new(),
-        result: Type {
-            rust: "u32".to_owned(),
-            luau: LuauType::Number,
-        },
-        error: None,
-        source: "WITH_LOOP".to_owned(),
-    };
     on_linux.items.push(Item {
         path: "shop::Handle".to_owned(),
         kind: "struct",
         documentation: String::new(),
         systems: on_linux.systems.clone(),
-        answer: Answer::Offered(Offer::Table(Some(Loop::Offered(Box::new(entries))))),
+        answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Number)))),
     });
     let on_windows = plan_with_types("windows", &[open]);
     let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();

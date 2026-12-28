@@ -493,10 +493,37 @@ fn unify_held_types(plans: &mut [Plan]) -> Result<(), String> {
         let entry = unified.entry(key(of)).and_modify(add);
         entry.or_insert_with(|| (*of).clone());
     }
-    for of in plans.iter_mut().flat_map(Plan::each_held_type_mut) {
-        *of = unified[&key(of)].clone();
+    for plan in plans {
+        let held_types = plan.held_types().into_keys();
+        let parameters = held_types.map(|of| {
+            let unified = unified[&key(of)].parameters.clone();
+            (of.path.clone(), (of.parameters.clone(), unified))
+        });
+        let parameters = parameters.collect();
+        rename_in_loops(&mut plan.items, &parameters);
+        for of in plan.each_held_type_mut() {
+            *of = unified[&key(of)].clone();
+        }
     }
     Ok(())
+}
+
+/// What a loop gives has the names that the type has for its parameters. For each path of a type, `parameters` has those of this plan and
+/// those that take their place.
+fn rename_in_loops(items: &mut [Item], parameters: &BTreeMap<String, (Vec<String>, Vec<String>)>) {
+    for item in items {
+        let Answer::Offered(Offer::Table(Some(Loop::Offered(entries)))) = &mut item.answer else {
+            continue;
+        };
+        let Some((before, unified)) = parameters.get(&item.path) else {
+            continue;
+        };
+        for name in entries.result.luau.chosen_mut() {
+            if let Some(place) = before.iter().position(|other| other == name) {
+                name.clone_from(&unified[place]);
+            }
+        }
+    }
 }
 
 /// Those that lead to several types in one plan.

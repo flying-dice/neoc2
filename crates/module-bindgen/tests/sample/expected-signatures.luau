@@ -330,9 +330,11 @@ return (nil :: any) :: {
         },
         --- Its name comes behind that of the chain, and that of `Amount` before it.
         Count: circles_CountFunctions,
-        --- It leads nowhere, so all others know what is in it. The parameter has another name than theirs.
+        --- Its methods lead nowhere, so all others know what is in it. The parameter has another name than theirs.
         Queue: {
             next: (self: any) -> any?,
+            --- This is no method, so it leads nowhere either.
+            of: <Item>(chain: circles_Chain<Item>) -> circles_Queue<Item>,
         },
         --- The default is what the loop gives, and Luau does not know its name.
         Rows: {

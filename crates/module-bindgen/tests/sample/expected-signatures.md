@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 229 | 131 |
+| all | 230 | 131 |
 | associated constant | 0 | 2 |
-| associated function | 18 | 9 |
+| associated function | 19 | 9 |
 | associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
@@ -77,6 +77,7 @@
 - method `signatures::circles::Count::chain`: offered as `(&Count, T) -> signatures::circles::Chain<T>`
 - struct `signatures::circles::Queue`: a table
 - method `signatures::circles::Queue::next`: offered as `(&mut Queue<Item>) -> Option<Item>`
+- associated function `signatures::circles::Queue::of`: offered as `(signatures::circles::Chain<Item>) -> Queue<Item>`
 - struct `signatures::circles::Rows`: a table, and a loop over a value gives `&T`
 - associated function `signatures::circles::Rows::new`: offered as `() -> Rows<T>`
 - module `signatures::containers`: a table
