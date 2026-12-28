@@ -233,8 +233,8 @@ by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
     { "aliases": { "rust": "./rust" } }
 
 The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
-functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, take the package out of `loom.config.luau`, run
-`neoc install`, and save its `std.luau` next to your file.
+functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, save the package's `std.luau` from
+`neoc_packages` next to your file, take the package out of `loom.config.luau`, run `neoc install`, and then add this alias.
 
 - They have every function that the report offers, under the same path, and nothing else. A module or a type is only in there if it has one inside.
 - If Rust lets the caller choose a type, the function has all its signatures, as in `((value: number) -> string) & ((value: string) -> string)`.
