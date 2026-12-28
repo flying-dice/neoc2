@@ -1,11 +1,11 @@
 --!strict
 --!optimize 1
--- `@lute/fs`. Lute's `watch` is not built yet.
---
--- As in Lute, a coroutine that calls one of these functions waits until the system has answered, and the others go on.
+-- `@lute/fs`. As in Lute, a coroutine that calls one of these functions waits until the system has answered, and the others go on.
 local fs = require("@rust/lute").fs
 local open = require("@neoc/fs").open
+local handles = require("@neoc/handles")
 local native_time = require("@neoc/time")
+local task = require("@lute/task")
 local time = require("@lute/time")
 local text_at = require("@internal/arguments").text_at
 
@@ -21,6 +21,8 @@ export type FileMetadata = {
 	accessed: time.Duration,
 	modified: time.Duration,
 }
+export type WatchHandle = { close: (self: WatchHandle) -> () }
+export type WatchEvent = { change: boolean, rename: boolean }
 export type DirectoryEntry = { name: string, type: FileType }
 
 -- For what `pcall` gives of a function of Rust that waits: such an error has no line of the script in front, as in Lute. `before` and `after` are what Lute has around
@@ -177,6 +179,110 @@ function library.rmdir(...: any)
 	checked(`Error removing directory {path}: `, "", pcall(fs.remove_directory, path))
 end
 
+-- For the number of each watcher, as a text, which Rust gives in a list. As in Lute, a callback that has its handle keeps it from being collected.
+local callbacks: { [string]: (string, WatchEvent) -> () } = {}
+-- The number of the watcher for each handle of `watch`. A handle is the object of Rust itself, which stops watching when it is collected.
+local watch_handles: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+-- From the first one, because the metatable of a handle does not have it.
+local close_in_rust: ((any) -> ())?
+
+local function close_watcher(name: string, ...: any)
+	if select("#", ...) == 0 then
+		error(`missing argument #1 to '{name}' (userdata expected)`, 3)
+	end
+	local handle = ...
+	if type(handle) ~= "userdata" then
+		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
+	end
+	local watcher = watch_handles[handle]
+	if not watcher or not close_in_rust then
+		error("Invalid fs event handle", 3)
+	end
+	close_in_rust(handle)
+	-- What only this one has can be collected at once, such as another handle.
+	callbacks[watcher] = nil
+end
+
+local watch_metatable = {
+	__type = "WatchHandle",
+	-- A script can get at it with `getmetatable`.
+	__index = function(_, key: any)
+		if type(key) ~= "string" and type(key) ~= "number" then
+			error(`invalid argument #-1 to 'WatchHandle.__index' (string expected, got {typeof(key)})`, 2)
+		end
+		if key ~= "close" then
+			return nil
+		end
+		-- As in Lute, this is another function each time.
+		local function close(...: any)
+			close_watcher(`WatchHandle.{key}`, ...)
+		end
+		return close
+	end,
+}
+
+-- All watchers here, and none of a script that uses the crate itself. From the first one.
+local group: typeof(fs.new_watch_group())?
+local is_telling = false
+
+-- Until all watchers are closed, this keeps the program running. It is one for all of them, so that they hear of each change in the order of the system.
+local function tell(group_number: number)
+	while true do
+		local watchers, names, kinds = fs.next_changes(group_number)
+		if watchers == nil then
+			-- There can be a new one since.
+			if next(callbacks) == nil then
+				is_telling = false
+				return
+			end
+			continue
+		end
+		for place, watcher in watchers do
+			local kind = kinds[place]
+			local callback = callbacks[watcher]
+			if kind == "closed" then
+				callbacks[watcher] = nil
+				continue
+			end
+			if not callback then
+				continue
+			end
+			local event = {
+				change = string.find(kind, "change") ~= nil,
+				rename = string.find(kind, "rename") ~= nil,
+			}
+			task.defer(callback, names[place], event)
+		end
+	end
+end
+
+function library.watch(...: any): WatchHandle
+	local path = until_zero(text_at(1, "watch", ...))
+	local callback = select(2, ...)
+	if type(callback) ~= "function" then
+		local problem = if select("#", ...) < 2
+			then "missing argument #2 to 'watch' (function expected)"
+			else `invalid argument #2 to 'watch' (function expected, got {typeof(callback)})`
+		error(problem, 2)
+	end
+	local own_group = group or fs.new_watch_group()
+	group = own_group
+	local is_right, watcher = pcall(own_group.watch, own_group, path)
+	if not is_right then
+		error(if type(watcher) == "table" then watcher.message else watcher, 2)
+	end
+	local number = tostring(watcher:number())
+	callbacks[number] = callback
+	close_in_rust = close_in_rust or watcher.close
+	local handle = handles.with_metatable(watcher, watch_metatable) :: any
+	watch_handles[handle] = number
+	if not is_telling then
+		is_telling = true
+		task.spawn(tell, own_group:number())
+	end
+	return handle
+end
+
 -- The types are those of Lute's `definitions/fs.luau`.
 return table.freeze({
 	open = library.open :: (path: string, mode: HandleMode?) -> FileHandle,
@@ -193,4 +299,5 @@ return table.freeze({
 	copy = library.copy :: (src: string, dest: string) -> (),
 	listdir = library.listdir :: (path: string) -> { DirectoryEntry },
 	rmdir = library.rmdir :: (path: string) -> (),
+	watch = library.watch :: (path: string, callback: (filename: string, event: WatchEvent) -> ()) -> WatchHandle,
 })

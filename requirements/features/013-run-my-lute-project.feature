@@ -68,6 +68,10 @@ Feature: Run my Lute project
       | file                  |
       | lute/crypto.test.luau |
 
+    Examples: `@lute/fs`
+      | file              |
+      | std/fs.test.luau  |
+
     Examples: `@lute/vm`
       | file              |
       | lute/vm.test.luau |
@@ -81,10 +85,9 @@ Feature: Run my Lute project
       | std/luau.test.luau           |
 
     @next
-    Examples: `@lute/net` and watching files
+    Examples: `@lute/net`
       | file                |
       | lute/net.test.luau  |
-      | std/fs.test.luau    |
       | std/net.test.luau   |
 
   Scenario: A script writes, reads and lists files
@@ -811,16 +814,96 @@ Feature: Run my Lute project
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """
-      print(require("@lute/fs").watch)
       print(pcall(require, "@lute/net") == false)
-      print(type(require("@std/fs").watch))
-      print(pcall(require("@std/fs").watch, ".") == false)
       """
-    When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
+    When I run `neoc main.luau`
+    Then stdout is "true"
+
+  Scenario: A script hears of changes in a folder until it stops watching
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local handle
+      fs.mkdir("shop")
+      handle = fs.watch("shop", function(name, event)
+        print(name, event.rename, event.change)
+        handle:close()
+      end)
+      print("open")
+      fs.mkdir("shop/fruit")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
     Then stdout is:
       """
-      nil
-      true
-      function
-      true
+      open
+      fruit	true	false
+      """
+
+  Scenario: All watchers hear of a change before the next one
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local task = require("@lute/task")
+      fs.mkdir("shop")
+      local first = fs.watch("shop", function(name) print("first", name) end)
+      local second = fs.watch("shop", function(name) print("second", name) end)
+      fs.mkdir("shop/pears")
+      fs.mkdir("shop/plums")
+      task.wait(0.2)
+      first:close()
+      second:close()
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      first	pears
+      second	pears
+      first	plums
+      second	plums
+      """
+
+  Scenario: A script ends once nobody has the handle of what it watches
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      fs.watch(".", print)
+      -- Until Luau collects.
+      for _ = 1, 100 do buffer.create(1024 * 1024) end
+      print("done")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is "done"
+
+  Scenario: A closed watcher lets go of the handles that its function has
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local other = fs.watch(".", print)
+      local closed = fs.watch(".", function() print(other) end)
+      other = nil
+      closed:close()
+      -- Until Luau collects.
+      for _ = 1, 100 do buffer.create(1024 * 1024) end
+      print("done")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is "done"
+
+  Scenario: A script that only watches goes on
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local task = require("@lute/task")
+      local handle = fs.watch(".", print)
+      print(typeof(handle), pcall(fs.watch, "plums", print))
+      task.delay(0.2, function()
+        handle:close()
+        print("closed")
+      end)
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      WatchHandle	false	no such file or directory
+      closed
       """
