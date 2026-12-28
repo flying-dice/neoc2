@@ -2,7 +2,7 @@
 
 Scripts that run in both programs, and what Lute 1.0.0 printed. Most were written for #21, on 25 to 28 December 2026, on Linux x86-64. They are kept to look things
 up, and are not made for `main`. What differs, and why, is on the wiki page
-[Differences from Lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/wikis/differences-from-lute).
+`differences-from-lute` in GitLab.
 
 You need the published Lute 1.0.0 and a release build of neoc. Some scripts have paths of the machine they were written on, such as `/tmp/lute1/x/lute`,
 `/tmp/cmp` or `/home/user/wt`: change them first. Never let the real Lute's `fs.copy` write to `/dev/null` or another device.
