@@ -571,7 +571,7 @@ unsafe extern "C-unwind" fn time_is_up(l: *mut lua_State, phase: c_int) {
 
 /// # Safety
 /// `l` must be from [`Limiter::new_state`], and its VM open for as long as the result is used.
-unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
+pub(crate) unsafe fn limiter_of<'vm>(l: *mut lua_State) -> &'vm Limiter {
     let mut limiter = ptr::null_mut();
     // SAFETY: as above. `new_state` gave the limiter with the allocator.
     unsafe {

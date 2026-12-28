@@ -5,7 +5,7 @@
 // - The time limit of a script also ends the checker.
 // - Syntax that is nested too deeply is an error, see `syntax_depth.h`. Lute crashes.
 // - A `.config.luau` that does not end, or takes too much memory, is left out. Lute goes on for ever.
-// - After 500,000 types in a result, one that is in it already is the same table again. Lute makes another copy of it, until the memory is full.
+// - After 500,000 types and properties in a result, a type that is in it already is the same table again. Lute makes another copy of it, until the memory is full.
 // - A pipe and a file of over 1 GiB have no source. Lute waits for a program that writes to the pipe before it says so, and crashes with some such files.
 // - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
 
@@ -47,16 +47,35 @@ namespace
 
 using Clock = std::chrono::steady_clock;
 
-// Takes the text of a file, or nil, from the top of the stack. As in Lute, without a first line for Unix, such as `#!/usr/bin/env lute`.
-static std::optional<std::string> popSource(lua_State* L)
+// When the script that asks must end.
+struct Deadline
+{
+    Clock::time_point start;
+    double seconds;
+
+    bool hasPassed() const
+    {
+        return std::chrono::duration<double>(Clock::now() - start).count() > seconds;
+    }
+};
+
+// Takes a text, or nil, from the top of the stack.
+static std::optional<std::string> popText(lua_State* L)
 {
     std::optional<std::string> result;
     size_t size = 0;
     if (const char* text = lua_tolstring(L, -1, &size))
         result.emplace(text, size);
-    if (result && size > 2 && (*result)[0] == '#' && (*result)[1] == '!')
-        result->erase(0, result->find('\n'));
     lua_pop(L, 1);
+    return result;
+}
+
+// The same for the text of a file. As in Lute, without a first line for Unix, such as `#!/usr/bin/env lute`.
+static std::optional<std::string> popSource(lua_State* L)
+{
+    std::optional<std::string> result = popText(L);
+    if (result && result->size() > 2 && (*result)[0] == '#' && (*result)[1] == '!')
+        result->erase(0, result->find('\n'));
     return result;
 }
 
@@ -107,7 +126,7 @@ static void runConfiguration(
     Luau::InterruptCallbacks callbacks;
     callbacks.initCallback = [&](lua_State* configuration)
     {
-        end = Clock::now() + std::chrono::milliseconds(files.prepare_configuration(configuration));
+        end = Clock::now() + std::chrono::milliseconds(files.prepare_configuration(configuration, files.context));
         // `prepare_configuration` has made sure that each coroutine gets the same.
         lua_setthreaddata(configuration, &end);
     };
@@ -125,19 +144,26 @@ static void runConfiguration(
 // Lute's `LuteTypeCheckModuleResolver`.
 struct ModuleFinder : Luau::FileResolver
 {
-    ModuleFinder(lua_State* L, const lute_ModuleFiles& files)
+    ModuleFinder(lua_State* L, const lute_ModuleFiles& files, const Deadline& deadline)
         : L(L)
         , files(files)
+        , deadline(deadline)
     {
     }
 
     std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& name) override
     {
+        // The frontend finds all modules before it checks the first one, and would go on.
+        if (deadline.hasPassed())
+            return std::nullopt;
         bool isStdin = name == "-";
         std::optional<std::string> source;
         auto found = sources.find(name);
         if (isStdin)
-            source = readStdin();
+        {
+            files.push_input(L, files.context);
+            source = popText(L);
+        }
         else if (found != sources.end())
             source = found->second;
         else
@@ -161,7 +187,7 @@ struct ModuleFinder : Luau::FileResolver
     ) override
     {
         const Luau::AstExprConstantString* path = required->as<Luau::AstExprConstantString>();
-        if (!path)
+        if (!path || deadline.hasPassed())
             return std::nullopt;
         std::string chunkname = script->name;
         if (chunkname.empty() || chunkname[0] != '@')
@@ -187,6 +213,7 @@ struct ModuleFinder : Luau::FileResolver
 private:
     lua_State* L;
     const lute_ModuleFiles& files;
+    const Deadline& deadline;
     std::unordered_map<std::string, std::string> sources;
 };
 
@@ -194,9 +221,10 @@ private:
 // strict types.
 struct ConfigurationFiles : Luau::ConfigResolver
 {
-    ConfigurationFiles(lua_State* L, const lute_ModuleFiles& files)
+    ConfigurationFiles(lua_State* L, const lute_ModuleFiles& files, const Deadline& deadline)
         : L(L)
         , files(files)
+        , deadline(deadline)
     {
         // Without a configuration, what a module returns has a type only as far as Luau can tell that without checking it.
         byDefault.mode = Luau::Mode::NoCheck;
@@ -223,6 +251,8 @@ struct ConfigurationFiles : Luau::ConfigResolver
 private:
     Luau::Config read(const std::string& folder, Luau::Config result) const
     {
+        if (deadline.hasPassed())
+            return result;
         std::string json = joinPaths(folder, Luau::kConfigName);
         std::string luau = joinPaths(folder, Luau::kLuauConfigName);
         bool isJson = files.is_file(files.context, json.c_str());
@@ -245,6 +275,7 @@ private:
 
     lua_State* L;
     const lute_ModuleFiles& files;
+    const Deadline& deadline;
     Luau::Config byDefault;
     // It does not move what is in it.
     mutable std::unordered_map<std::string, Luau::Config> configurations;
@@ -254,8 +285,9 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
 {
     std::string path = luaL_checkstring(L, 1);
 
-    ModuleFinder moduleFinder(L, files);
-    ConfigurationFiles configurationFiles(L, files);
+    Deadline deadline{Clock::now(), seconds};
+    ModuleFinder moduleFinder(L, files, deadline);
+    ConfigurationFiles configurationFiles(L, files, deadline);
     Luau::FrontendOptions options;
     options.retainFullTypeGraphs = true;
     // Luau looks at it before each statement.
@@ -264,11 +296,6 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
         options.moduleTimeLimitSec = seconds;
         options.cancellationToken = std::make_shared<Luau::FrontendCancellationToken>();
     }
-    Clock::time_point start = Clock::now();
-    auto isTooLate = [start, seconds]
-    {
-        return std::chrono::duration<double>(Clock::now() - start).count() > seconds;
-    };
     // The types that Lute 1.0.0 returns are those of the old solver.
     Luau::Frontend frontend(Luau::SolverMode::Old, &moduleFinder, &configurationFiles, options);
     Luau::registerBuiltinGlobals(frontend, frontend.globals);
@@ -276,13 +303,13 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
     // The limit is for each module. When it is over, no further one is checked.
     frontend.prepareModuleScope = [&](const Luau::ModuleName&, const Luau::ScopePtr&, bool)
     {
-        if (isTooLate())
+        if (deadline.hasPassed())
             options.cancellationToken->cancel();
     };
 
     frontend.check(path);
 
-    if (isTooLate())
+    if (deadline.hasPassed())
         lua_pushnil(L); // The script ends as soon as it goes on.
     else if (Luau::ModulePtr module = frontend.moduleResolver.getModule(path))
         writeTypes(L, module->returnType);
@@ -292,6 +319,14 @@ static int typeOfModule(lua_State* L, const lute_ModuleFiles& files, double seco
 }
 
 } // namespace
+
+extern "C" bool lute_is_nested_too_deeply(const char* source, size_t size)
+{
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    Luau::ParseResult result = Luau::Parser::parse(source, size, names, allocator);
+    return result.root && findTooDeep(result.root);
+}
 
 // For a script to call with the path of a module. Leaves the types that it returns, or nil if there is no such module.
 extern "C" int lute_type_of_module(lua_State* L, lute_ModuleFiles files, lute_NativeMemory memory, double seconds)

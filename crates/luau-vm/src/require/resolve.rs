@@ -10,10 +10,14 @@ use std::{
 use luau_sys::*;
 
 use super::{
-    Navigator, configuration, configure, count_alias, go_to_named_script, module_path::ModulePath,
-    path_of, with_navigator, write_name,
+    Navigator, allow_or_raise, configuration, configure, count_alias, find_configuration,
+    go_to_named_script, module_path::ModulePath, path_of, with_navigator, write_name,
 };
-use crate::{limits::seconds_left, state::raise, tags::light::NAVIGATOR_KEY};
+use crate::{
+    limits::{limiter_of, seconds_left},
+    state::raise,
+    tags::light::NAVIGATOR_KEY,
+};
 
 /// The place in the registry of the navigator of `require`. Its address is the key, which no script has.
 static NAVIGATOR: u8 = 0;
@@ -52,7 +56,8 @@ pub(crate) unsafe fn type_of_module(l: *mut lua_State, memory: lute_NativeMemory
             push_found,
             push_file,
             is_file,
-            prepare_configuration: configuration::limit_and_prepare,
+            push_input,
+            prepare_configuration,
         };
         lute_type_of_module(l, files, memory, seconds_left(l))
     }
@@ -69,6 +74,8 @@ unsafe fn kept_navigator(l: *mut lua_State) -> *mut c_void {
             raise(l, "there is no `require` here");
         }
         lua_settop(l, -2);
+        let deadline = limiter_of(l).deadline();
+        with_navigator(navigator, |navigator| navigator.set_deadline(deadline));
         navigator
     }
 }
@@ -86,6 +93,7 @@ unsafe extern "C-unwind" fn configure_to_resolve(configuration: *mut luarequire_
         (*configuration).to_child = Some(to_child);
         (*configuration).get_chunkname = Some(get_path);
         (*configuration).get_config_status = Some(get_config_status);
+        (*configuration).get_luau_config_timeout = Some(prepare_configuration);
     }
 }
 
@@ -143,6 +151,34 @@ unsafe extern "C-unwind" fn push_file(
         let read =
             |path: Cow<Path>| with_navigator(context, |navigator| navigator.read_as_written(&path));
         push_or_nil(l, path.and_then(read).as_deref());
+    }
+}
+
+unsafe extern "C-unwind" fn push_input(l: *mut lua_State, context: *mut c_void) {
+    // SAFETY: called by the type checker, in a call of a script.
+    unsafe {
+        let module = with_navigator(context, |navigator| navigator.module_for_input());
+        let input = module.and_then(|module| {
+            let permissions = with_navigator(context, |navigator| navigator.permissions());
+            allow_or_raise(l, &*permissions, module, None);
+            with_navigator(context, |navigator| navigator.input())
+        });
+        push_or_nil(l, input.as_deref());
+    }
+}
+
+/// `l` is the VM of the configuration, which ends no later than the script.
+unsafe extern "C-unwind" fn prepare_configuration(
+    l: *mut lua_State,
+    context: *mut c_void,
+) -> c_int {
+    // SAFETY: called by Luau's library or by the type checker, right before the configuration runs.
+    unsafe {
+        let most = configuration::limit_and_prepare(l);
+        let left = with_navigator(context, |navigator| navigator.time_left());
+        left.map_or(most, |left| {
+            most.min(left.as_millis().try_into().unwrap_or(most))
+        })
     }
 }
 
@@ -235,11 +271,11 @@ unsafe extern "C-unwind" fn jump_to_alias(
 }
 
 unsafe extern "C-unwind" fn get_config_status(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, Navigator::read_configuration_to_resolve) }
+    unsafe { find_configuration(l, context, Navigator::read_configuration_to_resolve) }
 }
 
 unsafe extern "C-unwind" fn get_path(

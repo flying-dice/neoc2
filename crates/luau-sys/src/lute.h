@@ -15,7 +15,8 @@ struct lute_ModuleFiles
     void (*push_found)(lua_State*, void* context);
     void (*push_file)(lua_State*, void* context, const char* path);
     bool (*is_file)(void* context, const char* path);
-    int (*prepare_configuration)(lua_State*);
+    void (*push_input)(lua_State*, void* context);
+    int (*prepare_configuration)(lua_State*, void* context);
 };
 
 extern "C"
@@ -23,6 +24,7 @@ extern "C"
 
 int lute_compile(lua_State* L, lute_NativeMemory memory);
 int lute_create_span(lua_State* L);
+bool lute_is_nested_too_deeply(const char* source, size_t size);
 int lute_load(lua_State* L);
 int lute_parse(lua_State* L, lute_NativeMemory memory);
 int lute_parse_expression(lua_State* L, lute_NativeMemory memory);

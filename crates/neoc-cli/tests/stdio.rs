@@ -101,3 +101,32 @@ fn input_that_does_not_wait_is_waited_for() {
     let output = neoc.wait_with_output().unwrap();
     assert_eq!(output.stdout, b"pears\n");
 }
+
+/// `luau.typeofModule("-")`, as in Lute. It needs the permission to read stdin too.
+#[test]
+fn the_type_of_a_module_can_come_from_the_input() {
+    let dir = TempDir::new().unwrap();
+    let main = "print(require('@lute/luau').typeofModule('-').head[1].tag)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    for (allowed, is_allowed) in [("@lute/luau,@lute/io", true), ("@lute/luau", false)] {
+        let (reader, mut writer) = pipe().unwrap();
+        let mut neoc = Command::new("timeout");
+        neoc.args(["20", env!("CARGO_BIN_EXE_neoc"), "--allow", allowed]);
+        neoc.arg("main.luau").current_dir(dir.path()).stdin(reader);
+        neoc.env_remove("NEOC_ALLOW");
+        neoc.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let neoc = neoc.spawn().unwrap();
+        // Without the permission nobody waits for the end of the input, which comes after this.
+        if is_allowed {
+            writer.write_all(b"--!strict\nreturn 3").unwrap();
+            drop(writer);
+            let output = neoc.wait_with_output().unwrap();
+            assert_eq!(output.stdout, b"number\n");
+        } else {
+            let output = neoc.wait_with_output().unwrap();
+            let problem = String::from_utf8(output.stderr).unwrap();
+            assert!(problem.contains("@lute/io"), "{problem}");
+            assert_eq!(output.stdout, b"");
+        }
+    }
+}

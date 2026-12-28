@@ -10,6 +10,7 @@ use crate::{
     native::{self, NativeOrigins},
     sources::Sources,
     start_directory::StartDirectory,
+    stdio,
 };
 
 /// The paths and sources of Lute's library, in the order of the paths.
@@ -209,6 +210,14 @@ impl Files for FilesAndLibrary {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
+    }
+
+    fn module_for_input(&self) -> Option<&'static str> {
+        Some("@lute/io")
+    }
+
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        stdio::read_source()
     }
 
     fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {

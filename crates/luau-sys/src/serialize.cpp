@@ -1,6 +1,6 @@
 // Lute's `type.cpp`, but with a limit for what a short source can make it write.
 //
-// It writes a type once for each way that leads to it. Eight types that contain each other have millions of ways, and Lute 1.0.0 takes over 10 GB for them. This does as Lute up to `kMostCopies` types. After that, a type that has been written already is the same table wherever it is.
+// It writes a type once for each way that leads to it. Eight types that contain each other have millions of ways, and Lute 1.0.0 takes over 10 GB for them. This does as Lute up to `kMostCopies` types and tables in them. After that, a type that has been written already is the same table wherever it is.
 
 // All that `type.cpp` includes. So the `final` that goes away is only the one of its struct.
 #include "lute/common.h"
@@ -35,7 +35,10 @@ struct SharingSerialize : TypeSerialize
     template<typename Id, typename Type>
     bool write(Id id, const Type& type)
     {
-        return !pushWritten(id) && TypeSerialize::visit(id, type);
+        if (pushWritten(id))
+            return false;
+        copies += tablesIn(type);
+        return TypeSerialize::visit(id, type);
     }
 
     // clang-format off
@@ -63,6 +66,18 @@ struct SharingSerialize : TypeSerialize
             return false;
         TypeId table = follow(type.table);
         checkStack(L, 3);
+        // While that table is being written, Lute adds the metatable to it.
+        if (copies > kMostCopies && !seen.count(const_cast<void*>(static_cast<const void*>(table))))
+        {
+            traverse(table);
+            // This has the same tables in it.
+            lua_clonetable(L, -1);
+            lua_remove(L, -2);
+            registerType(id);
+            traverse(type.metatable);
+            lua_setfield(L, -2, "metatable");
+            return false;
+        }
         pushEntry(table);
         int before = lua_gettop(L);
         ownTable = table;
@@ -78,6 +93,37 @@ struct SharingSerialize : TypeSerialize
     }
 
 private:
+    // What a type has in it by itself. Each property is a table, and everything else has a place in one.
+    template<typename Type>
+    static size_t tablesIn(const Type&)
+    {
+        return 0;
+    }
+    static size_t tablesIn(const TableType& type)
+    {
+        return type.props.size();
+    }
+    static size_t tablesIn(const ExternType& type)
+    {
+        return type.props.size();
+    }
+    static size_t tablesIn(const UnionType& type)
+    {
+        return type.options.size();
+    }
+    static size_t tablesIn(const IntersectionType& type)
+    {
+        return type.parts.size();
+    }
+    static size_t tablesIn(const FunctionType& type)
+    {
+        return type.argNames.size() + type.generics.size() + type.genericPacks.size();
+    }
+    static size_t tablesIn(const TypePack& type)
+    {
+        return type.head.size();
+    }
+
     void pushEntry(const void* id)
     {
         lua_pushlightuserdata(L, const_cast<void*>(id));

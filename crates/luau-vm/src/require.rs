@@ -112,6 +112,17 @@ pub trait Files {
         None
     }
 
+    /// The module that scripts must be [allowed](crate::Permissions) before `typeofModule("-")` in [`luau_functions`](crate::luau_functions)
+    /// calls [`Self::read_input`]. Without one, which is the default, nothing is there.
+    fn module_for_input(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// All that comes in on stdin until its end.
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
     /// [`luau_functions`](crate::luau_functions). A module that is not written in Luau has a source with its types.
     fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
@@ -444,11 +455,35 @@ unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c
 }
 
 unsafe extern "C-unwind" fn get_config_status(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, Navigator::read_configuration) }
+    unsafe { find_configuration(l, context, Navigator::read_configuration) }
+}
+
+/// The library compiles what is found, and would overflow the stack with syntax that is nested too deeply.
+///
+/// # Safety
+/// As for [`with_navigator`], and `l` must be running a protected call.
+unsafe fn find_configuration(
+    l: *mut lua_State,
+    context: *mut c_void,
+    read: fn(&mut Navigator) -> ConfigStatus,
+) -> ConfigStatus {
+    // SAFETY: as above. The text stays as it is during the call.
+    unsafe {
+        let status = with_navigator(context, read);
+        let is_too_deep = status == CONFIG_PRESENT_LUAU
+            && with_navigator(context, |navigator| {
+                let source = navigator.configuration().unwrap_or_default();
+                lute_is_nested_too_deeply(source.as_ptr().cast(), source.len())
+            });
+        if is_too_deep {
+            raise(l, "the syntax of a `.config.luau` is nested too deeply");
+        }
+        status
+    }
 }
 
 unsafe extern "C-unwind" fn get_config(

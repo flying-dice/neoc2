@@ -5,6 +5,7 @@ use std::{
     ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use luau_sys::{
@@ -46,6 +47,8 @@ pub(crate) struct Navigator {
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
     configuration: Option<Vec<u8>>,
+    /// When the script that called `resolveModule` or `typeofModule` must end.
+    deadline: Option<Instant>,
 }
 
 /// What a link to a file is.
@@ -107,7 +110,24 @@ impl Navigator {
             resolved: None,
             followed_aliases: 0,
             configuration: None,
+            deadline: None,
         }
+    }
+
+    pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
+    }
+
+    pub(super) fn time_left(&self) -> Option<Duration> {
+        Some(self.deadline?.saturating_duration_since(Instant::now()))
+    }
+
+    pub(super) fn module_for_input(&self) -> Option<&'static str> {
+        self.files.module_for_input()
+    }
+
+    pub(super) fn input(&self) -> Option<Vec<u8>> {
+        self.files.read_input().ok()
     }
 
     /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
@@ -626,6 +646,9 @@ impl Navigator {
             (None, None) => return CONFIG_ABSENT,
         };
         self.configuration = self.files.read(&file.real_path).ok();
+        if let Some(text) = &mut self.configuration {
+            remove_line_for_unix(text);
+        }
         status
     }
 
@@ -636,6 +659,14 @@ impl Navigator {
     /// For when the library has it.
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
+    }
+}
+
+/// As in Lute, a file can start with a line such as `#!/usr/bin/env lute`. The end of that line stays.
+fn remove_line_for_unix(text: &mut Vec<u8>) {
+    if text.len() > 2 && text.starts_with(b"#!") {
+        let end = text.iter().position(|byte| *byte == b'\n');
+        text.drain(..end.unwrap_or(text.len()));
     }
 }
 
