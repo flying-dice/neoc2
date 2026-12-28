@@ -67,7 +67,7 @@ barricade:
 
 # Compare with test on the same commit. GitLab remains authoritative during the trial.
 github-actions:wait:
-  tags: [GitHub]
+  tags: [github]
   allow_failure: true
   timeout: 40m
   rules:

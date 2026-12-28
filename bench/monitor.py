@@ -31,7 +31,7 @@ def merge_request_waits():
     pending = call("GET", "/jobs?scope[]=pending&per_page=100")
     return any(
         job["pipeline"]["source"] == "merge_request_event"
-        and "GitHub" not in (job.get("tag_list") or [])  # the dedicated watcher cannot use this runner
+        and "github" not in (job.get("tag_list") or [])  # the dedicated watcher cannot use this runner
         and (job["queued_duration"] or 0) > WAITS
         for job in pending
     )
