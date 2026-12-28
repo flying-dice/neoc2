@@ -1,12 +1,21 @@
 //! Reads files as seen from the directory in which neoc has started, whatever a script changes later.
 
 use std::{
-    env, fs, io,
+    env,
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
 #[cfg(unix)]
-use {self::unix::Opened, std::sync::Arc};
+use {
+    self::unix::Opened,
+    rustix::fs::OFlags,
+    std::{os::unix::fs::OpenOptionsExt, sync::Arc},
+};
+
+/// Luau's largest text.
+pub const MAX_SOURCE_SIZE: u64 = 1 << 30;
 
 /// The directory in which neoc has started.
 ///
@@ -81,8 +90,14 @@ impl StartDirectory {
         found
     }
 
+    /// As Lute, this reads as many bytes as the file says that it has. So `/dev/zero` is empty, and a pipe an error.
     pub fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
-        let found = fs::read(file);
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        // Else the system waits until another program opens the pipe.
+        #[cfg(unix)]
+        options.custom_flags(OFlags::NONBLOCK.bits() as i32);
+        let found = options.open(file).and_then(read_known_size);
         #[cfg(unix)]
         let found = self.or_from_here(found, file, Opened::read);
         found
@@ -155,15 +170,34 @@ impl StartDirectory {
     }
 }
 
+fn read_known_size(mut file: File) -> io::Result<Vec<u8>> {
+    if file.metadata()?.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
+    }
+    let size = file.seek(SeekFrom::End(0))?;
+    if size > MAX_SOURCE_SIZE {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size as usize)?;
+    file.by_ref().take(size).read_to_end(&mut bytes)?;
+    // Another program can make the file shorter in the meantime.
+    if bytes.len() as u64 != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(bytes)
+}
+
 #[cfg(unix)]
 mod unix {
     use std::{
-        fs::File,
-        io::{self, Read},
+        io,
         os::fd::OwnedFd,
         path::{Path, PathBuf},
     };
 
+    use super::read_known_size;
     use rustix::fs::{AtFlags, CWD, Mode, OFlags, Stat, openat, statat};
 
     /// For a folder that is only on the way. The user must be allowed to search it, but not to list it.
@@ -195,10 +229,10 @@ mod unix {
         }
 
         pub fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-            let file = self.at_end_of(path, |folder, path| open(folder, path, OFlags::RDONLY))?;
-            let mut bytes = Vec::new();
-            File::from(file).read_to_end(&mut bytes)?;
-            Ok(bytes)
+            let file = self.at_end_of(path, |folder, path| {
+                open(folder, path, OFlags::RDONLY | OFlags::NONBLOCK)
+            })?;
+            read_known_size(file.into())
         }
 
         #[cfg(target_os = "linux")]
@@ -260,5 +294,24 @@ mod unix {
             flags | OFlags::CLOEXEC,
             Mode::empty(),
         )?)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_has_a_size_can_fill_the_memory() {
+        let here = StartDirectory::of_process();
+        assert_eq!(here.read(Path::new("/dev/zero")).unwrap(), b"");
+        assert!(here.read(Path::new("/tmp")).is_err());
+        // It has no contents, and takes no room.
+        let large = tempfile::NamedTempFile::new().unwrap();
+        large.as_file().set_len(MAX_SOURCE_SIZE + 1).unwrap();
+        assert!(here.read(large.path()).is_err());
+        let (pipe, _writer) = io::pipe().unwrap();
+        let path = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&pipe));
+        assert!(here.read(Path::new(&path)).is_err());
     }
 }

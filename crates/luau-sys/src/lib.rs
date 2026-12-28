@@ -59,6 +59,27 @@ pub struct lua_Debug {
     pub ssbuf: [c_char; LUA_IDSIZE],
 }
 
+/// How `types.cpp` gets at the files of a script. Each function gets `context`, and none may unwind but `init` and those that take a VM.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct lute_ModuleFiles {
+    /// Tells how to go from one module to another. `get_chunkname` is the path that the checker then knows the module by.
+    pub init: luarequire_Configuration_init,
+    pub context: *mut c_void,
+    /// Pushes the text of the module that was found last, or nil.
+    pub push_found: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void),
+    /// Pushes the text of the file with this path, or nil.
+    pub push_file: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void, *const c_char),
+    /// Whether there is a file with this path. A link is none.
+    pub is_file: unsafe extern "C-unwind" fn(*mut c_void, *const c_char) -> bool,
+    /// Pushes what comes in on stdin until its end, or nil. Raises an error if the script may not have it.
+    pub push_input: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void),
+    /// Prepares the VM that Luau's library has made for a configuration in Luau, right before that runs. Returns the most
+    /// milliseconds that it can run. Each coroutine that the configuration makes must get the thread data of the one that
+    /// makes it, because `types.cpp` keeps the end of that time there.
+    pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void) -> c_int,
+}
+
 /// How the host counts what Luau's own tools take for a script. Neither function may unwind, or call anything in C++
 /// that uses `operator new`.
 #[repr(C)]
@@ -281,6 +302,8 @@ unsafe extern "C-unwind" {
     // given to a script directly, but the host has to remember the names that scripts give to `lute_load`, see `luau.rs` of `luau-vm`. The others need
     // a Rust function that passes the rest.
     pub fn lute_compile(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    /// Why a `.config.luau` with this source must not run, although Luau would run it, or null. The text is there for ever.
+    pub fn lute_configuration_problem(source: *const c_char, size: usize) -> *const c_char;
     pub fn lute_create_span(l: *mut lua_State) -> c_int;
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
@@ -289,6 +312,18 @@ unsafe extern "C-unwind" {
         l: *mut lua_State,
         init: luarequire_Configuration_init,
         context: *mut c_void,
+    ) -> c_int;
+
+    /// From `vm_memory_limit.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and
+    /// uses its `userdata` for that.
+    pub fn limit_vm_memory(l: *mut lua_State, limit: usize);
+
+    /// From `types.cpp`, for a script to call with the path of a module. The time is what the script has left, or infinity.
+    pub fn lute_type_of_module(
+        l: *mut lua_State,
+        files: lute_ModuleFiles,
+        memory: lute_NativeMemory,
+        seconds: f64,
     ) -> c_int;
 }
 

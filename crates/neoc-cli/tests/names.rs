@@ -413,10 +413,25 @@ fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
         print((pcall(luau.resolveModule, './pears', '@main.luau')))
         require('@rust/std').env.set_current_dir('gone')
         require('@lute/fs').rmdir('../gone')
-        print((pcall(luau.resolveModule, './pears', '@main.luau')))";
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        print(luau.typeofModule('pears.luau'))";
     fs::write(dir.join("main.luau"), script).unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));
-    assert_eq!(stdout, "true\nfalse\n", "{stderr}");
+    assert_eq!(stdout, "true\nfalse\nnil\n", "{stderr}");
+}
+
+#[test]
+fn a_file_has_no_types_by_the_path_of_a_folder() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let script = "local luau = require('@lute/luau')
+        for _, path in { 'pears.luau', './pears.luau', 'pears.luau/', '' } do
+            print(luau.typeofModule(path) ~= nil)
+        end";
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\ntrue\nfalse\nfalse\n", "{stderr}");
 }
 
 /// `resolveModule` also takes the folder of a module for its file.

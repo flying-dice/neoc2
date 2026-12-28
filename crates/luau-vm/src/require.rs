@@ -22,7 +22,7 @@ use luau_sys::*;
 
 pub(crate) use navigator::Navigator;
 use navigator::{ModuleSource, path_from_bytes, path_of};
-pub(crate) use resolve::{keep_navigator, resolve_module};
+pub(crate) use resolve::{keep_navigator, resolve_module, type_of_module};
 
 use crate::{
     integer::add_types,
@@ -110,6 +110,36 @@ pub trait Files {
     /// Without one, which is the default, every script gets the file.
     fn module_to_allow(&self, _file: &Path) -> Option<String> {
         None
+    }
+
+    /// The module that scripts must be [allowed](crate::Permissions) before `typeofModule("-")` in [`luau_functions`](crate::luau_functions)
+    /// calls [`Self::read_input`]. Without one, which is the default, nothing is there.
+    fn module_for_input(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// All that comes in on stdin until its end.
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// The source at a path that a script gives `typeofModule` in [`luau_functions`](crate::luau_functions), or that this finds from there. Scripts can choose
+    /// any path. The default goes the same way as for a module.
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let file = self.locate(path).and_then(|path| self.real_path(&path));
+        self.read(&file.ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    /// Whether [`Self::read_as_written`] would find a file there, and no link.
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.locate(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
+    }
+
+    /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
+    /// [`luau_functions`](crate::luau_functions). A module that is not written in Luau has a source with its types.
+    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
     }
 
     /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
@@ -434,16 +464,45 @@ unsafe fn write_name(
 /// making that VM and running it, so this also prepares it.
 unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c_void) -> c_int {
     // SAFETY: called by Luau's library, right before it runs the configuration.
-    abort_on_panic(|| unsafe { configuration::prepare(l) });
-    configuration::TIMEOUT
+    unsafe { configuration::limit_and_prepare(l) }
 }
 
 unsafe extern "C-unwind" fn get_config_status(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, Navigator::read_configuration) }
+    unsafe { find_configuration(l, context, Navigator::read_configuration) }
+}
+
+/// The library compiles what is found, and would overflow the stack with syntax that is nested too deeply. It also loads the result before
+/// anything holds the VM of the configuration to a limit.
+///
+/// # Safety
+/// As for [`with_navigator`], and `l` must be running a protected call.
+unsafe fn find_configuration(
+    l: *mut lua_State,
+    context: *mut c_void,
+    read: fn(&mut Navigator) -> ConfigStatus,
+) -> ConfigStatus {
+    // SAFETY: as above. The text stays as it is during the call.
+    unsafe {
+        let status = with_navigator(context, read);
+        if status != CONFIG_PRESENT_LUAU {
+            return status;
+        }
+        // It only goes back if it can run. So nothing keeps it after an error, also after one of C++ without memory.
+        let Some(source) = with_navigator(context, Navigator::take_configuration) else {
+            return status;
+        };
+        let problem = lute_configuration_problem(source.as_ptr().cast(), source.len());
+        if !problem.is_null() {
+            drop(source);
+            raise(l, CStr::from_ptr(problem).to_str().unwrap_or_default());
+        }
+        with_navigator(context, |navigator| navigator.keep_configuration(source));
+        status
+    }
 }
 
 unsafe extern "C-unwind" fn get_config(
@@ -458,7 +517,7 @@ unsafe extern "C-unwind" fn get_config(
         with_navigator(context, |navigator| {
             let result = write(navigator.configuration(), buffer, buffer_size, size);
             if result == WRITE_SUCCESS {
-                navigator.drop_configuration();
+                navigator.take_configuration();
             }
             result
         })

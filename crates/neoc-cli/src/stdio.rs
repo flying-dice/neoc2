@@ -14,7 +14,10 @@ use tokio::task::spawn_blocking;
 
 pub use output::finish_or_give_up;
 
-use crate::program::{as_lute_says, nothing_in};
+use crate::{
+    program::{as_lute_says, nothing_in},
+    start_directory::MAX_SOURCE_SIZE,
+};
 
 mod output;
 
@@ -77,6 +80,35 @@ static INPUT: Mutex<()> = Mutex::new(());
 /// Keeps scripts from reading until this is dropped. Nothing if one does already, because it would get what is typed next.
 pub fn reserve_input() -> Option<MutexGuard<'static, ()>> {
     INPUT.try_lock().ok()
+}
+
+/// All that comes in until the end, for `typeofModule`. As in Lute, the script does nothing else meanwhile, and what is behind a zero byte
+/// is left out up to the end of the line, or of the 4095 bytes that C's `fgets` takes at once.
+pub fn read_source() -> io::Result<Vec<u8>> {
+    let _input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut source = Vec::new();
+    loop {
+        match read_now() {
+            Ok(part) => {
+                if (source.len() + part.len()) as u64 > MAX_SOURCE_SIZE {
+                    return Err(io::ErrorKind::FileTooLarge.into());
+                }
+                source.try_reserve(part.len())?;
+                source.extend(part);
+            }
+            Err(lute::Error::EndOfInput) => break,
+            Err(lute::Error::Stdin(error)) => return Err(error),
+            Err(error) => return Err(io::Error::other(error)),
+        }
+    }
+    if source.contains(&0) {
+        let lines = source.split_inclusive(|byte| *byte == b'\n');
+        let parts = lines.flat_map(|line| line.chunks(4095));
+        source = parts
+            .flat_map(|part| part.iter().copied().take_while(|byte| *byte != 0))
+            .collect();
+    }
+    Ok(source)
 }
 
 fn read_now() -> Result<Vec<u8>, lute::Error> {

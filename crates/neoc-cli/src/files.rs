@@ -1,6 +1,7 @@
 use std::{
     env, io,
-    path::{self, Component, Path, PathBuf},
+    path::{self, Component, Path, PathBuf, is_separator},
+    sync::LazyLock,
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
@@ -9,10 +10,21 @@ use crate::{
     native::{self, NativeOrigins},
     sources::Sources,
     start_directory::StartDirectory,
+    stdio,
 };
 
 /// The paths and sources of Lute's library, in the order of the paths.
 const LIBRARY: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/library.rs"));
+
+/// What Luau's type checker reads instead of our own `@lute`.
+const DEFINITIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/definitions.rs"));
+
+static LIBRARY_WITH_TYPES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    let is_same =
+        |(file, _): &&(&str, _)| !file.starts_with("@lute/") && !file.starts_with("@internal/");
+    let same = LIBRARY.iter().filter(is_same);
+    same.chain(DEFINITIONS).copied().collect()
+});
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
@@ -90,6 +102,21 @@ impl FilesAndLibrary {
             let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
             Some(around.join(rest))
         })
+    }
+
+    /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.
+    fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        // Only a folder has such a path, and that has no source. A `Path` forgets how it ends.
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let end = bytes.rsplit(|byte| is_separator(char::from(*byte))).next();
+        // Windows takes away a `.` before it looks.
+        if end == Some(b"") || cfg!(unix) && end == Some(b".") {
+            return None;
+        }
+        if path.is_absolute() {
+            return Some(path.to_owned());
+        }
+        Some(self.locate(&self.current_directory()?)?.join(path))
     }
 }
 
@@ -198,6 +225,27 @@ impl Files for FilesAndLibrary {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
+    }
+
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.read(&self.as_written(path).ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.as_written(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
+    }
+
+    fn module_for_input(&self) -> Option<&'static str> {
+        Some("@lute/io")
+    }
+
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        stdio::read_source()
+    }
+
+    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
+        &LIBRARY_WITH_TYPES
     }
 
     /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,

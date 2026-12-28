@@ -1,5 +1,5 @@
--- For `luau-resolve.luau` and `luau-resolve-links.luau`: makes the files, because a few of the names cannot be in a repository, and prints what
--- `resolveModule` finds. They are in a new folder, which `lute_reference.rs` puts where neoc reads no configuration above it. Lute does, so when it makes
+-- For `luau-resolve.luau`, `luau-resolve-links.luau` and `luau-types.luau`: makes the files, because a few of the names cannot be in a repository, and
+-- prints what `resolveModule` finds. They are in a new folder, which `lute_reference.rs` puts where neoc reads no configuration above it. Lute does, so when it makes
 -- the expected output, there must be none.
 local fs = require("@lute/fs")
 local luau = require("@lute/luau")

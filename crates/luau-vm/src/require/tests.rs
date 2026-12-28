@@ -771,6 +771,10 @@ fn a_configuration_runs_as_luau_says_and_never_ends_the_process() {
         ("error()", "must be a text"),
         ("error(5)", "5"),
         (
+            "local pears = string.rep('x', 6e7) return pears .. pears",
+            "not enough memory",
+        ),
+        (
             // The large text is there so that the limit comes long before the time is up, also under valgrind.
             "local fruit = { string.rep('pears', 10_000) }
             for _ = 1, 50 do fruit = { fruit, fruit } end return fruit",

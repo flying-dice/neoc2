@@ -4,9 +4,9 @@ use std::{
 };
 
 /// The parts of Luau that run scripts: the VM, the compiler, the generator of native code, `require`, and what
-/// these need.
-const PARTS: [&str; 8] = [
-    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require",
+/// these need. And the type checker, `Analysis`.
+const PARTS: [&str; 9] = [
+    "Common", "Ast", "Bytecode", "Compiler", "VM", "CodeGen", "Config", "Require", "Analysis",
 ];
 
 fn main() {
@@ -44,16 +44,32 @@ fn main() {
             // For `bench/build.rs`, as `DEP_LUAU_INCLUDE`.
             println!("cargo::metadata=include={}", headers.display());
             build.include(headers);
+        } else if part.ends_with("Analysis") {
+            build.include(checker_for_many_threads(&part));
+            build.include(part.join("include"));
         } else {
             build.include(part.join("include"));
         }
         for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
             let file = entry.unwrap().path();
-            if file.extension().is_some_and(|extension| extension == "cpp") {
+            if file.ends_with("Unifiable.cpp") {
+                build.file(copies_in("checker").join("Unifiable.cpp"));
+            } else if file.extension().is_some_and(|extension| extension == "cpp") {
                 build.file(file);
             }
         }
     }
+
+    // What makes tables for scripts from the types of the checker.
+    let lute = Path::new("../../vendor/lute/lute");
+    println!("cargo::rerun-if-changed={}", lute.display());
+    build
+        .include(lute.join("common/include"))
+        .include(lute.join("luau/include"))
+        .include(lute.join("luau/src"))
+        // Of Luau's own programs. Lute uses it as well.
+        .include(luau.join("CLI/include"))
+        .file(luau.join("CLI/src/FileUtils.cpp"));
 
     println!("cargo::rerun-if-changed=src");
     build
@@ -66,6 +82,9 @@ fn main() {
             "src/stacks.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",
+            "src/serialize.cpp",
+            "src/types.cpp",
+            "src/vm_memory_limit.cpp",
         ])
         .compile("luau");
 }
@@ -73,18 +92,76 @@ fn main() {
 /// A copy of the VM's headers in which `interrupt` has the type in `src/atomic_interrupt.h`.
 fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
     let own = "atomic_interrupt.h";
-    let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("include");
-    fs::create_dir_all(&copies).unwrap();
+    let copies = copies_in("include");
     // These include `lua.h` from beside them, or are included from there.
     for unchanged in ["luaconf.h", "lualib.h"] {
         write_contents(&headers.join(unchanged), &copies);
     }
     let field = "void (*interrupt)(lua_State* L, int gc);";
-    let lua = fs::read_to_string(headers.join("lua.h")).unwrap();
-    assert_eq!(lua.matches(field).count(), 1, "`interrupt` has changed");
-    let lua = lua.replace(field, "AtomicInterrupt interrupt;");
+    let lua = read_with(&headers.join("lua.h"), field, "AtomicInterrupt interrupt;");
     fs::write(copies.join("lua.h"), format!("#include \"{own}\"\n{lua}")).unwrap();
     write_contents(&Path::new("src").join(own), &copies);
+    copies
+}
+
+/// Copies of three files of the type checker, for the folder of headers that this returns to come first. In these:
+/// - The numbers of types are atomic, because VMs on several threads can check at the same time, and count them together.
+/// - A block of types is not lost if there is no memory for the list of blocks.
+fn checker_for_many_threads(checker: &Path) -> PathBuf {
+    let copies = copies_in("checker");
+    let headers = copies.join("Luau");
+    fs::create_dir_all(&headers).unwrap();
+    let originals = checker.join("include/Luau");
+
+    let (old, new) = (
+        "static int nextIndex;",
+        "static std::atomic<int> nextIndex;",
+    );
+    let header = read_with(&originals.join("Unifiable.h"), old, new);
+    let header = header.replacen("#pragma once", "#pragma once\n#include <atomic>", 1);
+    fs::write(headers.join("Unifiable.h"), header).unwrap();
+
+    let source = checker.join("src/Unifiable.cpp");
+    let source = read_with(
+        &source,
+        "static int nextIndex",
+        "static std::atomic<int> nextIndex",
+    );
+    let (old, new) = (
+        "int Error<Id>::nextIndex",
+        "std::atomic<int> Error<Id>::nextIndex",
+    );
+    assert_eq!(source.matches(old).count(), 1, "`{old}` has changed");
+    fs::write(copies.join("Unifiable.cpp"), source.replace(old, new)).unwrap();
+
+    let old = "        void* block = pagedAllocate(kBlockSizeBytes);
+        if (!block)
+            throw std::bad_alloc();
+
+        stuff.emplace_back(static_cast<T*>(block));";
+    let new = "        stuff.push_back(nullptr);
+        void* block = pagedAllocate(kBlockSizeBytes);
+        if (!block)
+        {
+            stuff.pop_back();
+            throw std::bad_alloc();
+        }
+        stuff.back() = static_cast<T*>(block);";
+    let header = read_with(&originals.join("TypedAllocator.h"), old, new);
+    fs::write(headers.join("TypedAllocator.h"), header).unwrap();
+    copies
+}
+
+/// The text of the file, with `new` in the only place where it has `old`.
+fn read_with(file: &Path, old: &str, new: &str) -> String {
+    let text = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
+    assert_eq!(text.matches(old).count(), 1, "`{old}` has changed");
+    text.replace(old, new)
+}
+
+fn copies_in(folder: &str) -> PathBuf {
+    let copies = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(folder);
+    fs::create_dir_all(&copies).unwrap();
     copies
 }
 
