@@ -74,7 +74,8 @@ async fn a_closed_watcher_ends_the_one_who_waits() {
     let path = folder.path().to_str().unwrap().as_bytes();
     let closed = |watcher: usize| vec![(watcher, " closed".to_owned())];
     let watcher = group.watch(path).unwrap();
-    let (next, ()) = tokio::join!(next_changes(group.number()), async { watcher.close() });
+    let (next, hears_more) = tokio::join!(next_changes(group.number()), async { watcher.close() });
+    assert!(!hears_more);
     assert_eq!(told(next), closed(watcher.number()));
     assert!(next_changes(group.number()).await.unwrap().is_none());
 
@@ -309,7 +310,7 @@ async fn very_many_changes_come_in_parts_also_for_a_watcher_that_is_closed_meanw
     let watchers: Vec<_> = (0..WATCHERS).map(|_| group.watch(path).unwrap()).collect();
     let numbers: Vec<_> = watchers.iter().map(Watcher::number).collect();
     group.queue.add((0..CHANGES).map(|number| Happened {
-        watchers: numbers.clone(),
+        watchers: Arc::new(numbers.clone()),
         change: Change {
             name: number.to_string().into_bytes(),
             is_content: false,
@@ -321,7 +322,9 @@ async fn very_many_changes_come_in_parts_also_for_a_watcher_that_is_closed_meanw
         let some = told(next_changes(group.number()).await);
         assert!(some.len() <= MOST_AT_ONCE + WATCHERS, "{}", some.len());
         all.extend(some);
-        watchers[0].close();
+        // It hears of the rest all the same, and says so each time.
+        let is_all = all.len() >= WATCHERS * CHANGES;
+        assert_eq!(watchers[0].close(), !is_all);
     }
     // It comes with the last part.
     assert_eq!(all.pop().unwrap(), (numbers[0], " closed".to_owned()));

@@ -184,7 +184,7 @@ local callbacks: { [string]: (string, WatchEvent) -> () } = {}
 -- The number of the watcher for each handle of `watch`. A handle is the object of Rust itself, which stops watching when it is collected.
 local watch_handles: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
 -- From the first one, because the metatable of a handle does not have it.
-local close_in_rust: ((any) -> ())?
+local close_in_rust: ((any) -> boolean)?
 
 local function close_watcher(name: string, ...: any)
 	if select("#", ...) == 0 then
@@ -194,11 +194,14 @@ local function close_watcher(name: string, ...: any)
 	if type(handle) ~= "userdata" then
 		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
 	end
-	if not watch_handles[handle] or not close_in_rust then
+	local watcher = watch_handles[handle]
+	if not watcher or not close_in_rust then
 		error("Invalid fs event handle", 3)
 	end
-	-- `tell` lets go of the callback, once it has told of what was there before.
-	close_in_rust(handle)
+	if not close_in_rust(handle) then
+		-- What only this one has can be collected at once, such as another handle. Otherwise `tell` does that, once it has told of the rest.
+		callbacks[watcher] = nil
+	end
 end
 
 local watch_metatable = {

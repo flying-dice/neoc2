@@ -62,7 +62,7 @@ struct Waiting {
 
 struct Happened {
     /// All that watch it, the first one first.
-    watchers: Vec<usize>,
+    watchers: Arc<Vec<usize>>,
     change: Change,
 }
 
@@ -133,18 +133,19 @@ impl Watcher {
         self.number
     }
 
-    /// Nothing is told of it any more, also of what has happened before.
-    pub fn close(&self) {
+    /// Nothing is told of it any more, also of what has happened before, but for the rest of what [`next_changes`] is telling in parts. Then this is `true`.
+    pub fn close(&self) -> bool {
         let source = lock(&self.source).take();
-        if source.is_none() {
-            return;
-        }
+        let was_open = source.is_some();
         // Its end can wait for a thread of the system that is about to add to the queue.
         drop(source);
         let mut waiting = self.queue.lock();
-        waiting.open.remove(&self.number);
-        waiting.closed.push(self.number);
-        waiting.wake();
+        if was_open {
+            waiting.open.remove(&self.number);
+            waiting.closed.push(self.number);
+            waiting.wake();
+        }
+        !waiting.telling.is_empty() && waiting.open_then.contains(&self.number)
     }
 }
 
@@ -209,7 +210,7 @@ impl Queue {
                 (true, false) => "change",
                 (false, _) => "rename",
             };
-            for watcher in all {
+            for &watcher in all.iter() {
                 if waiting.open_then.contains(&watcher) {
                     watchers.push(watcher.to_string());
                     names.push(change.name.clone());

@@ -45,7 +45,7 @@ impl Source {
             // Lute says nothing of an error.
             let change = event.ok().and_then(|event| change_of(&event, &watched));
             queue.add(change.map(|change| Happened {
-                watchers: vec![watcher],
+                watchers: Arc::new(vec![watcher]),
                 change,
             }));
         };
