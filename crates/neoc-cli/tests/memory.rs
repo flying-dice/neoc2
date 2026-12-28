@@ -35,33 +35,36 @@ fn a_text_that_a_map_cannot_copy_is_an_error_in_the_script() {
     );
 }
 
-/// Each fills one until no more fits, and then goes on with the next.
-const FILL_CONTAINERS: &str = r#"
-local std = require("@rust/std")
-local of = std.collections
-local function fill(container, add)
-    local fits, problem = pcall(function()
-        for number = 1, math.huge do add(container, number) end
-    end)
-    print(fits, (string.gsub(problem, "^.*: ", "")), container:len() > 1000)
-    container:clear()
-end
-fill(std.vec.Vec.new(), function(list, number) list:push(number) end)
-fill(of.VecDeque.new(), function(list, number) list:push_back(number) end)
-fill(of.BinaryHeap.new(), function(heap, number) heap:push(number) end)
-fill(of.LinkedList.new(), function(list, number) list:push_back(number) end)
-fill(of.HashMap.new(), function(map, number) map:insert(number, number) end)
-fill(of.HashSet.new(), function(set, number) set:insert(number) end)
-fill(of.BTreeMap.new(), function(map, number) map:insert(number, number) end)
-fill(of.BTreeSet.new(), function(set, number) set:insert(number) end)
-"#;
-
+/// Each in a program of its own, since a container that is cleared can keep its memory from the next one.
 #[test]
 fn a_container_that_cannot_grow_is_an_error_in_the_script() {
-    assert_eq!(
-        printed_with(300_000, FILL_CONTAINERS),
-        "false\tnot enough memory\ttrue\n".repeat(8)
-    );
+    for (new, add) in [
+        ("std.vec.Vec.new()", "to:push(number)"),
+        ("of.VecDeque.new()", "to:push_back(number)"),
+        ("of.BinaryHeap.new()", "to:push(number)"),
+        ("of.LinkedList.new()", "to:push_back(number)"),
+        ("of.HashMap.new()", "to:insert(number, number)"),
+        ("of.HashSet.new()", "to:insert(number)"),
+        ("of.BTreeMap.new()", "to:insert(number, number)"),
+        ("of.BTreeSet.new()", "to:insert(number)"),
+    ] {
+        let script = format!(
+            r#"
+local std = require("@rust/std")
+local of = std.collections
+local to = {new}
+local fits, problem = pcall(function()
+    for number = 1, math.huge do {add} end
+end)
+print(fits, (string.gsub(problem, "^.*: ", "")), to:len() > 1000)
+"#
+        );
+        assert_eq!(
+            printed_with(120_000, &script),
+            "false\tnot enough memory\ttrue\n",
+            "{new}"
+        );
+    }
 }
 
 #[test]
