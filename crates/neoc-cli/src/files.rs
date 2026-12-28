@@ -1,6 +1,6 @@
 use std::{
     env, io,
-    path::{self, Component, Path, PathBuf},
+    path::{self, Component, Path, PathBuf, is_separator},
     sync::LazyLock,
 };
 
@@ -121,13 +121,17 @@ impl FilesAndLibrary {
 
     /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.
     fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        // Only a folder has such a path, and that has no source. A `Path` forgets how it ends.
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let end = bytes.rsplit(|byte| is_separator(char::from(*byte))).next();
+        // Windows takes away a `.` before it looks.
+        if end == Some(b"") || cfg!(unix) && end == Some(b".") {
+            return None;
+        }
         if path.is_absolute() {
             return Some(path.to_owned());
         }
-        // Joined with nothing, a folder would only get a `/` behind it.
-        let is_path = !path.as_os_str().is_empty();
-        let folder = is_path.then(|| self.current_directory())??;
-        Some(self.locate(&folder)?.join(path))
+        Some(self.locate(&self.current_directory()?)?.join(path))
     }
 }
 
