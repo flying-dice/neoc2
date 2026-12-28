@@ -29,7 +29,7 @@ async fn all_changes(group: &WatchGroup, last: &str) -> Vec<(usize, String)> {
 /// For all watchers that are open.
 async fn next_changes(group: &WatchGroup) -> Vec<(usize, String)> {
     assert!(has_changes(group.number()).await.unwrap());
-    let ((lists, places), ((names, kinds), _)) = take_changes(group.number()).unwrap();
+    let ((lists, places), (names, kinds)) = take_changes(group.number()).unwrap();
     let open = group.queue.lock().open.clone();
     let mut found = Vec::new();
     for ((place, name), kind) in places.iter().zip(names).zip(kinds) {
@@ -83,14 +83,9 @@ async fn a_closed_watcher_ends_the_one_who_waits() {
     let (has_more, ()) = tokio::join!(has_changes(group.number()), async { watcher.close() });
     assert!(!has_more.unwrap());
 
-    // Who has lost the watcher hears of that.
     let watcher = group.watch(path).unwrap();
-    let number = watcher.number();
     let (has_more, ()) = tokio::join!(has_changes(group.number()), async { drop(watcher) });
-    assert!(has_more.unwrap());
-    let (_, (_, dropped)) = take_changes(group.number()).unwrap();
-    assert_eq!(dropped, [number.to_string()]);
-    assert!(!has_changes(group.number()).await.unwrap());
+    assert!(!has_more.unwrap());
 }
 
 /// Nobody has to ask for changes before that.
@@ -318,7 +313,7 @@ async fn many_changes_for_many_watchers_have_one_list_of_them() {
         let has_more = timeout(Duration::from_secs(20), has_changes(group.number())).await;
         assert!(has_more.unwrap().unwrap());
         watchers[0].close();
-        let ((lists, places), ((more, _), _)) = take_changes(group.number()).unwrap();
+        let ((lists, places), (more, _)) = take_changes(group.number()).unwrap();
         if names.is_empty() {
             assert_eq!(lists[0], numbers);
         }
