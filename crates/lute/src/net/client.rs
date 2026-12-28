@@ -339,9 +339,11 @@ struct Head {
 }
 
 impl Heads {
-    /// Takes what is sent, in front of its answer.
+    /// Takes what is sent, in front of its answer. A proxy gets a name with a port, but a script can use the same method for a path.
     pub fn ask(&mut self, request: &[u8]) {
-        self.asks_proxy |= request.starts_with(b"CONNECT ");
+        let target = request.strip_prefix(b"CONNECT ").unwrap_or(b"/");
+        let target = target.split(|&byte| byte == b' ').next();
+        self.asks_proxy |= target.is_some_and(|target| !target.contains(&b'/'));
     }
 
     pub fn add(&mut self, line: &[u8]) {

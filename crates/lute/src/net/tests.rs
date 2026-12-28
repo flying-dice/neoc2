@@ -51,6 +51,8 @@ fn the_headers_are_not_those_of_a_proxy() {
         assert_eq!(values_of(&answers.concat()), ["first, too"], "{answers:?}");
     }
     assert_eq!(values_of(last), ["last"]);
+    let of_script = "> CONNECT /pears HTTP/1.1\r\nHTTP/1.1 405 No\r\nA: no\r\n\r\n";
+    assert_eq!(values_of(of_script), ["no"]);
 }
 
 /// Only four can ask at once. These here ask for something without an end, and then their script ends.
