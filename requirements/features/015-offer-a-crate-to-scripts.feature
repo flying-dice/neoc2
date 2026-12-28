@@ -260,5 +260,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin Stock is_open label row sales	nil
+      Basket Coin Queue Stock full_shelf is_open label put_if_room row sales	nil
       """
