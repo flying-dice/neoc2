@@ -10,7 +10,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use jsonc_parser::{ParseOptions, cst::CstRootNode};
 use tempfile::TempDir;
 
@@ -193,6 +193,16 @@ fn has_released_with_unknown_names(world: &mut World, repository: String, tag: S
         &tag,
         vec![("many.luau".to_owned(), script)],
     );
+}
+
+#[given(regex = "^`(.+)` has released `(.+)`, which asks for ([0-9]+) modules$")]
+fn has_released_with_requests(world: &mut World, repository: String, tag: String, count: u32) {
+    let modules: Vec<_> = (1..=count)
+        .map(|number| format!("\"module{number}\""))
+        .collect();
+    let requests = format!("{{ \"allow\": [{}] }}", modules.join(", "));
+    let files = vec![("neoc.json".to_owned(), requests)];
+    release(world, &repository, &tag, files);
 }
 
 /// Changes the version if the project uses that already.
@@ -523,14 +533,19 @@ fn build_programs() {
 
 fn main() {
     build_programs();
+    let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
+    // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
+    let name = options.re_filter.take();
+    let has_name = move |other: &str| name.as_ref().is_none_or(|name| name.is_match(other));
     let run = World::cucumber()
         .fail_on_skipped()
+        .with_cli(options)
         // `crates/neoc-cli/tests/features.rs` runs the other scenarios.
-        .filter_run(FEATURES, |feature, rule, scenario| {
+        .filter_run(FEATURES, move |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag| tags.clone().any(|other| other == tag);
-            has_tag("neoc-install") && !has_tag("next")
+            has_tag("neoc-install") && !has_tag("next") && has_name(&scenario.name)
         });
     let result = futures::executor::block_on(run);
     assert!(!result.execution_has_failed(), "the spec is not met");
