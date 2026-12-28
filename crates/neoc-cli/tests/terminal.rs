@@ -213,6 +213,18 @@ fn the_question_for_a_native_module_shows_where_it_is_from() {
     assert!(shown.contains("the terminal is too small"), "{shown}");
 }
 
+/// Not in the home folder, and not in the library.
+#[test]
+fn the_question_for_a_native_module_shows_that_a_strange_folder_is_a_folder() {
+    for folder in ["~", "@lute"] {
+        let dir = shop(&format!("require('./{folder}/pears/native')"));
+        native_module(&dir.path().join("shop").join(folder).join("pears"));
+        let shown = run(dir.path(), &["n\n"]);
+        let place = format!("  from ./{folder}/pears/native.luau\r\n");
+        assert!(shown.contains(&place), "{shown}");
+    }
+}
+
 #[test]
 fn nobody_is_asked_for_a_native_module_that_needs_another_name() {
     let dir = shop("require('./my pears/native')");

@@ -58,7 +58,12 @@ impl FilesAndLibrary {
 
     /// How errors show a file for people: as short as it can be.
     fn short_name(&self, file: &Path) -> PathBuf {
-        with_slashes(self.path_from_start(file).unwrap_or(file.to_owned()))
+        let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
+        // A folder on the disk can have a name like one of the library, or like the home folder.
+        if name.starts_with("~") || has_library_prefix(&name) {
+            name = Path::new(".").join(name);
+        }
+        with_slashes(name)
     }
 
     /// The name of the script that neoc runs, which must exist. As in Lute it is a relative path if `file` is one. `None` if the system does not say where
