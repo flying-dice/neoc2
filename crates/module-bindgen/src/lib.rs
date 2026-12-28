@@ -82,7 +82,7 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
         answer: match item.found {
             Found::Table(entries) => Answer::Offered(Offer::Table(entries.map(|entries| {
                 match entries.and_then(|()| built.next().expect("each has an answer")) {
-                    Ok(entries) => Loop::Offered(entries),
+                    Ok(entries) => Loop::Offered(Box::new(entries)),
                     Err(reason) => Loop::NotAvailable(reason),
                 }
             }))),

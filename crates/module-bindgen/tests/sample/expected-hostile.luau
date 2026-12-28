@@ -41,6 +41,9 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+--- What a script can put into a container of Rust.
+type item = boolean | number | string | u64 | i64
+
 type hidden_by_a_variant_AnswerFunctions = {
     Ready: (number) -> hidden_by_a_variant_Answer,
 }

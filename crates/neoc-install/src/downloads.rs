@@ -14,6 +14,7 @@ use crate::{
     archive::Files,
     checksum,
     disk::in_file,
+    git::check_out,
     github::GitHub,
     layout::{files_in, library_in, write_record},
     lock::{self, Package},
@@ -21,45 +22,69 @@ use crate::{
     package_aliases::{
         Configuration, configurations_without_aliases_of_author, warnings_for_names,
     },
+    project::Project,
     release::{Release, Repository},
     requested_modules::line_for_requested_modules,
+    source::Source,
     system,
+    web::{LARGEST_DOWNLOAD, Web},
 };
 
 /// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
 const CHECKSUMS: &str = "SHA256SUMS";
 
-/// Gets releases, and keeps each until it is written.
-pub struct Downloads {
-    github: GitHub,
+/// Gets packages, and keeps each until it is written.
+pub struct Downloads<'a> {
+    web: &'a Web,
+    github: GitHub<'a>,
+    project: &'a Project,
     /// Not in memory, which many packages could fill.
-    archives: BTreeMap<Release, TempPath>,
+    archives: BTreeMap<Source, Archive<TempPath>>,
 }
 
-impl Downloads {
-    pub fn new(github: GitHub) -> Self {
-        Self {
-            github,
+/// A `.tar.gz` with a package.
+struct Archive<Content> {
+    content: Content,
+    /// Only from Git.
+    commit: Option<String>,
+}
+
+impl<'a> Downloads<'a> {
+    pub fn new(web: &'a Web, project: &'a Project) -> Result<Self, Error> {
+        Ok(Self {
+            web,
+            github: GitHub::new(web)?,
+            project,
             archives: BTreeMap::new(),
-        }
+        })
     }
 
     pub fn latest(&self, repository: &Repository) -> Result<Version, Error> {
         self.github.latest(repository)
     }
 
-    /// Finds out about a release that nobody has locked yet.
-    pub fn describe(&mut self, release: &Release) -> Result<Package, Error> {
-        let Contents { files, manifest } = self.unpack_and_keep(release)?;
-        let checksum = files.checksum();
-        let native = if manifest.systems.is_empty() {
-            BTreeMap::new()
-        } else {
-            self.native_checksums(release, &manifest.systems)?
+    /// Finds out about a package as it is now.
+    pub fn describe(&mut self, source: &Source) -> Result<Package, Error> {
+        let Contents {
+            files,
+            manifest,
+            commit,
+        } = self.unpack_and_keep(source, None)?;
+        let native = match source.release() {
+            _ if manifest.systems.is_empty() => BTreeMap::new(),
+            Some(release) => self.native_checksums(release, &manifest.systems)?,
+            None => {
+                return Err(format!(
+                    "`{source}` has native modules, and neoc gets those only from a release on GitHub"
+                ));
+            }
         };
+        let version = manifest.version.filter(|_| source.release().is_none());
         Ok(Package {
-            release: release.clone(),
-            checksum,
+            source: source.clone(),
+            commit,
+            version,
+            checksum: files.checksum(),
             starts_in_src: starts_in_src(&files),
             dependencies: manifest.dependencies,
             native,
@@ -69,34 +94,104 @@ impl Downloads {
     /// What the package calls itself. Downloads it for that, unless it is there. `Err` if it is not as it was locked: `locked` is what is known about this release already.
     pub fn fetch_own_name(
         &mut self,
-        release: &Release,
+        source: &Source,
         locked: Option<&Package>,
     ) -> Result<Option<String>, Error> {
-        let contents = self.unpack_and_keep(release)?;
-        if let Some(locked) = locked {
+        let contents = self.unpack_and_keep(source, None)?;
+        if let Some(locked) = locked.filter(|_| !source.can_change()) {
             contents.check_unchanged(locked)?;
         }
         Ok(contents.manifest.name)
     }
 
-    /// Keeps the archive, because it will be needed again.
-    fn unpack_and_keep(&mut self, release: &Release) -> Result<Contents, Error> {
-        if let Some(archive) = self.archives.get(release) {
-            return Contents::unpack_file(release, archive);
+    /// For a package that does not call itself anything. A path such as `..` does not have the name of its folder.
+    pub fn name_of(&self, source: &Source) -> String {
+        let folder = match source {
+            Source::Folder(path) => self.project.path(path).canonicalize().ok(),
+            _ => None,
+        };
+        let name = folder.as_deref().and_then(Path::file_name);
+        match name.and_then(|name| name.to_str()) {
+            Some(name) => Source::Folder(name.to_owned()).name(),
+            None => source.name(),
         }
-        let archive = self.github.archive(release)?;
-        let contents = Contents::unpack(release, &archive[..])?;
-        self.archives
-            .insert(release.clone(), keep_for_later(&archive)?);
+    }
+
+    /// Keeps the archive, because it will be needed again.
+    fn unpack_and_keep(
+        &mut self,
+        source: &Source,
+        commit: Option<&str>,
+    ) -> Result<Contents, Error> {
+        if let Source::Folder(path) = source {
+            return self.read_folder(source, path);
+        }
+        if let Some(archive) = self.archives.get(source) {
+            return Contents::unpack_file(source, archive);
+        }
+        let archive = self.fetch(source, commit)?;
+        let contents = Contents::unpack(source, &archive.content[..], archive.commit.clone())?;
+        let kept = Archive {
+            content: keep_for_later(&archive.content)?,
+            commit: archive.commit,
+        };
+        self.archives.insert(source.clone(), kept);
         Ok(contents)
     }
 
-    /// Drops the archive that [`Self::unpack_and_keep`] has kept. Downloads one if there is none.
-    fn unpack_and_drop(&mut self, release: &Release) -> Result<Contents, Error> {
-        match self.archives.remove(release) {
-            Some(archive) => Contents::unpack_file(release, &archive),
-            None => Contents::unpack(release, &self.github.archive(release)?[..]),
+    /// Drops the archive that [`Self::unpack_and_keep`] has kept. Downloads one if there is none, or one of another commit.
+    fn unpack_and_drop(&mut self, package: &Package) -> Result<Contents, Error> {
+        let source = &package.source;
+        if let Source::Folder(path) = source {
+            return self.read_folder(source, path);
         }
+        let kept = self.archives.remove(source);
+        if let Some(archive) = kept.filter(|archive| archive.commit == package.commit) {
+            return Contents::unpack_file(source, &archive);
+        }
+        let archive = self.fetch(source, package.commit.as_deref())?;
+        Contents::unpack(source, &archive.content[..], archive.commit)
+    }
+
+    fn read_folder(&self, source: &Source, path: &str) -> Result<Contents, Error> {
+        let folder = self.project.path(path);
+        let failed = |error: Error| format!("`{source}`: {error}");
+        let real = |path: &Path| path.canonicalize().map_err(|error| in_file(path, &error));
+        let folder = real(&folder).map_err(failed)?;
+        let project = real(&self.project.path("")).map_err(failed)?;
+        if folder == project {
+            return Err(failed("a project cannot use itself".to_owned()));
+        }
+        let files = Files::read_folder(&folder, &project).map_err(failed)?;
+        Contents::new(source, files, None)
+    }
+
+    /// `commit` is the one that a Git repository must give, whatever a tag or branch leads to now.
+    fn fetch(&self, source: &Source, commit: Option<&str>) -> Result<Archive<Vec<u8>>, Error> {
+        let failed = |error: Error| format!("`{source}`: {error}");
+        let content = match source {
+            Source::Release(release) => self.github.archive(release)?,
+            Source::Git(git) => {
+                let address = git.address(self.github.url());
+                let revision = commit.or(git.revision.as_deref());
+                let checkout = check_out(&address, revision).map_err(failed)?;
+                return Ok(Archive {
+                    content: checkout.archive,
+                    commit: Some(checkout.commit),
+                });
+            }
+            Source::Web(address) => {
+                let content = self.web.download(address).map_err(failed)?;
+                content.ok_or_else(|| failed("there is no such file".to_owned()))?
+            }
+            Source::File(path) | Source::Folder(path) => {
+                read_archive(&self.project.path(path)).map_err(failed)?
+            }
+        };
+        Ok(Archive {
+            content,
+            commit: None,
+        })
     }
 
     /// For every system, so that the lock file is good for all of them.
@@ -120,15 +215,15 @@ impl Downloads {
 
     /// Writes a package into this folder, with the native module for this system. Returns what to tell the user about it.
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Vec<String>, Error> {
-        let release = &package.release;
+        let source = &package.source;
         let library = self.library(package)?;
-        let contents = self.unpack_and_drop(release)?;
+        let contents = self.unpack_and_drop(package)?;
         contents.check_unchanged(package)?;
         contents.check_needs(package)?;
         let files = contents.files;
 
         let in_folder = |error| in_file(folder, &error);
-        let place = files_in(folder, release);
+        let place = files_in(folder, source);
         files.write(&place).map_err(in_folder)?;
         let configurations = configurations_without_aliases_of_author(&files);
         for Configuration { path, text, .. } in &configurations {
@@ -136,18 +231,20 @@ impl Downloads {
         }
         if let Some(library) = library {
             // Never in the place of a file of the package, which can have this name in upper case.
-            let path = library_in(folder, release);
+            let path = library_in(folder, source);
             let file = File::create_new(&path).and_then(|mut file| file.write_all(&library));
             file.map_err(|error| in_file(&path, &error))?;
         }
         write_record(folder, package).map_err(in_folder)?;
         let mut lines = warnings_for_names(package, &files, &configurations);
-        lines.extend(line_for_requested_modules(release, &files));
+        lines.extend(line_for_requested_modules(source, &files));
         Ok(lines)
     }
 
     fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {
-        let release = &package.release;
+        let Some(release) = package.source.release() else {
+            return Ok(None);
+        };
         if package.native.is_empty() {
             return Ok(None);
         }
@@ -165,44 +262,67 @@ impl Downloads {
             &checksum::of(&library),
             checksum,
             &format!("{asset} of {release}"),
+            &package.source,
         )?;
         Ok(Some(library))
     }
 }
 
-/// What is in the archive of a release. Whoever has one knows that it is a package.
+/// What is in a package. Whoever has one knows that it is a package.
 struct Contents {
     files: Files,
-    /// An empty one if the package has none.
+    /// An empty one if the package has none. Its dependencies are named as the project would.
     manifest: Manifest,
+    commit: Option<String>,
 }
 
 impl Contents {
-    fn unpack_file(release: &Release, archive: &Path) -> Result<Self, Error> {
-        let file = File::open(archive).map_err(|error| in_file(archive, &error))?;
-        Self::unpack(release, file)
+    fn unpack_file(source: &Source, archive: &Archive<TempPath>) -> Result<Self, Error> {
+        let path = &archive.content;
+        let file = File::open(path).map_err(|error| in_file(path, &error))?;
+        Self::unpack(source, file, archive.commit.clone())
     }
 
-    fn unpack(release: &Release, archive: impl Read) -> Result<Self, Error> {
-        let files = Files::unpack(archive).map_err(|error| format!("`{release}`: {error}"))?;
+    fn unpack(source: &Source, archive: impl Read, commit: Option<String>) -> Result<Self, Error> {
+        let files = Files::unpack(archive).map_err(|error| format!("`{source}`: {error}"))?;
+        Self::new(source, files, commit)
+    }
+
+    fn new(source: &Source, files: Files, commit: Option<String>) -> Result<Self, Error> {
         // It can be of use without an `init.luau`: scripts can load its files one by one.
         if !files.has_scripts() {
             return Err(format!(
-                "`{release}` is not a package: it has no file of Luau"
+                "`{source}` is not a package: it has no file of Luau"
             ));
         }
-        let manifest = manifest_of(release, &files)?;
-        Ok(Self { files, manifest })
+        let mut manifest = manifest_of(source, &files)?;
+        let dependencies = manifest.dependencies.into_iter().map(|(name, used)| {
+            let used = used.seen_from_project(source);
+            Ok((name, used.map_err(|error| format!("`{source}`: {error}"))?))
+        });
+        manifest.dependencies = dependencies.collect::<Result<_, Error>>()?;
+        Ok(Self {
+            files,
+            manifest,
+            commit,
+        })
     }
 
     fn check_unchanged(&self, locked: &Package) -> Result<(), Error> {
-        let name = locked.release.to_string();
-        verify_checksum(&self.files.checksum(), &locked.checksum, &name)
+        let source = &locked.source;
+        verify_checksum(
+            &self.files.checksum(),
+            &locked.checksum,
+            &source.to_string(),
+            source,
+        )
     }
 
     /// Whether the lock file says the same as the files about what the package needs. Somebody can have edited it.
     fn check_needs(&self, locked: &Package) -> Result<(), Error> {
-        let Self { files, manifest } = self;
+        let Self {
+            files, manifest, ..
+        } = self;
         if manifest.dependencies == locked.dependencies
             && starts_in_src(files) == locked.starts_in_src
             && manifest.systems.iter().eq(locked.native.keys())
@@ -212,7 +332,7 @@ impl Contents {
         Err(format!(
             "{} does not have what `{}` needs. {}",
             lock::FILE,
-            locked.release,
+            locked.source,
             lock::REPAIR
         ))
     }
@@ -228,22 +348,22 @@ fn starts_in_src(files: &Files) -> bool {
 }
 
 /// An empty one if the package has none.
-fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
+fn manifest_of(source: &Source, files: &Files) -> Result<Manifest, Error> {
     let text = |file| {
         let text = files.text(file);
-        text.map_err(|error| format!("{release}/{error}"))
+        text.map_err(|error| format!("{source}/{error}"))
     };
     let Some(manifest) = text(manifest::FILE)? else {
-        let mut manifest = Manifest::new(release.repository.name());
+        let mut manifest = Manifest::new(&source.name());
         manifest.name = None;
         return Ok(manifest);
     };
     // Not `join`: this is no path of this system, and looks the same on all of them.
-    let origin = format!("{release}/{}", manifest::FILE);
+    let origin = format!("{source}/{}", manifest::FILE);
     let manifest = Manifest::parse(manifest, Path::new(&origin))?;
     if !manifest.systems.is_empty() && text(native_files::TYPES)?.is_none() {
         return Err(format!(
-            "`{release}` has native modules, but no `{}` with their types",
+            "`{source}` has native modules, but no `{}` with their types",
             native_files::TYPES
         ));
     }
@@ -260,11 +380,31 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
     keep().map_err(|error: io::Error| format!("a temporary file: {error}"))
 }
 
-fn verify_checksum(found: &str, expected: &str, name: &str) -> Result<(), Error> {
+fn read_archive(path: &Path) -> Result<Vec<u8>, Error> {
+    let mut content = Vec::new();
+    let read =
+        File::open(path).and_then(|file| file.take(LARGEST_DOWNLOAD + 1).read_to_end(&mut content));
+    read.map_err(|error| error.to_string())?;
+    if content.len() as u64 > LARGEST_DOWNLOAD {
+        return Err(format!("it has more than {} MB", LARGEST_DOWNLOAD >> 20));
+    }
+    Ok(content)
+}
+
+fn verify_checksum(found: &str, expected: &str, name: &str, source: &Source) -> Result<(), Error> {
     if found == expected {
         return Ok(());
     }
+    let reason = match source {
+        Source::Release(_) => {
+            "Somebody changed the release after it was published, or the download is broken"
+                .to_owned()
+        }
+        Source::Folder(_) => "Its files have changed just now. Run `neoc install` again".to_owned(),
+        _ => "It has changed since it was locked. To take it as it is now, run `neoc install` with its source as it is written in your loom.config.luau, in the folder of that. If only another package names it, delete neoc.lock and run `neoc install`"
+            .to_owned(),
+    };
     Err(format!(
-        "{name} is not what it should be: its checksum is {found}, not {expected}. Somebody changed the release after it was published, or the download is broken"
+        "{name} is not what it should be: its checksum is {found}, not {expected}. {reason}"
     ))
 }
