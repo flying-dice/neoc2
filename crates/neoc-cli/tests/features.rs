@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cucumber::{World as _, gherkin::Step, given, then, when, writer::Stats as _};
+use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
@@ -429,9 +429,14 @@ fn main() {
 
     build_programs();
     let native = luau_vm::Vm::supports_native_code();
+    let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
+    // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
+    let name = options.re_filter.take();
+    let has_name = move |other: &str| name.as_ref().is_none_or(|name| name.is_match(other));
     let run = World::cucumber()
         .max_concurrent_scenarios(1) // Nothing else may run while one is timed.
         .fail_on_skipped_with(|_, _, _| true)
+        .with_cli(options)
         .filter_run(FEATURES, move |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
@@ -440,7 +445,7 @@ fn main() {
             let is_of_neoc = !has_tag("module-bindgen") && !has_tag("neoc-install");
             let is_left_out = has_tag("next") || (has_tag("native") && !native);
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
-            is_of_neoc && !is_left_out
+            is_of_neoc && !is_left_out && has_name(&scenario.name)
         });
     let result = futures::executor::block_on(run);
 
