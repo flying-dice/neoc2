@@ -7,6 +7,7 @@ use crate::{
     manifest::{self, Manifest},
     names::{self, Dependencies},
     release::{Release, Repository, parse_version},
+    rust_types,
 };
 
 /// Names a package in the manifest.
@@ -68,7 +69,8 @@ fn new_name(
     downloads: &mut Downloads,
 ) -> Result<String, Error> {
     let own_name = downloads.fetch_own_name(release, lock.locked(release))?;
-    let name = match own_name.filter(|name| names::check_free(name).is_ok()) {
+    let can_have = |name: &String| names::check_free(name).is_ok() || rust_types::is_named(name);
+    let name = match own_name.filter(can_have) {
         Some(name) => name,
         None => {
             let name = release.repository.name();

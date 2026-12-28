@@ -26,6 +26,7 @@ mod package_aliases;
 mod project;
 mod release;
 mod requested_modules;
+mod rust_types;
 mod select;
 mod system;
 mod user_files;
@@ -48,8 +49,11 @@ fn main() -> ExitCode {
     match install(&request) {
         Ok(report) => {
             // The packages are installed, also if nobody reads this.
-            let lines: Vec<_> = report.iter().map(|line| visible(line)).collect();
+            let lines: Vec<_> = report.lines.iter().map(|line| visible(line)).collect();
             let _ = writeln!(io::stdout(), "{}", lines.join("\n"));
+            if let Some(warning) = report.warning_for_types {
+                let _ = writeln!(io::stderr(), "{}", visible(&warning));
+            }
             ExitCode::SUCCESS
         }
         Err(error) => fail(&error),
