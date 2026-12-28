@@ -67,7 +67,7 @@ impl Totals {
     unsafe fn add_or_raise(&mut self, l: *mut lua_State, values: usize, text_bytes: usize) {
         if let Err(problem) = self.add(values, text_bytes) {
             // SAFETY: as above.
-            unsafe { raise(l, &format!("the native module made {problem}")) }
+            unsafe { raise(l, format_args!("the native module made {problem}")) }
         }
     }
 }
@@ -109,9 +109,10 @@ pub fn read(state: &State<'_>, argument: c_int, copies: &mut Copies) -> Result<P
             data: copies.pointer_to(data)?,
         }),
         Err(Problem::NoRoom) => Err(NoRoom),
-        Err(Problem::NoData(problem)) => {
-            state.refuse(argument, &format!("plain data expected, without {problem}"))
-        }
+        Err(Problem::NoData(problem)) => state.refuse(
+            argument,
+            format_args!("plain data expected, without {problem}"),
+        ),
     }
 }
 
@@ -386,7 +387,7 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize, totals: 
             kind::BOOL => lua_pushboolean(l, (payload.unsigned != 0).into()),
             kind::F64 => lua_pushnumber(l, payload.number),
             kind::TEXT | kind::BYTES => push_counted_text(l, &payload.text, totals),
-            kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(l, &too_deep()),
+            kind::LIST | kind::MAP if depth == DEEPEST_DATA => raise(l, too_deep()),
             kind::LIST => {
                 let items = payload.list.items();
                 lua_createtable(l, table_size_or_raise(l, items, totals), 0);
