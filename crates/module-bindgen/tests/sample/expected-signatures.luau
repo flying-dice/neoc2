@@ -316,7 +316,7 @@ return (nil :: any) :: {
         --- The same type each time, and it comes back.
         twice: ((a: number, b: number) -> number) & ((a: string, b: string) -> string),
         --- If it fails, the `code` of the error is `http_parse_error`.
-        two: ((number, number) -> number) & ((number, string) -> number) & ((string, number) -> string) & ((string, string) -> string),
+        two: ((number, any) -> number) & ((string, any) -> string),
     },
     --- Luau's old checker refuses types that lead back to each other with other parameters.
     circles: {
@@ -406,6 +406,10 @@ return (nil :: any) :: {
             new: <T>(value: T & item) -> containers_WithText<T>,
         },
         change_list: <T>(std_vec_Vec<T>, std_collections_BTreeSet<T>) -> (),
+        --- It does nothing with the value but take it, so that can be anything.
+        close: (any) -> (),
+        --- It could do something with it, so that is a number or a text.
+        close_a_copy: ((number) -> ()) & ((string) -> ()),
         --- Luau has no name for the type parameter of the container, but it is the same one for the key.
         is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2 & item) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
