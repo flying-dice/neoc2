@@ -29,12 +29,13 @@ const VARIABLE: &str = "NEOC_ALLOW";
 /// The modules that reach nothing outside of the script but a clock and random bytes, and so need no permission. To add one, look at what each of its
 /// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
 /// shows the functions that a new Rust adds.
-const REACH_NOTHING: [&str; 12] = [
+const REACH_NOTHING: [&str; 13] = [
     "@lute/crypto",
     "@lute/task",
     "@lute/time",
     // What runs in the other VM needs the same permissions as the script.
     "@lute/vm",
+    "@neoc/handles",
     "@rust/std/any",
     "@rust/std/cmp",
     "@rust/std/convert",
