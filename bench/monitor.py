@@ -2,7 +2,7 @@
 """monitor.py: fails if neoc on main became slower, and says so once, on the merge request that was merged last. For the job performance-on-main.
 
 It counts instructions, which stay the same however busy the computer is: with check.sh, and for each program in benchmarks/ against the last run.
-What it needs to know of that run is in bench/last.json, which CI keeps. As soon as a job of a merge request waits for a runner, it stops and ends
+What it needs to know of that run is in bench/last.json, which CI keeps. As soon as a merge request waits for a shared runner, it stops and ends
 with 75, and CI starts it again behind that job. It uses the token in BENCH_COMMENT_TOKEN.
 """
 import hashlib, json, os, re, signal, subprocess, sys, threading, urllib.request
@@ -29,7 +29,12 @@ def call(method, path, body=None):
 
 def merge_request_waits():
     pending = call("GET", "/jobs?scope[]=pending&per_page=100")
-    return any(job["pipeline"]["source"] == "merge_request_event" and (job["queued_duration"] or 0) > WAITS for job in pending)
+    return any(
+        job["pipeline"]["source"] == "merge_request_event"
+        and "GitHub" not in (job.get("tag_list") or [])  # the dedicated watcher cannot use this runner
+        and (job["queued_duration"] or 0) > WAITS
+        for job in pending
+    )
 
 
 def make_way(measured):
