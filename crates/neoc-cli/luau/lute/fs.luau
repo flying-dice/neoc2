@@ -179,10 +179,12 @@ function library.rmdir(...: any)
 	checked(`Error removing directory {path}: `, "", pcall(fs.remove_directory, path))
 end
 
--- For the number of each watcher, as a text, which Rust gives in a list. As in Lute, a callback that has its handle keeps it from being collected.
-local callbacks: { [string]: (string, WatchEvent) -> () } = {}
--- The number of the watcher for each handle of `watch`. A handle is the object of Rust itself, which stops watching when it is collected.
-local watch_handles: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+-- All handles of `watch`. A handle is the object of Rust itself, which stops watching when it is collected.
+local watch_handles: { [any]: true } = setmetatable({}, { __mode = "k" }) :: any
+-- For each handle that is open. As in Lute, a callback goes with its handle, unless it has that handle itself: then both stay until it is closed.
+local callbacks: { [any]: (string, WatchEvent) -> () } = setmetatable({}, { __mode = "k" }) :: any
+-- For the number of each watcher, as a text, which Rust gives in a list.
+local handles_by_number: { [string]: any } = setmetatable({}, { __mode = "v" }) :: any
 -- From the first one, because the metatable of a handle does not have it.
 local close_in_rust: ((any) -> ())?
 
@@ -194,13 +196,12 @@ local function close_watcher(name: string, ...: any)
 	if type(handle) ~= "userdata" then
 		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
 	end
-	local watcher = watch_handles[handle]
-	if not watcher or not close_in_rust then
+	if not watch_handles[handle] or not close_in_rust then
 		error("Invalid fs event handle", 3)
 	end
 	close_in_rust(handle)
 	-- What only this one has can be collected at once, such as another handle.
-	callbacks[watcher] = nil
+	callbacks[handle] = nil
 end
 
 local watch_metatable = {
@@ -224,22 +225,25 @@ local watch_metatable = {
 -- All watchers here, and none of a script that uses the crate itself. From the first one.
 local group: typeof(fs.new_watch_group())?
 local is_telling = false
+-- There is a watcher that `tell` may not have waited for.
+local has_new = false
 
 -- Until so many calls have run, there are no more. Many changes for many watchers would take much memory otherwise. One watcher never has more of them,
 -- so there Lute's order is kept: what a call defers runs after all of them.
 local MOST_AT_ONCE = 16384
 
 local function tell_changes(group_number: number)
-	local lists, places, names, kinds, dropped = fs.take_changes(group_number)
-	for _, watcher in dropped do
-		callbacks[watcher] = nil
-	end
+	local lists, places, names, kinds = fs.take_changes(group_number)
 	-- As in Lute, who is open now hears of all of this, also if it is closed meanwhile.
 	local listeners = {}
 	for _, list in lists do
 		local of_list = {}
 		for _, watcher in string.split(list, " ") do
-			table.insert(of_list, callbacks[watcher])
+			local handle = handles_by_number[watcher]
+			local callback = if handle then callbacks[handle] else nil
+			if callback then
+				table.insert(of_list, callback)
+			end
 		end
 		table.insert(listeners, of_list)
 	end
@@ -267,8 +271,9 @@ local function tell(group_number: number)
 	while true do
 		if fs.has_changes(group_number) then
 			tell_changes(group_number)
-		elseif next(callbacks) == nil then
-			-- Otherwise there is a new one since.
+		elseif has_new then
+			has_new = false
+		else
 			is_telling = false
 			return
 		end
@@ -291,10 +296,12 @@ function library.watch(...: any): WatchHandle
 		error(if type(watcher) == "table" then watcher.message else watcher, 2)
 	end
 	local number = tostring(watcher:number())
-	callbacks[number] = callback
 	close_in_rust = close_in_rust or watcher.close
 	local handle = handles.with_metatable(watcher, watch_metatable) :: any
-	watch_handles[handle] = number
+	watch_handles[handle] = true
+	callbacks[handle] = callback
+	handles_by_number[number] = handle
+	has_new = true
 	if not is_telling then
 		is_telling = true
 		task.spawn(tell, own_group:number())

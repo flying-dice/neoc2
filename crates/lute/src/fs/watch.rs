@@ -45,8 +45,6 @@ struct Queue(Mutex<Waiting>);
 #[derive(Default)]
 struct Waiting {
     open: BTreeSet<usize>,
-    /// Those that were dropped before anybody closed them.
-    dropped: Vec<usize>,
     happened: Vec<Happened>,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
@@ -129,10 +127,6 @@ impl Watcher {
 
     /// The system tells it of nothing any more. [`take_changes`] still gives what has happened before.
     pub fn close(&self) {
-        self.end(false);
-    }
-
-    fn end(&self, is_dropped: bool) {
         let source = lock(&self.source).take();
         if source.is_none() {
             return;
@@ -141,16 +135,13 @@ impl Watcher {
         drop(source);
         let mut waiting = self.queue.lock();
         waiting.open.remove(&self.number);
-        if is_dropped {
-            waiting.dropped.push(self.number);
-        }
         waiting.wake();
     }
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        self.end(true);
+        self.close();
     }
 }
 
@@ -166,23 +157,13 @@ pub async fn has_changes(group: usize) -> Result<bool, Error> {
 ///
 /// Many watchers of a path would make this long, so it has each list of them only once. The results are these lists, each with the numbers of its
 /// watchers and a space between them, then for each change the place of its list, which counts from 1, then the names, and then what happened:
-/// `change`, `rename`, or `change rename` for both. The last result is the watchers that were dropped before they were closed. They hear of nothing.
-#[expect(clippy::type_complexity, reason = "scripts get these as five results")]
+/// `change`, `rename`, or `change rename` for both.
+#[expect(clippy::type_complexity, reason = "scripts get these as four results")]
 pub fn take_changes(
     group: usize,
-) -> Result<
-    (
-        (Vec<String>, Vec<String>),
-        ((Vec<Vec<u8>>, Vec<String>), Vec<String>),
-    ),
-    Error,
-> {
+) -> Result<((Vec<String>, Vec<String>), (Vec<Vec<u8>>, Vec<String>)), Error> {
     let queue = queue_of(group)?;
-    let mut waiting = queue.lock();
-    let dropped = mem::take(&mut waiting.dropped);
-    let happened = mem::take(&mut waiting.happened);
-    drop(waiting);
-    let dropped = dropped.iter().map(usize::to_string).collect();
+    let happened = mem::take(&mut queue.lock().happened);
 
     let mut lists = Vec::new();
     let mut places_of_lists = BTreeMap::new();
@@ -204,7 +185,7 @@ pub fn take_changes(
         };
         kinds.push(kind.to_owned());
     }
-    Ok(((lists, places), ((names, kinds), dropped)))
+    Ok(((lists, places), (names, kinds)))
 }
 
 fn queue_of(group: usize) -> Result<Arc<Queue>, Error> {
@@ -236,7 +217,7 @@ impl Queue {
         if let Some(problem) = waiting.problem.take() {
             return Poll::Ready(Err(problem));
         }
-        if !waiting.happened.is_empty() || !waiting.dropped.is_empty() {
+        if !waiting.happened.is_empty() {
             return Poll::Ready(Ok(true));
         }
         if waiting.open.is_empty() {
