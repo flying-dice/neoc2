@@ -24,6 +24,7 @@ pub struct Fitting<'a> {
     pub code: Option<String>,
     /// Whether its caller chooses types.
     pub is_generic: bool,
+    pub is_async: bool,
 }
 
 /// How the binding gets an argument for the function.
@@ -149,20 +150,25 @@ impl Fitting<'_> {
             .unzip();
         let typed = typed.join(", ");
         let call = format!("::{}({})", self.path, passed.join(", "));
+        let (parameters, call) = if self.is_async {
+            (format!("async |{typed}|"), format!("{call}.await"))
+        } else {
+            (format!("|{typed}|"), call)
+        };
         match &self.code {
-            Some(code) => self.for_fallible_result(&typed, &call, code),
-            None => self.for_plain_result(&typed, &call),
+            Some(code) => self.for_fallible_result(&parameters, &call, code),
+            None => self.for_plain_result(&parameters, &call),
         }
     }
 
-    fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
+    fn for_plain_result(&self, parameters: &str, call: &str) -> Alternatives {
         let returns = &self.result_in_source;
         let closure = if let Some(result) = returns.as_it_is() {
-            format!("|{typed}| -> {result} {{ {call} }}")
+            format!("{parameters} -> {result} {{ {call} }}")
         } else if let Returns::Never = returns {
-            format!("|{typed}| -> () {{ {call} }}")
+            format!("{parameters} -> () {{ {call} }}")
         } else {
-            format!("|{typed}| {}", returns.converted(call))
+            format!("{parameters} {}", returns.converted(call))
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
@@ -185,7 +191,7 @@ impl Fitting<'_> {
 
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
-    fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
+    fn for_fallible_result(&self, parameters: &str, call: &str, code: &str) -> Alternatives {
         let returns = &self.result_in_source;
         let call = if returns.as_it_is().is_some() {
             call.to_owned()
@@ -201,7 +207,7 @@ impl Fitting<'_> {
             ),
             format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
         ]
-        .map(|coded| format!("|{typed}| ::std::result::Result::map_err({call}, {coded})"));
+        .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"));
         let kind = CodeSource::Kind {
             otherwise: code.to_owned(),
         };
@@ -218,6 +224,7 @@ impl Fitting<'_> {
             parameters: parameters.cloned().collect(),
             result: self.result.clone(),
             error,
+            is_async: self.is_async,
             source,
         }
     }

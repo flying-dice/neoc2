@@ -31,6 +31,16 @@ pub mod offered {
         text
     }
 
+    pub async fn later() {}
+
+    pub async fn borrows_for_later<'a>(text: &'a str, _: &str) -> &'a str {
+        text
+    }
+
+    pub async fn never_later() -> ! {
+        std::future::pending().await
+    }
+
     /// The types only have names that Luau takes.
     pub fn parameters(end: f64, _: f64, größe: f64, r#type: f64) -> f64 {
         end + größe + r#type
@@ -414,6 +424,10 @@ pub mod errors {
     pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
 
     pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
+        Err(HTTPParseError)
+    }
+
+    pub async fn later(_: &str) -> Result<u32, HTTPParseError> {
         Err(HTTPParseError)
     }
 
@@ -977,7 +991,13 @@ pub mod not_yet {
     /// No path leads to the type.
     pub fn private_type(_: Hidden) {}
 
-    pub async fn later() {}
+    pub async fn later_with<T: ToString>(value: T) -> String {
+        value.to_string()
+    }
+
+    pub async fn later_object() -> Object {
+        std::future::pending().await
+    }
 
     #[rustfmt::skip]
     pub fn many(_: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8) {}

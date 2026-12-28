@@ -21789,7 +21789,7 @@
 - variant `std::ops::OneSidedRangeBound::EndInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - variant `std::ops::OneSidedRangeBound::StartInclusive`: not available: it is not in stable Rust (`one_sided_range`)
 - struct `std::ops::Range`: a table
-- method `std::ops::Range::contains`: not available: `str: Sized` does not hold
+- method `std::ops::Range::contains`: not available: it takes `&std::ops::Range<Idx>`
 - field `std::ops::Range::end`: not available: scripts only get functions
 - method `std::ops::Range::is_empty`: not available: it takes `&std::ops::Range<Idx>`
 - field `std::ops::Range::start`: not available: scripts only get functions
@@ -21799,21 +21799,21 @@
 - method `std::ops::RangeBounds::is_empty`: not available: it is not in stable Rust (`range_bounds_is_empty`)
 - method `std::ops::RangeBounds::start_bound`: not available: it belongs to a trait
 - struct `std::ops::RangeFrom`: a table
-- method `std::ops::RangeFrom::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeFrom::contains`: not available: it takes `&std::ops::RangeFrom<Idx>`
 - field `std::ops::RangeFrom::start`: not available: scripts only get functions
 - struct `std::ops::RangeFull`: a table
 - struct `std::ops::RangeInclusive`: a table
-- method `std::ops::RangeInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeInclusive::contains`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::end`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::into_inner`: not available: it takes `std::ops::RangeInclusive<Idx>`
 - method `std::ops::RangeInclusive::is_empty`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - associated function `std::ops::RangeInclusive::new`: not available: it gives `std::ops::RangeInclusive<f64>`
 - method `std::ops::RangeInclusive::start`: not available: it takes `&std::ops::RangeInclusive<Idx>`
 - struct `std::ops::RangeTo`: a table
-- method `std::ops::RangeTo::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeTo::contains`: not available: it takes `&RangeTo<Idx>`
 - field `std::ops::RangeTo::end`: not available: scripts only get functions
 - struct `std::ops::RangeToInclusive`: a table
-- method `std::ops::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::ops::RangeToInclusive::contains`: not available: it takes `&std::ops::RangeToInclusive<Idx>`
 - field `std::ops::RangeToInclusive::end`: not available: scripts only get functions
 - trait `std::ops::Receiver`: not available: it is not in stable Rust (`arbitrary_self_types`)
 - associated type `std::ops::Receiver::Target`: not available: it is not in stable Rust (`arbitrary_self_types`)
@@ -25067,19 +25067,19 @@
 - function `std::random::random`: not available: it is not in stable Rust (`random`)
 - module `std::range`: a table
 - struct `std::range::Range`: a table
-- method `std::range::Range::contains`: not available: `str: Sized` does not hold
+- method `std::range::Range::contains`: not available: it takes `&std::range::Range<Idx>`
 - field `std::range::Range::end`: not available: scripts only get functions
 - method `std::range::Range::is_empty`: not available: it takes `&std::range::Range<Idx>`
 - method `std::range::Range::iter`: not available: it takes `&std::range::Range<Idx>`
 - field `std::range::Range::start`: not available: scripts only get functions
 - struct `std::range::RangeFrom`: a table
-- method `std::range::RangeFrom::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeFrom::contains`: not available: it takes `&std::range::RangeFrom<Idx>`
 - method `std::range::RangeFrom::iter`: not available: it takes `&std::range::RangeFrom<Idx>`
 - field `std::range::RangeFrom::start`: not available: scripts only get functions
 - struct `std::range::RangeFromIter`: a table
 - method `std::range::RangeFromIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeInclusive`: a table
-- method `std::range::RangeInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeInclusive::contains`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - method `std::range::RangeInclusive::is_empty`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - method `std::range::RangeInclusive::iter`: not available: it takes `&std::range::RangeInclusive<Idx>`
 - field `std::range::RangeInclusive::last`: not available: scripts only get functions
@@ -25089,7 +25089,7 @@
 - struct `std::range::RangeIter`: a table
 - method `std::range::RangeIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeToInclusive`: a table
-- method `std::range::RangeToInclusive::contains`: not available: `str: Sized` does not hold
+- method `std::range::RangeToInclusive::contains`: not available: it takes `&std::range::RangeToInclusive<Idx>`
 - field `std::range::RangeToInclusive::last`: not available: scripts only get functions
 - module `std::range::legacy`: a table
 - module `std::rc`: a table

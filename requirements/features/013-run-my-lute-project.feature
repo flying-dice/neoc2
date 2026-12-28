@@ -19,8 +19,8 @@ Feature: Run my Lute project
   An error of `@lute` is a text, with the words of Lute wherever Lute has an error too, but for a few that
   [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
-  Tests compare `@lute/time`, `@lute/crypto`, the trees, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The errors of `@lute/fs` only on Linux, because the system decides some of them.
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, the trees, loaded sources and options of `compile` in `@lute/luau`, and the errors of `@lute/fs`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and the errors of `@lute/fs` only on Linux, because the system decides some of it.
   The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
@@ -47,8 +47,7 @@ Feature: Run my Lute project
       | batteries/glob.test.luau |
       | std/json.test.luau       |
 
-    @next
-    Examples: the rest of `@lute/process` and `@lute/system`, and `@lute/io`
+    Examples: the rest of `@lute/process`, and `@lute/io`
       | file                  |
       | std/io.test.luau      |
       | std/process.test.luau |
@@ -61,6 +60,10 @@ Feature: Run my Lute project
     Examples: `@lute/crypto`
       | file                  |
       | lute/crypto.test.luau |
+
+    Examples: `@lute/vm`
+      | file              |
+      | lute/vm.test.luau |
 
     Examples: `@lute/luau`
       | file                         |
@@ -75,10 +78,9 @@ Feature: Run my Lute project
       | std/luau.test.luau |
 
     @next
-    Examples: `@lute/net`, `@lute/vm` and watching files
+    Examples: `@lute/net` and watching files
       | file                |
       | lute/net.test.luau  |
-      | lute/vm.test.luau   |
       | std/fs.test.luau    |
       | std/net.test.luau   |
 
@@ -109,6 +111,191 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	Error opening file shop: no such file or directory"
+
+  Scenario: What a script prints, writes and starts comes out in the order of the script
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print("pears")
+      require("@lute/io").write("and ", "plums\n")
+      process.run({ process.execPath(), "child.luau" }, { stdio = "inherit" })
+      print("closed")
+      """
+    And a file `child.luau` containing:
+      """
+      print("cherries")
+      """
+    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    Then stdout is:
+      """
+      pears
+      and plums
+      cherries
+      closed
+      """
+
+  Scenario: What a waiting coroutine gets early does not change the result that comes later
+    Given a file `main.luau` containing:
+      """
+      local process, io = require("@lute/process"), require("@lute/io")
+      local waiting = coroutine.create(function()
+        print(process.system("echo pears", { system = "/bin/sh" }))
+        local result = coroutine.yield()
+        print(result.stdout, result.ok)
+        io.write("plums\n")
+        print(coroutine.yield())
+      end)
+      coroutine.resume(waiting)
+      coroutine.resume(waiting, "early")
+      require("@lute/task").wait(0.5)
+      coroutine.resume(waiting, "early too")
+      """
+    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    Then stdout is:
+      """
+      early
+      pears
+      	true
+      plums
+      early too
+      """
+
+  Scenario: A script that has removed its home folder gets the one of its user
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print(process.homedir())
+      process.env.HOME = nil
+      print(process.homedir() == "/nowhere")
+      """
+    And the environment variable `HOME` is "/nowhere"
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      /nowhere
+      false
+      """
+
+  Scenario: A script that writes `nil` behind a text writes nothing
+    Given a file `main.luau` containing:
+      """
+      require("@lute/io").write("pears", nil)
+      """
+    When I run `neoc --allow @lute/io main.luau`
+    Then it fails with "main.luau:1: invalid argument #2 to 'write' (string expected, got nil)"
+    And stdout is empty
+
+  Scenario: The programs that a script starts see the environment that it has set
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      process.env.PEARS = "3"
+      process.env.PLUMS = "4"
+      process.env.CHERRIES = nil
+      print(process.env.PEARS, process.env.CHERRIES)
+      print(process.run({ process.execPath(), "--allow", "@lute/process", "child.luau" }, { env = { PLUMS = "5" } }).stdout)
+      process.env.PEARS = nil
+      print(process.env.PEARS)
+      """
+    And a file `child.luau` containing:
+      """
+      local env = require("@lute/process").env
+      local found
+      for name, value in env do
+        -- Windows may keep `pears`, which is another variable elsewhere.
+        if string.upper(name) == "PEARS" and value == env.PEARS then found = value end
+      end
+      print(env.PEARS, found, env.PLUMS)
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      3	nil
+      3	3	5
+
+      nil
+      """
+
+  Scenario: The home folder and the one for temporary files are those of the variables that a script has set
+    Given a file `main.luau` containing:
+      """
+      local process, system = require("@lute/process"), require("@lute/system")
+      local is_windows = system.os == "Windows_NT"
+      process.env[if is_windows then "USERPROFILE" else "HOME"] = "/pears"
+      process.env[if is_windows then "TMP" else "TMPDIR"] = "/plums/"
+      print(process.homedir(), system.tmpdir())
+      """
+    When I run `neoc --allow @lute/process,@lute/system main.luau`
+    Then stdout is "/pears	/plums"
+
+  Scenario: A text for the system ends before its first zero byte, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      process.env.PEARS = "3\0 kg"
+      print(process.env["PEARS\0"], process.system("exit 5\0 or not").exitcode)
+      print(select(2, pcall(process.run, { "\0neoc" })))
+      print(select(2, pcall(function() process.env["A=B"] = "1" end)))
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      3	5
+      process.run requires a non-empty command as the first argument
+      main.luau:5: Failed to set environment variable: invalid argument
+      """
+
+  Scenario: An empty option is none, and a number counts as its text, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local process, io = require("@lute/process"), require("@lute/io")
+      local neoc = process.execPath()
+      io.write(process.run({ neoc, "child.luau", 3 }, { cwd = "", stdio = "" }).stdout, 4, "\n")
+      print(process.system("exit 5", { system = "" }).exitcode)
+      print(select(2, pcall(io.write, "pears", nil)))
+      print(select(2, pcall(process.system, {})))
+      print(select(2, pcall(process.run, { neoc }, { system = {} })))
+      """
+    And a file `child.luau` containing:
+      """
+      require("@lute/io").write((require("@lute/process").args[2]))
+      """
+    And the environment variable `NEOC_ALLOW` is "@lute/io,@lute/process"
+    When I run `neoc main.luau`
+    Then stdout is:
+      """
+      34
+      5
+      invalid argument #2 to 'write' (string expected, got nil)
+      invalid argument #1 to 'system' (string expected, got table)
+      invalid argument #-1 to 'run' (string expected, got table)
+      """
+
+  Scenario: A program that does not start is an error at the line of the script
+    Given a file `main.luau` containing:
+      """
+      print(pcall(function() require("@lute/process").run({ "./no such program" }) end))
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is "false	main.luau:1: Failed to spawn process: no such file or directory"
+
+  Scenario: A program runs to its end, even if the script no longer waits for it, as in Lute
+    Given a file `main.luau` containing:
+      """
+      local process, task = require("@lute/process"), require("@lute/task")
+      local buyer = task.spawn(function()
+        process.run({ process.execPath(), "child.luau" }, { stdio = "inherit" })
+        print("never")
+      end)
+      coroutine.close(buyer)
+      """
+    And a file `child.luau` containing:
+      """
+      require("@lute/task").wait(0.2)
+      print("sold")
+      """
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is "sold"
 
   Scenario: A duration that Lute has no result for is an error at the line of the script
     Given a file `main.luau` containing:
@@ -342,14 +529,13 @@ Feature: Run my Lute project
     When I run `neoc --allow @lute/process --no-native main.luau --no-native`
     Then stdout is "main.luau --no-native"
 
-  @next
   Scenario: A script gets its arguments as `...` too
     Given a file `the shop/main.luau` containing:
       """
       print(...)
       """
     When I run `neoc main.luau pears 3` in the folder `the shop`
-    Then it prints a line containing "pears"
+    Then stdout is "main.luau	pears	3"
 
   Scenario: A script ends the program with a status of its own
     Given a file `main.luau` containing:
@@ -430,16 +616,14 @@ Feature: Run my Lute project
   Scenario: What is not built yet is not there
     Given a file `main.luau` containing:
       """
-      print(require("@lute/process").run)
       print(require("@lute/fs").watch)
       print(pcall(require, "@lute/net") == false)
-      print(type(require("@std/process").run))
-      print(pcall(require("@std/process").run, { "ls" }) == false)
+      print(type(require("@std/fs").watch))
+      print(pcall(require("@std/fs").watch, ".") == false)
       """
     When I run `neoc --allow @lute/fs,@lute/process,@lute/system main.luau`
     Then stdout is:
       """
-      nil
       nil
       true
       function
