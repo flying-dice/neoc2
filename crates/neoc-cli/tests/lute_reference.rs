@@ -32,6 +32,13 @@ fn errors_of_fs_are_those_of_lute() {
     compare("fs-errors");
 }
 
+/// A shell runs most of the programs, and some of the reasons are those of the system.
+#[cfg(target_os = "linux")]
+#[test]
+fn programs_run_as_in_lute() {
+    compare("process");
+}
+
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);

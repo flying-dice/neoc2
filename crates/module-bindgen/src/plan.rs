@@ -56,7 +56,7 @@ pub enum Offer {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Loop {
     /// Its `result` is what a script gets from each entry. There are no parameters, and `source` is the `ObjectType` for the type.
-    Offered(Binding),
+    Offered(Box<Binding>),
     /// Why they cannot.
     NotAvailable(String),
 }
@@ -65,7 +65,7 @@ impl Offer {
     fn bindings(&self) -> &[Binding] {
         match self {
             Self::Function(bindings) => bindings,
-            Self::Table(Some(Loop::Offered(entries))) => slice::from_ref(entries),
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_ref(&**entries),
             Self::Table(_) => &[],
         }
     }
@@ -73,7 +73,7 @@ impl Offer {
     fn bindings_mut(&mut self) -> &mut [Binding] {
         match self {
             Self::Function(bindings) => bindings,
-            Self::Table(Some(Loop::Offered(entries))) => slice::from_mut(entries),
+            Self::Table(Some(Loop::Offered(entries))) => slice::from_mut(&mut **entries),
             Self::Table(_) => &mut [],
         }
     }
@@ -85,7 +85,9 @@ pub struct Binding {
     pub parameters: Vec<Parameter>,
     pub result: Type,
     pub error: Option<CodeSource>,
-    /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
+    /// Whether other tasks of the script run while this one waits for it.
+    pub is_async: bool,
+    /// The Rust expression that `Vm::offer` takes, or `Vm::offer_async`, as rustc has built it: the function itself, or a
     /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no

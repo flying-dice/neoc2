@@ -341,10 +341,11 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                           |
-        | shop.wait(std.time.Instant.now()) |
-        | std.thread.sleep(shop.opened())   |
-        | std.thread.sleep(shop.Till.new()) |
+        | mistake                                                     |
+        | shop.wait(std.time.Instant.now())                           |
+        | std.thread.sleep(shop.opened())                             |
+        | std.thread.sleep(shop.Till.new())                           |
+        | print(shop) std.collections.BTreeMap.new():push("pears", 3) |
 
   Rule: If a crate uses two versions of another one, their types are different types
 

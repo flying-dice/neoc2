@@ -85,6 +85,34 @@ Feature: Do several things at once
       invalid type table passed into task.delay
       """
 
+  Scenario: Others go on while one waits for a program or for input
+    Given a file `main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local process = require("@lute/process")
+      task.spawn(function()
+        print(process.run({ process.execPath(), "child.luau" }).stdout)
+      end)
+      task.spawn(function()
+        pcall(require("@lute/io").read)
+        print("read")
+      end)
+      print("open")
+      """
+    And a file `child.luau` containing:
+      """
+      require("@lute/task").wait(0.3)
+      print("closed")
+      """
+    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    Then stdout is:
+      """
+      open
+      read
+      closed
+
+      """
+
   Scenario: Tasks go on also after an error of the script itself
     Given a file `main.luau` containing:
       """
