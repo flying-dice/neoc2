@@ -12,8 +12,9 @@ use std::{
 use crate::{
     integer::{Integer, whole},
     object::{self, Object, Taker},
-    state::{Returned, State},
-    typed::{Argument, Value},
+    room::has_room,
+    state::{NO_MEMORY, Returned, State},
+    typed::{Argument, Value, copied},
 };
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
@@ -51,8 +52,19 @@ enum Scalar {
     Boolean(bool),
     Number(f64),
     Integer(Integer),
-    /// Shared, so that a copy for the script does not copy the text twice.
-    Text(Rc<[u8]>),
+    /// Shared, so that a copy for the script does not copy the text twice. A `Vec`, because an `Rc<[u8]>` ends the program if
+    /// there is too little memory for a long text. [`shared`] makes it.
+    Text(Rc<Vec<u8>>),
+}
+
+/// `Rc::new` ends the program without memory for the counts and the `Vec`, and in stable Rust nothing else makes an `Rc`. So this
+/// asks for room first.
+fn shared(state: &State<'_>, text: &[u8]) -> Rc<Vec<u8>> {
+    let text = copied(text).or_raise(state);
+    if !has_room(size_of::<Vec<u8>>() + 2 * size_of::<usize>()) {
+        state.raise(NO_MEMORY);
+    }
+    Rc::new(text)
 }
 
 /// An [`Item`] that a function compares with others. A script that passes NaN gets an error, as with a key of a Luau
@@ -166,7 +178,7 @@ impl Item {
         Self(if let Some(number) = state.number_only(argument) {
             Scalar::Number(number)
         } else if state.is_text(argument) {
-            Scalar::Text(state.text(argument).into())
+            Scalar::Text(shared(state, state.text(argument)))
         } else if state.is_boolean(argument) {
             Scalar::Boolean(state.boolean(argument))
         } else if let Some(integer) = state.integer(argument) {
