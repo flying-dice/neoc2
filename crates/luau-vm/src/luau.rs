@@ -1,4 +1,4 @@
-//! What a script can do with Luau itself: parse, compile and load a source.
+//! What a script can do with Luau itself: parse, compile and load a source, and find the file behind a `require`.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
 //! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has the differences.
@@ -7,7 +7,7 @@ use std::{cell::Cell, ffi::c_int};
 
 use luau_sys::*;
 
-use crate::{limits, loaded, state::NativeFunction, vm::Offer};
+use crate::{limits, loaded, require::resolve_module, state::NativeFunction, vm::Offer};
 
 thread_local! {
     /// How much more Luau's parser and compiler may take for the scripts of this thread, so that a source cannot fill the
@@ -42,7 +42,7 @@ const COUNTER_FOR_TOOLS: lute_NativeMemory = {
     lute_NativeMemory { take, give_back }
 };
 
-/// Lute's `parse`, `parseExpr`, `compile` and `load`, and the `create` of its `span`. For a [`Module`](crate::Module).
+/// Lute's `parse`, `parseExpr`, `compile`, `load` and `resolveModule`, and the `create` of its `span`. For a [`Module`](crate::Module).
 pub fn luau_functions() -> Vec<Offer> {
     let function = |call| NativeFunction { call, resume: None };
     // SAFETY: all of them are made for scripts to call, and check their arguments.
@@ -53,6 +53,7 @@ pub fn luau_functions() -> Vec<Offer> {
             Offer::without_integers(c"create", function(lute_create_span)),
             Offer::without_integers(c"compile", function(compile)),
             Offer::without_integers(c"load", function(load)),
+            Offer::without_integers(c"resolveModule", function(resolve_module)),
         ]
     }
 }
@@ -102,24 +103,44 @@ mod tests {
         refused: Vec::new,
     };
 
-    /// Only `/shop/main.luau`.
+    /// `/shop/main.luau`, `/shop/pears.luau` and `/shop/key`. The second is no source that Luau could load. The home folder is `/shop` too.
     struct Shop;
+
+    /// Only a host with files of its own can have one with a zero byte.
+    const ODD_FILE: &str = "/shop/odd\0/pears.luau";
 
     impl Files for Shop {
         fn locate(&self, name: &Path) -> Option<PathBuf> {
-            Some(name.into())
+            Some(match name.strip_prefix("~") {
+                Ok(rest) => Path::new("/shop").join(rest),
+                Err(_) if name == Path::new("odd") => ODD_FILE.into(),
+                Err(_) => name.into(),
+            })
         }
         fn name(&self, file: &Path) -> PathBuf {
             file.into()
         }
         fn real_path(&self, file: &Path) -> Option<PathBuf> {
-            (file == Path::new("/shop/main.luau")).then(|| file.into())
+            let is_there = [
+                "/shop/main.luau",
+                "/shop/pears.luau",
+                "/shop/key",
+                "/shop/.luaurc",
+                ODD_FILE,
+            ]
+            .map(Path::new)
+            .contains(&file);
+            is_there.then(|| file.into())
         }
         fn is_directory(&self, path: &Path) -> bool {
             path == Path::new("/shop") || path == Path::new("/")
         }
-        fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-            Err(io::ErrorKind::NotFound.into())
+        fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+            Ok(if file.ends_with(".luaurc") {
+                br#"{ "aliases": { "home": "~\\pears", "root": "/shop/none/../pears" } }"#.into()
+            } else {
+                b"this is no Luau".into()
+            })
         }
         fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
             None
@@ -132,6 +153,31 @@ mod tests {
         vm.add_require(Shop, &[LUAU], Everything).unwrap();
         let source = format!("local luau = require('@test/luau') {source}");
         vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn a_module_resolves_to_its_path_and_is_not_loaded() {
+        run("local from = '@/shop/main.luau'
+            for _ = 1, 2 do
+                assert(luau.resolveModule('./pears', from) == '/shop/pears.luau')
+                assert(luau.resolveModule('@self', from) == '/shop/main.luau')
+                assert(luau.resolveModule('./', from) == '/shop')
+                assert(luau.resolveModule('@home', from) == '/shop/pears.luau')
+                assert(luau.resolveModule('@root', from) == '/shop/pears.luau')
+            end
+            for problem, arguments in {
+                ['could not resolve child component \"plums\"'] = { './plums', from },
+                ['requirer chunkname must start with \\'@\\''] = { './pears', '=from no file' },
+                ['could not reset to requiring context'] = { './pears', '@/shop/plums.luau' },
+                ['@test is not a valid alias'] = { '@test/luau', from },
+                ['missing argument #2 to \\'resolveModule\\' (string expected)'] = { './pears' },
+            } do
+                local is_found, answer = pcall(luau.resolveModule, table.unpack(arguments))
+                assert(not is_found and answer == problem, answer)
+            end
+            assert(not pcall(luau.resolveModule, '@self', '@odd'))
+            assert(not pcall(require, './pears'))
+            assert(require('@test/luau') == luau)");
     }
 
     /// The tree has the address of each local as a key, and these have the metatable that integers have.
@@ -150,6 +196,17 @@ mod tests {
             end
             assert(keys == 1)";
         vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
+    /// Scripts can ask for any path, so they must not learn which files are there.
+    #[test]
+    fn a_file_that_is_no_module_resolves_as_a_missing_one() {
+        run("local function answer(name)
+                local is_there, answer = pcall(luau.resolveModule, '@self', `@/shop/{name}`)
+                assert(not is_there)
+                return (string.gsub(answer, name, 'name'))
+            end
+            assert(answer('key') == answer('box'))");
     }
 
     #[test]
