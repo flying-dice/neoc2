@@ -41,73 +41,141 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
-type containers_BagFunctions = {
-    --- NaN is equal to itself here.
-    has: (self: containers_Bag, one: any) -> boolean,
-    hash: (self: containers_Bag, any) -> (),
-    --- The order is that of the `Option`.
-    is_before: (self: containers_Bag, one: any?, other: any?) -> boolean,
-    --- `PartialOrd` has a type on both sides.
-    is_below: (self: containers_Bag, one: any, all: containers_Bag) -> boolean,
-    --- The order is that of the references.
-    is_first: (self: containers_Bag, one: any) -> boolean,
-    --- The trait demands an order.
-    is_named: (self: containers_Bag, any) -> boolean,
-    --- It is `T`, which nothing orders.
-    keep: (self: containers_Bag, std_collections_BTreeSet, any) -> (),
-}
-export type containers_Bag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Bag", __index: containers_BagFunctions }))
+--- What a script can put into a container of Rust.
+type item = boolean | number | string | u64 | i64
 
-type containers_IndexFunctions = {
-    has: (self: containers_Index, key: any) -> boolean,
-    put: (self: containers_Index, key: any, value: any) -> (),
+export type circles_Queue<Item> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Queue",
+    ["@Item"]: Item,
+    __index: {
+        next: (self: circles_Queue<Item>) -> Item?,
+    },
+}))
+
+type circles_AmountFunctions = {
+    chain: <T>(self: circles_Amount, one: T & item) -> any,
 }
-export type containers_Index = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Index", __index: containers_IndexFunctions }))
+export type circles_Amount = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::circles::Amount", __index: circles_AmountFunctions }))
+
+export type circles_Chain<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Chain",
+    ["@T"]: T,
+    __index: {
+        add: (self: circles_Chain<T>, one: T) -> (),
+        count: (self: circles_Chain<T>) -> circles_Count,
+        queue: (self: circles_Chain<T>) -> circles_Queue<T>,
+        total: (self: circles_Chain<T>) -> circles_Amount,
+    },
+}))
+
+type circles_CountFunctions = {
+    chain: <T>(self: circles_Count, one: T & item) -> any,
+}
+export type circles_Count = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::circles::Count", __index: circles_CountFunctions }))
+
+export type circles_Rows<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::circles::Rows",
+    ["@T"]: T,
+    __iter: (circles_Rows<T>) -> () -> T?,
+    __index: {
+    },
+}))
+
+export type std_collections_BTreeSet<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::collections::btree::set::BTreeSet",
+    ["@T"]: T,
+    __iter: any,
+    __index: any,
+}))
+
+export type containers_Bag<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Bag",
+    ["@T"]: T,
+    __index: {
+        --- NaN is equal to itself here.
+        has: (self: containers_Bag<T>, one: T) -> boolean,
+        hash: (self: containers_Bag<T>, T) -> (),
+        --- The order is that of the `Option`.
+        is_before: (self: containers_Bag<T>, one: T?, other: T?) -> boolean,
+        --- `PartialOrd` has a type on both sides.
+        is_below: <U>(self: containers_Bag<T>, one: T, all: any) -> boolean,
+        --- The order is that of the references.
+        is_first: (self: containers_Bag<T>, one: T) -> boolean,
+        --- The trait demands an order.
+        is_named: (self: containers_Bag<T>, T) -> boolean,
+        --- It is `T`, which nothing orders.
+        keep: <K>(self: containers_Bag<T>, std_collections_BTreeSet<K>, any) -> (),
+    },
+}))
+
+export type containers_Index<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Index",
+    ["@K"]: K,
+    ["@V"]: V,
+    __index: {
+        has: (self: containers_Index<K, V>, key: any) -> boolean,
+        put: (self: containers_Index<K, V>, key: K, value: any) -> (),
+    },
+}))
 
 type containers_OnlyDefaultFunctions = {
     new: () -> containers_OnlyDefault,
 }
 export type containers_OnlyDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::OnlyDefault", __index: containers_OnlyDefaultFunctions }))
 
-type containers_PairsFunctions = {
-    --- Its own `T` is no parameter of the type, so it is a number or a text.
-    ["and"]: ((self: containers_Pairs, other: number) -> number) & ((self: containers_Pairs, other: string) -> string),
-    first: (self: containers_Pairs) -> (any?, any?),
-    get: (self: containers_Pairs, key: any) -> any?,
-    --- A script passes the key itself, or `nil`.
-    get_or_first: (self: containers_Pairs, key: any?) -> any?,
-    --- It is not compared.
-    has_value: (self: containers_Pairs, value: any?) -> boolean,
-    --- Nothing says what is in it, so the binding has to.
-    new: () -> containers_Pairs,
-    put: (self: containers_Pairs, key: any, value: any) -> any?,
-    --- NaN is an error here too.
-    put_if_some: (self: containers_Pairs, key: any?, value: any) -> (),
-    turned: (self: containers_Pairs) -> containers_Pairs,
-}
-export type containers_Pairs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pairs", __index: containers_PairsFunctions }))
+export type containers_Pairs<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Pairs",
+    ["@K"]: K,
+    ["@V"]: V,
+    __index: {
+        --- Its own `T` is no parameter of the type, so it is a number or a text.
+        ["and"]: ((self: containers_Pairs<K, V>, other: number) -> number) & ((self: containers_Pairs<K, V>, other: string) -> string),
+        first: (self: containers_Pairs<K, V>) -> (K?, V?),
+        get: (self: containers_Pairs<K, V>, key: K) -> V?,
+        --- A script passes the key itself, or `nil`.
+        get_or_first: (self: containers_Pairs<K, V>, key: K?) -> V?,
+        --- It is not compared.
+        has_value: (self: containers_Pairs<K, V>, value: V?) -> boolean,
+        --- In the type, these have the names from there.
+        put: (self: containers_Pairs<K, V>, name: K, count: V) -> V?,
+        --- NaN is an error here too.
+        put_if_some: (self: containers_Pairs<K, V>, key: K?, value: V) -> (),
+        swap: <T>(self: any) -> (),
+        --- Luau refuses a type in itself with others for its parameters.
+        turned: (self: containers_Pairs<K, V>) -> any,
+    },
+}))
 
-type containers_PickFunctions = {
-    new: (value: any, other: any?) -> containers_Pick,
-}
-export type containers_Pick = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pick", __index: containers_PickFunctions }))
+export type containers_Pick<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::Pick",
+    ["@T"]: T,
+    __index: {
+    },
+}))
 
-type containers_WithDefaultFunctions = {
-    into_inner: (self: containers_WithDefault) -> any,
-    new: (value: any) -> containers_WithDefault,
-}
-export type containers_WithDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithDefault", __index: containers_WithDefaultFunctions }))
+export type containers_WithDefault<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::WithDefault",
+    ["@T"]: T,
+    __index: {
+        into_inner: (self: containers_WithDefault<T>) -> T,
+    },
+}))
 
-type containers_WithMetaFunctions = {
-    new: (value: any) -> containers_WithMeta,
-}
-export type containers_WithMeta = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithMeta", __index: containers_WithMetaFunctions }))
+export type containers_WithMeta<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::WithMeta",
+    ["@T"]: T,
+    __iter: (containers_WithMeta<T>) -> () -> T?,
+    __index: {
+    },
+}))
 
-type containers_WithTextFunctions = {
-    get: (self: containers_WithText) -> any,
-    new: (value: any) -> containers_WithText,
-}
-export type containers_WithText = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithText", __index: containers_WithTextFunctions }))
+export type containers_WithText<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "signatures::containers::WithText",
+    ["@T"]: T,
+    __index: {
+        get: (self: containers_WithText<T>) -> T,
+    },
+}))
 
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
@@ -214,11 +282,14 @@ type offered_WithFunctionFunctions = {
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
-export type std_collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: any, __iter: any }))
-
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any, __iter: any }))
 
-export type std_vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: any, __iter: any }))
+export type std_vec_Vec<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "alloc::vec::Vec",
+    ["@T"]: T,
+    __iter: any,
+    __index: any,
+}))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {
@@ -245,30 +316,106 @@ return (nil :: any) :: {
         --- The same type each time, and it comes back.
         twice: ((a: number, b: number) -> number) & ((a: string, b: string) -> string),
         --- If it fails, the `code` of the error is `http_parse_error`.
-        two: ((number, number) -> number) & ((number, string) -> number) & ((string, number) -> string) & ((string, string) -> string),
+        two: ((number, any) -> number) & ((string, any) -> string),
+    },
+    --- Luau's old checker refuses types that lead back to each other with other parameters.
+    circles: {
+        Amount: circles_AmountFunctions,
+        Chain: {
+            add: (self: any, one: any) -> (),
+            count: (self: any) -> circles_Count,
+            new: () -> circles_Chain<any>,
+            queue: (self: any) -> any,
+            total: (self: any) -> circles_Amount,
+        },
+        --- Its name comes behind that of the chain, and that of `Amount` before it.
+        Count: circles_CountFunctions,
+        --- Its methods lead nowhere, so all others know what is in it. The parameter has another name than theirs.
+        Queue: {
+            next: (self: any) -> any?,
+            --- This is no method, so it leads nowhere either.
+            of: <Item>(chain: circles_Chain<Item>) -> circles_Queue<Item>,
+        },
+        --- The default is what the loop gives, and Luau does not know its name.
+        Rows: {
+            new: () -> circles_Rows<any>,
+        },
     },
     --- Types with parameters, for which the script chooses.
     containers: {
         --- What compares or hashes takes no NaN, however the condition says it.
-        Bag: containers_BagFunctions,
+        Bag: {
+            --- NaN is equal to itself here.
+            has: (self: any, one: any) -> boolean,
+            hash: (self: any, any) -> (),
+            --- The order is that of the `Option`.
+            is_before: (self: any, one: any?, other: any?) -> boolean,
+            --- `PartialOrd` has a type on both sides.
+            is_below: (self: any, one: any, all: any) -> boolean,
+            --- The order is that of the references.
+            is_first: (self: any, one: any) -> boolean,
+            --- The trait demands an order.
+            is_named: (self: any, any) -> boolean,
+            --- It is `T`, which nothing orders.
+            keep: (self: any, any, any) -> (),
+        },
         --- Only its keys are in an order, and both conditions say so in terms of another type.
-        Index: containers_IndexFunctions,
+        Index: {
+            has: (self: any, key: any) -> boolean,
+            put: (self: any, key: any, value: any) -> (),
+        },
         --- No argument says what `S` is, so the binding has to name the type with its default.
         OnlyDefault: containers_OnlyDefaultFunctions,
-        Pairs: containers_PairsFunctions,
+        Pairs: {
+            --- Its own `T` is no parameter of the type, so it is a number or a text.
+            ["and"]: ((self: any, other: number) -> number) & ((self: any, other: string) -> string),
+            first: (self: any) -> (any?, any?),
+            --- The order of the parameters makes no difference.
+            from_value: <V, K>(value: V & item, key: K & item) -> containers_Pairs<K, V>,
+            get: (self: any, key: any) -> any?,
+            --- A script passes the key itself, or `nil`.
+            get_or_first: (self: any, key: any?) -> any?,
+            --- It is not compared.
+            has_value: (self: any, value: any?) -> boolean,
+            --- Nothing says what is in it, so the binding has to, and its Luau type has `any` for both.
+            new: () -> containers_Pairs<any, any>,
+            --- In the type, these have the names from there.
+            put: (self: any, name: any, count: any) -> any?,
+            --- NaN is an error here too.
+            put_if_some: (self: any, key: any?, value: any) -> (),
+            swap: (self: any) -> (),
+            --- Luau refuses a type in itself with others for its parameters.
+            turned: (self: any) -> any,
+        },
         --- The default has another parameter in it, so a script passes a number or `nil` as the second argument.
-        Pick: containers_PickFunctions,
+        Pick: {
+            new: <T>(value: T & item, other: any?) -> containers_Pick<T>,
+        },
         --- The bindings have the default.
-        WithDefault: containers_WithDefaultFunctions,
+        WithDefault: {
+            into_inner: (self: any) -> any,
+            new: <T>(value: T & item) -> containers_WithDefault<T>,
+        },
         --- The default is only a `u8` once rustc has looked up what it stands for.
-        WithMeta: containers_WithMetaFunctions,
+        WithMeta: {
+            new: <T>(value: T & item) -> containers_WithMeta<T>,
+        },
         --- The text in the default lives for ever, and the reference to the value for the call.
-        WithText: containers_WithTextFunctions,
-        change_list: (std_vec_Vec, std_collections_BTreeSet) -> (),
+        WithText: {
+            get: (self: any) -> any,
+            new: <T>(value: T & item) -> containers_WithText<T>,
+        },
+        change_list: <T>(std_vec_Vec<T>, std_collections_BTreeSet<T>) -> (),
+        --- It does nothing with the value but take it, so that can be anything.
+        close: (any) -> (),
+        --- It could do something with it, so that is a number or a text.
+        close_a_copy: ((number) -> ()) & ((string) -> ()),
+        --- Luau has no name for the type parameter of the container, but it is the same one for the key.
+        is_in: <T2>(all: std_collections_BTreeSet<T2>, key: T2 & item) -> boolean,
         --- Scripts have no functions of it here, because this crate does not pass it on.
-        list: (first: any) -> std_vec_Vec,
+        list: <T>(first: T & item) -> std_vec_Vec<T>,
         --- What it gives is a `Vec` that the script holds, so it takes one too, and no table.
-        turned: (list: std_vec_Vec) -> std_vec_Vec,
+        turned: <T>(list: std_vec_Vec<T>) -> std_vec_Vec<T>,
     },
     --- What a script gets when a function fails.
     errors: {

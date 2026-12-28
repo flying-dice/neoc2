@@ -1,7 +1,1 @@
-# Two lines each: Lute's, then neoc's.
-
-# Lute writes `./` before the name of a script.
-say error => error: ./net-server-sockets.luau:110 function error
-say error => error: net-server-sockets.luau:110 function error
-say error => error: ./net-server-sockets.luau:151 function message
-say error => error: net-server-sockets.luau:151 function message
+# Nothing differs from Lute 1.0.0.

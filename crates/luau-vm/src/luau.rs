@@ -1,21 +1,27 @@
-//! What a script can do with Luau itself: parse, compile and load a source, and find the file behind a `require`.
+//! What a script can do with Luau itself: parse, compile and load a source, find the file behind a `require`, and
+//! find out the types of what a module returns.
 //!
 //! The functions are those that Lute 1.0.0 has in `@lute/luau`, with the same arguments and results. Some
-//! sources are errors only here. The top of `syntax.cpp` in the crate `luau-sys` has the differences.
+//! sources are errors only here. The top of `syntax.cpp` and `types.cpp` in the crate `luau-sys` has the differences.
 
 use std::{cell::Cell, ffi::c_int};
 
 use luau_sys::*;
 
-use crate::{limits, loaded, require::resolve_module, state::NativeFunction, vm::Offer};
+use crate::{
+    limits, loaded,
+    require::{resolve_module, type_of_module},
+    state::NativeFunction,
+    vm::Offer,
+};
 
 thread_local! {
-    /// How much more Luau's parser and compiler may take for the scripts of this thread, so that a source cannot fill the
+    /// How much more Luau's parser, compiler and type checker may take for the scripts of this thread, so that a source cannot fill the
     /// memory of the computer. It is enough for an ordinary source of 16 MB.
     static LEFT_FOR_TOOLS: Cell<usize> = const { Cell::new(1 << 30) };
 }
 
-/// Counts what Luau's parser and compiler take, also for the [limit](crate::Limits::memory) of the script. With too little left, a script gets
+/// Counts what Luau's parser, compiler and type checker take, also for the [limit](crate::Limits::memory) of the script. With too little left, a script gets
 /// the error "not enough memory".
 const COUNTER_FOR_TOOLS: lute_NativeMemory = {
     unsafe extern "C" fn take(l: *mut lua_State, size: usize) -> bool {
@@ -42,7 +48,7 @@ const COUNTER_FOR_TOOLS: lute_NativeMemory = {
     lute_NativeMemory { take, give_back }
 };
 
-/// Lute's `parse`, `parseExpr`, `compile`, `load` and `resolveModule`, and the `create` of its `span`. For a [`Module`](crate::Module).
+/// Lute's `parse`, `parseExpr`, `compile`, `load`, `resolveModule` and `typeofModule`, and the `create` of its `span`. For a [`Module`](crate::Module).
 pub fn luau_functions() -> Vec<Offer> {
     let function = |call| NativeFunction { call, resume: None };
     // SAFETY: all of them are made for scripts to call, and check their arguments.
@@ -54,6 +60,7 @@ pub fn luau_functions() -> Vec<Offer> {
             Offer::without_integers(c"compile", function(compile)),
             Offer::without_integers(c"load", function(load)),
             Offer::without_integers(c"resolveModule", function(resolve_module)),
+            Offer::without_integers(c"typeofModule", function(typeof_module)),
         ]
     }
 }
@@ -82,6 +89,11 @@ unsafe extern "C-unwind" fn load(l: *mut lua_State) -> c_int {
     }
 }
 
+unsafe extern "C-unwind" fn typeof_module(l: *mut lua_State) -> c_int {
+    // SAFETY: called by a script, whose argument it checks.
+    unsafe { type_of_module(l, COUNTER_FOR_TOOLS) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,7 +104,8 @@ mod tests {
     use std::{
         io,
         path::{Path, PathBuf},
-        time::Duration,
+        sync::LazyLock,
+        time::{Duration, Instant},
     };
 
     const LUAU: Module = Module {
@@ -196,6 +209,395 @@ mod tests {
             end
             assert(keys == 1)";
         vm.run(c"@/shop/main.luau", source).unwrap();
+    }
+
+    type Sources = &'static [(&'static str, &'static str)];
+
+    /// A host with these files. The library is only for `typeofModule`.
+    struct Listed(Sources);
+
+    impl Files for Listed {
+        fn locate(&self, name: &Path) -> Option<PathBuf> {
+            Some(Path::new("/shop").join(name.strip_prefix(".").unwrap_or(name)))
+        }
+        fn name(&self, file: &Path) -> PathBuf {
+            file.into()
+        }
+        fn real_path(&self, file: &Path) -> Option<PathBuf> {
+            // As a system that takes `PEARS.luau` for `pears.luau`.
+            let is_it = |path: &&str| file.as_os_str().eq_ignore_ascii_case(path);
+            let found = self.0.iter().map(|(path, _)| *path).find(is_it);
+            found.map(PathBuf::from)
+        }
+        fn is_directory(&self, path: &Path) -> bool {
+            self.0.iter().any(|(file, _)| {
+                let mut folders = Path::new(file).ancestors().skip(1);
+                folders.any(|folder| folder == path)
+            })
+        }
+        fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+            let mut files = self.0.iter();
+            let found = files.find(|(path, _)| Path::new(path) == file);
+            let (_, text) = found.ok_or(io::ErrorKind::NotFound)?;
+            Ok((*text).into())
+        }
+        fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+            None
+        }
+        fn library_with_types(&self) -> Sources {
+            &[
+                (
+                    "@std/pears.luau",
+                    "--!strict\nreturn require('@batteries/plums')",
+                ),
+                ("@lute/pears.luau", "--!strict\nreturn 'definition'"),
+                ("@batteries/plums/init.luau", "--!strict\nreturn true"),
+            ]
+        }
+    }
+
+    fn run_with(files: Sources, source: &str) {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(files), &[LUAU], Everything).unwrap();
+        let source = format!(
+            "local luau = require('@test/luau')
+            local function type_of(path) return luau.typeofModule(path).head[1].tag end
+            {source}"
+        );
+        vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn a_module_has_a_type_only_if_it_is_there() {
+        run_with(
+            &[("/shop/pears.luau", "not even valid")],
+            "assert(luau.typeofModule('/shop/plums.luau') == nil)
+            assert(luau.typeofModule('/shop') == nil)
+            assert(type(luau.typeofModule('/shop/PEARS.luau')) == 'table')
+            assert(luau.typeofModule('/shop/pears.luau').tag == 'typepack')",
+        );
+    }
+
+    /// Lute makes a copy of a type for each way that leads to it. For these nine types that is far more than 10 GB.
+    #[test]
+    fn types_that_contain_each_other_do_not_fill_the_memory() {
+        static FRUIT: LazyLock<String> = LazyLock::new(|| {
+            let mut fruit = String::from("--!strict\n");
+            for own in 0..9 {
+                let others = (0..9).filter(|&other| other != own);
+                let fields: String = others
+                    .map(|other| format!("f{other}: T{other}?, "))
+                    .collect();
+                fruit += &format!("type T{own} = {{ {fields} }}\n");
+            }
+            // The fields are written by their names.
+            fruit + "type Price = { price: number }
+                local first: T0, plain: Price, other: Price = {}, { price = 1 }, { price = 2 }
+                return { a = first, b = other, c = setmetatable(plain, { __index = plain }), d = other }"
+        });
+        const SMALL: &str =
+            "--!strict\nlocal plain = { price = 1 } return { b = plain, d = plain }";
+        static FILES: LazyLock<[(&str, &str); 2]> =
+            LazyLock::new(|| [("/shop/fruit.luau", &FRUIT), ("/shop/small.luau", SMALL)]);
+        run_with(
+            &*FILES,
+            "local fruit = luau.typeofModule('/shop/fruit.luau').head[1].properties
+            assert(gcinfo() < 200_000)
+            assert(fruit.a.read.properties.f1.read)
+            assert(fruit.b.read.properties.price and not fruit.b.read.metatable)
+            assert(fruit.c.read.properties.price and fruit.c.read.metatable)
+            assert(fruit.d.read == fruit.b.read)
+            local small = luau.typeofModule('/shop/small.luau').head[1].properties
+            assert(small.d.read.properties.price and small.d.read ~= small.b.read)",
+        );
+    }
+
+    /// What a type has in it counts too: here a property of a table, which has a table of its own.
+    #[test]
+    fn a_wide_type_in_many_places_does_not_fill_the_memory() {
+        const COUNT: usize = 1000;
+        static WIDE: LazyLock<[String; 2]> = LazyLock::new(|| {
+            let fields: String = (0..COUNT).map(|n| format!("f{n}: Wide?, ")).collect();
+            let wide = format!("--!strict\ntype Wide = {{ {fields} }}\nlocal wide: Wide = {{}}\n");
+            let copies = |text: &str| {
+                let copies = (0..COUNT).map(|n| format!("m{n} = {text}, "));
+                format!("{wide}return {{ {} }}", copies.collect::<String>())
+            };
+            [copies("wide"), copies("setmetatable(wide :: Wide, {})")]
+        });
+        static FILES: LazyLock<[(&str, &str); 2]> = LazyLock::new(|| {
+            [
+                ("/shop/plain.luau", &WIDE[0]),
+                ("/shop/meta.luau", &WIDE[1]),
+            ]
+        });
+        run_with(
+            &*FILES,
+            "local plain = luau.typeofModule('/shop/plain.luau').head[1].properties
+            assert(plain.m999.read.properties.f999.read)
+            assert(gcinfo() < 200_000, gcinfo())
+            plain = nil
+            local meta = luau.typeofModule('/shop/meta.luau').head[1].properties
+            local last = meta.m999.read
+            assert(last.metatable and last.properties.f999.read)
+            assert(last.metatable ~= meta.m998.read.metatable)
+            assert(gcinfo() < 400_000, gcinfo())",
+        );
+    }
+
+    /// Each of these lines takes Luau's checker long.
+    #[test]
+    fn a_time_limit_ends_the_checker() {
+        static MODULES: LazyLock<[String; 2]> = LazyLock::new(|| {
+            let tables = (0..400).map(|n| format!("{{ a{n}: number, same: string }}"));
+            let union = tables.collect::<Vec<_>>().join(" | ");
+            let lines = "y = x\n".repeat(400);
+            let slow = format!(
+                "type A = {union}\ntype B = {union}
+                local x: A, y: B = nil :: any, nil :: any\n{lines}return y"
+            );
+            [
+                format!("--!strict\nlocal other = require('./second')\n{slow}"),
+                format!("--!strict\n{slow}"),
+            ]
+        });
+        static FILES: LazyLock<[(&str, &str); 2]> = LazyLock::new(|| {
+            let [first, second] = &*MODULES;
+            [("/shop/first.luau", first), ("/shop/second.luau", second)]
+        });
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+            .unwrap();
+        vm.limit(time_limit(Duration::from_millis(500)));
+        let start = Instant::now();
+        let script = b"require('@test/luau').typeofModule('/shop/first.luau') while true do end";
+        let problem = vm.run(c"@/shop/main.luau", script).unwrap_err();
+        assert!(problem.ends_with("its limit of 500ms"), "{problem}");
+        let taken = start.elapsed();
+        assert!(taken < Duration::from_secs(10), "{taken:?}");
+    }
+
+    /// Lute puts an `@` in front of the path of a script. So one that starts like the library is taken for a module of that.
+    #[test]
+    fn types_come_from_the_library_and_not_from_files_like_it() {
+        const FILES: Sources = &[
+            (
+                "/shop/lute.luau",
+                "--!strict\nreturn require('@lute/pears')",
+            ),
+            (
+                "/shop/plums.luau",
+                "--!strict\nreturn require('@std/pears')",
+            ),
+            (
+                "/shop/figs.luau",
+                "--!strict\nreturn require('@lute/pears')",
+            ),
+            (
+                "/shop/dates.luau",
+                "--!strict\nreturn require('@batteries/plums')",
+            ),
+            (
+                "/shop/std/pears.luau",
+                "--!strict\nreturn require('./plums')",
+            ),
+            ("/shop/std/plums.luau", "--!strict\nreturn 3"),
+        ];
+        run_with(
+            FILES,
+            "assert(type_of('plums.luau') == 'boolean')
+            assert(type_of('figs.luau') == 'string')
+            assert(type_of('dates.luau') == 'any')
+            assert(type_of('std/pears.luau') == 'any')
+            assert(type_of('./std/pears.luau') == 'number')
+            assert(type_of('lute.luau') == 'any')",
+        );
+    }
+
+    /// A relative path has only the folders around it that are in its text.
+    #[test]
+    fn configurations_count_for_what_is_in_their_folder() {
+        const PEARS: &str = "local price = 3 return price";
+        const STRICT: &str = "{ \"languageMode\": \"strict\" }";
+        const FILES: Sources = &[
+            ("/.luaurc", STRICT),
+            ("/shop/pears.luau", PEARS),
+            ("/shop/fruit/pears.luau", PEARS),
+            ("/shop/fruit/.luaurc", STRICT),
+            ("/shop/fruit/both/pears.luau", PEARS),
+            (
+                "/shop/fruit/both/.luaurc",
+                "{ \"languageMode\": \"nocheck\" }",
+            ),
+            ("/shop/fruit/both/.config.luau", "error()"),
+        ];
+        run_with(
+            FILES,
+            "assert(type_of('/shop/pears.luau') == 'number')
+            assert(type_of('pears.luau') == 'any')
+            assert(type_of('fruit/pears.luau') == 'number')
+            assert(type_of('fruit/both/pears.luau') == 'number')",
+        );
+    }
+
+    /// What it takes would otherwise come on top of what the calling VM can take.
+    #[test]
+    fn a_configuration_that_takes_too_much_is_left_out() {
+        const PEARS: &str = "local price = 3 return price";
+        const FILES: Sources = &[
+            ("/.luaurc", "{ \"languageMode\": \"strict\" }"),
+            ("/endless/pears.luau", PEARS),
+            ("/endless/.config.luau", "while true do end"),
+            ("/coroutine/pears.luau", PEARS),
+            (
+                "/coroutine/.config.luau",
+                "coroutine.wrap(function() while true do end end)()",
+            ),
+            ("/large/pears.luau", PEARS),
+            (
+                "/large/.config.luau",
+                "local pears = string.rep('x', 6e7)
+                local more = pears .. pears
+                return { luau = { languagemode = 'nocheck' } }",
+            ),
+            ("/small/pears.luau", PEARS),
+            (
+                "/small/.config.luau",
+                "return { luau = { languagemode = 'nocheck' } }",
+            ),
+        ];
+        run_with(
+            FILES,
+            "for _, folder in { 'endless', 'coroutine', 'large' } do
+                assert(type_of(`/{folder}/pears.luau`) == 'number', folder)
+            end
+            assert(type_of('/small/pears.luau') == 'any')",
+        );
+    }
+
+    /// Also in a module that the one asked for only requires.
+    #[test]
+    fn a_module_that_is_deeper_than_the_stack_is_an_error() {
+        static SOURCES: LazyLock<[String; 2]> = LazyLock::new(|| {
+            [(200, 13), (400, 500)].map(|(count, links)| {
+                let ends = format!("{})", "+a".repeat(links)).repeat(count);
+                format!("--!strict\nlocal a = 1 return {}1{ends}", "(".repeat(count))
+            })
+        });
+        static FILES: LazyLock<[(&str, &str); 5]> = LazyLock::new(|| {
+            let [deep, too_deep] = &*SOURCES;
+            [
+                ("/shop/deep.luau", deep),
+                ("/shop/too_deep.luau", too_deep),
+                (
+                    "/shop/requires.luau",
+                    "--!strict\nreturn require('./too_deep')",
+                ),
+                ("/market/.config.luau", too_deep),
+                ("/market/pears.luau", "--!strict\nreturn 3"),
+            ]
+        });
+        run_with(
+            &*FILES,
+            "-- The checker has a limit of its own, and then gives no type.
+            local ok, message = pcall(luau.typeofModule, '/shop/deep.luau')
+            assert(ok or string.find(message, 'ErrorType'), message)
+            for _, path in { '/shop/too_deep.luau', '/shop/requires.luau' } do
+                local ok, message = pcall(luau.typeofModule, path)
+                assert(not ok and string.find(message, 'nested too deeply'), tostring(message))
+            end
+            -- A configuration that cannot run is left out.
+            assert(type_of('/market/pears.luau') == 'number')",
+        );
+    }
+
+    #[test]
+    fn a_configuration_that_is_deeper_than_the_stack_is_an_error_for_what_needs_it() {
+        static DEEP: LazyLock<String> = LazyLock::new(|| {
+            let ends = format!("{})", "+a".repeat(500)).repeat(400);
+            format!("local a = 1 return {}1{ends}", "(".repeat(400))
+        });
+        static FILES: LazyLock<[(&str, &str); 2]> = LazyLock::new(|| {
+            [
+                ("/market/.config.luau", &DEEP),
+                (
+                    "/market/pears.luau",
+                    "--!strict\nlocal a = require('@a/b') return 3",
+                ),
+            ]
+        });
+        run_with(
+            &*FILES,
+            "for _, find in {
+                function() return luau.resolveModule('@a/b', '@/market/pears.luau') end,
+                function() return luau.typeofModule('/market/pears.luau') end,
+                function() return require('/market/pears') end,
+            } do
+                local ok, message = pcall(find)
+                assert(not ok, tostring(message))
+            end
+            local _, message = pcall(luau.resolveModule, '@a/b', '@/market/pears.luau')
+            assert(string.find(message, 'nested too deeply'), message)",
+        );
+    }
+
+    /// As in Lute, for the types and for the aliases.
+    #[test]
+    fn a_configuration_can_start_with_a_line_for_unix() {
+        const FILES: Sources = &[
+            (
+                "/shop/.config.luau",
+                "#!/usr/bin/env lute\nreturn { luau = { languagemode = 'strict', aliases = { a = './fruit' } } }",
+            ),
+            ("/shop/pears.luau", "return require('@a/plums')"),
+            ("/shop/fruit/plums.luau", "local price = 3 return price"),
+            (
+                "/shop/fruit/.luaurc",
+                "#!/usr/bin/env lute\n{ \"languageMode\": \"strict\" }",
+            ),
+        ];
+        run_with(FILES, "assert(type_of('/shop/pears.luau') == 'number')");
+    }
+
+    /// Luau finds all modules before it checks the first one, and each alias can run the configuration.
+    #[test]
+    fn a_time_limit_ends_the_search_for_modules() {
+        const FILES: Sources = &[
+            ("/shop/.config.luau", "while true do end"),
+            (
+                "/shop/pears.luau",
+                "return { require('@a/a'), require('@b/b'), require('@c/c'), require('@d/d'), require('@e/e') }",
+            ),
+        ];
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Listed(FILES), &[LUAU], Everything).unwrap();
+        vm.limit(time_limit(Duration::from_millis(300)));
+        let start = Instant::now();
+        let script = b"require('@test/luau').typeofModule('/shop/pears.luau') while true do end";
+        let problem = vm.run(c"@/market/main.luau", script).unwrap_err();
+        assert!(problem.ends_with("its limit of 300ms"), "{problem}");
+        let taken = start.elapsed();
+        assert!(taken < Duration::from_millis(1900), "{taken:?}");
+    }
+
+    /// The parser makes no tree then.
+    #[test]
+    fn a_module_that_the_parser_gives_up_on_can_be_asked_about() {
+        static SOURCES: LazyLock<[String; 2]> =
+            LazyLock::new(|| ["return ".to_owned() + &"(".repeat(2000), "= ".repeat(200)]);
+        static FILES: LazyLock<[(&str, &str); 3]> = LazyLock::new(|| {
+            [
+                ("/shop/nested.luau", &SOURCES[0]),
+                ("/shop/wrong.luau", &SOURCES[1]),
+                ("/shop/pears.luau", "local a = require('./nested') return 3"),
+            ]
+        });
+        run_with(
+            &*FILES,
+            "for _, name in { 'nested', 'wrong', 'pears' } do
+                assert(luau.typeofModule(`/shop/{name}.luau`).tag == 'typepack')
+            end",
+        );
     }
 
     /// Scripts can ask for any path, so they must not learn which files are there.
@@ -354,9 +756,23 @@ mod tests {
     fn a_source_cannot_take_all_memory() {
         const LIMIT: usize = 8 << 20;
 
+        // The checker copies the table for each call of the function.
+        static COPIES: LazyLock<String> = LazyLock::new(|| {
+            let fields: String = (0..2000).map(|field| format!("a{field}: T,")).collect();
+            let calls = "f(1) ".repeat(3000);
+            format!("--!strict\nlocal f: <T>(T) -> {{ {fields} }} = nil :: any {calls} return f(1)")
+        });
+        static FILES: LazyLock<[(&str, &str); 2]> = LazyLock::new(|| {
+            [
+                ("/shop/copies.luau", &COPIES),
+                ("/shop/pears.luau", "--!strict\nreturn 3"),
+            ]
+        });
+
         LEFT_FOR_TOOLS.set(LIMIT);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+            .unwrap();
         vm.run(
             c"@/shop/main.luau",
             b"local luau = require('@test/luau')
@@ -372,13 +788,14 @@ mod tests {
             local sources = {
                 [luau.compile] = { '--!optimize 2\\n' .. table.concat(copied, '\\n'), table.concat(joined, '\\n') },
                 [luau.parse] = { string.rep('f()', 100000) },
+                [luau.typeofModule] = { '/shop/copies.luau' },
                 [luau.parseExpr] = { `\\{{string.rep('1,', 200000)}\\}` },
             }
             for run, sources in sources do
                 for _, source in sources do
                     local is_done, problem = pcall(run, source)
                     assert(not is_done and problem == 'not enough memory', tostring(problem))
-                    run('a()')
+                    run(if run == luau.typeofModule then '/shop/pears.luau' else 'a()')
                 end
             end",
         )

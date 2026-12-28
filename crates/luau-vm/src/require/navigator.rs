@@ -5,6 +5,7 @@ use std::{
     ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use luau_sys::{
@@ -15,12 +16,15 @@ use luau_sys::{
 use super::{
     Files, Module, NativeLibrary,
     module_path::{self, ModulePath},
+    relative_path::RelativePath,
 };
 use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
 const INIT: &str = "init";
+/// Those of Lute's library.
+const LIBRARY_ALIASES: [&str; 3] = ["std", "lute", "batteries"];
 /// The two kinds of file with the aliases of a folder.
 const JSON_CONFIGURATION: &str = ".luaurc";
 const LUAU_CONFIGURATION: &str = ".config.luau";
@@ -32,18 +36,23 @@ pub(crate) struct Navigator {
     permissions: Rc<dyn Permissions>,
     /// Its path, without the suffix of its file.
     path: PathBuf,
+    /// The same path as errors show it, from where relative paths start, such as `./pears` or `../pears`. `None` if they show the whole one. As in Lute, that
+    /// is so if the way here started with a whole path, or went over one in a configuration.
+    relative: Option<RelativePath>,
     /// Configurations outside of this folder are not for the script that the way started at.
     outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
-    /// The module that `resolveModule` is at, which of the fields above only uses `files` and
+    /// The module that `resolveModule` or `typeofModule` is at, which of the fields above only uses `files` and
     /// `outermost_configuration_folder`.
     resolved: Option<ModulePath>,
-    /// How many aliases the running `require` or `resolveModule` has followed.
+    /// How many aliases the running `require` or `resolveModule`, or one `require` for `typeofModule`, has followed.
     followed_aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
     configuration: Option<Vec<u8>>,
+    /// When the script that called `resolveModule` or `typeofModule` must end.
+    deadline: Option<Instant>,
 }
 
 /// What a link to a file is.
@@ -99,13 +108,31 @@ impl Navigator {
             modules,
             permissions,
             path: PathBuf::new(),
+            relative: None,
             outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
             resolved: None,
             followed_aliases: 0,
             configuration: None,
+            deadline: None,
         }
+    }
+
+    pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
+    }
+
+    pub(super) fn time_left(&self) -> Option<Duration> {
+        Some(self.deadline?.saturating_duration_since(Instant::now()))
+    }
+
+    pub(super) fn module_for_input(&self) -> Option<&'static str> {
+        self.files.module_for_input()
+    }
+
+    pub(super) fn input(&self) -> Option<Vec<u8>> {
+        self.files.read_input().ok()
     }
 
     /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
@@ -127,6 +154,72 @@ impl Navigator {
         } else {
             NAVIGATE_NOT_FOUND
         }
+    }
+
+    /// As [`Self::start_to_resolve`], for Lute's `typeofModule`, which also knows the modules of Lute's library. As in Lute, a script
+    /// `standard.luau` is taken for one of those, and is not there.
+    pub(super) fn start_to_find_types(&mut self, name: &Path) -> NavigateResult {
+        self.followed_aliases = 0;
+        let bytes = name.as_os_str().as_encoded_bytes();
+        for alias in LIBRARY_ALIASES {
+            let Some(rest) = bytes.strip_prefix(alias.as_bytes()) else {
+                continue;
+            };
+            // Only behind `@std` can there be any other byte.
+            let is_known = rest.is_empty() || alias == "std" || rest[0] == b'/';
+            let path = rest.get(1..).unwrap_or_default();
+            return self.go_to_library(alias, is_known.then_some(path));
+        }
+        // One at the start is only a root on Windows.
+        let is_relative = cfg!(unix) && bytes.starts_with(b"\\");
+        let start: &[u8] = if is_relative { b"." } else { b"" };
+        let mut name = [start, bytes].concat();
+        name.iter_mut()
+            .filter(|byte| **byte == b'\\')
+            .for_each(|byte| *byte = b'/');
+        path_from_bytes(&name).map_or(NAVIGATE_NOT_FOUND, |name| self.start_to_resolve(&name))
+    }
+
+    /// Of all aliases, only these come before what a configuration says. The library alone has the batteries.
+    pub(super) fn go_to_alias_with_types(&mut self, name: &str) -> NavigateResult {
+        let is_in_library = self
+            .resolved
+            .as_ref()
+            .is_some_and(ModulePath::is_in_library);
+        if !LIBRARY_ALIASES.contains(&name) || name == "batteries" && !is_in_library {
+            return NAVIGATE_NOT_FOUND;
+        }
+        self.go_to_library(name, Some(b""))
+    }
+
+    fn go_to_library(&mut self, alias: &str, path: Option<&[u8]>) -> NavigateResult {
+        let module =
+            path.and_then(|path| ModulePath::in_library(&*self.files, &format!("@{alias}"), path));
+        if module.is_none() {
+            return NAVIGATE_NOT_FOUND;
+        }
+        self.resolved = module;
+        NAVIGATE_SUCCESS
+    }
+
+    /// The source of the module that `typeofModule` has found.
+    pub(super) fn resolved_source(&self) -> Option<Cow<'static, [u8]>> {
+        let module = self.resolved.as_ref()?;
+        if module.is_in_library() {
+            return Some(module.library_source(&*self.files)?.as_bytes().into());
+        }
+        let file = module.file(&*self.files);
+        self.read_as_written(&path_from_bytes(&file)?)
+            .map(Cow::from)
+    }
+
+    /// The file with this path from a script, which can be of anything.
+    pub(super) fn read_as_written(&self, path: &Path) -> Option<Vec<u8>> {
+        self.files.read_as_written(path).ok()
+    }
+
+    pub(super) fn is_file_as_written(&self, path: &Path) -> bool {
+        self.files.is_file_as_written(path)
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
@@ -169,7 +262,8 @@ impl Navigator {
     /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
     fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
         // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
-        let is_relative = !written.has_root() && !written.starts_with("~");
+        // On Windows, one that starts with a `/` is on the current drive, which is not always the one where neoc has started.
+        let is_relative = !written.is_absolute() && !written.starts_with("~");
         let mut path = if is_relative {
             self.files.current_directory()?
         } else {
@@ -208,6 +302,9 @@ impl Navigator {
         let Some(module) = &self.resolved else {
             return CONFIG_ABSENT;
         };
+        if module.is_in_library() {
+            return CONFIG_ABSENT;
+        }
         let mut folder = module.configuration_folder(&*self.files);
         // An empty one is where the relative paths of the host start.
         if !folder.is_empty() || module.has_root() {
@@ -232,8 +329,18 @@ impl Navigator {
         self.outermost_configuration_folder = self.files.outermost_configuration_folder(&file);
         // Not looked for. Only `require("@self")` asks for the file of the script itself, which has no
         // result yet, so that is an error.
-        let module = self.module_path(&file).unwrap_or(file);
-        self.arrive(module, Place::Files, Found::Nothing);
+        let relative = RelativePath::of_name(name);
+        let (module, relative) = match self.module_path(&file) {
+            Some(folder) if self.folder_of_init(&file).is_some() => {
+                (folder, relative.map(|path| path.folder_of_file()))
+            }
+            Some(module) => {
+                let suffix = file.as_os_str().len() - module.as_os_str().len();
+                (module, relative.map(|path| path.without_suffix(suffix)))
+            }
+            None => (file, relative),
+        };
+        self.arrive(module, relative, Place::Files, Found::Nothing);
         self.followed_aliases = 0;
         NAVIGATE_SUCCESS
     }
@@ -290,7 +397,12 @@ impl Navigator {
         file == other || is_alike && is_one_file()
     }
 
-    fn go_to(&mut self, path: PathBuf, place: Place) -> NavigateResult {
+    fn go_to(
+        &mut self,
+        path: PathBuf,
+        relative: Option<RelativePath>,
+        place: Place,
+    ) -> NavigateResult {
         let found = match place {
             Place::Files => self.find_file(&path),
             Place::Rust => self.find_rust(&path),
@@ -301,12 +413,19 @@ impl Navigator {
             Found::Several => NAVIGATE_AMBIGUOUS,
             Found::Folder | Found::File(_) | Found::Rust(_) => NAVIGATE_SUCCESS,
         };
-        self.arrive(path, place, found);
+        self.arrive(path, relative, place, found);
         result
     }
 
-    fn arrive(&mut self, path: PathBuf, place: Place, found: Found) {
+    fn arrive(
+        &mut self,
+        path: PathBuf,
+        relative: Option<RelativePath>,
+        place: Place,
+        found: Found,
+    ) {
         self.path = path;
+        self.relative = relative;
         self.place = place;
         self.found = found;
     }
@@ -324,13 +443,13 @@ impl Navigator {
         // A folder can have a name with such a suffix too.
         let file = self.file_at(path.clone());
         let Some((file, module)) = file.zip(self.module_path(&path)) else {
-            return self.go_to(path, Place::Files);
+            return self.go_to(path, None, Place::Files);
         };
         if self.is_luau_configuration(&path) {
             return NAVIGATE_NOT_FOUND;
         }
         // The path names this file, so another one with the same name and the other suffix does not matter.
-        self.arrive(module, Place::Files, Found::File(file));
+        self.arrive(module, None, Place::Files, Found::File(file));
         NAVIGATE_SUCCESS
     }
 
@@ -346,11 +465,11 @@ impl Navigator {
         let name = &name.to_ascii_lowercase();
         let rust_path = PathBuf::from(format!("@{name}"));
         if self.is_rust_folder(&rust_path) {
-            return self.go_to(rust_path, Place::Rust);
+            return self.go_to(rust_path, None, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
         match path.and_then(|path| from_host(&path)) {
-            Some(path) => self.go_to(path, Place::Files),
+            Some(path) => self.go_to(path, None, Place::Files),
             None => NAVIGATE_NOT_FOUND,
         }
     }
@@ -378,7 +497,8 @@ impl Navigator {
         let Some(parent) = self.path.parent().map(Path::to_owned) else {
             return NAVIGATE_NOT_FOUND;
         };
-        match self.go_to(parent, self.place) {
+        let relative = self.relative.as_ref().map(RelativePath::parent);
+        match self.go_to(parent, relative, self.place) {
             // On the way up it does not matter which file a folder has for itself.
             NAVIGATE_AMBIGUOUS => NAVIGATE_SUCCESS,
             result => result,
@@ -397,7 +517,8 @@ impl Navigator {
                 _ => return NAVIGATE_NOT_FOUND,
             }
         }
-        self.go_to(path, self.place)
+        let relative = self.relative.as_ref().map(|path| path.join(name));
+        self.go_to(path, relative, self.place)
     }
 
     fn find_file(&self, path: &Path) -> Found {
@@ -441,7 +562,17 @@ impl Navigator {
 
     /// How errors show the module. For a file it is also how `start_at_script` gets it back.
     pub(super) fn chunk_name(&self) -> Option<Vec<u8>> {
-        self.tagged_name(|file| self.files.name(&file.path))
+        self.tagged_name(|file| self.name(file))
+    }
+
+    fn name(&self, file: &File) -> PathBuf {
+        let relative = self.relative.as_ref().and_then(|relative| {
+            // Such as `.luau`, or `/init.luau` for a folder.
+            let file = file.path.as_os_str().as_encoded_bytes();
+            let suffix = file.strip_prefix(self.path.as_os_str().as_encoded_bytes())?;
+            Some(path_from_bytes(&relative.with_suffix(suffix))?.into_owned())
+        });
+        relative.unwrap_or_else(|| self.files.name(&file.path))
     }
 
     /// What tells the module from all others.
@@ -471,11 +602,11 @@ impl Navigator {
                 name: found.name,
                 layers: self.modules_named(found.name),
             }),
-            Found::File(File { path, real_path }) => {
+            Found::File(file @ File { path, real_path }) => {
                 let source = self.files.read(real_path);
                 let source = source
                     .map_err(|error| format!("could not read '{}': {error}", path.display()))?;
-                self.files.note_source(&self.files.name(path), &source);
+                self.files.note_source(&self.name(file), &source);
                 Ok(ModuleSource::File(source))
             }
             Found::Nothing | Found::Folder | Found::Several => Err("no module".to_owned()),
@@ -488,16 +619,19 @@ impl Navigator {
             return Ok(None);
         };
         let library = self.files.native_library(&file.real_path);
-        library.map_err(|error| {
-            let name = self.files.name(&file.path);
-            could_not_load(&name, &error)
-        })
+        library.map_err(|error| could_not_load(&self.name(file), &error))
     }
 
     /// Only for a library that scripts are allowed to load.
     pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
         let module = self.files.load_native(&library.path);
-        module.map_err(|error| could_not_load(&self.files.name(&library.path), &error))
+        module.map_err(|error| {
+            let name = match &self.found {
+                Found::File(file) => self.name(file),
+                _ => self.files.name(&library.path),
+            };
+            could_not_load(&name, &error)
+        })
     }
 
     fn modules_named(&self, name: &CStr) -> Vec<&'static Module> {
@@ -541,6 +675,9 @@ impl Navigator {
             (None, None) => return CONFIG_ABSENT,
         };
         self.configuration = self.files.read(&file.real_path).ok();
+        if let Some(text) = &mut self.configuration {
+            remove_line_for_unix(text);
+        }
         status
     }
 
@@ -551,6 +688,14 @@ impl Navigator {
     /// For when the library has it.
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
+    }
+}
+
+/// As in Lute, a file can start with a line such as `#!/usr/bin/env lute`. The end of that line stays.
+fn remove_line_for_unix(text: &mut Vec<u8>) {
+    if text.len() > 2 && text.starts_with(b"#!") {
+        let end = text.iter().position(|byte| *byte == b'\n');
+        text.drain(..end.unwrap_or(text.len()));
     }
 }
 

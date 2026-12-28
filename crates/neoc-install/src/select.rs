@@ -4,29 +4,30 @@ use crate::{
     Error,
     lock::{Package, Packages},
     names::Dependencies,
-    release::{Release, ReleaseLine},
+    source::{Line, Source},
 };
 
-/// Chooses the packages of a project: from each [`ReleaseLine`] the newest version that anyone names, and never a newer
-/// one. So a new release changes no project, and there is nothing to search for. This is what Go does.
+/// Chooses the packages of a project: from each [`ReleaseLine`](crate::release::ReleaseLine) the newest version that anyone names, and never a newer
+/// one. So a new release changes no project, and there is nothing to search for. This is what Go does. What is no release
+/// is there once for each way to name it.
 ///
 /// `get` finds out about one version, and is asked once for each that anyone names.
 pub fn select(
     wanted: &Dependencies,
-    mut get: impl FnMut(&Release) -> Result<Package, Error>,
+    mut get: impl FnMut(&Source) -> Result<Package, Error>,
 ) -> Result<Packages, Error> {
     let mut asked = BTreeSet::new();
     let mut newest = Packages::new();
-    let mut open: Vec<Release> = wanted.values().cloned().collect();
-    while let Some(release) = open.pop() {
-        if !asked.insert(release.clone()) {
+    let mut open: Vec<Source> = wanted.values().cloned().collect();
+    while let Some(source) = open.pop() {
+        if !asked.insert(source.clone()) {
             continue;
         }
-        let package = get(&release)?;
+        let package = get(&source)?;
         open.extend(package.dependencies.values().cloned());
-        let line = release.release_line();
+        let line = source.line();
         let known = newest.get(&line);
-        if known.is_none_or(|known| known.release.version < release.version) {
+        if known.is_none_or(|known| known.source.is_older_than(&source)) {
             newest.insert(line, package);
         }
     }
@@ -37,10 +38,10 @@ pub fn select(
     // Limit: nothing keeps the checksum of such an older version, so if its tag moves, it can ask for other versions the next time. The
     // changes in `neoc.lock` show that. The decision on packages says why the file does not have them.
     let mut selected = Packages::new();
-    let mut open: Vec<ReleaseLine> = wanted.values().map(Release::release_line).collect();
+    let mut open: Vec<Line> = wanted.values().map(Source::line).collect();
     while let Some(line) = open.pop() {
         if let Some(package) = newest.remove(&line) {
-            open.extend(package.dependencies.values().map(Release::release_line));
+            open.extend(package.dependencies.values().map(Source::line));
             selected.insert(line, package);
         }
     }
@@ -61,28 +62,30 @@ mod tests {
                 .map(|(index, release)| (format!("d{index}"), release.parse().unwrap()))
                 .collect()
         };
-        let packages: BTreeMap<Release, Package> = releases
+        let packages: BTreeMap<Source, Package> = releases
             .iter()
             .map(|line| {
                 let (release, dependencies) = line.split_once(':').unwrap();
-                let release: Release = release.parse().unwrap();
+                let source: Source = release.parse().unwrap();
                 let package = Package {
-                    release: release.clone(),
+                    source: source.clone(),
+                    commit: None,
+                    version: None,
                     checksum: String::new(),
                     starts_in_src: false,
                     dependencies: named(&mut dependencies.split_whitespace()),
                     native: BTreeMap::new(),
                 };
-                (release, package)
+                (source, package)
             })
             .collect();
-        let selected = select(&named(&mut wanted.iter().copied()), |release| {
-            Ok(packages[release].clone())
+        let selected = select(&named(&mut wanted.iter().copied()), |source| {
+            Ok(packages[source].clone())
         })
         .unwrap();
         selected
             .values()
-            .map(|package| package.release.to_string())
+            .map(|package| package.source.to_string())
             .collect()
     }
 

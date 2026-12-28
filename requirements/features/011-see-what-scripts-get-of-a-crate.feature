@@ -207,6 +207,7 @@ Feature: See what scripts get of a crate
         }
         pub struct Names<T, S = RandomState>(Vec<T>, S);
         impl<T, S> Names<T, S> { pub fn all(self) -> Vec<T> { self.0 } }
+        pub fn drop<T>(_: T) {}
         """
       When I ask for the report of `shop`
       Then the report lists only:
@@ -221,6 +222,7 @@ Feature: See what scripts get of a crate
         - associated function `shop::Stock::new`: offered as `() -> Stock<K, V>`
         - method `shop::Stock::put`: offered as `(&mut Stock<K, V>, K, V) -> Option<V>`
         - method `shop::Stock::sum`: not available: `Item: Copy` does not hold
+        - function `shop::drop`: offered as `(T) -> ()`
         """
 
     Scenario: A borrowed object, and a type with a lifetime or with its parameters already chosen, are not available

@@ -41,4 +41,9 @@ Make a folder `GROUP/NAME` with a `benchmark.luau`, `.js`, `.py` or `.lua`. Ther
 CI does not run them, because [our server is shared](../decisions/2026-12-27-take-the-benchmarks-out-of-ci.md). Run them by hand, on a computer that
 does nothing else meanwhile. `BEFORE=DIR benchmarks/run.sh` also runs the `neoc` in `DIR`, from before a change.
 
+What CI does run on these programs is a count of instructions, which other work on the computer does not change. The job `performance-on-main` counts
+them 10 minutes after the last merge, together with what `cost` counts. If a program takes over 1.02 times as many as in the last run, the job fails
+and comments on the merge request that was merged last. Nothing waits for it, and it [makes way](../bench/monitor.py) for merge requests. It reports a
+slowdown once, and never many small ones below that limit.
+
 Compare within one report, not between two: all times can rise together while a computer is busy.

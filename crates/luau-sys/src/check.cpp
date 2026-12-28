@@ -47,6 +47,15 @@ static_assert(offsetof(lua_Debug, userdata) == 4 * sizeof(void*) + 4 * sizeof(in
 static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZE == 256);
 static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
 
+CHECK_FIELD(lute_ModuleFiles, 0, init, luarequire_Configuration_init);
+CHECK_FIELD(lute_ModuleFiles, 1, context, void*);
+CHECK_FIELD(lute_ModuleFiles, 2, push_found, void (*)(lua_State*, void*));
+CHECK_FIELD(lute_ModuleFiles, 3, push_file, void (*)(lua_State*, void*, const char*));
+CHECK_FIELD(lute_ModuleFiles, 4, is_file, bool (*)(void*, const char*));
+CHECK_FIELD(lute_ModuleFiles, 5, push_input, void (*)(lua_State*, void*));
+CHECK_FIELD(lute_ModuleFiles, 6, prepare_configuration, int (*)(lua_State*, void*));
+static_assert(sizeof(lute_ModuleFiles) == 7 * sizeof(void*));
+
 CHECK_FIELD(lute_NativeMemory, 0, take, bool (*)(lua_State*, size_t));
 CHECK_FIELD(lute_NativeMemory, 1, give_back, void (*)(lua_State*, size_t));
 static_assert(sizeof(lute_NativeMemory) == 2 * sizeof(void*));
@@ -187,10 +196,12 @@ CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*)
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
 CHECK(lute_compile, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_create_span, int (*)(lua_State*));
+CHECK(lute_is_nested_too_deeply, bool (*)(const char*, size_t));
 CHECK(lute_load, int (*)(lua_State*));
 CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*));
+CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory, double));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

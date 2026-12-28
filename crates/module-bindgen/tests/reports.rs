@@ -121,10 +121,19 @@ fn the_types_of_std_have_the_functions_of_its_report() {
     check_with_both_checkers("std", &types);
 }
 
+/// For a function that depends on what the script chooses. The samples have the exact types of such functions.
+const WITH_CHOICE: &str = "with a choice of the script";
+
 /// From what the report prints, and without the names of the parameters.
 fn signature_in_luau(binding: &Binding) -> String {
-    // A function in a type has a `->` of its own.
-    let report = binding.to_string().replace("fn() -> Item", "F");
+    let types = binding.parameters.iter().map(|one| &one.of);
+    if types
+        .chain([&binding.result])
+        .any(|of| has_choice(&of.luau))
+    {
+        return WITH_CHOICE.to_owned();
+    }
+    let report = binding.to_string();
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let parameters = split_at_commas(parameters).into_iter();
@@ -134,6 +143,16 @@ fn signature_in_luau(binding: &Binding) -> String {
         .collect();
     let result = in_luau(result, &binding.result.luau, false);
     format!("({}) -> {result}", parameters.join(", "))
+}
+
+fn has_choice(of: &LuauType) -> bool {
+    match of {
+        LuauType::Any | LuauType::Chosen(_) => true,
+        LuauType::Held(_, choices) => !choices.is_empty(),
+        LuauType::Optional(inside) => has_choice(inside),
+        LuauType::Several(all) => all.iter().any(has_choice),
+        _ => false,
+    }
 }
 
 /// Not at those in the parentheses or angle brackets of a type.
@@ -156,11 +175,9 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         Some(inside.to_owned())
     };
     let of = match (rust, is_parameter) {
-        _ if *luau == LuauType::Any => "any",
-        _ if let LuauType::Held(HeldType { path, .. }) = luau => {
-            // The report has the short name, and the parameters of the type.
-            let name = rust.split('<').next().unwrap();
-            let name = name.trim_start_matches(['&', ' ']);
+        _ if let LuauType::Held(HeldType { path, .. }, _) = luau => {
+            // The report has the short name.
+            let name = rust.trim_start_matches(['&', ' ']);
             assert!(path.ends_with(name.trim_start_matches("mut ")));
             return path.trim_start_matches("std::").replace("::", "_");
         }
@@ -250,6 +267,8 @@ fn read_line(
         }
         path.pop();
     } else if of != "{" {
+        // That is no other signature, but what a parameter must also be.
+        let of = of.replace(" & item", "");
         let signatures = of.split(" & ");
         let signatures = signatures.map(without_names).collect();
         functions.push((path.join("::"), signatures));
@@ -263,6 +282,10 @@ fn without_names(signature: &str) -> String {
         .strip_prefix('(')
         .filter(|inside| inside.starts_with('('))
         .map_or(signature, |inside| inside.strip_suffix(')').unwrap());
+    let mut words = signature.split(|one: char| !one.is_alphanumeric());
+    if signature.starts_with('<') || words.any(|word| word == "any") {
+        return WITH_CHOICE.to_owned();
+    }
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
     let parameters = parameters.split(", ");
     let parameters = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));

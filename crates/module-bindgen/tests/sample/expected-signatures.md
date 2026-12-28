@@ -2,19 +2,19 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 211 | 130 |
+| all | 232 | 131 |
 | associated constant | 0 | 2 |
-| associated function | 15 | 9 |
+| associated function | 19 | 9 |
 | associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 88 | 63 |
-| method | 31 | 9 |
-| module | 15 | 0 |
+| function | 91 | 64 |
+| method | 39 | 9 |
+| module | 16 | 0 |
 | static | 0 | 3 |
-| struct | 49 | 0 |
+| struct | 54 | 0 |
 | trait | 0 | 12 |
 | type alias | 2 | 3 |
 | union | 2 | 0 |
@@ -63,7 +63,23 @@
 - function `signatures::chosen::text_behind_a_reference`: offered as `(&str) -> usize`
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
-- function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- function `signatures::chosen::two`: offered as `(f64, U) -> f64, or the error 'http_parse_error'` or `(&str, U) -> &str, or the error 'http_parse_error'`
+- module `signatures::circles`: a table
+- struct `signatures::circles::Amount`: a table
+- method `signatures::circles::Amount::chain`: offered as `(&Amount, T) -> signatures::circles::Chain<T>`
+- struct `signatures::circles::Chain`: a table
+- method `signatures::circles::Chain::add`: offered as `(&mut signatures::circles::Chain<T>, T) -> ()`
+- method `signatures::circles::Chain::count`: offered as `(&signatures::circles::Chain<T>) -> Count`
+- associated function `signatures::circles::Chain::new`: offered as `() -> signatures::circles::Chain<T>`
+- method `signatures::circles::Chain::queue`: offered as `(signatures::circles::Chain<T>) -> Queue<T>`
+- method `signatures::circles::Chain::total`: offered as `(&signatures::circles::Chain<T>) -> Amount`
+- struct `signatures::circles::Count`: a table
+- method `signatures::circles::Count::chain`: offered as `(&Count, T) -> signatures::circles::Chain<T>`
+- struct `signatures::circles::Queue`: a table
+- method `signatures::circles::Queue::next`: offered as `(&mut Queue<Item>) -> Option<Item>`
+- associated function `signatures::circles::Queue::of`: offered as `(signatures::circles::Chain<Item>) -> Queue<Item>`
+- struct `signatures::circles::Rows`: a table, and a loop over a value gives `&T`
+- associated function `signatures::circles::Rows::new`: offered as `() -> Rows<T>`
 - module `signatures::containers`: a table
 - struct `signatures::containers::Bag`: a table
 - method `signatures::containers::Bag::has`: offered as `(&Bag<T>, &T) -> bool`
@@ -88,14 +104,16 @@
 - struct `signatures::containers::Pairs`: a table
 - method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
 - method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- associated function `signatures::containers::Pairs::from_value`: offered as `(V, K) -> Pairs<K, V>`
 - method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
 - method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<K, V>, Option<&K>) -> Option<&V>`
 - method `signatures::containers::Pairs::has_value`: offered as `(&Pairs<K, V>, Option<&V>) -> bool`
 - associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
-- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<K, V>, K, V) -> Option<V>`
+- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<Name, Count>, Name, Count) -> Option<Count>`
 - method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<K, V>, Option<K>, V) -> ()`
 - method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
-- method `signatures::containers::Pairs::turned`: offered as `(Pairs<K, V>) -> Pairs<V, K>`
+- method `signatures::containers::Pairs::swap`: offered as `(&mut Pairs<T, T>) -> ()`
+- method `signatures::containers::Pairs::turned`: offered as `(Pairs<Name, Count>) -> Pairs<Count, Name>`
 - trait `signatures::containers::Parts`: not available: scripts only get functions
 - associated type `signatures::containers::Parts::Key`: not available: scripts only get functions
 - associated type `signatures::containers::Parts::Value`: not available: scripts only get functions
@@ -107,12 +125,15 @@
 - struct `signatures::containers::WithDefault`: a table
 - method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
 - associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
-- struct `signatures::containers::WithMeta`: a table
+- struct `signatures::containers::WithMeta`: a table, and a loop over a value gives `&T`
 - associated function `signatures::containers::WithMeta::new`: offered as `(T) -> WithMeta<T, u8>`
 - struct `signatures::containers::WithText`: a table
 - method `signatures::containers::WithText::get`: offered as `(&WithText<T, &str>) -> &T`
 - associated function `signatures::containers::WithText::new`: offered as `(T) -> WithText<T, &str>`
 - function `signatures::containers::change_list`: offered as `(&mut Vec<T>, BTreeSet<T>) -> ()`
+- function `signatures::containers::close`: offered as `(T) -> ()`
+- function `signatures::containers::close_a_copy`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `signatures::containers::is_in`: offered as `(&BTreeSet<impl Borrow<Q> + Ord>, &Q) -> bool`
 - function `signatures::containers::list`: offered as `(T) -> Vec<T>`
 - function `signatures::containers::turned`: offered as `(Vec<T>) -> Vec<T>`
 - function `signatures::containers::wrap`: not available: it gives `containers::hidden::Wrapper<T>`
@@ -357,6 +378,7 @@
 - function `signatures::parts::list`: offered as `() -> Option<Vec<String>>`
 - function `signatures::parts::millions`: not available: it gives more than 8 results
 - function `signatures::parts::nine`: not available: it gives more than 8 results
+- function `signatures::parts::nine_borrowed`: not available: it gives more than 8 results
 - function `signatures::parts::number`: offered as `() -> Option<u64>`
 - function `signatures::parts::or_error`: offered as `() -> Option<(Duration, u32)>, or the error 'error'`
 - function `signatures::parts::three`: offered as `() -> ((u32, Duration), Option<&str>)`

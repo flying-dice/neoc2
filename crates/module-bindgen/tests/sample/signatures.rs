@@ -220,6 +220,10 @@ pub mod parts {
         loop {}
     }
 
+    pub fn nine_borrowed() -> &'static (Eight, Option<u8>) {
+        loop {}
+    }
+
     type Double<T> = Option<(T, T)>;
     // The number says how often it was doubled, so the last one has more than 2^25 values.
     type Doubled4 = Double<Eight>;
@@ -840,9 +844,14 @@ pub mod containers {
     pub struct Pairs<K, V>(BTreeMap<K, V>);
 
     impl<K: Ord, V> Pairs<K, V> {
-        /// Nothing says what is in it, so the binding has to.
+        /// Nothing says what is in it, so the binding has to, and its Luau type has `any` for both.
         pub fn new() -> Self {
             Self(BTreeMap::new())
+        }
+
+        /// The order of the parameters makes no difference.
+        pub fn from_value(value: V, key: K) -> Self {
+            Self(BTreeMap::from([(key, value)]))
         }
 
         pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
@@ -861,10 +870,6 @@ pub mod containers {
             other
         }
 
-        pub fn put(&mut self, key: K, value: V) -> Option<V> {
-            self.0.insert(key, value)
-        }
-
         /// NaN is an error here too.
         pub fn put_if_some(&mut self, key: Option<K>, value: V) {
             key.map(|key| self.0.insert(key, value));
@@ -880,9 +885,22 @@ pub mod containers {
             value.is_some()
         }
 
-        pub fn turned(self) -> Pairs<V, K> {
+    }
+
+    impl<Name: Ord, Count> Pairs<Name, Count> {
+        /// In the type, these have the names from there.
+        pub fn put(&mut self, name: Name, count: Count) -> Option<Count> {
+            self.0.insert(name, count)
+        }
+
+        /// Luau refuses a type in itself with others for its parameters.
+        pub fn turned(self) -> Pairs<Count, Name> {
             Pairs(BTreeMap::new())
         }
+    }
+
+    impl<T: Ord> Pairs<T, T> {
+        pub fn swap(&mut self) {}
     }
 
     impl Pairs<u32, u32> {
@@ -1006,6 +1024,14 @@ pub mod containers {
         }
     }
 
+    impl<'a, T, M> IntoIterator for &'a WithMeta<T, M> {
+        type Item = &'a T;
+        type IntoIter = std::option::IntoIter<&'a T>;
+        fn into_iter(self) -> Self::IntoIter {
+            Some(&self.0).into_iter()
+        }
+    }
+
     /// The text in the default lives for ever, and the reference to the value for the call.
     pub struct WithText<T, S = &'static str>(T, PhantomData<S>);
 
@@ -1050,6 +1076,17 @@ pub mod containers {
         }
     }
 
+    /// It does nothing with the value but take it, so that can be anything.
+    pub fn close<T>(_: T) {}
+
+    /// It could do something with it, so that is a number or a text.
+    pub fn close_a_copy<T: Clone>(_: T) {}
+
+    /// Luau has no name for the type parameter of the container, but it is the same one for the key.
+    pub fn is_in<Q: Ord + ?Sized>(all: &BTreeSet<impl Borrow<Q> + Ord>, key: &Q) -> bool {
+        all.contains(key)
+    }
+
     /// Scripts have no functions of it here, because this crate does not pass it on.
     pub fn list<T>(first: T) -> Vec<T> {
         vec![first]
@@ -1079,6 +1116,77 @@ pub mod containers {
     /// Nobody can name the type and say what is in it.
     pub fn wrap<T>(one: T) -> hidden::Wrapper<T> {
         hidden::Wrapper(one)
+    }
+}
+
+/// Luau's old checker refuses types that lead back to each other with other parameters.
+pub mod circles {
+    use std::slice;
+
+    pub struct Chain<T>(Vec<T>);
+    impl<T> Chain<T> {
+        pub fn new() -> Self {
+            Self(Vec::new())
+        }
+
+        pub fn add(&mut self, one: T) {
+            self.0.push(one);
+        }
+
+        pub fn count(&self) -> Count {
+            Count
+        }
+
+        pub fn total(&self) -> Amount {
+            Amount
+        }
+
+        pub fn queue(self) -> Queue<T> {
+            Queue(self.0)
+        }
+    }
+
+    /// Its name comes behind that of the chain, and that of `Amount` before it.
+    pub struct Count;
+    impl Count {
+        pub fn chain<T>(&self, one: T) -> Chain<T> {
+            Chain(vec![one])
+        }
+    }
+
+    pub struct Amount;
+    impl Amount {
+        pub fn chain<T>(&self, one: T) -> Chain<T> {
+            Chain(vec![one])
+        }
+    }
+
+    /// Its methods lead nowhere, so all others know what is in it. The parameter has another name than theirs.
+    pub struct Queue<Item>(Vec<Item>);
+    impl<Item> Queue<Item> {
+        /// This is no method, so it leads nowhere either.
+        pub fn of(chain: Chain<Item>) -> Self {
+            Self(chain.0)
+        }
+
+        pub fn next(&mut self) -> Option<Item> {
+            self.0.pop()
+        }
+    }
+
+    /// The default is what the loop gives, and Luau does not know its name.
+    pub struct Rows<T, S = T>(Vec<S>, Option<T>);
+    impl<T> Rows<T> {
+        pub fn new() -> Self {
+            Self(Vec::new(), None)
+        }
+    }
+    impl<'a, T, S> IntoIterator for &'a Rows<T, S> {
+        type Item = &'a S;
+        type IntoIter = slice::Iter<'a, S>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
     }
 }
 

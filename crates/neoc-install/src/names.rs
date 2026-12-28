@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Error, release::Release};
+use crate::{Error, source::Source};
 
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
-pub type Dependencies = BTreeMap<String, Release>;
+pub type Dependencies = BTreeMap<String, Source>;
 
 /// The aliases that neoc and Luau have themselves. `@batteries` is not one: neoc has them only for Lute's own library.
 const TAKEN: [&str; 5] = ["lute", "neoc", "rust", "self", "std"];
@@ -49,11 +49,11 @@ fn is_device(name: &str) -> bool {
 /// A name can be [taken](is_taken), because packages for Lute do that. Then the package gets no alias, and `@lute` stays the
 /// one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
 pub fn checked_dependencies<'a>(
-    named: impl Iterator<Item = Result<(&'a str, Release), Error>>,
+    named: impl Iterator<Item = Result<(&'a str, Source), Error>>,
 ) -> Result<Dependencies, Error> {
     let mut known = BTreeSet::new();
     let named = named.map(|named| {
-        let (name, release) = named?;
+        let (name, source) = named?;
         if !is_valid(name) {
             return Err(cannot_be(name));
         }
@@ -62,7 +62,7 @@ pub fn checked_dependencies<'a>(
                 "`{name}` is there twice, because Luau does not tell upper from lower case"
             ));
         }
-        Ok((name.to_owned(), release))
+        Ok((name.to_owned(), source))
     });
     named.collect()
 }
@@ -92,9 +92,9 @@ mod tests {
 
     #[test]
     fn a_name_must_be_one_for_luau() {
-        let release: Release = "a/pears@v1.0.0".parse().unwrap();
+        let source: Source = "a/pears@v1.0.0".parse().unwrap();
         let collect = |names: &[&'static str]| {
-            let named = names.iter().map(|name| Ok((*name, release.clone())));
+            let named = names.iter().map(|name| Ok((*name, source.clone())));
             checked_dependencies(named).map(|dependencies| dependencies.len())
         };
         // A package can use Lute's sources, but `@lute` stays what it is.

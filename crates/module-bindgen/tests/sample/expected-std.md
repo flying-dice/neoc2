@@ -334,8 +334,8 @@
 - associated function `std::mem::MaybeUninit::uninit`: offered as `() -> MaybeUninit<T>`
 - associated function `std::mem::MaybeUninit::zeroed`: offered as `() -> MaybeUninit<T>`
 - function `std::mem::align_of_val`: offered as `(&str) -> usize`
-- function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
-- function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `std::mem::drop`: offered as `(T) -> ()`
+- function `std::mem::forget`: offered as `(T) -> ()`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::size_of_val`: offered as `(&str) -> usize`
 - variant `std::net::IpAddr::V4`: offered as `(Ipv4Addr) -> IpAddr`

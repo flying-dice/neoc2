@@ -170,7 +170,7 @@ local function websocket(...: any): WebSocket
 		callbacks[name] = if_function(options[name])
 	end
 	local number = connect(url, headers, callbacks)
-	local socket = handles.with_metatable(metatable)
+	local socket = handles.new(metatable)
 	numbers[socket] = number
 	return socket
 end

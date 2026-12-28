@@ -7,6 +7,7 @@ mod handles;
 #[cfg_attr(unix, path = "fs/unix.rs")]
 #[cfg_attr(windows, path = "fs/windows.rs")]
 mod platform;
+mod watch;
 
 use std::{
     fs,
@@ -18,6 +19,7 @@ use std::{
 
 use tokio::task::spawn_blocking;
 
+pub use self::watch::{WatchGroup, Watcher, new_watch_group, next_changes};
 use crate::{MAX_TEXT_SIZE, error::Error, net, os_text, system_error};
 
 /// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not
@@ -315,9 +317,6 @@ fn path_of(bytes: &[u8]) -> Result<PathBuf, Error> {
     path.ok_or_else(|| Error::File(io::ErrorKind::InvalidInput.into()))
 }
 
-#[cfg(test)]
-mod tests;
-
 /// As [`net_client::request`](crate::net_client::request), for the address of a file such as `file:///etc/hosts`. It is here because only who may read
 /// files may do this.
 pub async fn request_file(
@@ -335,3 +334,6 @@ pub fn connect_file(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
     net::client::check_file(url)?;
     net::websocket::connect_any(url, &headers)
 }
+
+#[cfg(test)]
+mod tests;

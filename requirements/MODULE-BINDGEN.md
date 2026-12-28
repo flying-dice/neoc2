@@ -29,7 +29,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
    only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. What is [in a
-   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`.
+   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`. A function that can do nothing with a value but take
+   it, such as `std::mem::drop`, takes any.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
@@ -214,7 +215,14 @@ that a script has thrown away can pile up until memory runs out:
   - what Luau has no letter for becomes `_`, as in `Gr__e` for `Größe`
   - there is a `_` behind it in each of these cases: the name has no capital letter, as in `held_number_` for `held::number`, it ends in
     `Functions`, or another type has it already
-- What is in a container is `any` in Luau: `stock:get("pears")` of a `BTreeMap` gives `any?`.
+- A type with parameters has them in Luau too: `local ages: std.collections_BTreeMap<string, number> = std.collections.BTreeMap.new()`. Without a type
+  at the variable, the types of the key and the value are `any`, since nothing in `new()` says what they are. For a script it is best to call the
+  methods on the value: the ones in the table of the module, as in `BTreeMap.insert(ages, "pear", 3)`, are there too, but take and give `any`.
+  If two types lead back to each other, the one with parameters is `any` where the other one gives it.
+- What a script puts into a container has to be a boolean, a number, a text, a `u64` or an `i64`. If nothing says what is in it, as after `new()`, the
+  checker takes anything, and what does not fit is an error when the script runs.
+- Luau's old solver reports mistakes in correct scripts that use such a type, so these scripts need the new one. `luau-analyze` takes it unless told
+  otherwise. For all other types, both are fine.
 
 If a function gives a reference, a script gets a copy of a number, a text or what else Rust copies. Everything else that borrows from a value is not
 available yet, such as a `&Fruit` that Rust cannot copy, or the iterator of `map.keys()`.
@@ -261,7 +269,7 @@ functions from the program that offers them, and nothing from here. A project ha
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
 - Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both
-  of Luau's checkers take the types.
+  of Luau's solvers take the file, but [some types need the new one](#values-that-scripts-hold).
 
 The design follows these decisions: [who decides](../decisions/2026-12-24-ask-rustc-what-a-crate-offers.md), [objects and what they
 lend](../decisions/2026-12-23-let-use-of-an-object-end-its-loans.md), [containers
@@ -273,10 +281,7 @@ their types](../decisions/2026-12-23-install-modules-as-packages.md).
 
 ## Next
 
-[Rust's standard library](features/005-use-rusts-standard-library.feature), in this order:
-
-1. The Luau types of what an object has inside, such as the entries of a `BTreeMap`
-2. What borrows from an object, such as the iterator that `map.keys()` gives
+What borrows from an object, such as the iterator that `map.keys()` gives
 
 ## Later
 

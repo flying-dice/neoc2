@@ -122,7 +122,6 @@ Feature: Use Rust's standard library
       | 0 / 0   | 3     | NaN   |
       | "pears" | {}    | table |
 
-  @next
   Scenario: A value that was given away is gone
     Given a file `main.luau` containing:
       """
@@ -131,7 +130,7 @@ Feature: Use Rust's standard library
       std.mem.drop(stock)
       stock:len()
       """
-    When I run `neoc --allow @rust/std/collections main.luau`
+    When I run `neoc --allow @rust/std/collections --allow @rust/std/mem main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:4:"
     And stderr contains "drop"
@@ -181,6 +180,7 @@ Feature: Use Rust's standard library
       | module             | name          | reason                                                             |
       | boxed.Box          | into_non_null | the memory of its value would never be free again                  |
       | mem.ManuallyDrop   | new           | the memory of its value would never be free again                  |
+      | mem                | forget        | the memory of its value would never be free again                  |
       | mem.MaybeUninit    | new           | the memory of its value would never be free again                  |
       | process            | abort         | it would lose what the script has printed                          |
       | sync.Barrier       | wait          | nothing could wake the script again                                |
@@ -205,9 +205,9 @@ Feature: Use Rust's standard library
       1	500
       """
 
-  @module-bindgen
+  @neoc-install
   Scenario: A mistake is found before the script runs
-    Given the Luau types of `std` are in my project
+    Given the Luau types of `@rust/std` are installed in my project
     And a file `main.luau` containing:
       """
       --!strict
@@ -215,4 +215,4 @@ Feature: Use Rust's standard library
       std.collections.BTreeMap.new():push("pears", 3)
       """
     When I check `main.luau` with Luau's type checker
-    Then it reports line 3, and no other
+    Then it reports only line 3, with "push"

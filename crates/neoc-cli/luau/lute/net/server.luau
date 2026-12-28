@@ -251,7 +251,7 @@ local function run(number: number, base: Server, handler: Handler?, callbacks: {
 		elseif kind == "request" or kind == "upgrade" then
 			handle(connection, kind == "upgrade", handler, base)
 		elseif kind == "open" then
-			socket = handles.with_metatable(socket_metatable) :: any
+			socket = handles.new(socket_metatable) :: any
 			numbers[socket], sockets[connection] = connection, socket
 			task.defer(callbacks.open, socket)
 		elseif kind == "text" then

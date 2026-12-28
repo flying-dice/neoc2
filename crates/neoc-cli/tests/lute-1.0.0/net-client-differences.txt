@@ -19,8 +19,3 @@ url "gopher://127.0.0.1:1/" => 2 false string "network request failed: Failed to
 url "gopher://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"gopher\" disabled"
 url "dict://127.0.0.1:1/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 1 after N ms: Could not connect to server"
 url "dict://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"dict\" disabled"
-# Lute writes `./` before the name of a script.
-call 1 =>	false	./net-client.luau:121: missing argument #1 to 'request' (string expected)
-call 1 =>	false	net-client.luau:121: missing argument #1 to 'request' (string expected)
-call 2 =>	false	./net-client.luau:124: invalid argument #1 to 'request' (string expected, got table)
-call 2 =>	false	net-client.luau:124: invalid argument #1 to 'request' (string expected, got table)
