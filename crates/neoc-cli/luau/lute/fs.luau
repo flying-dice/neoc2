@@ -225,6 +225,8 @@ local watch_metatable = {
 -- All watchers here, and none of a script that uses the crate itself. From the first one.
 local group: typeof(fs.new_watch_group())?
 local is_telling = false
+-- There is a watcher that `tell` may not have waited for.
+local has_new = false
 
 -- Until so many calls have run, there are no more. Many changes for many watchers would take much memory otherwise. One watcher never has more of them,
 -- so there Lute's order is kept: what a call defers runs after all of them.
@@ -269,8 +271,9 @@ local function tell(group_number: number)
 	while true do
 		if fs.has_changes(group_number) then
 			tell_changes(group_number)
-		elseif next(callbacks) == nil then
-			-- Otherwise there is a new one since.
+		elseif has_new then
+			has_new = false
+		else
 			is_telling = false
 			return
 		end
@@ -298,6 +301,7 @@ function library.watch(...: any): WatchHandle
 	watch_handles[handle] = true
 	callbacks[handle] = callback
 	handles_by_number[number] = handle
+	has_new = true
 	if not is_telling then
 		is_telling = true
 		task.spawn(tell, own_group:number())
