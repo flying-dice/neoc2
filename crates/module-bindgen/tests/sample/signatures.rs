@@ -220,29 +220,30 @@ pub mod parts {
         loop {}
     }
 
+    type Double<T> = Option<(T, T)>;
     // The number says how often it was doubled, so the last one has more than 2^25 values.
-    type Doubled4 = Option<(Eight, Eight)>;
-    type Doubled5 = Option<(Doubled4, Doubled4)>;
-    type Doubled6 = Option<(Doubled5, Doubled5)>;
-    type Doubled7 = Option<(Doubled6, Doubled6)>;
-    type Doubled8 = Option<(Doubled7, Doubled7)>;
-    type Doubled9 = Option<(Doubled8, Doubled8)>;
-    type Doubled10 = Option<(Doubled9, Doubled9)>;
-    type Doubled11 = Option<(Doubled10, Doubled10)>;
-    type Doubled12 = Option<(Doubled11, Doubled11)>;
-    type Doubled13 = Option<(Doubled12, Doubled12)>;
-    type Doubled14 = Option<(Doubled13, Doubled13)>;
-    type Doubled15 = Option<(Doubled14, Doubled14)>;
-    type Doubled16 = Option<(Doubled15, Doubled15)>;
-    type Doubled17 = Option<(Doubled16, Doubled16)>;
-    type Doubled18 = Option<(Doubled17, Doubled17)>;
-    type Doubled19 = Option<(Doubled18, Doubled18)>;
-    type Doubled20 = Option<(Doubled19, Doubled19)>;
-    type Doubled21 = Option<(Doubled20, Doubled20)>;
-    type Doubled22 = Option<(Doubled21, Doubled21)>;
-    type Doubled23 = Option<(Doubled22, Doubled22)>;
-    type Doubled24 = Option<(Doubled23, Doubled23)>;
-    type Doubled25 = Option<(Doubled24, Doubled24)>;
+    type Doubled4 = Double<Eight>;
+    type Doubled5 = Double<Doubled4>;
+    type Doubled6 = Double<Doubled5>;
+    type Doubled7 = Double<Doubled6>;
+    type Doubled8 = Double<Doubled7>;
+    type Doubled9 = Double<Doubled8>;
+    type Doubled10 = Double<Doubled9>;
+    type Doubled11 = Double<Doubled10>;
+    type Doubled12 = Double<Doubled11>;
+    type Doubled13 = Double<Doubled12>;
+    type Doubled14 = Double<Doubled13>;
+    type Doubled15 = Double<Doubled14>;
+    type Doubled16 = Double<Doubled15>;
+    type Doubled17 = Double<Doubled16>;
+    type Doubled18 = Double<Doubled17>;
+    type Doubled19 = Double<Doubled18>;
+    type Doubled20 = Double<Doubled19>;
+    type Doubled21 = Double<Doubled20>;
+    type Doubled22 = Double<Doubled21>;
+    type Doubled23 = Double<Doubled22>;
+    type Doubled24 = Double<Doubled23>;
+    type Doubled25 = Double<Doubled24>;
 
     /// The bindgen has to stop counting early: the whole type is too large to go through, or to print.
     pub fn millions() -> Doubled25 {
@@ -1078,6 +1079,92 @@ pub mod containers {
     /// Nobody can name the type and say what is in it.
     pub fn wrap<T>(one: T) -> hidden::Wrapper<T> {
         hidden::Wrapper(one)
+    }
+}
+
+/// Types that Rust can loop over a reference to.
+pub mod loops {
+    use std::{array, fmt, option, slice};
+
+    /// The functions that give them, and nothing else, so scripts can hold them.
+    pub fn all() -> ((Names, Prices), ((Gaps, Lines), Moves)) {
+        loop {}
+    }
+
+    pub struct Names(Vec<String>);
+
+    /// A script cannot tell a copy of a text from the text.
+    impl<'a> IntoIterator for &'a Names {
+        type Item = &'a String;
+        type IntoIter = slice::Iter<'a, String>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+
+    pub struct Prices([(Fruit, Option<u32>); 1]);
+
+    /// Only the first result must not be `nil`.
+    impl IntoIterator for &Prices {
+        type Item = (Fruit, Option<u32>);
+        type IntoIter = array::IntoIter<Self::Item, 1>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.into_iter()
+        }
+    }
+
+    /// Scripts only get one from the loop above.
+    #[derive(Clone, Copy)]
+    pub struct Fruit(u8);
+
+    impl<'a> IntoIterator for &'a Fruit {
+        type Item = &'a u8;
+        type IntoIter = option::IntoIter<&'a u8>;
+        fn into_iter(self) -> Self::IntoIter {
+            Some(&self.0).into_iter()
+        }
+    }
+
+    pub struct Gaps(Vec<Option<u32>>);
+
+    impl<'a> IntoIterator for &'a Gaps {
+        type Item = &'a Option<u32>;
+        type IntoIter = slice::Iter<'a, Option<u32>>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+
+    pub struct Lines;
+
+    impl IntoIterator for &Lines {
+        type Item = Result<String, fmt::Error>;
+        type IntoIter = option::IntoIter<Self::Item>;
+        fn into_iter(self) -> Self::IntoIter {
+            None.into_iter()
+        }
+    }
+
+    pub struct Moves(Vec<((u32, Option<(f64, f64)>), bool)>);
+
+    /// Without the inner pair, the boolean would be in the place of its first part.
+    impl<'a> IntoIterator for &'a Moves {
+        type Item = (&'a (u32, Option<(f64, f64)>), &'a bool);
+        type IntoIter = option::IntoIter<Self::Item>;
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.first().map(|(from, to)| (from, to)).into_iter()
+        }
+    }
+
+    /// No function gives one.
+    pub struct Unseen;
+
+    impl IntoIterator for &Unseen {
+        type Item = u8;
+        type IntoIter = option::IntoIter<u8>;
+        fn into_iter(self) -> Self::IntoIter {
+            None.into_iter()
+        }
     }
 }
 

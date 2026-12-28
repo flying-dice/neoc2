@@ -650,8 +650,69 @@ Feature: Install packages
 
   Rule: The types of `@rust/std` fit neoc
 
-    @next
+    `neoc` has the module itself. The package has only its types, for editors and Luau's checker, and calls itself `rust`.
+
+    Scenario: I get the types with one command
+      Given `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
+      And a file `main.luau` containing:
+        """
+        print(require("@rust/std").cmp.max(3, 7))
+        """
+      When I run `neoc install example/rust-types`
+      Then `@rust` has the types of `@rust/std`
+      And stderr is empty
+      When I run `neoc -A main.luau`
+      Then stdout is "7"
+
+    Scenario: A mistake is found before the script runs
+      Given the Luau types of `@rust/std` are installed in my project
+      And a file `main.luau` containing:
+        """
+        --!strict
+        local std = require("@rust/std")
+        print(std.fs.read_to_string("pears.txt"))
+        print(std.fs.read_to_strin("pears.txt"))
+        """
+      When I check `main.luau` with Luau's type checker
+      Then it reports only line 4, with "read_to_strin"
+
+    Scenario: An alias `rust` of my own stays
+      Given `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
+      And a file `.luaurc` containing:
+        """
+        { "aliases": { "rust": "./rust" } }
+        """
+      When I run `neoc install example/rust-types`
+      Then it exits with status 1
+      And stderr contains "already has an alias `rust` for something else. Remove it to use these types"
+      And my project is as it was
+
     Scenario: Types that do not fit my neoc are pointed out
       Given my project has the Luau types of `@rust/std` for another version of `neoc`
       When I run `neoc install`
-      Then stderr names both versions
+      Then it exits with status 0
+      And stderr names both versions
+
+    Scenario: The command that is pointed out gets the types that fit
+      Given my project has the Luau types of `@rust/std` for another version of `neoc`
+      And `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
+      When I run the command that `neoc install` points out
+      Then `@rust` has the types of `@rust/std`
+      And stderr is empty
+
+    Scenario: A package is not the types only because its repository is called `rust`
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return {} |
+      When I run `neoc install example/rust`
+      Then it exits with status 1
+      And stderr contains "`rust` cannot be the name of a package"
+      And my project is as it was
+
+    Scenario: Only my project chooses the types
+      Given `example/rust` has released `v1.0.0` with the files:
+        | std.luau | return {} |
+      And `example/pears` has released `v2.0.0`, which uses `example/rust@v1.0.0`
+      When I run `neoc install example/pears`
+      Then in `example/pears@v2.0.0` there is no `@rust`
+      And `.luaurc` does not contain "rust"
+      And stderr is empty

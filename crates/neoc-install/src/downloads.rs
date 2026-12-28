@@ -234,7 +234,9 @@ fn manifest_of(release: &Release, files: &Files) -> Result<Manifest, Error> {
         text.map_err(|error| format!("{release}/{error}"))
     };
     let Some(manifest) = text(manifest::FILE)? else {
-        return Ok(Manifest::new(release.repository.name()));
+        let mut manifest = Manifest::new(release.repository.name());
+        manifest.name = None;
+        return Ok(manifest);
     };
     // Not `join`: this is no path of this system, and looks the same on all of them.
     let origin = format!("{release}/{}", manifest::FILE);
