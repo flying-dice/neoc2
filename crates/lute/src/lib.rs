@@ -21,6 +21,9 @@ pub mod system;
 mod system_error;
 
 pub use error::Error;
+/// For a program that answers requests of its own, so that scripts get the same as from [`net_server`].
+#[doc(hidden)]
+pub use net::query;
 
 /// What a text in a script can have at most, `MAXSSIZE` in Luau. This crate knows nothing of Luau, so this has to be
 /// changed by hand if that ever is. Until then the smaller of the two counts, as Luau refuses a longer text itself.

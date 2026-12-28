@@ -1,0 +1,304 @@
+//! Runs the features about NeoCloud against the real program, from outside.
+
+mod client;
+
+use std::{
+    collections::HashSet,
+    fs,
+    io::{BufRead, BufReader, Read},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
+use tempfile::TempDir;
+
+use client::{Response, request};
+
+const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
+
+#[derive(Debug, cucumber::World)]
+#[world(init = Self::new)]
+struct World {
+    dir: TempDir,
+    server: Option<Server>,
+    last_response: Option<Response>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            dir: TempDir::new().unwrap(),
+            server: None,
+            last_response: None,
+        }
+    }
+
+    fn server(&self) -> &Server {
+        self.server.as_ref().expect("nothing was run")
+    }
+
+    fn check(&mut self, method: &str, path: &str, head: &str, body: &str, status: u16) -> &str {
+        let response = request(&self.server().address(), method, path, head, body);
+        assert_eq!(response.status, status, "{response:?}");
+        &self.last_response.insert(response).body
+    }
+}
+
+/// The program that runs. It ends with this.
+#[derive(Debug)]
+struct Server {
+    process: Child,
+    /// What it says once it can answer. Empty if it has ended without.
+    first_line: String,
+    stderr: Arc<Mutex<String>>,
+    stderr_reader: Option<JoinHandle<()>>,
+}
+
+impl Server {
+    fn start(world: &World, arguments: &str) -> Self {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_neocloud"))
+            .args(arguments.split(' '))
+            .env("NEOCLOUD_LISTEN", "127.0.0.1:0")
+            .current_dir(world.dir.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = Arc::<Mutex<String>>::default();
+        let mut errors = BufReader::new(process.stderr.take().unwrap());
+        let all = stderr.clone();
+        let stderr_reader = thread::spawn(move || {
+            let mut line = String::new();
+            while errors.read_line(&mut line).is_ok_and(|size| size > 0) {
+                all.lock().unwrap().push_str(&line);
+                line.clear();
+            }
+        });
+        let mut first_line = String::new();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        // The app can print before.
+        while !first_line.contains(" is at http://") {
+            first_line.clear();
+            if stdout.read_line(&mut first_line).unwrap() == 0 {
+                break;
+            }
+        }
+        // So that the program can go on to print.
+        thread::spawn(move || stdout.read_to_end(&mut Vec::new()));
+        Self {
+            process,
+            first_line,
+            stderr,
+            stderr_reader: Some(stderr_reader),
+        }
+    }
+
+    /// Such as `127.0.0.1:4000`.
+    fn address(&self) -> String {
+        let (_, url) = self.first_line.split_once("http://").unwrap_or_else(|| {
+            panic!("it does not serve: {}", self.stderr.lock().unwrap());
+        });
+        url.split('/').next().unwrap().to_owned()
+    }
+
+    fn wait_for_end(&mut self) -> (ExitStatus, String) {
+        assert_eq!(self.first_line, "", "it has started");
+        let status = self.process.wait().unwrap();
+        if let Some(reader) = self.stderr_reader.take() {
+            reader.join().unwrap();
+        }
+        (status, self.stderr.lock().unwrap().clone())
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn cores() -> usize {
+    thread::available_parallelism().unwrap().get()
+}
+
+#[given(regex = "^a file `(.+)` containing:$")]
+fn a_file(world: &mut World, file: String, step: &Step) {
+    let path = world.dir.path().join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // The parser keeps the line ending after the opening quotes.
+    fs::write(path, step.docstring().unwrap().trim_start_matches('\n')).unwrap();
+}
+
+#[given(regex = "^a link `(.+)` to `(.+)`$")]
+fn a_link(world: &mut World, link: String, file: String) {
+    let link = world.dir.path().join(link);
+    let file = world.dir.path().join(file);
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(file, link).unwrap();
+    #[cfg(windows)]
+    if file.is_dir() {
+        std::os::windows::fs::symlink_dir(file, link).unwrap();
+    } else {
+        std::os::windows::fs::symlink_file(file, link).unwrap();
+    }
+}
+
+#[when(regex = "^I run `neocloud (.+)`$")]
+fn run(world: &mut World, arguments: String) {
+    world.server = Some(Server::start(world, &arguments));
+}
+
+#[then(regex = "^NeoCloud says that `(.+)` is at `(.+)`$")]
+fn says_where(world: &mut World, app: String, path: String) {
+    let server = world.server();
+    let expected = format!("{app} is at http://{}{path}\n", server.address());
+    assert_eq!(server.first_line, expected);
+}
+
+#[then(regex = "^it fails with \"(.+)\"$")]
+fn fails(world: &mut World, error: String) {
+    let (status, stderr) = world.server.as_mut().unwrap().wait_for_end();
+    assert!(!status.success());
+    assert!(stderr.contains(&error), "{stderr}");
+}
+
+#[then(regex = "^`GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
+fn answers(world: &mut World, path: String, status: u16, body: String) {
+    assert_eq!(world.check("GET", &path, "", "", status), body);
+}
+
+#[then(
+    regex = "^`([A-Za-z]+) (.+)` with the header `(.+)` and the body \"(.+)\" answers ([0-9]+) with \"(.*)\"$"
+)]
+fn answers_to_body(
+    world: &mut World,
+    method: String,
+    path: String,
+    header: String,
+    sent: String,
+    status: u16,
+    body: String,
+) {
+    let head = format!("{header}\r\nContent-Length: {}\r\n", sent.len());
+    assert_eq!(world.check(&method, &path, &head, &sent, status), body);
+}
+
+#[then(regex = "^`POST (.+)` with a body of ([0-9]+) MiB answers ([0-9]+)$")]
+fn refuses_body(world: &mut World, path: String, size: usize, status: u16) {
+    // The server does not wait for what it does not want.
+    let head = format!("Content-Length: {}\r\n", size << 20);
+    world.check("POST", &path, &head, "", status);
+}
+
+#[then(regex = "^that answer has the header `(.+)`$")]
+fn has_header(world: &mut World, header: String) {
+    let head = &world.last_response.as_ref().unwrap().head;
+    assert!(head.lines().any(|line| line == header), "{head}");
+}
+
+#[then(regex = "^`GET (.+)` leads to `(.+)`$")]
+fn leads_to(world: &mut World, path: String, location: String) {
+    world.check("GET", &path, "", "", 308);
+    has_header(world, format!("location: {location}"));
+}
+
+#[then(regex = "^([0-9]+) requests at once to `(.+)` are all answered within ([0-9]+) seconds$")]
+fn at_once(world: &mut World, count: usize, path: String, seconds: u64) {
+    let start = Instant::now();
+    let responses = request_at_once(&world.server().address(), &path, count);
+    assert!(responses.iter().all(|response| response.status == 200));
+    let time = start.elapsed();
+    assert!(time < Duration::from_secs(seconds), "{time:?}");
+}
+
+#[then(regex = "^([0-9]+) requests to `(.+)` are answered while one to `(.+)` calculates$")]
+fn beside_a_busy_one(world: &mut World, count: usize, path: String, busy_path: String) {
+    if cores() == 1 {
+        // The app has only one VM.
+        return;
+    }
+    let address = world.server().address();
+    thread::scope(|scope| {
+        let busy = scope.spawn(|| request(&address, "GET", &busy_path, "", ""));
+        thread::sleep(Duration::from_millis(100));
+        for _ in 0..count {
+            assert_eq!(request(&address, "GET", &path, "", "").status, 200);
+        }
+        assert!(!busy.is_finished(), "one had to wait for it");
+        assert_eq!(busy.join().unwrap().status, 200);
+    });
+}
+
+fn request_at_once(address: &str, path: &str, count: usize) -> Vec<Response> {
+    thread::scope(|scope| {
+        let requests = (0..count).map(|_| scope.spawn(|| request(address, "GET", path, "", "")));
+        let requests: Vec<_> = requests.collect();
+        let responses = requests.into_iter().map(|request| request.join().unwrap());
+        responses.collect()
+    })
+}
+
+#[then(
+    regex = "^many requests at once to `(.+)` get as many different answers as there are cores$"
+)]
+fn different_answers(world: &mut World, path: String) {
+    /// On a busy computer, some cores may not get to it at first.
+    const MOST_ROUNDS: usize = 20;
+
+    let address = world.server().address();
+    let mut answers = HashSet::new();
+    for _ in 0..MOST_ROUNDS {
+        let responses = request_at_once(&address, &path, 4 * cores());
+        answers.extend(responses.into_iter().map(|response| response.body));
+        if answers.len() >= cores() {
+            break;
+        }
+    }
+    assert_eq!(answers.len(), cores());
+}
+
+#[then(regex = "^stderr contains \"(.+)\"$")]
+fn stderr_contains(world: &mut World, text: String) {
+    /// It comes from another thread than the answer.
+    const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
+    let start = Instant::now();
+    let stderr = &world.server().stderr;
+    while !stderr.lock().unwrap().contains(&text) {
+        let all = stderr.lock().unwrap().clone();
+        assert!(start.elapsed() < LONGEST_WAIT, "{all}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[then(regex = "^as many requests as there are cores to `(.+)` answer ([0-9]+)$")]
+fn all_cores_answer(world: &mut World, path: String, status: u16) {
+    let responses = request_at_once(&world.server().address(), &path, cores());
+    assert!(responses.iter().all(|response| response.status == status));
+}
+
+fn main() {
+    let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
+    // Cucumber would take a name in place of the filter below, and run what is not tested here.
+    let name = options.re_filter.take();
+    let has_name = move |other: &str| name.as_ref().is_none_or(|name| name.is_match(other));
+    let run = World::cucumber()
+        // Each server has a VM for each core.
+        .max_concurrent_scenarios(2)
+        .fail_on_skipped()
+        .with_cli(options)
+        .filter_run(FEATURES, move |feature, rule, scenario| {
+            let rule = rule.iter().flat_map(|rule| &rule.tags);
+            let tags = rule.chain(&feature.tags).chain(&scenario.tags);
+            let has_tag = |tag| tags.clone().any(|other| other == tag);
+            has_tag("neocloud") && !has_tag("next") && has_name(&scenario.name)
+        });
+    let result = futures::executor::block_on(run);
+    assert!(!result.execution_has_failed(), "the spec is not met");
+    assert!(result.passed_steps() > 0, "no scenario ran");
+}

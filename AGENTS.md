@@ -19,10 +19,10 @@
 | What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
 | `crates/module-bindgen` | `cargo test -p module-bindgen --test reports`, and `--test committed`, and the scenarios of what changed |
-| `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module` | `cargo test -p` that crate |
+| `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module`, `crates/neocloud` | `cargo test -p` that crate |
 | A `.feature` file | its scenarios |
 
-- **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen` or `neoc-install` for the
+- **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `module-bindgen`, `neoc-install` or `neocloud` for the
   features with that tag, and `neoc-cli` for all others.
   If you do not know what a change affects, run the tests of the crate, and no more.
 - **Speed is checked only when a change asks for it.** Start the job `cost` when you think that the change may have slowed neoc: in how a call, an

@@ -1,0 +1,169 @@
+@neocloud
+Feature: Open an app at a URL
+  As an app developer
+  I want NeoCloud to answer requests with my app
+  So that others can open it at a URL
+
+  An app is a folder with a `main.luau` that calls `serve` of Lute's `@lute/net/server`. It also runs with `neoc`, which takes the address from that call. On
+  NeoCloud the server has the address: the app is at `/apps/NAME/`, where `NAME` is the one of its folder, and it gets the path behind that. Whatever the app gives as
+  `hostname`, `port`, `reuseport` and `tls` changes nothing. An app can serve once at a time in each VM.
+
+  The host owns the cores, as in OpenResty. The app runs in one VM for each core, each on a thread of its own, and each request is a task in one of them. A request goes to
+  whichever VM is free first. So `main.luau` runs once for each core, and a variable is only shared by the requests of one VM: an app cannot keep a login in one.
+
+  An app gets Luau's own libraries, its own files with `require`, and these modules of Lute: `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/net/server`, and what
+  `@std` does with these. It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
+  are refused too, because each call takes 1 GiB.
+
+  Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
+  once a second. A request has 10 seconds to get its answer. Its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
+  headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. All bodies that wait for a VM may take 256 MiB of the server, and so may all
+  answers that wait for their clients. What has no room then is refused with 503. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count, and
+  hidden folders are left out.
+
+  Limits:
+  - A request that calculates without a pause holds up all others of its VM, also after its 10 seconds.
+  - No request becomes a WebSocket: `server:upgrade` returns false.
+  - An answer cannot have the same header twice, as in Lute.
+  - Apps are not kept apart in the browser: all of them have the same origin.
+
+  Background:
+    Given a file `hello/main.luau` containing:
+      """
+      local net = require("@lute/net")
+      local task = require("@lute/task")
+      local pages = require("./pages")
+
+      net.server.serve({
+        port = 4000,
+        handler = function(request)
+          if request.path == "/slow" then
+            task.wait(0.5)
+          end
+          return pages[request.path] and pages[request.path](request) or { status = 404, body = "no such page" }
+        end,
+      })
+      """
+    And a file `hello/pages.luau` containing:
+      """
+      local held = {}
+      return {
+        ["/"] = function() return "<h1>Hello</h1>" end,
+        ["/slow"] = function() return "slow" end,
+        ["/a%20b"] = function(request) return request.query.fruit end,
+        ["/sent"] = function(request)
+          return { status = 201, headers = { ["X-Kind"] = request.headers["x-kind"] }, body = `{request.method} {request.body}` }
+        end,
+        ["/busy"] = function()
+          require("@lute/task").wait(0.01)
+          local start = os.clock()
+          while os.clock() - start < 2 do end
+          return "busy"
+        end,
+        ["/fails"] = function() error("no pears") end,
+        ["/large"] = function() while true do table.insert(held, string.rep("x", 1000) .. #held) end end,
+        ["/split"] = function() return { headers = { Fruit = "pears\r\nOther: 1" } } end,
+        ["/heads"] = function()
+          local headers, value = {}, string.rep("x", 1000000)
+          for number = 1, 900 do headers[`Fruit-{number}`] = value end
+          return { headers = headers }
+        end,
+      }
+      """
+
+  Scenario: An app answers at its URL
+    When I run `neocloud dev hello`
+    Then NeoCloud says that `hello` is at `/apps/hello/`
+    And `GET /apps/hello/` answers 200 with "<h1>Hello</h1>"
+    And `GET /apps/hello/other` answers 404 with "no such page"
+    And `GET /apps/other/` answers 404 with "there is no app `other`"
+    And `GET /apps/hello` leads to `/apps/hello/`
+
+  Scenario: An app gets the whole request, as with neoc
+    When I run `neocloud dev hello`
+    Then `GET /apps/hello/a%20b?fruit=red+pears` answers 200 with "red pears"
+    And `put /apps/hello/sent` with the header `X-Kind: fruit` and the body "pears" answers 201 with "PUT pears"
+    And that answer has the header `x-kind: fruit`
+
+  Scenario: Requests that wait do not hold up each other
+    When I run `neocloud dev hello`
+    Then 200 requests at once to `/apps/hello/slow` are all answered within 5 seconds
+
+  Scenario: A request that calculates holds up only its own VM
+    When I run `neocloud dev hello`
+    Then 100 requests to `/apps/hello/` are answered while one to `/apps/hello/busy` calculates
+
+  Scenario: An app uses all cores
+    Given a file `cores/main.luau` containing:
+      """
+      local vm = tostring({})
+      require("@lute/net/server").serve(function()
+        local start = os.clock()
+        while os.clock() - start < 0.05 do end
+        return vm
+      end)
+      """
+    When I run `neocloud dev cores`
+    Then many requests at once to `/apps/cores/` get as many different answers as there are cores
+
+  Scenario: An error in a request is only one of that request
+    When I run `neocloud dev hello`
+    Then `GET /apps/hello/fails` answers 500 with "Server error: ./pages.luau:15: no pears"
+    And `GET /apps/hello/split` answers 500 with "the app gave an answer that is not HTTP"
+    And `GET /apps/hello/heads` answers 500 with "the head of the app's answer is too large"
+    And `GET /apps/hello/` answers 200 with "<h1>Hello</h1>"
+
+  Scenario: An app that needs too much memory starts again
+    When I run `neocloud dev hello`
+    Then `GET /apps/hello/large` answers 502 with "the app stopped before it answered"
+    And stderr contains "hello: ./pages.luau:16: the script needs more memory than its limit of 64 MiB"
+    And as many requests as there are cores to `/apps/hello/` answer 200
+
+  Scenario: A request that is too large is refused
+    When I run `neocloud dev hello`
+    Then `POST /apps/hello/sent` with a body of 9 MiB answers 413
+
+  Scenario Outline: An app only gets modules that reach nothing else
+    Given a file `reach/main.luau` containing:
+      """
+      <script>
+      require("@lute/net/server").serve(function() return "" end)
+      """
+    When I run `neocloud dev reach`
+    Then it fails with "<error>"
+
+    Examples:
+      | script                                                     | error                                                      |
+      | require("@lute/fs")                                        | NeoCloud does not offer `@lute/fs` to apps                 |
+      | require("@lute/process")                                   | NeoCloud does not offer `@lute/process` to apps            |
+      | require("@std/fs")                                         | NeoCloud does not offer `@lute/fs` to apps                 |
+      | require("@lute/net").client.request("http://127.0.0.1:1")  | NeoCloud does not let apps reach other servers             |
+      | require("@lute/crypto").password.hash("pears")             | NeoCloud does not offer the password functions             |
+      | require("../hello/pages")                                  | ../hello/pages                                             |
+      | require("@lute/vm").create("./main")                       | a script with limits cannot create a VM                    |
+
+  Scenario Outline: An app has no links to files elsewhere
+    Given a link `linked/<link>` to `<target>`
+    When I run `neocloud dev linked`
+    Then it fails with "linked: `<link>` is a link or no ordinary file"
+
+    Examples:
+      | link      | target          |
+      | main.luau | hello/main.luau |
+      | shared    | hello           |
+
+  Scenario Outline: What is no app does not start
+    Given a file `<folder>/<file>` containing:
+      """
+      <script>
+      """
+    When I run `neocloud dev <folder>`
+    Then it fails with "<error>"
+
+    Examples:
+      | folder | file        | script       | error                                                                                      |
+      | empty  | other.luau  | print("on")  | empty: there is no `main.luau`                                                             |
+      | quiet  | main.luau   | print("on")  | quiet: it ended without `serve` of `@lute/net/server`                                      |
+      | broken | main.luau   | error("no")  | broken: ./main.luau:1: no                                                                  |
+      | Shop   | main.luau   | print("on")  | `Shop` is no name for an app: it takes up to 48 of `a` to `z`, `0` to `9` and `-` between them |
+      | native | pears.so    | -            | native: NeoCloud loads no native modules, such as `pears.so`                               |

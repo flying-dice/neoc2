@@ -9,7 +9,7 @@ pub mod client;
 mod frames;
 mod http;
 mod proxy;
-mod query;
+pub mod query;
 pub mod server;
 #[cfg(test)]
 mod tests;

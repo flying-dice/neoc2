@@ -46,6 +46,7 @@ To work on neoc, use the [dev container](.devcontainer/), which has all of this 
 To give scripts functions of your own, use the `luau-vm` library as in [this example](crates/luau-vm/examples/program.rs).
 
 `crates/luau-vm` runs scripts, `crates/lute-library` is Lute's library for it, `crates/neoc-cli` is the `neoc` program on both, and `crates/luau-sys` builds and binds Luau.
+`crates/neocloud` is [the server that runs apps](requirements/NEOCLOUD.md).
 `crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
 `crates/neoc-module` makes a [native module](docs/publish-a-package.md#write-a-native-module) from Rust functions, for packages.
 `crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.

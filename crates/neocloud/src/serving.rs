@@ -1,0 +1,294 @@
+//! The other side of Lute's `serve` in the VM of an app. It has the functions of the crate `lute` that `@lute/net/server` calls, but opens no port: requests come from the
+//! server through a channel, and answers go back.
+//!
+//! A script knows a request only by its number, as in `lute`. What is behind the numbers belongs to the thread, because each VM has one of its own.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use luau_vm::{Module, Offer, TextError, flush_output};
+use lute_library::nothing_in;
+use tokio::sync::{Notify, Semaphore, oneshot};
+
+use crate::{body::Body, queue::Queue};
+
+/// Takes the place of the module of `lute` with this name.
+pub const MODULE: Module = Module {
+    functions: || {
+        vec![
+            Offer::new(c"listen", listen),
+            Offer::new(c"close", close),
+            Offer::new_async(c"next_event", next_event),
+            Offer::new(c"request", request),
+            Offer::new(c"respond", respond),
+            // The server waits for each answer by itself.
+            Offer::new(c"answer_later", |_: usize| ()),
+            // Nothing becomes a WebSocket.
+            Offer::new(c"upgrade", |_: usize| false),
+            Offer::new(c"is_socket_closed", |_: usize| true),
+            Offer::new(c"send", |_: usize, _: &[u8], _: bool| 0),
+            Offer::new(c"close_socket", |_: usize, _: u16, _: &[u8]| ()),
+        ]
+    },
+    ..nothing_in(c"net_server")
+};
+
+pub struct Request {
+    pub head: Head,
+    pub body: Body,
+    /// Dropped without an answer if the VM stops.
+    pub answer: oneshot::Sender<Result<Answer, NoAnswer>>,
+}
+
+pub struct Head {
+    pub method: String,
+    /// As it was sent, from the `/` behind the name of the app.
+    pub path: String,
+    /// With the `?`, or empty.
+    pub query: String,
+    /// The names are in lower case.
+    pub headers: Vec<(String, Vec<u8>)>,
+}
+
+pub struct Answer {
+    /// A number, and a text behind it.
+    pub status: Vec<u8>,
+    pub headers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub body: Body,
+}
+
+pub enum NoAnswer {
+    /// The VM has stopped, or none is left.
+    Stopped,
+    TooLate,
+    /// Too many requests wait already.
+    Busy,
+    LargeHead,
+    /// Clients have not read enough of the other answers yet.
+    NoRoom,
+}
+
+/// Of all answers that clients have not read yet, for the whole server.
+static ROOM_FOR_ANSWERS: Semaphore = Semaphore::const_new(256 << 20);
+/// In bytes, with the names of the headers.
+const LARGEST_HEAD: usize = 64 << 10;
+const MOST_HEADERS: usize = 1000;
+
+/// What the VM of this thread is connected to.
+struct Connection {
+    requests: Arc<Queue<Request>>,
+    /// Of the server, for scripts that want to know theirs.
+    port: u16,
+    on_serve: Box<dyn Fn()>,
+    /// That the script has open.
+    open: Option<Listening>,
+    waiting: Unanswered,
+}
+
+/// Requests without an answer, by their numbers.
+#[derive(Default)]
+struct Unanswered {
+    requests: HashMap<usize, Waiting>,
+    /// With so many, some may be of clients that have gone.
+    look_at: usize,
+}
+
+struct Waiting {
+    /// The head and the body, until the script reads them.
+    content: Option<(Head, Body)>,
+    answer: oneshot::Sender<Result<Answer, NoAnswer>>,
+}
+
+impl Unanswered {
+    /// A script need not answer, such as when it has closed the coroutine of a request. So this forgets those that nobody waits for any more. It looks for them only when
+    /// there are twice as many as were left the last time, so that many requests cost no more than few.
+    fn add(&mut self, number: usize, waiting: Waiting) {
+        const LEAST: usize = 64;
+
+        if self.requests.len() >= self.look_at.max(LEAST) {
+            self.requests
+                .retain(|_, waiting| !waiting.answer.is_closed());
+            self.look_at = 2 * self.requests.len();
+        }
+        self.requests.insert(number, waiting);
+    }
+}
+
+struct Listening {
+    number: usize,
+    closed: Rc<Notify>,
+}
+
+thread_local! {
+    static CONNECTION: RefCell<Option<Connection>> = const { RefCell::new(None) };
+}
+
+/// Runs scripts whose `serve` gets these requests. `on_serve` is called each time that a script calls that.
+pub fn connect<R>(
+    requests: Arc<Queue<Request>>,
+    port: u16,
+    on_serve: impl Fn() + 'static,
+    run: impl FnOnce() -> R,
+) -> R {
+    let connection = Connection {
+        requests,
+        port,
+        on_serve: Box::new(on_serve),
+        open: None,
+        waiting: Unanswered::default(),
+    };
+    CONNECTION.set(Some(connection));
+    let result = run();
+    // Whoever waits for an answer hears that there is none.
+    CONNECTION.set(None);
+    result
+}
+
+/// `None` outside of [`connect`], where no script runs.
+fn with_connection<R>(ask: impl FnOnce(&mut Connection) -> R) -> Option<R> {
+    CONNECTION.with_borrow_mut(|connection| connection.as_mut().map(ask))
+}
+
+/// Not used twice in the whole program, so that a number from an earlier VM of this thread is no other request.
+fn next_number() -> usize {
+    static LAST: AtomicUsize = AtomicUsize::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// The server has the address, so all of the arguments are for `neoc` only.
+fn listen(
+    _host: &[u8],
+    _port: u16,
+    _shares_port: bool,
+    _accepts_sockets: bool,
+    _encryption: Vec<&[u8]>,
+) -> Result<(usize, u16), TextError> {
+    let opened = with_connection(|connection| {
+        if connection.open.is_some() {
+            return None;
+        }
+        let number = next_number();
+        connection.open = Some(Listening {
+            number,
+            closed: Rc::default(),
+        });
+        (connection.on_serve)();
+        Some((number, connection.port))
+    });
+    opened
+        .flatten()
+        .ok_or_else(|| TextError("the app serves already".to_owned()))
+}
+
+/// `false` if the script has done that before.
+fn close(server: usize) -> bool {
+    let closed = with_connection(|connection| {
+        let open = connection.open.take_if(|open| open.number == server)?;
+        // For `next_event`, also if that is not called yet.
+        open.closed.notify_one();
+        Some(())
+    });
+    closed.flatten().is_some()
+}
+
+/// A `request` with its number, or `end` when the script or the server does not want more. The last two results are only for WebSockets.
+async fn next_event(server: usize) -> ((String, usize), (Vec<u8>, u16)) {
+    let event = |kind: &str, number| ((kind.to_owned(), number), (Vec::new(), 0));
+    // What the app has printed waits in C's own buffer.
+    flush_output();
+    let open = with_connection(|connection| {
+        let open = connection.open.as_ref()?;
+        (open.number == server).then(|| (connection.requests.clone(), open.closed.clone()))
+    });
+    let Some((requests, closed)) = open.flatten() else {
+        return event("end", 0);
+    };
+    let request = tokio::select! {
+        biased;
+        () = closed.notified() => None,
+        request = requests.take() => request,
+    };
+    let Some(Request { head, body, answer }) = request else {
+        return event("end", 0);
+    };
+    let number = next_number();
+    let content = Some((head, body));
+    with_connection(|connection| {
+        connection.waiting.add(number, Waiting { content, answer });
+    });
+    event("request", number)
+}
+
+/// As in `lute`: the method, the path and the body, and then the names and values of the headers and of what is behind the `?`. This can be read once.
+#[expect(clippy::type_complexity, reason = "scripts get these as four results")]
+fn request(
+    number: usize,
+) -> Result<((String, String), (Vec<u8>, (Vec<Vec<u8>>, Vec<Vec<u8>>))), TextError> {
+    let content =
+        with_connection(|connection| connection.waiting.requests.get_mut(&number)?.content.take());
+    let (head, body) = content
+        .flatten()
+        .ok_or_else(|| TextError("the request is over".to_owned()))?;
+    let headers = head.headers.into_iter();
+    let headers = headers.flat_map(|(name, value)| [name.into_bytes(), value]);
+    let query = lute::query::read(head.query.into_bytes());
+    Ok((
+        (head.method, head.path),
+        (body.content, (headers.collect(), query)),
+    ))
+}
+
+/// `headers` has each name with its value behind it. Nothing happens if nobody waits any more.
+fn respond(number: usize, status: &[u8], headers: Vec<&[u8]>, body: &[u8]) {
+    let waiting = with_connection(|connection| connection.waiting.requests.remove(&number));
+    let Some(Waiting { answer, .. }) = waiting.flatten() else {
+        return;
+    };
+    let _ = answer.send(copy_answer(status, &headers, body));
+}
+
+/// Out of the VM, whose limit does not count it any more. A few bytes there can be the value of many headers, so this looks at the size before it copies.
+fn copy_answer(status: &[u8], headers: &[&[u8]], body: &[u8]) -> Result<Answer, NoAnswer> {
+    let size = status.len() + headers.iter().map(|text| text.len()).sum::<usize>();
+    let (headers, _) = headers.as_chunks();
+    if size > LARGEST_HEAD || headers.len() > MOST_HEADERS {
+        return Err(NoAnswer::LargeHead);
+    }
+    let mut copy = Body::new(&ROOM_FOR_ANSWERS);
+    copy.add(body).ok_or(NoAnswer::NoRoom)?;
+    let headers = headers
+        .iter()
+        .map(|[name, value]| (name.to_vec(), value.to_vec()));
+    Ok(Answer {
+        status: status.to_vec(),
+        headers: headers.collect(),
+        body: copy,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_that_nobody_waits_for_do_not_pile_up() {
+        let mut unanswered = Unanswered::default();
+        let (answer, _answered) = oneshot::channel();
+        let content = None;
+        unanswered.add(0, Waiting { content, answer });
+        for number in 1..10_000 {
+            let (answer, _) = oneshot::channel();
+            let content = None;
+            unanswered.add(number, Waiting { content, answer });
+        }
+        assert!(unanswered.requests.len() < 100);
+        assert!(unanswered.requests.contains_key(&0));
+    }
+}

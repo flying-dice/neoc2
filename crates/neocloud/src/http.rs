@@ -1,0 +1,209 @@
+//! The server that everyone reaches. It gives each request to the app that its path names.
+
+use std::{
+    collections::BTreeMap, convert::Infallible, error::Error, future::poll_fn, pin::Pin, sync::Arc,
+    time::Duration,
+};
+
+use axum::{
+    Router,
+    body::{self, Bytes, HttpBody},
+    extract::{Request, State},
+    http::{
+        HeaderName, HeaderValue, StatusCode,
+        header::{CONNECTION, CONTENT_LENGTH, LOCATION, TRAILER, TRANSFER_ENCODING, UPGRADE},
+    },
+    response::{IntoResponse, Response},
+};
+use hyper::server::conn::http1;
+use hyper_util::{
+    rt::{TokioIo, TokioTimer},
+    service::TowerToHyperService,
+};
+use socket2::SockRef;
+use tokio::{
+    net::TcpListener,
+    sync::Semaphore,
+    time::{sleep, timeout},
+};
+use tokio_io_timeout::TimeoutStream;
+
+use crate::{
+    app::Name,
+    body::Body,
+    running::RunningApp,
+    serving::{Answer, Head, NoAnswer},
+};
+
+const APPS: &str = "/apps/";
+const LARGEST_BODY: usize = 8 << 20;
+/// Of all requests that no VM has taken yet, for the whole server.
+static ROOM_FOR_BODIES: Semaphore = Semaphore::const_new(256 << 20);
+/// Until the whole head has come, also of the next request on a connection.
+const LONGEST_HEAD: Duration = Duration::from_secs(10);
+const LONGEST_BODY: Duration = Duration::from_secs(30);
+/// For a client that takes nothing of an answer. As in Lute.
+const LONGEST_WRITE: Duration = Duration::from_secs(10);
+/// In bytes. The system asks for more of an answer only once a good part of its buffer is empty. One that grows by itself would take a slow client longer than
+/// [`LONGEST_WRITE`].
+const SEND_BUFFER: usize = 128 << 10;
+
+pub type Apps = Arc<BTreeMap<Name, RunningApp>>;
+
+pub async fn serve(listener: TcpListener, apps: Apps) -> Result<Infallible, Box<dyn Error>> {
+    let router = Router::new().fallback(answer).with_state(apps);
+    let mut server = http1::Builder::new();
+    server
+        .timer(TokioTimer::new())
+        .header_read_timeout(LONGEST_HEAD);
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            // One has gone already, or there are too many open files.
+            sleep(Duration::from_millis(10)).await;
+            continue;
+        };
+        let service = TowerToHyperService::new(router.clone());
+        // Without it, only slow clients are worse off.
+        let _ = SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER);
+        let mut stream = TimeoutStream::new(stream);
+        stream.set_write_timeout(Some(LONGEST_WRITE));
+        let connection = server.serve_connection(TokioIo::new(Box::pin(stream)), service);
+        // It fails when the client goes away, or sends no HTTP.
+        tokio::spawn(connection);
+    }
+}
+
+type Refusal = (StatusCode, String);
+
+async fn answer(State(apps): State<Apps>, request: Request) -> Response {
+    match answer_from_app(&apps, request).await {
+        Ok(response) => response,
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refusal> {
+    let not_found = |problem| (StatusCode::NOT_FOUND, problem);
+    let (parts, body) = request.into_parts();
+    let path = parts.uri.path();
+    let Some(path) = path.strip_prefix(APPS) else {
+        return Err(not_found(format!("apps are at `{APPS}NAME/`")));
+    };
+    // The path goes to the app as it was sent, so nothing decodes it here.
+    let (name, path) = path.split_at(path.find('/').unwrap_or(path.len()));
+    let app = Name::new(name).ok().and_then(|name| apps.get(&name));
+    let app = app.ok_or_else(|| not_found(format!("there is no app `{}`", name.escape_debug())))?;
+    let query = parts.uri.query();
+    let query = query.map_or_else(String::new, |query| format!("?{query}"));
+    if path.is_empty() {
+        // Otherwise the relative links of its page would lead out of the app.
+        let location = format!("{APPS}{name}/{query}");
+        return Ok((StatusCode::PERMANENT_REDIRECT, [(LOCATION, location)]).into_response());
+    }
+
+    let headers = parts.headers.iter();
+    let headers = headers.map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()));
+    let head = Head {
+        // As in Lute.
+        method: parts.method.as_str().to_ascii_uppercase(),
+        path: path.to_owned(),
+        query,
+        headers: headers.collect(),
+    };
+    let body = timeout(LONGEST_BODY, read_body(body)).await;
+    let body = body.map_err(|_| {
+        let problem = "the body did not come in time".to_owned();
+        (StatusCode::REQUEST_TIMEOUT, problem)
+    })??;
+    let answer = app.answer(head, body).await.map_err(|problem| {
+        let (status, problem) = match problem {
+            NoAnswer::Stopped => (
+                StatusCode::BAD_GATEWAY,
+                "the app stopped before it answered",
+            ),
+            NoAnswer::TooLate => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "the app did not answer in time",
+            ),
+            NoAnswer::Busy => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "too many requests wait for the app",
+            ),
+            NoAnswer::LargeHead => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the head of the app's answer is too large",
+            ),
+            NoAnswer::NoRoom => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the server has no room for the answer now",
+            ),
+        };
+        (status, problem.to_owned())
+    })?;
+    response_of(answer).ok_or_else(|| {
+        let problem = "the app gave an answer that is not HTTP".to_owned();
+        (StatusCode::INTERNAL_SERVER_ERROR, problem)
+    })
+}
+
+async fn read_body(mut body: body::Body) -> Result<Body, Refusal> {
+    let too_large = || {
+        let problem = format!("the body has more than {} MiB", LARGEST_BODY >> 20);
+        (StatusCode::PAYLOAD_TOO_LARGE, problem)
+    };
+    if body.size_hint().lower() > LARGEST_BODY as u64 {
+        // Before it comes, if the head says it.
+        return Err(too_large());
+    }
+    let mut read = Body::new(&ROOM_FOR_BODIES);
+    while let Some(frame) = poll_fn(|context| Pin::new(&mut body).poll_frame(context)).await {
+        let frame = frame.map_err(|_| {
+            let problem = "the body did not come to its end".to_owned();
+            (StatusCode::BAD_REQUEST, problem)
+        })?;
+        // Otherwise it has headers behind the body, which Lute has no place for.
+        let Ok(bytes) = frame.into_data() else {
+            continue;
+        };
+        if read.content.len() + bytes.len() > LARGEST_BODY {
+            return Err(too_large());
+        }
+        // Waiting could last forever, if all of the others wait for the rest of theirs too.
+        read.add(&bytes).ok_or_else(|| {
+            let problem = "the server has no room for the body now".to_owned();
+            (StatusCode::SERVICE_UNAVAILABLE, problem)
+        })?;
+    }
+    // It has grown in steps, and may wait for long.
+    read.content.shrink_to_fit();
+    Ok(read)
+}
+
+/// `None` if there is no way to send it.
+fn response_of(answer: Answer) -> Option<Response> {
+    /// The server writes these itself.
+    const OF_THE_CONNECTION: [HeaderName; 5] = [
+        CONNECTION,
+        CONTENT_LENGTH,
+        TRAILER,
+        TRANSFER_ENCODING,
+        UPGRADE,
+    ];
+
+    let number = answer.status.split(|&byte| byte == b' ').next()?;
+    let status = StatusCode::from_bytes(number).ok()?;
+    // For one that only informs, the client would wait for another answer.
+    if status.is_informational() {
+        return None;
+    }
+    let mut response = Response::new(Bytes::from_owner(answer.body).into());
+    *response.status_mut() = status;
+    for (name, value) in answer.headers {
+        let name = HeaderName::from_bytes(&name).ok()?;
+        let value = HeaderValue::from_bytes(&value).ok()?;
+        if !OF_THE_CONNECTION.contains(&name) {
+            response.headers_mut().append(name, value);
+        }
+    }
+    Some(response)
+}

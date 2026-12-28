@@ -1,4 +1,20 @@
 # NeoCloud
 
-Placeholder. It will describe how neoc runs many apps on a server. The server will be a program of its own on `luau-vm`, the crate that the command
-line uses too. `luau-vm` can already [limit the time and memory of a script](features/018-keep-a-script-within-limits.feature).
+Runs apps on a server, on `luau-vm`, the crate that `neoc` uses too. The spec is in [features](features/) with the tag `@neocloud`.
+
+## Now
+
+`neocloud dev FOLDER` [answers requests with one app](features/023-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
+An app is a Lute program that calls `serve` of `@lute/net/server`, so the same folder runs with `neoc`:
+
+```lua
+require("@lute/net/server").serve(function(request)
+	return "<h1>Hello</h1>"
+end)
+```
+
+The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
+
+## Next
+
+- Deploy apps to a running server through an API with a token, and keep them in PostgreSQL ([#10](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/10))
