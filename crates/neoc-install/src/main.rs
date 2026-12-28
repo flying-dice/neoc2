@@ -1,6 +1,7 @@
 //! `neoc install`: puts the packages into a project that its `loom.config.luau` names.
 //!
-//! A package is a repository on GitHub, and a version of it a tag, such as `v1.2.0`. What is installed stands in
+//! A package is a repository on GitHub, and a version of it a tag, such as `v1.2.0`. It can also come from a folder, an archive or
+//! any Git repository. What is installed stands in
 //! `neoc.lock`, with checksums. Scripts find a package by an alias in the project's
 //! `.luaurc`, or in its `.config.luau` if it has that, so that Luau's `require`, its checker
 //! and editors need to know nothing about packages.
@@ -15,6 +16,7 @@ mod changes;
 mod checksum;
 mod disk;
 mod downloads;
+mod git;
 mod github;
 mod install;
 mod layout;
@@ -28,8 +30,10 @@ mod release;
 mod requested_modules;
 mod rust_types;
 mod select;
+mod source;
 mod system;
 mod user_files;
+mod web;
 
 use std::{
     env,
@@ -44,7 +48,9 @@ type Error = String;
 
 fn main() -> ExitCode {
     let Some(request) = parse_arguments() else {
-        return fail("usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION]]");
+        return fail(
+            "usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]",
+        );
     };
     match install(&request) {
         Ok(report) => {
