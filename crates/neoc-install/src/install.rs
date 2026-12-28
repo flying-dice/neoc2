@@ -15,12 +15,16 @@ use crate::{
     disk::{check_size, in_file},
     downloads::Downloads,
     github::GitHub,
-    layout::{FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for, folder_from_project},
+    layout::{
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for_package, aliases_for_project,
+        folder_from_project,
+    },
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
     names::Dependencies,
     project::Project,
     release::{Release, ReleaseLine},
+    rust_types,
     select::select,
     user_files::{Settings, UserFiles},
 };
@@ -37,10 +41,17 @@ pub enum Request {
     Package(String),
 }
 
+/// What `neoc install` has done.
+pub struct Report {
+    /// What was installed and removed, or that nothing was.
+    pub lines: Vec<String>,
+    /// If the project has types of `@rust/std` for another `neoc`.
+    pub warning_for_types: Option<String>,
+}
+
 /// Installs into the project around the current directory, completely or not at all. Old packages
-/// that cannot be removed are only a warning. Returns lines that say
-/// what was installed and removed, or that nothing was.
-pub fn install(request: &Request) -> Result<Vec<String>, Error> {
+/// that cannot be removed are only a warning.
+pub fn install(request: &Request) -> Result<Report, Error> {
     let project = Project::find()?;
     let github = GitHub::new()?;
     let before = UserFiles::read(&project)?;
@@ -62,7 +73,10 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
     if has_no_packages
         && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
     {
-        return Ok(vec!["nothing to install".to_owned()]);
+        return Ok(Report {
+            lines: vec!["nothing to install".to_owned()],
+            warning_for_types: None,
+        });
     }
     if !lock_fits && matches!(request, Request::Locked) {
         return Err(format!(
@@ -81,26 +95,29 @@ pub fn install(request: &Request) -> Result<Vec<String>, Error> {
 
     // Nothing in the project changes before all of it is ready.
     let mut prepared = Prepared::new(&project)?;
-    let mut report = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
+    let mut lines = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
     prepare_files(&project, &before, &lock, &mut prepared)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
     }
     if !lock_fits {
-        report.extend(warnings_for_native_code(&lock));
+        lines.extend(warnings_for_native_code(&lock));
         prepared.add_file(Path::new(lock::FILE), &lock.text())?;
     }
-    report.extend(change_project(
+    lines.extend(change_project(
         &project,
         &before,
         &lock.packages,
         &missing,
         prepared,
     )?);
-    if report.is_empty() {
-        report.push("everything is installed".to_owned());
+    if lines.is_empty() {
+        lines.push("everything is installed".to_owned());
     }
-    Ok(report)
+    Ok(Report {
+        lines,
+        warning_for_types: rust_types::warning_for_version(&lock),
+    })
 }
 
 /// Puts everything into its place, unless the project is not as it was `before`. Returns a line for each package that was
@@ -314,7 +331,7 @@ fn updated_settings(
     lock: &Lock,
 ) -> Result<Option<String>, Error> {
     let text = settings.text.as_deref();
-    let wanted = aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT);
+    let wanted = aliases_for_project(lock);
     if text.is_none() && wanted.is_empty() {
         return Ok(None);
     }
@@ -329,7 +346,7 @@ fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Err
     ConfigurationFile::Json.replace_aliases(
         "{}",
         FROM_PACKAGE,
-        &aliases_for(&package.dependencies, packages, FROM_PACKAGE),
+        &aliases_for_package(package, packages),
     )
 }
 

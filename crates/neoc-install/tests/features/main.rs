@@ -22,6 +22,13 @@ const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 const MY_SYSTEM: &str = env!("SYSTEM");
 const MANIFEST: &str = "loom.config.luau";
 const OTHER_SYSTEM: &str = "z80-sharp-mz700";
+/// Shipped together with `neoc`, in the same version.
+const MY_NEOC: &str = env!("CARGO_PKG_VERSION");
+const OTHER_NEOC: &str = "0.0.0";
+const TYPES_OF_STD: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../rust-std/generated/std.luau"
+);
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
@@ -89,6 +96,10 @@ impl World {
         String::from_utf8(self.output().stdout.clone()).unwrap()
     }
 
+    fn stderr(&self) -> String {
+        String::from_utf8(self.output().stderr.clone()).unwrap()
+    }
+
     fn read(&self, file: &str) -> String {
         fs::read_to_string(self.path(file)).unwrap()
     }
@@ -151,6 +162,35 @@ fn release(world: &mut World, repository: &str, tag: &str, mut files: Vec<(Strin
         files.push(("init.luau".to_owned(), "return nil".to_owned()));
     }
     world.github.release(repository, tag, &files);
+}
+
+fn release_types(world: &mut World, repository: &str, neoc: &str) {
+    let manifest = format!("return {{ package = {{ name = \"rust\", version = \"{neoc}\" }} }}");
+    let types = fs::read_to_string(TYPES_OF_STD).unwrap();
+    let files = [
+        (MANIFEST.to_owned(), manifest),
+        ("std.luau".to_owned(), types),
+    ];
+    world
+        .github
+        .release(repository, &format!("v{neoc}"), &files);
+}
+
+#[given(regex = "^`(.+)` has released the Luau types of `@rust/std` for my `neoc`$")]
+fn has_released_types(world: &mut World, repository: String) {
+    release_types(world, &repository, MY_NEOC);
+}
+
+#[given("the Luau types of `@rust/std` are installed in my project")]
+fn types_are_installed(world: &mut World) {
+    release_types(world, "example/rust-types", MY_NEOC);
+    i_ran(world, "install example/rust-types".to_owned());
+}
+
+#[given("my project has the Luau types of `@rust/std` for another version of `neoc`")]
+fn has_types_for_another_neoc(world: &mut World) {
+    release_types(world, "example/rust-types", OTHER_NEOC);
+    i_ran(world, format!("install example/rust-types@v{OTHER_NEOC}"));
 }
 
 /// The entry in a manifest for `example/pears@v1.2.0`.
@@ -358,6 +398,23 @@ fn i_run(world: &mut World, arguments: String) {
     world.run(&arguments);
 }
 
+#[when("I run the command that `neoc install` points out")]
+fn i_run_what_it_points_out(world: &mut World) {
+    world.run("install");
+    let stderr = world.stderr();
+    let (_, command) = stderr.split_once("Run `neoc ").expect(&stderr);
+    let (arguments, _) = command.split_once('`').unwrap();
+    world.run(arguments);
+}
+
+#[when(regex = "^I check `(.+)` with Luau's type checker$")]
+fn i_check(world: &mut World, script: String) {
+    let checker = Path::new(TARGET).join(format!("debug/luau-analyze{EXE_SUFFIX}"));
+    let mut command = Command::new(checker);
+    command.arg(script).current_dir(world.project.path());
+    world.output = Some(command.output().unwrap());
+}
+
 #[when("somebody else checks out my project and runs `neoc install`")]
 fn somebody_else_runs(world: &mut World) {
     let other = TempDir::new().unwrap();
@@ -392,6 +449,39 @@ fn stdout_has_lines_containing(world: &mut World, count: usize, expected: String
     let stdout = world.stdout();
     let lines = stdout.lines().filter(|line| line.contains(&expected));
     assert_eq!(lines.count(), count, "{world:?}");
+}
+
+#[then(regex = "^it reports only line ([0-9]+), with \"(.+)\"$")]
+fn reports_only(world: &mut World, line: u32, reason: String) {
+    let output = [world.stdout(), world.stderr()].concat();
+    let reports: Vec<_> = output
+        .lines()
+        .filter(|report| report.contains("main.luau("))
+        .collect();
+    let [report] = reports.as_slice() else {
+        panic!("{output}");
+    };
+    let is_there = report.contains(&format!("main.luau({line},"));
+    assert!(is_there && report.contains(&reason), "{output}");
+}
+
+#[then("stderr is empty")]
+fn stderr_is_empty(world: &mut World) {
+    assert_eq!(world.stderr(), "");
+}
+
+#[then("stderr names both versions")]
+fn stderr_names_both_versions(world: &mut World) {
+    let stderr = world.stderr();
+    let names = |version| stderr.contains(&format!("neoc {version}"));
+    assert!(names(MY_NEOC) && names(OTHER_NEOC), "{stderr}");
+}
+
+#[then("`@rust` has the types of `@rust/std`")]
+fn has_types(world: &mut World) {
+    assert!(world.output().status.success(), "{world:?}");
+    let types = fs::read(world.follow("", "rust").join("std.luau")).unwrap();
+    assert!(types == fs::read(TYPES_OF_STD).unwrap());
 }
 
 #[then(regex = "^stderr contains \"(.+)\"$")]
@@ -523,6 +613,8 @@ fn build_programs() {
             "neoc-install",
             "--package",
             "neoc-module",
+            "--package",
+            "luau-analyze",
         ])
         .args(["--bins", "--example", "pears", "--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
