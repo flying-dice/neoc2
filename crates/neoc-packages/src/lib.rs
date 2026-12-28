@@ -107,4 +107,13 @@ mod tests {
             assert!(!is_package(Path::new(folder)), "{folder}");
         }
     }
+
+    #[test]
+    fn cache_trial_preserves_the_version_in_a_package_path() {
+        let release = "owner/fruit@v2.0.0-rc.1";
+        assert_eq!(
+            path_from_packages(release),
+            "github.com/owner/fruit@v2.0.0-rc.1"
+        );
+    }
 }
