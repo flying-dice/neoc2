@@ -45,7 +45,7 @@ Feature: Keep an app's data private
         | CREATE DATABASE more                                  | permission denied to create database  |
         | CREATE ROLE more                                      | permission denied to create role      |
         | CREATE EXTENSION dblink                               | permission denied to create extension |
-        | COPY pg_class TO PROGRAM 'cat'                        | permission denied to COPY             |
+        | COPY pg_class TO PROGRAM 'cat'                        | COPY to or from an external program   |
         | SELECT pg_read_file('postgresql.conf')                | permission denied for function        |
 
     Scenario: Another app does not hear its messages
