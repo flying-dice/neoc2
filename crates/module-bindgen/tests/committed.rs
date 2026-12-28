@@ -110,7 +110,7 @@ fn systems() -> impl Iterator<Item = &'static str> {
 #[test]
 fn lute_is_up_to_date() {
     let plan = plan_for_all_systems("lute");
-    let file = Path::new(REPOSITORY).join("crates/neoc-cli/src/lute.rs");
+    let file = Path::new(REPOSITORY).join("crates/lute-library/src/lute.rs");
     check_file(&file, &plan.bindings());
 }
 

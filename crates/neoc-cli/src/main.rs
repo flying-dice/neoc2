@@ -2,7 +2,6 @@ mod arguments;
 mod errors;
 mod files;
 mod install;
-mod lute;
 mod native;
 mod opening;
 mod permissions;
@@ -25,10 +24,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{
-    CountingAllocator, Files, Module, Vm, flush_output, handle_functions, hash_functions,
-    luau_functions, task_functions, time_functions, vm_functions,
-};
+use luau_vm::{CountingAllocator, Files, Module, Vm, flush_output};
 
 use crate::{
     arguments::Arguments,
@@ -42,49 +38,19 @@ use crate::{
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const MODULES: &[Module] = &[
-    lute::MODULE,
+    lute_library::LUTE,
     program::MODULE,
     stdio::MODULE,
     opening::MODULE,
-    LUAU,
-    TASK,
-    VM,
-    TIME,
-    CRYPTO,
-    HANDLES,
+    lute_library::LUAU,
+    lute_library::TASK,
+    lute_library::VM,
+    lute_library::TIME,
+    lute_library::CRYPTO,
+    lute_library::HANDLES,
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
-
-const LUAU: Module = Module {
-    functions: luau_functions,
-    ..program::nothing_in(c"@neoc/luau")
-};
-
-const TASK: Module = Module {
-    functions: task_functions,
-    ..program::nothing_in(c"@neoc/task")
-};
-
-const VM: Module = Module {
-    functions: vm_functions,
-    ..program::nothing_in(c"@neoc/vm")
-};
-
-const TIME: Module = Module {
-    functions: time_functions,
-    ..program::nothing_in(c"@neoc/time")
-};
-
-const CRYPTO: Module = Module {
-    functions: hash_functions,
-    ..program::nothing_in(c"@neoc/crypto")
-};
-
-const HANDLES: Module = Module {
-    functions: handle_functions,
-    ..program::nothing_in(c"@neoc/handles")
-};
 
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
@@ -177,7 +143,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
     let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
-    ::lute::fs::close_all();
+    lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
     if let Err(error) = result {
         errors::tell(error);

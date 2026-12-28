@@ -12,6 +12,7 @@ path = "src/main.rs"
 libloading = "0.9"
 luau-vm = { path = "../luau-vm" }
 lute = { path = "../lute" }
+lute-library = { path = "../lute-library" }
 neoc-module = { path = "../neoc-module" }
 neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
