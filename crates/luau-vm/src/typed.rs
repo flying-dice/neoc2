@@ -7,6 +7,7 @@
 
 use std::{
     any::Any,
+    borrow::Cow,
     collections::HashMap,
     ffi::{CStr, c_int},
     mem,
@@ -18,9 +19,10 @@ use std::{
 use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 
 use crate::{
+    coded::code_and_message,
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State, try_copy},
+    state::{NO_MEMORY, Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -164,8 +166,8 @@ type During<'call, V> = <V as Value>::During<'call>;
 /// What is left of an error when only its texts are needed.
 pub struct Failure {
     /// Nothing if the script gets the message alone.
-    code: Option<String>,
-    message: String,
+    code: Option<Cow<'static, str>>,
+    message: Cow<'static, str>,
 }
 
 // Without arguments there is nothing to borrow from. The compiler cannot tell the two `Fn` of the
@@ -415,12 +417,16 @@ fn deliver<'call, V: Value>(
 
 #[cold]
 fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
+    // As from `room_for_one` and the others. A copy would need memory.
+    if let Some(message) = panic.downcast_ref::<&str>() {
+        raise_panic_message(state, message)
+    }
     raise_panic_message(state, &message_of_panic(panic))
 }
 
 #[cold]
 pub(crate) fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
-    state.raise(&format!("{}: {message}", state.function_name()))
+    state.raise(format_args!("{}: {message}", state.function_name()))
 }
 
 type Panic = Box<dyn Any + Send>;
@@ -646,7 +652,7 @@ impl Argument for Vec<&str> {
         state.texts(argument, |place, text| {
             let check = || {
                 str::from_utf8(text).unwrap_or_else(|_| {
-                    state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+                    state.refuse(argument, format_args!("UTF-8 text expected at {place}"))
                 })
             };
             if text.len() <= SHORT {
@@ -762,7 +768,7 @@ pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
 
 impl Copied {
     pub(crate) fn or_raise(self, state: &State<'_>) -> Vec<u8> {
-        self.0.unwrap_or_else(|| state.raise("not enough memory"))
+        self.0.unwrap_or_else(|| state.raise(NO_MEMORY))
     }
 }
 
@@ -852,8 +858,10 @@ impl Value for () {
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {
-    let expected = format!("whole number from {min} to {max} expected");
-    state.refuse(argument, &expected)
+    state.refuse(
+        argument,
+        format_args!("whole number from {min} to {max} expected"),
+    )
 }
 
 /// Whole numbers that `f64` holds exactly.
@@ -997,7 +1005,7 @@ macro_rules! position {
             fn give(value: $Number, state: State<'_>) -> Returned<'_> {
                 if !(-LARGEST_EXACT..=LARGEST_EXACT).contains(&(value as i128)) {
                     let name = state.function_name();
-                    state.raise(&format!("result of '{name}' is beyond 2^53: {value}"))
+                    state.raise(format_args!("result of '{name}' is beyond 2^53: {value}"))
                 }
                 state.return_number(value as f64)
             }
@@ -1023,9 +1031,12 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
 
     #[inline]
     fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
-        result.map_err(|error| Failure {
-            code: Some(error.code().to_owned()),
-            message: error.to_string(),
+        result.map_err(|error| {
+            let (code, message) = code_and_message(error.code(), &error);
+            Failure {
+                code: Some(code),
+                message,
+            }
         })
     }
 }
@@ -1048,7 +1059,7 @@ impl<T: Value> Outcome for Result<T, TextError> {
     fn into_result(result: Result<T::During<'_>, TextError>) -> Result<T::During<'_>, Failure> {
         result.map_err(|TextError(message)| Failure {
             code: None,
-            message,
+            message: message.into(),
         })
     }
 }
