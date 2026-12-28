@@ -61,12 +61,12 @@ impl Error {
             | Self::Stdin(error)
             | Self::Stdout(error)
             | Self::Reading(error)
+            | Self::HostName(error)
+            | Self::SystemInformation(error)
             | Self::ProgramOutput(error)
             | Self::Spawning(error)
             | Self::TemporaryDirectory(error)
             | Self::Waiting(error)
-            | Self::HostName(error)
-            | Self::SystemInformation(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
             Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
@@ -118,6 +118,8 @@ impl fmt::Display for Error {
             }
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {}", words_when_reading(error)),
+            Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
+            Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::Spawning(error) => {
                 write!(f, "Failed to spawn process: {}", words(error))
             }
@@ -130,8 +132,6 @@ impl fmt::Display for Error {
             Self::VariablesTooLarge => {
                 f.write_str("Failed to set environment variable: not enough memory")
             }
-            Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
-            Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),

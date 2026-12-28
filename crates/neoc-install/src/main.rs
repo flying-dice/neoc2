@@ -25,6 +25,7 @@ mod names;
 mod package_aliases;
 mod project;
 mod release;
+mod requested_modules;
 mod select;
 mod system;
 mod user_files;

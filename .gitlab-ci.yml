@@ -20,6 +20,17 @@ barricade:
   timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: # everything that a build or a test reads, so that a change of only text runs none of them
+        - .cargo/**/*
+        - .gitlab-ci.yml
+        - .gitmodules
+        - Cargo.*
+        - bench/*
+        - bench/src/**/*
+        - crates/**/*
+        - requirements/features/**/*
+        - rust-toolchain.toml
+        - vendor/*
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
     # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
@@ -40,15 +51,24 @@ test:
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
     # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.
-    # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it.
+    # `--test-threads=1` below: Valgrind runs one thread at a time anyway, and tests with a deadline would share it. So two of them share the tests,
+    # each about half of the time.
     VALGRIND: >-
       valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
       --soname-synonyms=somalloc=nouserintercepts
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
-    - cargo test --workspace
-    - cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1
+    # Valgrind runs while the other tests do, and tells what it found after them.
+    - |
+      check() { cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
+      check child:: native:: > target/valgrind-1.txt 2>&1 & first=$!
+      check --skip child:: --skip native:: > target/valgrind-2.txt 2>&1 & second=$!
+      cargo test --workspace || failed=$?
+      wait $first || failed=$?
+      wait $second || failed=$?
+      cat target/valgrind-1.txt target/valgrind-2.txt
+      exit ${failed:-0}
 
 # Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.
 cost:
