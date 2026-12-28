@@ -400,3 +400,43 @@ fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
     let shown = run(dir.path(), Path::new("main.luau"));
     assert_eq!(shown, ("true\n".to_owned(), String::new()));
 }
+
+/// Lute gives an error too. Windows does not delete a folder that a program is in.
+#[cfg(unix)]
+#[test]
+fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("gone")).unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let script = "local luau = require('@lute/luau')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        require('@rust/std').env.set_current_dir('gone')
+        require('@lute/fs').rmdir('../gone')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))";
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\nfalse\n", "{stderr}");
+}
+
+/// `resolveModule` also takes the folder of a module for its file.
+#[test]
+fn a_package_named_by_its_folder_gets_no_aliases_of_the_project() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    let package = "neoc_packages/github.com/example/plums@v1.2.0";
+    fs::create_dir_all(dir.join(package)).unwrap();
+    fs::write(dir.join(package).join("init.luau"), "return 3").unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let aliases = r#"{"aliases": {"pears": "./pears"}}"#;
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
+    let script = format!(
+        "local resolve = require('@lute/luau').resolveModule
+        for _, from in {{ 'main.luau', '{package}/init.luau', '{package}' }} do
+            print((pcall(resolve, '@pears', `@{{from}}`)))
+        end"
+    );
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\nfalse\nfalse\n", "{stderr}");
+}
