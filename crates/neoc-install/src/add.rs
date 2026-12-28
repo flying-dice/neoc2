@@ -11,21 +11,31 @@ use crate::{
     source::Source,
 };
 
-/// Names a package in the manifest. A path in `wanted` starts in `current_folder`, which is named from the project. Returns the source of the package.
+pub struct Added {
+    pub source: Source,
+    /// Says which package had the name before, if it can be another one.
+    pub replaced: Option<String>,
+}
+
+/// Names a package in the manifest. A path in `wanted` starts in `current_folder`, which is named from the project.
 pub fn add(
     manifest: &mut Manifest,
     wanted: &str,
     current_folder: &str,
     lock: &Lock,
     downloads: &mut Downloads,
-) -> Result<Source, Error> {
+) -> Result<Added, Error> {
     let source = parse(wanted, downloads)?.seen_from(current_folder);
     let name = match known_name(&source, &manifest.dependencies)? {
         Some(name) => name,
         None => new_name(&source, &manifest.dependencies, lock, downloads)?,
     };
+    let known = manifest.dependencies.get(&name);
+    let replaced = known
+        .filter(|known| !known.is_same_package(&source))
+        .map(|known| format!("`{name}` was `{known}`, and is now `{source}`"));
     manifest.set_dependency(&name, &source)?;
-    Ok(source)
+    Ok(Added { source, replaced })
 }
 
 /// Finds out the version for a repository on GitHub without one.
@@ -99,7 +109,7 @@ fn new_name(
         .find(|(existing, _)| existing.eq_ignore_ascii_case(&name))
     {
         // Another address is often only another version of the same package. Between two repositories on GitHub, neoc can tell.
-        if source.can_change() || existing.can_change() {
+        if source.on_github().is_none() || existing.on_github().is_none() {
             return Ok(existing_name.clone());
         }
         return Err(format!(

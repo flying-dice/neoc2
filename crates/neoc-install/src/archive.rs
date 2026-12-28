@@ -24,7 +24,7 @@ const LEFT_OUT: [&str; 2] = [".git", PACKAGES];
 pub struct Files(BTreeMap<String, Vec<u8>>);
 
 impl Files {
-    /// Unpacks what GitHub makes of a tag, and Git of a commit: all files, in one folder that is left out here. Links are left out too, because
+    /// Unpacks a `.tar.gz`. If all files are in one folder, as in those from GitHub, that is left out. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
@@ -46,33 +46,40 @@ impl Files {
             if entry.header().entry_type() != EntryType::Regular {
                 continue;
             }
-            let path = path_in_package(&entry.path_bytes())?;
+            let path = path_in_archive(&entry.path_bytes())?;
             let mut content = Vec::new();
             entry.read_to_end(&mut content).map_err(broken)?;
             if files.insert(path.clone(), content).is_some() {
                 return Err(format!("it has two files with the name `{path}`"));
             }
         }
-        Self::checked(files)
+        let start = folder_around(&files).map_or(0, |folder| folder.len() + 1);
+        let files = files.into_iter();
+        Self::checked(
+            files
+                .map(|(path, content)| (path[start..].to_owned(), content))
+                .collect(),
+        )
     }
 
-    /// What is in a folder on this computer, without links, and without what belongs to Git and neoc there.
-    pub fn read_folder(folder: &Path) -> Result<Self, Error> {
+    /// What is in a folder on this computer, without links, and without what belongs to Git and neoc there. Also without the folder of
+    /// the `project` that uses it, as an example inside of the package does: neoc changes files in there. Both paths have no links in them.
+    pub fn read_folder(folder: &Path, project: &Path) -> Result<Self, Error> {
         let mut files = BTreeMap::new();
         let mut size = 0;
-        let mut open = vec![(folder.to_owned(), "package".to_owned())];
+        let mut open = vec![(folder.to_owned(), String::new())];
         while let Some((folder, path)) = open.pop() {
             let failed = |error: io::Error| in_file(&folder, &error);
             for entry in fs::read_dir(&folder).map_err(failed)? {
                 let entry = entry.map_err(failed)?;
                 let name = entry.file_name();
-                if LEFT_OUT.iter().any(|left_out| name == *left_out) {
+                if LEFT_OUT.iter().any(|left_out| name == *left_out) || entry.path() == project {
                     continue;
                 }
                 let kind = entry.file_type().map_err(failed)?;
-                let path = format!("{path}/{}", name.to_string_lossy());
+                let path = format!("{path}{}", name.to_string_lossy());
                 if kind.is_dir() {
-                    open.push((entry.path(), path));
+                    open.push((entry.path(), path + "/"));
                 } else if kind.is_file() {
                     let mut content = Vec::new();
                     let file = File::open(entry.path()).map_err(failed)?;
@@ -84,7 +91,7 @@ impl Files {
                     if size > LARGEST_ARCHIVE {
                         return Err(too_large());
                     }
-                    files.insert(path_in_package(path.as_bytes())?, content);
+                    files.insert(path, content);
                 }
             }
         }
@@ -92,6 +99,11 @@ impl Files {
     }
 
     fn checked(files: BTreeMap<String, Vec<u8>>) -> Result<Self, Error> {
+        let is_refused =
+            |path: &&String| path.len() > LONGEST_PATH || !path.split('/').all(names::is_portable);
+        if let Some(path) = files.keys().find(is_refused) {
+            return Err(refused(path));
+        }
         refuse_names_that_collide(files.keys())?;
         if let Some(path) = files.keys().find(|path| system::is_library(path)) {
             return Err(format!(
@@ -183,22 +195,21 @@ fn broken(error: io::Error) -> Error {
 
 /// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/`
 /// on every system: a `\` is part of a name, and refused.
-fn path_in_package(path: &[u8]) -> Result<String, Error> {
-    let refused = || {
-        format!(
-            "it has a file with the name `{}`, which not every system can have",
-            String::from_utf8_lossy(path)
-        )
-    };
-    if path.len() > LONGEST_PATH {
-        return Err(refused());
-    }
-    let path = str::from_utf8(path).map_err(|_| refused())?;
-    let (_, path) = path.split_once('/').ok_or_else(refused)?;
-    if !path.split('/').all(names::is_portable) {
-        return Err(refused());
-    }
-    Ok(path.to_owned())
+/// Without a `./` in front, which `tar` keeps if its user has written it.
+fn path_in_archive(path: &[u8]) -> Result<String, Error> {
+    let path = str::from_utf8(path).map_err(|_| refused(&String::from_utf8_lossy(path)))?;
+    Ok(path.trim_start_matches("./").to_owned())
+}
+
+/// The folder that has all files.
+fn folder_around(files: &BTreeMap<String, Vec<u8>>) -> Option<&str> {
+    let mut folders = files.keys().map(|path| Some(path.split_once('/')?.0));
+    let first = folders.next()??;
+    folders.all(|folder| folder == Some(first)).then_some(first)
+}
+
+fn refused(path: &str) -> Error {
+    format!("it has a file with the name `{path}`, which not every system can have")
 }
 
 /// On Windows and most Macs, one of two such files would replace the other or stand where the other needs a folder, and two

@@ -72,7 +72,8 @@ pub fn install(request: &Request) -> Result<Report, Error> {
         _ => None,
     };
     // Whoever names one again wants it as it is now.
-    let renewed = added.filter(Source::can_change);
+    let renewed = added.as_ref().map(|added| &added.source);
+    let renewed = renewed.filter(|source| source.can_change());
     // Also without `neoc.lock` if the manifest names nothing: there is nothing to lock then, and neoc writes no such file.
     let lock_fits = renewed.is_none()
         && old_lock.dependencies == manifest.dependencies
@@ -102,7 +103,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
     let lock = if lock_fits {
         old_lock
     } else {
-        choose_again(&old_lock, &manifest, renewed.as_ref(), &mut downloads)?
+        choose_again(&old_lock, &manifest, renewed, &mut downloads)?
     };
     check_native_names(&lock.packages)?;
     let missing = missing_packages(&project, &lock.packages);
@@ -125,6 +126,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
         &missing,
         prepared,
     )?);
+    lines.extend(added.and_then(|added| added.replaced));
     if lines.is_empty() {
         lines.push("everything is installed".to_owned());
     }
@@ -171,7 +173,11 @@ fn look_into_folders(lock: &mut Lock, downloads: &mut Downloads) -> Result<bool,
     for package in lock.packages.values_mut() {
         if matches!(package.source, Source::Folder(_)) {
             let locked = package.record();
-            *package = downloads.describe(&package.source)?;
+            // It can be gone because nothing needs it any more. If something does, whoever chooses again finds that out.
+            let Ok(now) = downloads.describe(&package.source) else {
+                return Ok(false);
+            };
+            *package = now;
             if package.record() != locked {
                 return Ok(false);
             }

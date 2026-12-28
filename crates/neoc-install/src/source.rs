@@ -60,6 +60,18 @@ impl Source {
         }
     }
 
+    /// The repository, as `example/pears`, and the tag, branch or commit.
+    pub fn on_github(&self) -> Option<(String, Option<String>)> {
+        match self {
+            Self::Release(release) => Some((release.repository.to_string(), Some(release.tag()))),
+            Self::Git(git) => {
+                let repository = git.repository.strip_prefix(GITHUB_PREFIX)?;
+                Some((repository.to_owned(), git.revision.clone()))
+            }
+            _ => None,
+        }
+    }
+
     pub fn line(&self) -> Line {
         match self {
             Self::Release(release) => Line::Release(release.release_line()),
@@ -83,11 +95,10 @@ impl Source {
     pub fn is_same_package(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Git(one), Self::Git(other)) => one.repository == other.repository,
-            (Self::Release(one), Self::Release(other)) => one.repository == other.repository,
-            (Self::Release(release), Self::Git(git)) | (Self::Git(git), Self::Release(release)) => {
-                git.repository == format!("{GITHUB_PREFIX}{}", release.repository)
-            }
-            _ => self == other,
+            _ => match (self.on_github(), other.on_github()) {
+                (Some((one, _)), Some((other, _))) => one == other,
+                _ => self == other,
+            },
         }
     }
 
@@ -95,7 +106,7 @@ impl Source {
     pub fn name(&self) -> String {
         let path = match self {
             Self::Release(release) => return release.repository.name().to_owned(),
-            Self::Git(git) => &git.repository,
+            Self::Git(git) => without_query(&git.repository),
             Self::Web(address) => without_query(address),
             Self::File(path) | Self::Folder(path) => path,
         };
@@ -145,6 +156,10 @@ impl Source {
     pub fn text(&self) -> String {
         match self {
             Self::Web(address) => address.clone(),
+            Self::Git(git) => match &git.revision {
+                Some(revision) => format!("{}#{revision}", git.repository),
+                None => git.repository.clone(),
+            },
             other => other.to_string(),
         }
     }
@@ -158,10 +173,13 @@ impl fmt::Display for Source {
             Self::Git(Git {
                 repository,
                 revision,
-            }) => match revision {
-                Some(revision) => write!(formatter, "{repository}#{revision}"),
-                None => formatter.write_str(repository),
-            },
+            }) => {
+                formatter.write_str(without_query(repository))?;
+                match revision {
+                    Some(revision) => write!(formatter, "#{revision}"),
+                    None => Ok(()),
+                }
+            }
             Self::Web(address) => formatter.write_str(without_query(address)),
             Self::File(path) | Self::Folder(path) => write!(formatter, "{FILE_PREFIX}{path}"),
         }
@@ -262,7 +280,8 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || std::path::Path::new(path).is_absolute()
 }
 
-/// Works on the texts only, so that everyone gets the same one.
+/// Works on the texts only, so that everyone gets the same one. So a `..` after a link leads out of the folder with the link, as in
+/// `require` and in what `cd` does.
 fn join(folder: &str, path: &str) -> String {
     let whole = if is_absolute(path) {
         path.to_owned()
@@ -316,6 +335,9 @@ fn check_no_secret(address: &str) -> Result<(), Error> {
         .map_or(address, |(_scheme, rest)| rest);
     let server = rest.split('/').next().unwrap_or_default();
     let user = server.rsplit_once('@').map(|(user, _)| user);
+    if address.contains(char::is_whitespace) {
+        return Err("the address of a package cannot have a space".to_owned());
+    }
     if server.starts_with('-') || server.is_empty() {
         return Err("the address of a package names no server".to_owned());
     }
@@ -459,10 +481,21 @@ mod tests {
             let error = text.parse::<Source>().unwrap_err();
             assert!(!error.contains("secret"), "{error}");
         }
-        let source = parse("https://example.com/pears.tgz?token=secret");
-        assert_eq!(source.to_string(), "https://example.com/pears.tgz");
-        assert!(source.text().contains("secret"));
-        assert_eq!(source.name(), "pears");
+        for (text, shown) in [
+            (
+                "https://example.com/pears.tgz?token=secret",
+                "https://example.com/pears.tgz",
+            ),
+            (
+                "git+https://example.com/pears.git?token=secret#main",
+                "git+https://example.com/pears.git#main",
+            ),
+        ] {
+            let source = parse(text);
+            assert_eq!(source.to_string(), shown);
+            assert_eq!(source.text(), text);
+            assert_eq!(source.name(), "pears");
+        }
     }
 
     #[test]

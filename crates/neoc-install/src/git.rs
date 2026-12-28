@@ -93,7 +93,9 @@ impl Git<'_> {
     }
 
     fn archive(&self, commit: &str) -> Result<Vec<u8>, Error> {
-        let mut command = self.command(&["archive", "--format=tar", "--prefix=package/", commit]);
+        // Of a commit, Git would write into files with `export-subst` what it knows here about branches and tags. A tree has none.
+        let tree = format!("{commit}^{{tree}}");
+        let mut command = self.command(&["archive", "--format=tar", "--prefix=package/", &tree]);
         let mut program = command
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -119,7 +121,7 @@ impl Git<'_> {
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
         }
-        Err(without_users(&String::from_utf8_lossy(&output.stderr)))
+        Err(without_secrets(&String::from_utf8_lossy(&output.stderr)))
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -146,8 +148,8 @@ fn cannot_start(error: io::Error) -> Error {
     }
 }
 
-/// A line of what Git says. The settings of a user can put a password into an address.
-fn without_users(message: &str) -> Error {
+/// A line of what Git says. An address can have a password in it, from the settings of a user or behind a `?`.
+fn without_secrets(message: &str) -> Error {
     let words = message.split_whitespace().map(|word| {
         let Some((scheme, rest)) = word.split_once("://") else {
             return word.to_owned();
@@ -155,6 +157,12 @@ fn without_users(message: &str) -> Error {
         let end = rest.find('/').unwrap_or(rest.len());
         let (server, path) = rest.split_at(end);
         let server = server.rsplit_once('@').map_or(server, |(_, server)| server);
+        let path = match path.split_once('?') {
+            // Git writes a quote around an address.
+            Some((path, query)) if query.contains('\'') => format!("{path}'"),
+            Some((path, _)) => path.to_owned(),
+            None => path.to_owned(),
+        };
         format!("{scheme}://{server}{path}")
     });
     words.collect::<Vec<_>>().join(" ")
@@ -167,10 +175,10 @@ mod tests {
     #[test]
     fn a_password_is_left_out() {
         assert_eq!(
-            without_users(
-                "fatal: unable to access 'https://me:secret@example.com/pears.git/':\nno"
+            without_secrets(
+                "fatal: unable to access 'https://me:secret@example.com/pears.git?token=secret/':\nno"
             ),
-            "fatal: unable to access 'https://example.com/pears.git/': no"
+            "fatal: unable to access 'https://example.com/pears.git' no"
         );
     }
 }

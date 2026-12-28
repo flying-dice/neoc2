@@ -142,7 +142,14 @@ impl<'a> Downloads<'a> {
 
     fn read_folder(&self, source: &Source, path: &str) -> Result<Contents, Error> {
         let folder = self.project.path(path);
-        let files = Files::read_folder(&folder).map_err(|error| format!("`{source}`: {error}"))?;
+        let failed = |error: Error| format!("`{source}`: {error}");
+        let real = |path: &Path| path.canonicalize().map_err(|error| in_file(path, &error));
+        let folder = real(&folder).map_err(failed)?;
+        let project = real(&self.project.path("")).map_err(failed)?;
+        if folder == project {
+            return Err(failed("a project cannot use itself".to_owned()));
+        }
+        let files = Files::read_folder(&folder, &project).map_err(failed)?;
         Contents::new(source, files, None)
     }
 
@@ -381,9 +388,8 @@ fn verify_checksum(found: &str, expected: &str, name: &str, source: &Source) -> 
                 .to_owned()
         }
         Source::Folder(_) => "Its files have changed just now. Run `neoc install` again".to_owned(),
-        _ => format!(
-            "It has changed since it was locked. To take it as it is now, run `neoc install {source}`"
-        ),
+        _ => "It has changed since it was locked. To take it as it is now, run `neoc install` with its source as it is written in loom.config.luau, in the folder of that"
+            .to_owned(),
     };
     Err(format!(
         "{name} is not what it should be: its checksum is {found}, not {expected}. {reason}"

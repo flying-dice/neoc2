@@ -63,13 +63,18 @@ with Bun 1.5.0.
 - **In the manifest, these are texts**, as `pears = "git+https://example.com/pears.git#v1.0.0"`. Lute's form is a table with `rev`, `source` and `sourceKind`, all of them needed, and Lute 1.0.0
   installs only the kind `github`. A folder or an archive has no `rev`. So releases on GitHub keep Lute's form, and Lute refuses a manifest that names anything else, whatever form that has.
   Its own code has a note that paths and registries are to come. When it has a form for them, neoc should take that too.
-- Lute takes a branch or a commit as `rev`, and neoc does now too.
+- Lute takes a branch or a commit as `rev`, and neoc does now too, and writes it so.
 - **`github:example/pears#v1.2.0` is the release** `example/pears@v1.2.0`. Every other `#`, or none, means the Git repository. Bun starts at the main branch without a `#` too.
 - **Only releases have versions that replace each other.** Everything else is there once for each way to name it.
 - **`neoc install SOURCE` again takes what is there now**, as a newer commit of a branch. Without a source, everybody gets what is locked. An archive that has changed is refused then.
 - **A folder is copied**, and again when its files have changed. Bun links the files, so a change is there at once. A copy keeps the folder as it is: its packages need a `.luaurc` around them.
 - **neoc runs the program `git`**, as Bun does, so private repositories work with the keys and passwords that `git` and `ssh` have. neoc never sees them. Unlike Bun, it does not accept the key of an unknown server by itself, and refuses an
   address with a password in it, which Bun writes into both files. What is behind a `?` can be a token too. It is kept, because the address needs it, and never shown.
+- A package calls itself what it likes, so another one can get a name that is there. Of two repositories on GitHub, neoc refuses the second. Otherwise the new one takes the place, as in Bun, because
+  it is often only another address, and `neoc install` says so.
+- Files from Git are those of the commit alone. What `export-subst` in `.gitattributes` would write into them depends on the branches and tags that are there, so it stays as it is.
+- If a project is inside of a folder that it uses, as an example in a package, the package is there without that project.
+- A `..` in a path leads out of the folder before it, also if that is a link.
 - A package can only name a folder or a file if it is a folder itself. Otherwise a package from the web could copy files of whoever installs it.
 - A package can name any address, and `neoc install` asks it. That is so in Bun too.
 - **Native modules come only with releases on GitHub.** A package from elsewhere that has some is refused.

@@ -83,6 +83,33 @@ Feature: Install packages from anywhere
       And I run `neoc main.luau`
       Then stdout is "5"
 
+    Scenario: A folder that nothing needs any more is gone
+      Given a folder `libs/apples` with the files:
+        | init.luau | return 5 |
+      And a folder `libs/pears` with the files:
+        | loom.config.luau | return { package = { name = "pears", dependencies = { apples = "file:../apples" } } } |
+      And I ran `neoc install ./libs/pears`
+      And I deleted `libs/apples`
+      And a folder `libs/pears` with the files:
+        | loom.config.luau | return { package = { name = "pears" } } |
+      When I run `neoc install`
+      Then it exits with status 0
+      And `neoc.lock` does not contain "apples"
+
+    Scenario: An example inside of the package that it uses
+      Given a folder `libs/pears/example` with the files:
+        | loom.config.luau | return { package = { name = "example" } } |
+        | main.luau        | print(require("@pears"))                  |
+      When I run `neoc install ..` in `libs/pears/example`
+      Then stdout is "installed file:.."
+      When I run `neoc install` in `libs/pears/example`
+      Then stdout is "everything is installed"
+
+    Scenario: A project cannot use itself
+      When I run `neoc install .`
+      Then it exits with status 1
+      And stderr contains "`file:.`: a project cannot use itself"
+
     Scenario: The folder is gone
       Given I ran `neoc install ./libs/pears`
       And I deleted `libs/pears`
@@ -134,7 +161,7 @@ Feature: Install packages from anywhere
       And I deleted `neoc_packages`
       When I run `neoc install`
       Then it exits with status 1
-      And stderr contains "It has changed since it was locked. To take it as it is now, run `neoc install {server}/pears.tgz`"
+      And stderr contains "It has changed since it was locked. To take it as it is now, run `neoc install` with its source"
       When I run `neoc install {server}/pears.tgz`
       Then `@pears` has the entry "return 4"
 
@@ -147,7 +174,8 @@ Feature: Install packages from anywhere
         | loom.config.luau | return { package = { name = "figs" } } |
       And I ran `neoc install {server}/1/figs.tgz`
       When I run `neoc install {server}/2/figs.tgz`
-      Then `@figs` has the entry "return 2"
+      Then it prints a line containing "`figs` was `{server}/1/figs.tgz`, and is now `{server}/2/figs.tgz`"
+      And `@figs` has the entry "return 2"
       And `loom.config.luau` does not contain "/1/figs.tgz"
 
     Scenario: A token in an address is not shown

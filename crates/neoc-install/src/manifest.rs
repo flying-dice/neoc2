@@ -74,16 +74,15 @@ impl Manifest {
         let file = luau_data::parse(&self.text)?;
         let package = package_in(&file)?;
         // Lute has only a form for GitHub. The others are written as in Bun.
-        let (value, tag) = match source {
-            Source::Release(release) => {
-                let tag = format!("\"{}\"", release.tag());
+        let (value, tag) = match source.on_github() {
+            Some((repository, Some(revision))) => {
+                let tag = format!("\"{revision}\"");
                 let table = format!(
-                    "{{ rev = {tag}, source = \"{GITHUB}/{}\", sourceKind = \"github\" }}",
-                    release.repository
+                    "{{ rev = {tag}, source = \"{GITHUB}/{repository}\", sourceKind = \"github\" }}"
                 );
                 (table, Some(tag))
             }
-            other => (format!("\"{}\"", other.text()), None),
+            _ => (format!("\"{}\"", source.text()), None),
         };
         let edits = if let Some(dependencies) = package.get("dependencies") {
             let table = table_of(dependencies, "dependencies")?;
@@ -242,6 +241,11 @@ return {
                 "git@example.com:plums.git#main",
                 "plums = \"git@example.com:plums.git#main\", -- old",
             ),
+            (
+                "github:b/plums#main",
+                "plums = { rev = \"main\", source = \"https://github.com/b/plums\", sourceKind = \"github\" }, -- old",
+            ),
+            ("github:b/plums", "plums = \"github:b/plums\", -- old"),
             (
                 "b/plums@v2.0.0",
                 "plums = { rev = \"v2.0.0\", source = \"https://github.com/b/plums\", sourceKind = \"github\" }, -- old",
