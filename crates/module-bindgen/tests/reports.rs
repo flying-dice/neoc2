@@ -123,10 +123,11 @@ fn the_types_of_std_have_the_functions_of_its_report() {
 
 /// From what the report prints, and without the names of the parameters.
 fn signature_in_luau(binding: &Binding) -> String {
-    let report = binding.to_string();
+    // A function in a type has a `->` of its own.
+    let report = binding.to_string().replace("fn() -> Item", "F");
     let signature = report.split(", or ").next().unwrap();
     let (parameters, result) = signature[1..].split_once(") -> ").unwrap();
-    let parameters = parameters.split(", ").filter(|of| !of.is_empty());
+    let parameters = split_at_commas(parameters).into_iter();
     let parameters = parameters.zip(&binding.parameters);
     let parameters: Vec<_> = parameters
         .map(|(rust, parameter)| in_luau(rust, &parameter.of.luau, true))
@@ -135,15 +136,31 @@ fn signature_in_luau(binding: &Binding) -> String {
     format!("({}) -> {result}", parameters.join(", "))
 }
 
+/// Not at those in the parentheses or angle brackets of a type.
+fn split_at_commas(types: &str) -> Vec<&str> {
+    let mut depth = 0;
+    let parts = types.split(|character| {
+        match character {
+            '(' | '<' => depth += 1,
+            ')' | '>' => depth -= 1,
+            _ => {}
+        }
+        character == ',' && depth == 0
+    });
+    parts.map(str::trim).filter(|of| !of.is_empty()).collect()
+}
+
 fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
     let inside = |rust: &str, start, end| {
         let inside = rust.strip_prefix(start)?.strip_suffix(end)?;
         Some(inside.to_owned())
     };
     let of = match (rust, is_parameter) {
+        _ if *luau == LuauType::Any => "any",
         _ if let LuauType::Held(HeldType { path, .. }) = luau => {
-            // The report has the short name.
-            let name = rust.trim_start_matches(['&', ' ']);
+            // The report has the short name, and the parameters of the type.
+            let name = rust.split('<').next().unwrap();
+            let name = name.trim_start_matches(['&', ' ']);
             assert!(path.ends_with(name.trim_start_matches("mut ")));
             return path.trim_start_matches("std::").replace("::", "_");
         }
@@ -159,8 +176,7 @@ fn in_luau(rust: &str, luau: &LuauType, is_parameter: bool) -> String {
         _ if let LuauType::Several(all) = luau => {
             let optional = inside(rust, "Option<", ">");
             let rust = inside(optional.as_deref().unwrap_or(rust), "(", ")").unwrap();
-            let (one, other) = rust.split_once(", ").unwrap();
-            let all = [one, other]
+            let all = split_at_commas(&rust)
                 .into_iter()
                 .zip(all)
                 .map(|(rust, of)| match of {
@@ -280,8 +296,15 @@ fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<S
         let functions = signatures.entry((item.kind, item.path)).or_default();
         if let Answer::Offered(Offer::Function(bindings)) = item.answer {
             let printed = bindings.iter().map(Binding::to_string);
-            // Where a type's short name is not enough, it is under the name of the crate.
-            let printed = printed.map(|one| one.replace(&format!("{crate_name}::"), "std::"));
+            // Where a type's short name is not enough, its path begins with the name of the crate. Without that name, a signature is
+            // the same for `core`, `alloc` and `std`.
+            let is_in_path = |one: char| one.is_alphanumeric() || one == '_' || one == ':';
+            let start = format!("{crate_name}::");
+            let printed = printed.map(|one| {
+                let paths = one.split_inclusive(|one| !is_in_path(one));
+                let paths = paths.map(|path| path.strip_prefix(&start).unwrap_or(path));
+                paths.collect::<String>()
+            });
             functions.push(printed.collect());
         }
     }
