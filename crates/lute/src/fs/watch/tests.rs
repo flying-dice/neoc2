@@ -319,12 +319,12 @@ async fn very_many_changes_come_in_parts_also_for_a_watcher_that_is_closed_meanw
     let mut all = Vec::new();
     while all.len() < WATCHERS * CHANGES {
         let some = told(next_changes(group.number()).await);
-        assert!(some.len() < MOST_AT_ONCE + WATCHERS, "{}", some.len());
+        assert!(some.len() <= MOST_AT_ONCE + WATCHERS, "{}", some.len());
         all.extend(some);
         watchers[0].close();
     }
-    let closed = told(next_changes(group.number()).await);
-    assert_eq!(closed, [(numbers[0], " closed".to_owned())]);
+    // It comes with the last part.
+    assert_eq!(all.pop().unwrap(), (numbers[0], " closed".to_owned()));
     let expected = (0..CHANGES).flat_map(|change| {
         let of_one = |&watcher: &usize| (watcher, format!("{change} rename"));
         numbers.iter().map(of_one).collect::<Vec<_>>()

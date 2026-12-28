@@ -194,13 +194,11 @@ local function close_watcher(name: string, ...: any)
 	if type(handle) ~= "userdata" then
 		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
 	end
-	local watcher = watch_handles[handle]
-	if not watcher or not close_in_rust then
+	if not watch_handles[handle] or not close_in_rust then
 		error("Invalid fs event handle", 3)
 	end
+	-- `tell` lets go of the callback, once it has told of what was there before.
 	close_in_rust(handle)
-	-- What only this one has can be collected at once, such as another handle.
-	callbacks[watcher] = nil
 end
 
 local watch_metatable = {
