@@ -34,20 +34,25 @@ pub enum Room {
     Parts,
     /// For one more value in the container that is the first argument.
     One,
-    /// For what is in the container at this place of the arguments.
-    AllOf(usize),
-    /// For its values in another place.
-    Copy,
+    /// For what is in the container at this place of the arguments, too.
+    Append(usize),
+    /// For a new container with its values, or with those from the place on that this argument has.
+    Split(Option<usize>),
+    /// For the same values in less memory: as much as this argument says, or as they need.
+    Shrink(Option<usize>),
 }
 
 impl Room {
     /// The statement in front of the call.
     fn check(&self) -> String {
-        match self {
+        let number =
+            |place: Option<usize>| place.map_or("0".to_owned(), |place| format!("a{place}"));
+        match *self {
             Self::Parts => "::luau_vm::room_for_parts();".to_owned(),
             Self::One => "::luau_vm::room_for_one(a0);".to_owned(),
-            Self::AllOf(place) => format!("::luau_vm::room_for_all_of(a0, a{place});"),
-            Self::Copy => "::luau_vm::room_for_copy(a0);".to_owned(),
+            Self::Append(place) => format!("::luau_vm::room_to_append(a0, a{place});"),
+            Self::Split(at) => format!("::luau_vm::room_to_split(a0, {});", number(at)),
+            Self::Shrink(to) => format!("::luau_vm::room_to_shrink(a0, {});", number(to)),
         }
     }
 }

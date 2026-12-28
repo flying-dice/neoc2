@@ -20,9 +20,11 @@ pub trait Container {
     /// Whether one more value fits.
     fn has_room_for_one(&mut self) -> bool;
     /// Whether all that the other one has fits too.
-    fn has_room_for_all_of(&mut self, other: &Self) -> bool;
-    /// Whether there is memory for the values in another place.
-    fn has_room_for_copy(&self) -> bool;
+    fn has_room_to_append(&mut self, other: &mut Self) -> bool;
+    /// Whether there is memory for a new container with the values from this place on.
+    fn has_room_to_split(&self, at: usize) -> bool;
+    /// Whether there is memory to shrink to this capacity, or to what the values need if that is more.
+    fn has_room_to_shrink(&self, to: usize) -> bool;
 }
 
 /// To be called before a function that adds a value to the container. Without memory for it, it panics with a message that a script
@@ -52,15 +54,22 @@ pub fn room_for_parts() {
 }
 
 /// The same for a function that moves all of the other container into this one, such as `append`.
-pub fn room_for_all_of<C: Container>(container: &mut C, other: &C) {
-    if !container.has_room_for_all_of(other) {
+pub fn room_to_append<C: Container>(container: &mut C, other: &mut C) {
+    if !container.has_room_to_append(other) {
         raise_no_memory();
     }
 }
 
-/// The same for a function that moves values of the container to another place in memory, such as `split_off`.
-pub fn room_for_copy(container: &impl Container) {
-    if !container.has_room_for_copy() {
+/// The same for a function that moves the values from this place on into a new container, as `split_off` does.
+pub fn room_to_split(container: &impl Container, at: usize) {
+    if !container.has_room_to_split(at) {
+        raise_no_memory();
+    }
+}
+
+/// The same for `shrink_to`, or for `shrink_to_fit` with 0.
+pub fn room_to_shrink(container: &impl Container, to: usize) {
+    if !container.has_room_to_shrink(to) {
         raise_no_memory();
     }
 }
@@ -77,38 +86,93 @@ pub(crate) fn has_room(bytes: usize) -> bool {
     Vec::<u8>::new().try_reserve_exact(bytes).is_ok()
 }
 
-/// For so many entries in the parts of a tree, which are at least half full, with what else is in a part.
-const fn bytes_in_tree<Entry>(count: usize) -> usize {
-    let of_entry = size_of::<Entry>() + 2 * size_of::<usize>();
-    count.saturating_mul(2 * of_entry).saturating_add(FOR_PARTS)
+/// For a container that has its values in a row.
+macro_rules! rows {
+    ($([$($parameters:tt)*] $Container:ty, $append:expr;)*) => {
+        $(impl<$($parameters)*> Container for $Container {
+            fn has_room_for_one(&mut self) -> bool {
+                self.try_reserve(1).is_ok()
+            }
+
+            fn has_room_to_append(&mut self, other: &mut Self) -> bool {
+                let append: fn(&mut Self, &mut Self) -> bool = $append;
+                append(self, other)
+            }
+
+            fn has_room_to_split(&self, at: usize) -> bool {
+                has_room(self.len().saturating_sub(at).saturating_mul(size_of::<T>()))
+            }
+
+            /// The values stay where they are, and what is behind them is given back.
+            fn has_room_to_shrink(&self, _: usize) -> bool {
+                true
+            }
+        })*
+    };
 }
 
-/// For a container that can say itself whether more fit. `Entry` is what it has for each value.
-macro_rules! with_try_reserve {
+rows! {
+    [T] Vec<T>, |one, other| one.try_reserve(other.len()).is_ok();
+    [T] VecDeque<T>, |one, other| one.try_reserve(other.len()).is_ok();
+    // Rust adds the shorter one to the longer one, whichever that is.
+    [T: Ord] BinaryHeap<T>, |one, other| {
+        let (longer, shorter) = if one.len() < other.len() { (other, one) } else { (one, other) };
+        longer.try_reserve(shorter.len()).is_ok()
+    };
+}
+
+/// For a hash table with so many entries. Of eight places it leaves at least one empty, and it has a byte more for each.
+fn bytes_in_table<Entry>(count: usize) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let places = (count.saturating_mul(8) / 7).max(15);
+    let places = places.checked_next_power_of_two().unwrap_or(usize::MAX);
+    places
+        .saturating_mul(size_of::<Entry>() + 1)
+        .saturating_add(64)
+}
+
+macro_rules! hash_tables {
     ($([$($parameters:tt)*] $Container:ty, $Entry:ty;)*) => {
         $(impl<$($parameters)*> Container for $Container {
             fn has_room_for_one(&mut self) -> bool {
                 self.try_reserve(1).is_ok()
             }
 
-            fn has_room_for_all_of(&mut self, other: &Self) -> bool {
+            fn has_room_to_append(&mut self, other: &mut Self) -> bool {
                 self.try_reserve(other.len()).is_ok()
             }
 
-            fn has_room_for_copy(&self) -> bool {
-                // A hash table has a byte more for each place, and up to twice as many places as it says.
-                has_room(self.capacity().saturating_mul(2 * (size_of::<$Entry>() + 1)))
+            fn has_room_to_split(&self, at: usize) -> bool {
+                has_room(bytes_in_table::<$Entry>(self.len().saturating_sub(at)))
+            }
+
+            /// Rust makes a smaller table and moves the entries. An empty one it only gives back.
+            fn has_room_to_shrink(&self, to: usize) -> bool {
+                has_room(bytes_in_table::<$Entry>(to.max(self.len()).min(self.capacity())))
             }
         })*
     };
 }
 
-with_try_reserve! {
-    [T] Vec<T>, T;
-    [T] VecDeque<T>, T;
-    [T: Ord] BinaryHeap<T>, T;
+hash_tables! {
     [K: Eq + Hash, V, S: BuildHasher] HashMap<K, V, S>, (K, V);
     [T: Eq + Hash, S: BuildHasher] HashSet<T, S>, T;
+}
+
+/// What is at most new in a tree with `count` entries after `added` more. Each can cut a full part in two, and one part of the level above
+/// with it. But every part is at least half full, so many of them make no more than the whole tree again.
+fn bytes_added_to_tree<Entry>(count: usize, added: usize) -> usize {
+    if count == 0 || added == 0 {
+        return 0; // Rust only swaps the two.
+    }
+    const ENTRIES: usize = 11;
+    let of_part = ENTRIES * size_of::<Entry>() + (ENTRIES + 5) * size_of::<usize>();
+    let for_each = added.saturating_mul(2 * of_part);
+    let parts_in_all = count.saturating_add(added) / (ENTRIES / 2) + 1;
+    let for_all = parts_in_all.saturating_mul(of_part + of_part / (ENTRIES / 2));
+    for_each.min(for_all).saturating_add(FOR_PARTS)
 }
 
 /// For a tree, which has its entries in many parts.
@@ -119,14 +183,17 @@ macro_rules! trees {
                 has_room(FOR_PARTS)
             }
 
-            fn has_room_for_all_of(&mut self, other: &Self) -> bool {
-                // To join two trees, Rust makes a new one.
-                has_room(bytes_in_tree::<$Entry>(self.len().saturating_add(other.len())))
+            fn has_room_to_append(&mut self, other: &mut Self) -> bool {
+                has_room(bytes_added_to_tree::<$Entry>(self.len(), other.len()))
             }
 
-            fn has_room_for_copy(&self) -> bool {
-                // Only the parts where it is cut in two are made again, one for each level.
+            /// Only the parts where it is cut in two are made again, one for each level.
+            fn has_room_to_split(&self, _: usize) -> bool {
                 has_room(FOR_PARTS)
+            }
+
+            fn has_room_to_shrink(&self, _: usize) -> bool {
+                true
             }
         })*
     };
@@ -137,17 +204,21 @@ trees! {
     [T] BTreeSet<T>, T;
 }
 
+/// Each value has a part of its own, which stays where it is.
 impl<T> Container for LinkedList<T> {
     fn has_room_for_one(&mut self) -> bool {
         has_room(FOR_PARTS)
     }
 
-    /// The parts stay where they are.
-    fn has_room_for_all_of(&mut self, _: &Self) -> bool {
+    fn has_room_to_append(&mut self, _: &mut Self) -> bool {
         true
     }
 
-    fn has_room_for_copy(&self) -> bool {
+    fn has_room_to_split(&self, _: usize) -> bool {
+        true
+    }
+
+    fn has_room_to_shrink(&self, _: usize) -> bool {
         true
     }
 }

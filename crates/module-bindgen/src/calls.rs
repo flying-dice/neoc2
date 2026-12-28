@@ -721,10 +721,22 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                     }
                 )
             };
-            let only_chosen = self.inside_option(value).unwrap_or(value);
-            let is_made = self.has_choice(value) && !value.is_ref() && !self.is_choice(only_chosen);
-            (is_made || parameters.iter().any(is_kept)).then_some(Room::Parts)
+            (self.may_be_new(value) || parameters.iter().any(is_kept)).then_some(Room::Parts)
         })
+    }
+
+    /// Whether the function may have made a value of Rust with what a script chooses in it. What it only takes out of a container is not
+    /// new, such as the key and the value that `BTreeMap::pop_first` gives.
+    fn may_be_new(&self, result: Ty<'tcx>) -> bool {
+        match *result.kind() {
+            _ if self.is_choice(result) => false,
+            ty::Ref(..) => false,
+            ty::Tuple(parts) => parts.iter().any(|part| self.may_be_new(part)),
+            _ => match self.inside_option(result) {
+                Some(inside) => self.may_be_new(inside),
+                None => self.has_choice(result),
+            },
+        }
     }
 
     /// The same for a function that changes one of Rust's containers, which can say how much it needs.
@@ -737,14 +749,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         {
             return None;
         }
-        let is_same = |other: &Ty<'tcx>| other.is_ref() && other.peel_refs() == container;
+        let is_same = |other: &Ty<'tcx>| matches!(*other.kind(), ty::Ref(_, to, Mutability::Mut) if to == container);
+        let is_number = |other: &Ty<'tcx>| *other == self.tcx.types.usize;
+        let number = others.iter().position(is_number).map(|place| place + 1);
         let name = self.tcx.opt_item_name(self.id);
+        let is_named = |start| name.is_some_and(|name| name.as_str().starts_with(start));
         if let Some(other) = others.iter().position(is_same) {
-            Some(Room::AllOf(other + 1))
-        } else if value == container
-            || name.is_some_and(|name| name.as_str().starts_with("shrink_to"))
-        {
-            Some(Room::Copy)
+            Some(Room::Append(other + 1))
+        } else if value == container {
+            // What the number means is only known of this one.
+            Some(Room::Split(number.filter(|_| is_named("split_off"))))
+        } else if is_named("shrink_to") {
+            Some(Room::Shrink(number))
         } else {
             others.contains(&self.calls.item).then_some(Room::One)
         }
