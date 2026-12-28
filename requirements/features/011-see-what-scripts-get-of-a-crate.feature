@@ -95,6 +95,18 @@ Feature: See what scripts get of a crate
         - function `packing::pack`: offered as `(f64) -> ()`
         """
 
+    Scenario: A call that rustc knows to be a mistake is not offered
+      Given a Rust crate `shop` containing:
+        """
+        pub use std::mem::discriminant as kind;
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - function `shop::kind`: not available: rustc refuses it: the return value of `mem::discriminant` is unspecified when called with a non-enum type
+        """
+
     Scenario: A bound without an end does not stop the report
       Given a Rust crate `mirrors` containing:
         """
@@ -111,7 +123,7 @@ Feature: See what scripts get of a crate
       Then the report has the line "- function `mirrors::count`: offered as `() -> u32`"
       And the report has the line "- function `mirrors::look`: not available: rustc gives up on its bounds"
 
-  Rule: Scripts can hold the values of a type without parameters
+  Rule: Scripts can hold the values of a struct, enum or union
 
     Scenario: A function can give one, change it, look at it, and take it
       Given a Rust crate `shop` containing:
@@ -180,7 +192,38 @@ Feature: See what scripts get of a crate
         - method `shop::Tables::try_reserve`: offered as `(&mut Tables, usize) -> (), or the error 'try_reserve_error'`
         """
 
-    Scenario: A borrowed result, or a value of a type with parameters, is not available
+    Scenario: For a type that the caller could choose, a value holds whatever the script puts in
+      Given a Rust crate `shop` containing:
+        """
+        use std::{borrow::Borrow, collections::BTreeMap, hash::RandomState};
+        pub struct Stock<K, V>(BTreeMap<K, V>);
+        impl<K, V> Stock<K, V> {
+            pub fn new() -> Self { Self(BTreeMap::new()) }
+            pub fn put(&mut self, name: K, count: V) -> Option<V> where K: Ord { self.0.insert(name, count) }
+            pub fn count<Q: Ord + ?Sized>(&self, name: &Q) -> Option<&V> where K: Borrow<Q> + Ord { self.0.get(name) }
+            pub fn change(&mut self) -> Option<&mut V> { self.0.values_mut().next() }
+            pub fn first(&self) -> Option<(&K, &V)> { self.0.iter().next() }
+            pub fn sum(&self) -> u32 where V: Into<u32> + Copy { 0 }
+        }
+        pub struct Names<T, S = RandomState>(Vec<T>, S);
+        impl<T, S> Names<T, S> { pub fn all(self) -> Vec<T> { self.0 } }
+        """
+      When I ask for the report of `shop`
+      Then the report lists only:
+        """
+        - crate `shop`: a table
+        - struct `shop::Names`: a table
+        - method `shop::Names::all`: offered as `(Names<T>) -> Vec<T>`
+        - struct `shop::Stock`: a table
+        - method `shop::Stock::change`: not available: it gives `Option<&mut V>`
+        - method `shop::Stock::count`: offered as `(&Stock<K, V>, &Q) -> Option<&V>`
+        - method `shop::Stock::first`: offered as `(&Stock<K, V>) -> Option<(&K, &V)>`
+        - associated function `shop::Stock::new`: offered as `() -> Stock<K, V>`
+        - method `shop::Stock::put`: offered as `(&mut Stock<K, V>, K, V) -> Option<V>`
+        - method `shop::Stock::sum`: not available: `Item: Copy` does not hold
+        """
+
+    Scenario: A borrowed object, and a type with a lifetime or with its parameters already chosen, are not available
       Given a Rust crate `shop` containing:
         """
         pub struct Fruit;
