@@ -15,6 +15,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::{Path, PathBuf},
     pin::Pin,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -152,27 +153,29 @@ fn read_rest_within(file: &fs::File, mut contents: Vec<u8>, size: usize) -> io::
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with an `a`.
 pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let file = handles::get(handle)?;
+    let (start, rest) = contents.split_at(contents.len().min(FIRST_PART));
+    write_part(&file, start).await?;
+    // Copied only now, so that many calls of a script that is busy do not each keep a copy of all.
+    if !rest.is_empty() {
+        write_part(&file, rest).await?;
+    }
+    Ok(())
+}
+
+async fn write_part(file: &Arc<fs::File>, contents: &[u8]) -> Result<(), Error> {
+    let file = file.clone();
     let mut copy = Vec::new();
     let room = copy.try_reserve_exact(contents.len());
     room.map_err(|_| Error::NotEnoughMemory)?;
     copy.extend_from_slice(contents);
-    let start = on_a_thread({
-        let file = file.clone();
-        move || {
-            let mut file = &*file;
-            // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
-            if copy.is_empty() {
-                let _none = file.write(&copy)?;
-            }
-            file.write_all(&copy[..copy.len().min(FIRST_PART)])?;
-            Ok(copy)
+    let written = on_a_thread(move || {
+        let mut file = &*file;
+        // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
+        if copy.is_empty() {
+            return file.write(&copy).map(drop);
         }
+        file.write_all(&copy)
     });
-    let copy = start.await.map_err(Error::Writing)?;
-    if copy.len() <= FIRST_PART {
-        return Ok(());
-    }
-    let written = on_a_thread(move || (&*file).write_all(&copy[FIRST_PART..]));
     written.await.map_err(Error::Writing)
 }
 
