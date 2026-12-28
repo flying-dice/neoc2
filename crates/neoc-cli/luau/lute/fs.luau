@@ -225,8 +225,9 @@ local watch_metatable = {
 local group: typeof(fs.new_watch_group())?
 local is_telling = false
 
--- Until so many calls have run, there are no more. Many changes for many watchers would take much memory otherwise.
-local MOST_AT_ONCE = 4096
+-- Until so many calls have run, there are no more. Many changes for many watchers would take much memory otherwise. One watcher never has more of them,
+-- so there Lute's order is kept: what a call defers runs after all of them.
+local MOST_AT_ONCE = 16384
 
 local function tell_changes(group_number: number)
 	local lists, places, names, kinds, dropped = fs.take_changes(group_number)
