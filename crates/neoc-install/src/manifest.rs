@@ -5,7 +5,8 @@ use crate::{
     github::GITHUB,
     luau_data::{self, Table, Value},
     names::{self, Dependencies},
-    release::{Release, Repository},
+    release::Repository,
+    source::{Source, on_github},
 };
 
 /// The manifest of Lute's package manager, Loom, and of the old neoc.
@@ -16,6 +17,7 @@ pub struct Manifest {
     text: String,
     /// What the package calls itself.
     pub name: Option<String>,
+    pub version: Option<String>,
     pub dependencies: Dependencies,
     /// The systems that the package has a native module for.
     pub systems: BTreeSet<String>,
@@ -35,6 +37,7 @@ impl Manifest {
         Self {
             text,
             name: Some(name.to_owned()),
+            version: None,
             dependencies: Dependencies::new(),
             systems: BTreeSet::new(),
         }
@@ -53,9 +56,11 @@ impl Manifest {
             let name = name.text();
             name.ok_or("the `name` of its `package` is not a text")
         });
+        let version = package.get("version").and_then(Value::text);
         Ok(Self {
             text: text.to_owned(),
             name: name.transpose()?.map(str::to_owned),
+            version: version.map(str::to_owned),
             dependencies: dependencies.transpose()?.unwrap_or_default(),
             systems: file
                 .get("native")
@@ -65,31 +70,49 @@ impl Manifest {
         })
     }
 
-    pub fn set_dependency(&mut self, name: &str, release: &Release) -> Result<(), Error> {
+    pub fn set_dependency(&mut self, name: &str, source: &Source) -> Result<(), Error> {
         let file = luau_data::parse(&self.text)?;
         let package = package_in(&file)?;
-        let quoted_tag = format!("\"{}\"", release.tag());
-        let entry = format!(
-            "{} = {{ rev = {quoted_tag}, source = \"{GITHUB}/{}\", sourceKind = \"github\" }}",
-            luau_data::key(name),
-            release.repository
-        );
+        // Lute has only a form for GitHub. The others are written as in Bun.
+        let (value, tag) = match source {
+            Source::Release(release) => {
+                let tag = format!("\"{}\"", release.tag());
+                let table = format!(
+                    "{{ rev = {tag}, source = \"{GITHUB}/{}\", sourceKind = \"github\" }}",
+                    release.repository
+                );
+                (table, Some(tag))
+            }
+            other => (format!("\"{}\"", other.text()), None),
+        };
         let edits = if let Some(dependencies) = package.get("dependencies") {
             let table = table_of(dependencies, "dependencies")?;
-            let known = table.get(name).and_then(Value::table);
-            match known.and_then(|dependency| dependency.get("rev")) {
-                Some(old) => vec![luau_data::replace(old, quoted_tag)],
-                None => luau_data::insert(&self.text, table, &[entry]),
+            let known = table.get(name);
+            let is_known_here = self
+                .dependencies
+                .get(name)
+                .is_some_and(|known| known.is_same_package(source));
+            let old_tag = known.and_then(Value::table);
+            let old_tag = old_tag.and_then(|dependency| dependency.get("rev"));
+            match (known, old_tag, tag) {
+                (Some(_), Some(old), Some(tag)) if is_known_here => {
+                    vec![luau_data::replace(old, tag)]
+                }
+                (Some(old), ..) => vec![luau_data::replace(old, value)],
+                (None, ..) => {
+                    let entry = format!("{} = {value}", luau_data::key(name));
+                    luau_data::insert(&self.text, table, &[entry])
+                }
             }
         } else {
-            let dependencies = format!("dependencies = {{ {entry} }}");
+            let dependencies = format!("dependencies = {{ {} = {value} }}", luau_data::key(name));
             luau_data::insert(&self.text, package, &[dependencies])
         };
         let text = luau_data::apply(&self.text, edits);
         // Or else the next run would refuse it.
         luau_data::check_parsable(&text)?;
         self.text = text;
-        self.dependencies.insert(name.to_owned(), release.clone());
+        self.dependencies.insert(name.to_owned(), source.clone());
         Ok(())
     }
 
@@ -115,12 +138,16 @@ fn parse_dependencies(value: &Value) -> Result<Dependencies, Error> {
     }
     names::checked_dependencies(table.fields.iter().map(|field| {
         let name = field.name.as_str();
-        let release = parse_release(table_of(&field.value, name)?);
-        Ok((name, release.map_err(|error| format!("`{name}`: {error}"))?))
+        let source = match field.value.text() {
+            Some(text) => text.parse(),
+            None => parse_table(table_of(&field.value, name)?),
+        };
+        Ok((name, source.map_err(|error| format!("`{name}`: {error}"))?))
     }))
 }
 
-fn parse_release(dependency: &Table) -> Result<Release, Error> {
+/// The form of Lute, which takes a tag, a branch or a commit too.
+fn parse_table(dependency: &Table) -> Result<Source, Error> {
     let text = |key| {
         let value = dependency.get(key).and_then(Value::text);
         value.ok_or_else(|| format!("it needs a text `{key}`"))
@@ -128,13 +155,10 @@ fn parse_release(dependency: &Table) -> Result<Release, Error> {
     let kind = text("sourceKind")?;
     if kind != "github" {
         return Err(format!(
-            "neoc knows packages only from \"github\", not \"{kind}\""
+            "neoc knows only the `sourceKind` \"github\", not \"{kind}\". Write anything else as one text, such as \"git+https://example.com/pears.git\""
         ));
     }
-    Ok(Release {
-        repository: parse_source(text("source")?)?,
-        version: crate::release::parse_version(text("rev")?)?,
-    })
+    on_github(parse_source(text("source")?)?, Some(text("rev")?))
 }
 
 /// As people copy it from a browser or for `git clone`: with or without `.git` or a `/` at the end.
@@ -191,8 +215,8 @@ return {
     fn a_change_keeps_everything_else() {
         let mut manifest = parse(PLUMS).unwrap();
         for (name, release) in [("my-pears", "a/pears@v2.0.0"), ("plums", "a/plums@v1.1.0")] {
-            let release = release.parse().unwrap();
-            manifest.set_dependency(name, &release).unwrap();
+            let source = release.parse().unwrap();
+            manifest.set_dependency(name, &source).unwrap();
         }
         let expected = PLUMS.replace("v1.0.0", "v1.1.0").replace(
             "-- old\n",
@@ -206,12 +230,42 @@ return {
     }
 
     #[test]
+    fn a_dependency_changes_between_the_forms_of_lute_and_bun() {
+        let mut manifest = parse(PLUMS).unwrap();
+        let line = |manifest: &Manifest| {
+            let line = manifest.text().lines().find(|line| line.contains("plums"));
+            line.unwrap().trim().to_owned()
+        };
+        for (source, expected) in [
+            ("../plums", "plums = \"file:../plums\", -- old"),
+            (
+                "git@example.com:plums.git#main",
+                "plums = \"git@example.com:plums.git#main\", -- old",
+            ),
+            (
+                "b/plums@v2.0.0",
+                "plums = { rev = \"v2.0.0\", source = \"https://github.com/b/plums\", sourceKind = \"github\" }, -- old",
+            ),
+        ] {
+            let source: Source = source.parse().unwrap();
+            manifest.set_dependency("plums", &source).unwrap();
+            assert_eq!(line(&manifest), expected);
+            assert_eq!(
+                parse(manifest.text()).unwrap().dependencies["plums"],
+                source
+            );
+        }
+        let branch = parse(&PLUMS.replace("v1.0.0", "main")).unwrap();
+        assert_eq!(branch.dependencies["plums"].text(), "github:a/plums#main");
+    }
+
+    #[test]
     fn a_manifest_without_dependencies_gets_them() {
         for mut manifest in [
             Manifest::new("shop"),
             parse("return { package = { name = \"shop\" } }").unwrap(),
         ] {
-            let release: Release = "a/pears@v2.0.0".parse().unwrap();
+            let release: Source = "a/pears@v2.0.0".parse().unwrap();
             manifest.set_dependency("pears", &release).unwrap();
             let read = parse(manifest.text()).unwrap();
             assert_eq!(read.name.as_deref(), Some("shop"));
@@ -232,7 +286,8 @@ return {
         assert!(in_dependencies("{ pears = {} }").contains("`pears`: it needs a text"));
         assert!(error(&PLUMS.replace("\"github\"", "\"path\"")).contains("not \"path\""));
         assert!(error(&PLUMS.replace("github.com", "gitlab.com")).contains("not the address"));
-        assert!(error(&PLUMS.replace("v1.0.0", "main")).contains("`main` is not a version"));
+        assert!(error(&PLUMS.replace("v1.0.0", "a b")).contains("`a b` is not the name"));
+        assert!(in_dependencies("{ pears = \"a/pears\" }").contains("`pears`: `a/pears` has no"));
         assert!(in_dependencies("{ { rev = 1 } }").contains("needs a name"));
         assert!(
             error("return { package = {}, native = { systems = { \"a\", b = \"c\" } } }")

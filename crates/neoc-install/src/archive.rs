@@ -8,20 +8,23 @@ use std::{
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
-use crate::{Error, checksum, names, system};
+use crate::{Error, checksum, disk::in_file, layout::PACKAGES, names, system};
 
 /// In bytes, for the whole archive once it is unpacked, also what is between the files. A larger one is refused, because its files are in
 /// memory.
-const LARGEST_ARCHIVE: u64 = 1 << 29;
+pub const LARGEST_ARCHIVE: u64 = 1 << 29;
 
 /// Longer paths in a package are refused. macOS takes 1024 bytes, with the folders around the package.
 const LONGEST_PATH: usize = 900;
+
+/// In a folder that is a package, for whoever works on it.
+const LEFT_OUT: [&str; 2] = [".git", PACKAGES];
 
 /// The files of a package by their paths, which have `/` on every system.
 pub struct Files(BTreeMap<String, Vec<u8>>);
 
 impl Files {
-    /// Unpacks what GitHub makes of a tag: all files, in one folder that is left out here. Links are left out too, because
+    /// Unpacks what GitHub makes of a tag, and Git of a commit: all files, in one folder that is left out here. Links are left out too, because
     /// not every system has them, and no file is marked as a program.
     pub fn unpack(archive: impl Read) -> Result<Self, Error> {
         let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
@@ -31,7 +34,7 @@ impl Files {
             Ok(files)
         });
         if unpacked.limit() == 0 {
-            return Err(format!("it has more than {} MB", LARGEST_ARCHIVE >> 20));
+            return Err(too_large());
         }
         files
     }
@@ -50,6 +53,45 @@ impl Files {
                 return Err(format!("it has two files with the name `{path}`"));
             }
         }
+        Self::checked(files)
+    }
+
+    /// What is in a folder on this computer, without links, and without what belongs to Git and neoc there.
+    pub fn read_folder(folder: &Path) -> Result<Self, Error> {
+        let mut files = BTreeMap::new();
+        let mut size = 0;
+        let mut open = vec![(folder.to_owned(), "package".to_owned())];
+        while let Some((folder, path)) = open.pop() {
+            let failed = |error: io::Error| in_file(&folder, &error);
+            for entry in fs::read_dir(&folder).map_err(failed)? {
+                let entry = entry.map_err(failed)?;
+                let name = entry.file_name();
+                if LEFT_OUT.iter().any(|left_out| name == *left_out) {
+                    continue;
+                }
+                let kind = entry.file_type().map_err(failed)?;
+                let path = format!("{path}/{}", name.to_string_lossy());
+                if kind.is_dir() {
+                    open.push((entry.path(), path));
+                } else if kind.is_file() {
+                    let mut content = Vec::new();
+                    let file = File::open(entry.path()).map_err(failed)?;
+                    let rest = LARGEST_ARCHIVE - size;
+                    size += file
+                        .take(rest + 1)
+                        .read_to_end(&mut content)
+                        .map_err(failed)? as u64;
+                    if size > LARGEST_ARCHIVE {
+                        return Err(too_large());
+                    }
+                    files.insert(path_in_package(path.as_bytes())?, content);
+                }
+            }
+        }
+        Self::checked(files)
+    }
+
+    fn checked(files: BTreeMap<String, Vec<u8>>) -> Result<Self, Error> {
         refuse_names_that_collide(files.keys())?;
         if let Some(path) = files.keys().find(|path| system::is_library(path)) {
             return Err(format!(
@@ -129,6 +171,10 @@ fn is_script(path: &str) -> bool {
             .iter()
             .any(|known| ending.eq_ignore_ascii_case(known))
     })
+}
+
+fn too_large() -> Error {
+    format!("it has more than {} MB", LARGEST_ARCHIVE >> 20)
 }
 
 fn broken(error: io::Error) -> Error {

@@ -23,7 +23,7 @@ texts and [values of Rust](features/016-hold-rust-values.feature) such as `Durat
 [report](../crates/rust-std/generated/report.md) says which items it offers, and why it does not offer the others. `neoc` itself refuses a few more,
 such as `thread.park`, with a reason of its own.
 
-[Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, and a script loads one with `require("@pears")`.
+[Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, or [from anywhere else](features/022-install-packages-from-anywhere.feature), and a script loads one with `require("@pears")`.
 [How to publish one](../docs/publish-a-package.md), also with a [native module](features/021-use-a-native-module.feature) made from Rust functions.
 Whoever uses that needs neither Rust nor a compiler.
 

@@ -10,10 +10,12 @@ pub use neoc_packages::{DEPTH, PACKAGES};
 
 use crate::{
     aliases::Aliases,
+    checksum,
     lock::{Lock, Package, Packages},
     names::{Dependencies, is_taken},
-    release::Release,
-    rust_types, system,
+    rust_types,
+    source::Source,
+    system,
 };
 
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
@@ -27,18 +29,30 @@ const CHECKS: u32 = 2;
 
 /// The folder for a package, from the project. In it are the aliases of the package, in a `.luaurc`, and next to that the
 /// folder with its files: Luau looks for the aliases of an `init.luau` only outside of the folder that this is in.
-pub fn folder_from_project(release: &Release) -> PathBuf {
-    neoc_packages::folder_of(&release.to_string())
+pub fn folder_from_project(package: &Package) -> PathBuf {
+    neoc_packages::from_project(&path_from_packages(package))
+}
+
+/// With `/` on every system. What can change gets a new folder when it does, except for a folder on this computer.
+fn path_from_packages(package: &Package) -> String {
+    let source = &package.source;
+    let content = match source {
+        Source::Release(release) => return neoc_packages::path_of_release(&release.to_string()),
+        Source::Folder(_) => "",
+        _ => package.commit.as_deref().unwrap_or(&package.checksum),
+    };
+    let id = checksum::of(format!("{}\n{content}", source.text()).as_bytes());
+    neoc_packages::path_of_other(&source.name(), &id[..neoc_packages::ID_LENGTH])
 }
 
 /// The folder with the files, in the folder for the package.
-pub fn files_in(folder: &Path, release: &Release) -> PathBuf {
-    folder.join(name_of_files(release))
+pub fn files_in(folder: &Path, source: &Source) -> PathBuf {
+    folder.join(source.name())
 }
 
 /// The folder that `require` starts in, in the folder for the package.
 pub fn starts_in(folder: &Path, package: &Package) -> PathBuf {
-    let files = files_in(folder, &package.release);
+    let files = files_in(folder, &package.source);
     if package.starts_in_src {
         files.join("src")
     } else {
@@ -46,12 +60,8 @@ pub fn starts_in(folder: &Path, package: &Package) -> PathBuf {
     }
 }
 
-fn name_of_files(release: &Release) -> &str {
-    release.repository.name()
-}
-
-pub fn library_in(folder: &Path, release: &Release) -> PathBuf {
-    files_in(folder, release).join(native_files::library())
+pub fn library_in(folder: &Path, source: &Source) -> PathBuf {
+    files_in(folder, source).join(native_files::library())
 }
 
 /// Says what is in the folder for a package, once everything is.
@@ -64,6 +74,9 @@ pub fn write_record(folder: &Path, package: &Package) -> io::Result<()> {
 pub fn record_of(package: &Package) -> String {
     let mut record = package.record();
     record += &format!("# Checks {CHECKS}\n");
+    if matches!(package.source, Source::Folder(_)) {
+        record += &format!("# Files {}\n", package.checksum);
+    }
     if !package.native.is_empty() {
         record += &format!("# On {}\n", system::THIS);
     }
@@ -90,14 +103,13 @@ fn aliases_for(
     to_packages: &str,
     is_free: impl Fn(&str) -> bool,
 ) -> Aliases {
-    let alias = |(name, wanted): (&String, &Release)| {
+    let alias = |(name, wanted): (&String, &Source)| {
         // The lock file has a package for everything that anyone names.
-        let package = &packages[&wanted.release_line()];
-        let release = &package.release;
+        let package = &packages[&wanted.line()];
         let path = format!(
             "{to_packages}{}/{}{}",
-            neoc_packages::path_from_packages(&release.to_string()),
-            name_of_files(release),
+            path_from_packages(package),
+            package.source.name(),
             if package.starts_in_src { "/src" } else { "" }
         );
         (name.clone(), path)
@@ -108,14 +120,30 @@ fn aliases_for(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
     fn aliases_lead_to_the_folder_of_all_packages() {
         assert_eq!(FROM_PROJECT, format!("./{PACKAGES}/"));
         assert_eq!(FROM_PACKAGE, "../".repeat(DEPTH));
-        let release = "example/pears@v1.0.0-rc.1".parse().unwrap();
-        // So that `neoc` keeps to the names of the package.
-        assert!(neoc_packages::is_package(&folder_from_project(&release)));
+        for source in [
+            "example/pears@v1.0.0-rc.1",
+            "../pears",
+            "git@example.com:pears.git",
+        ] {
+            let package = Package {
+                source: source.parse().unwrap(),
+                commit: None,
+                version: None,
+                checksum: String::new(),
+                starts_in_src: false,
+                dependencies: Dependencies::new(),
+                native: BTreeMap::new(),
+            };
+            // So that `neoc` keeps to the names of the package.
+            assert!(neoc_packages::is_package(&folder_from_project(&package)));
+        }
     }
 }

@@ -1,0 +1,241 @@
+@neoc-install
+Feature: Install packages from anywhere
+  As a script author
+  I want to install a package from a folder, a file, an address or any Git repository
+  So that I can use code that is not public on GitHub, as I would with Bun
+
+  I write the source in `loom.config.luau` as in the `package.json` of Bun, and `neoc install SOURCE` does it for me:
+
+  - `file:../pears` is a folder. `neoc install` copies it again when it has changed.
+  - `file:../pears.tgz` and `https://example.com/pears.tgz` are archives, with one folder around everything.
+  - `git+https://example.com/pears.git#v1.0.0` is a Git repository, with a tag, a branch or a commit in it. Without that, it is the branch that
+    the repository starts with.
+  - `git+ssh://git@example.com/pears.git` and `git@example.com:pears.git` are the same over SSH.
+  - `github:example/pears` is short for `git+https://github.com/example/pears.git`.
+
+  neoc runs `git` for those, so it has the keys and passwords that I have set up for `git` and `ssh`. It never sees or keeps them. A version on
+  GitHub, such as `github:example/pears#v1.2.0`, is a [release](009-install-packages.feature), and only a release can have native modules.
+  A registry is still to come.
+
+  Rule: What neoc does not know says so
+
+    Scenario: A registry
+      When I run `neoc install npm:pears`
+      Then it exits with status 1
+      And stderr contains "neoc does not know the source `npm:pears`"
+      And my project is as it was
+
+  Rule: A folder or a file on my computer
+
+    Background:
+      Given a folder `libs/pears` with the files:
+        | init.luau | return 3 |
+
+    Scenario Outline: I use a folder
+      Given a file `main.luau` containing:
+        """
+        print(require("@pears"))
+        """
+      When I run `neoc install <folder>`
+      Then stdout is "installed file:libs/pears"
+      And `loom.config.luau` contains "pears = "file:libs/pears""
+      And `neoc.lock` does not contain "checksum"
+      When I run `neoc main.luau`
+      Then stdout is "3"
+
+      Examples:
+        | folder          |
+        | ./libs/pears    |
+        | file:libs/pears |
+
+    Scenario: A path starts where I am
+      Given `example/figs` has released `v1.0.0` with the files:
+        | init.luau | return 1 |
+      And I ran `neoc install example/figs`
+      When I run `neoc install ./pears` in `libs`
+      Then stdout is "installed file:libs/pears"
+
+    Scenario: What I change in the folder is there after the next install
+      Given I ran `neoc install ./libs/pears`
+      And a folder `libs/pears` with the files:
+        | init.luau | return 4 |
+      When I run `neoc install --locked`
+      Then stdout is "installed file:libs/pears"
+      And `@pears` has the entry "return 4"
+      When I run `neoc install`
+      Then stdout is "everything is installed"
+
+    Scenario: A folder that needs another package now
+      Given a folder `libs/plums` with the files:
+        | init.luau | return 5 |
+      And I ran `neoc install ./libs/pears`
+      And a folder `libs/pears` with the files:
+        | init.luau        | return require("@plums")                                                                |
+        | loom.config.luau | return { package = { name = "pears", dependencies = { plums = "file:../plums" } } } |
+      And a file `main.luau` containing:
+        """
+        print(require("@pears"))
+        """
+      When I run `neoc install --locked`
+      Then it exits with status 1
+      And stderr contains "neoc.lock does not fit"
+      When I run `neoc install`
+      And I run `neoc main.luau`
+      Then stdout is "5"
+
+    Scenario: The folder is gone
+      Given I ran `neoc install ./libs/pears`
+      And I deleted `libs/pears`
+      When I run `neoc install`
+      Then it exits with status 1
+      And stderr contains "`file:libs/pears`: "
+      And my project is as it was
+
+    Scenario: I remove a folder that is gone
+      Given I ran `neoc install ./libs/pears`
+      And I deleted `libs/pears`
+      And I deleted the line with "pears" in `loom.config.luau`
+      When I run `neoc install`
+      Then it exits with status 0
+      And `.luaurc` does not contain "pears"
+
+    Scenario: An archive
+      Given an archive `libs/pears-1.0.0.tgz` with the files:
+        | init.luau        | return 6                                                |
+        | loom.config.luau | return { package = { name = "pears", version = "1.0.0" } } |
+      When I run `neoc install ./libs/pears-1.0.0.tgz`
+      Then stdout is "installed file:libs/pears-1.0.0.tgz"
+      And `@pears` has the entry "return 6"
+
+    Scenario: A package from elsewhere cannot use what is on my computer
+      Given `example/figs` has released `v1.0.0` with the files:
+        | loom.config.luau | return { package = { name = "figs", dependencies = { pears = "file:../../libs/pears" } } } |
+      When I run `neoc install example/figs`
+      Then it exits with status 1
+      And stderr contains "`example/figs@v1.0.0`: it uses `file:../../libs/pears`, but only a package that is a folder itself can use what is on this computer"
+      And my project is as it was
+
+  Rule: An archive on the web
+
+    Background:
+      Given the server has an archive `pears.tgz` with the files:
+        | init.luau | return 3 |
+
+    Scenario: I use an address
+      When I run `neoc install {server}/pears.tgz`
+      Then stdout is "installed {server}/pears.tgz"
+      And `loom.config.luau` contains "pears = "{server}/pears.tgz""
+      And `@pears` has the entry "return 3"
+
+    Scenario: An archive that has changed is refused until I ask for it
+      Given I ran `neoc install {server}/pears.tgz`
+      And the server has an archive `pears.tgz` with the files:
+        | init.luau | return 4 |
+      And I deleted `neoc_packages`
+      When I run `neoc install`
+      Then it exits with status 1
+      And stderr contains "It has changed since it was locked. To take it as it is now, run `neoc install {server}/pears.tgz`"
+      When I run `neoc install {server}/pears.tgz`
+      Then `@pears` has the entry "return 4"
+
+    Scenario: Another address for a package replaces the one that I had
+      Given the server has an archive `1/figs.tgz` with the files:
+        | init.luau        | return 1                              |
+        | loom.config.luau | return { package = { name = "figs" } } |
+      And the server has an archive `2/figs.tgz` with the files:
+        | init.luau        | return 2                              |
+        | loom.config.luau | return { package = { name = "figs" } } |
+      And I ran `neoc install {server}/1/figs.tgz`
+      When I run `neoc install {server}/2/figs.tgz`
+      Then `@figs` has the entry "return 2"
+      And `loom.config.luau` does not contain "/1/figs.tgz"
+
+    Scenario: A token in an address is not shown
+      When I run `neoc install {server}/plums.tgz?token=secret`
+      Then it exits with status 1
+      And stderr contains "`{server}/plums.tgz`: there is no such file"
+
+    Scenario: A password in an address is refused, because the project would have it
+      When I run `neoc install https://me:secret@example.com/pears.tgz`
+      Then it exits with status 1
+      And stderr contains "cannot have a password or a user in it"
+      And my project is as it was
+
+  Rule: A Git repository
+
+    Background:
+      Given the Git repository `example/pears` has the tag `1.0` with the files:
+        | init.luau | return 1 |
+      And the Git repository `example/pears` has the tag `2.0` with the files:
+        | init.luau | return 2 |
+
+    Scenario Outline: I use a tag, a branch or its start
+      When I run `neoc install <source>`
+      Then it exits with status 0
+      And `loom.config.luau` contains "pears = "<source>""
+      And `@pears` has the entry "<entry>"
+
+      Examples:
+        | source                                  | entry    |
+        | git+{server}/example/pears.git#1.0      | return 1 |
+        | git+{server}/example/pears.git#main     | return 2 |
+        | git+{server}/example/pears.git          | return 2 |
+        | {server}/example/pears.git#1.0          | return 1 |
+        | github:example/pears#1.0                | return 1 |
+        | github:example/pears                    | return 2 |
+        | git+ssh://git@example.com{folder}/example/pears.git#1.0 | return 1 |
+        | git@example.com:{folder}/example/pears.git | return 2 |
+
+    Scenario Outline: Everyone gets the commit that I got, until I ask for a newer one
+      Given I ran `neoc install <source>`
+      And the Git repository `example/pears` has the tag `3.0` with the files:
+        | init.luau | return 3 |
+      When somebody else checks out my project and runs `neoc install`
+      Then `@pears` has the entry "return 2"
+      When I run `neoc install <source>`
+      Then `@pears` has the entry "return 3"
+
+      Examples:
+        | source                                                   |
+        | git+{server}/example/pears.git#main                      |
+        | git+ssh://git@example.com{folder}/example/pears.git#main |
+
+    Scenario: A branch, as Lute writes it
+      Given my project uses `example/pears@main` as `pears`
+      When I run `neoc install`
+      Then `@pears` has the entry "return 2"
+
+    Scenario Outline: What is not there says so
+      When I run `neoc install <source>`
+      Then it exits with status 1
+      And stderr contains "<error>"
+      And my project is as it was
+
+      Examples:
+        | source                             | error                                        |
+        | git+{server}/example/pears.git#4.0 | it has no tag, branch or commit `4.0`        |
+        | git+{server}/example/plums.git     | `git+{server}/example/plums.git`: fatal:     |
+
+    Scenario: A native module comes only with a release
+      Given the Git repository `example/figs` has the tag `1.0` with the files:
+        | init.luau        | return 1                                                                                    |
+        | native.luau      | return {}                                                                                   |
+        | loom.config.luau | return { package = { name = "figs" }, native = { systems = { "x86_64-unknown-linux-gnu" } } } |
+      When I run `neoc install git+{server}/example/figs.git`
+      Then it exits with status 1
+      And stderr contains "has native modules, and neoc gets those only from a release on GitHub"
+      And my project is as it was
+
+  Rule: The types of `@rust/std` can come from anywhere too
+
+    Scenario Outline: neoc knows their version by their manifest
+      Given the server has an archive `types.tgz` with the files:
+        | std.luau         | return {}                                                 |
+        | loom.config.luau | return { package = { name = "rust", version = "<version>" } } |
+      When I run `neoc install {server}/types.tgz`
+      Then stderr <says>
+
+      Examples:
+        | version   | says                                                                |
+        | 0.0.0     | contains "the types of `@rust/std` are for neoc 0.0.0, and this is" |
+        | {my neoc} | is empty                                                            |

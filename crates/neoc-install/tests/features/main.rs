@@ -1,5 +1,6 @@
 //! Runs the feature about packages against the real programs and a GitHub of its own.
 
+mod git;
 mod github;
 
 use std::{
@@ -14,7 +15,8 @@ use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats 
 use jsonc_parser::{ParseOptions, cst::CstRootNode};
 use tempfile::TempDir;
 
-use github::GitHub;
+use git::Repositories;
+use github::{GitHub, archive};
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 /// `target`, where cargo puts its `tmp`.
@@ -35,6 +37,7 @@ const TYPES_OF_STD: &str = concat!(
 struct World {
     project: TempDir,
     github: GitHub,
+    repositories: Repositories,
     /// Where `neoc` looks for GitHub.
     url: String,
     /// All files of the project before the last run, with their contents.
@@ -59,6 +62,7 @@ impl World {
             project,
             url: github.url.clone(),
             github,
+            repositories: Repositories::new(),
             before: BTreeMap::new(),
             output: None,
             at_once: Vec::new(),
@@ -74,17 +78,33 @@ impl World {
     }
 
     fn run(&mut self, arguments: &str) {
+        self.run_in("", arguments);
+    }
+
+    fn run_in(&mut self, folder: &str, arguments: &str) {
         self.before = files_in(self.project.path());
-        self.output = Some(self.command(arguments).output().unwrap());
+        let folder = self.project.path().join(folder);
+        let output = self.command(arguments).current_dir(folder).output();
+        self.output = Some(output.unwrap());
+    }
+
+    /// Puts in what only this run of the test knows.
+    fn fill_in(&self, text: &str) -> String {
+        let folder = self.repositories.folder().to_str().unwrap();
+        text.replace("{server}", &self.github.url)
+            .replace("{folder}", folder)
+            .replace("{my neoc}", MY_NEOC)
+            .replace("<my system>", MY_SYSTEM)
     }
 
     fn command(&self, arguments: &str) -> Command {
         let neoc = Path::new(TARGET).join(format!("debug/neoc{EXE_SUFFIX}"));
         let mut command = Command::new(neoc);
         command
-            .args(arguments.split_whitespace())
+            .args(self.fill_in(arguments).split_whitespace())
             .current_dir(self.project.path())
             .env("NEOC_GITHUB_URL", &self.url);
+        Repositories::answer_ssh(&mut command);
         command
     }
 
@@ -318,6 +338,40 @@ fn has_native_modules_with_wrong_checksums(world: &mut World, tag: String, repos
         .add_assets(&repository, &tag, &modules, other_content);
 }
 
+/// As the table of a step has them.
+fn files_of(world: &World, step: &Step) -> Vec<(String, String)> {
+    let file = |row: &Vec<String>| (row[0].clone(), world.fill_in(&row[1]));
+    rows(step).iter().map(file).collect()
+}
+
+#[given(regex = "^a folder `(.+)` with the files:$")]
+fn a_folder(world: &mut World, folder: String, step: &Step) {
+    let folder = world.path(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    for (path, content) in files_of(world, step) {
+        fs::write(folder.join(path), content).unwrap();
+    }
+}
+
+#[given(regex = "^an archive `(.+)` with the files:$")]
+fn an_archive(world: &mut World, file: String, step: &Step) {
+    fs::write(world.path(&file), archive(&files_of(world, step))).unwrap();
+}
+
+#[given(regex = "^the server has an archive `(.+)` with the files:$")]
+fn the_server_has(world: &mut World, file: String, step: &Step) {
+    let content = archive(&files_of(world, step));
+    world.github.serve(&format!("/{file}"), content);
+}
+
+#[given(regex = "^the Git repository `(.+)` has the tag `(.+)` with the files:$")]
+fn the_repository_has(world: &mut World, repository: String, tag: String, step: &Step) {
+    let files = files_of(world, step);
+    for (path, content) in world.repositories.commit(&repository, &tag, &files) {
+        world.github.serve(&path, content);
+    }
+}
+
 #[given(regex = "^a file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     fs::write(world.path(&file), text(step)).unwrap();
@@ -407,6 +461,11 @@ fn i_run_what_it_points_out(world: &mut World) {
     world.run(arguments);
 }
 
+#[when(regex = "^I run `neoc ([^`]+)` in `(.+)`$")]
+fn i_run_in(world: &mut World, arguments: String, folder: String) {
+    world.run_in(&folder, &arguments);
+}
+
 #[when(regex = "^I check `(.+)` with Luau's type checker$")]
 fn i_check(world: &mut World, script: String) {
     let checker = Path::new(TARGET).join(format!("debug/luau-analyze{EXE_SUFFIX}"));
@@ -432,6 +491,7 @@ fn exits_with(world: &mut World, status: i32) {
 
 #[then(regex = "^stdout is \"(.+)\"$")]
 fn stdout_is(world: &mut World, expected: String) {
+    let expected = world.fill_in(&expected);
     assert_eq!(world.stdout().trim_end(), expected, "{world:?}");
 }
 
@@ -487,7 +547,7 @@ fn has_types(world: &mut World) {
 #[then(regex = "^stderr contains \"(.+)\"$")]
 fn stderr_contains(world: &mut World, expected: String) {
     let stderr = String::from_utf8_lossy(&world.output().stderr);
-    let expected = expected.replace("<my system>", MY_SYSTEM);
+    let expected = world.fill_in(&expected);
     assert!(stderr.contains(&expected), "{stderr}");
 }
 
@@ -499,6 +559,7 @@ fn file_is(world: &mut World, file: String, step: &Step) {
 #[then(regex = "^`([^`]+)` contains \"(.+)\"$")]
 fn file_contains(world: &mut World, file: String, expected: String) {
     let content = world.read(&file);
+    let expected = world.fill_in(&expected);
     assert!(content.contains(&expected), "{content}");
 }
 
