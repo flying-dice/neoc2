@@ -16,7 +16,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    state::{NativeFunction, Returned, State, c_function, set_function},
+    state::{NO_MEMORY, NativeFunction, Returned, State, c_function, set_function, try_text},
     tags,
 };
 
@@ -228,7 +228,7 @@ fn calculate<'call>(
 ) -> Returned<'call> {
     let refuse = |why: &str| -> ! {
         let (a, b) = (state.type_name(1), state.type_name(2));
-        state.raise(&format!("cannot calculate {a} {operator} {b}: {why}"))
+        state.raise(format_args!("cannot calculate {a} {operator} {b}: {why}"))
     };
     let (a, b) = (state.integer(1), state.integer(2));
     let kind = match (a, b) {
@@ -244,16 +244,17 @@ fn calculate<'call>(
     let (a, b) = (value(a, 1), value(b, 2));
 
     match operation(a, b) {
-        Ok(result) => return_in_range(state, kind, result, || {
-            format!("calculate {a} {operator} {b}")
-        }),
-        Err(why) => state.raise(&format!("cannot calculate {a} {operator} {b}: {why}")),
+        Ok(result) => {
+            let attempt = format_args!("calculate {a} {operator} {b}");
+            return_in_range(state, kind, result, attempt)
+        }
+        Err(why) => state.raise(format_args!("cannot calculate {a} {operator} {b}: {why}")),
     }
 }
 
 fn negate(state: State<'_>) -> Returned<'_> {
     let Integer { kind, value } = this(&state);
-    return_in_range(state, kind, -value, || format!("negate {value}"))
+    return_in_range(state, kind, -value, format_args!("negate {value}"))
 }
 
 /// `attempt` says what gave the value.
@@ -261,10 +262,10 @@ fn return_in_range(
     state: State<'_>,
     kind: Kind,
     value: i128,
-    attempt: impl Fn() -> String,
+    attempt: impl fmt::Display,
 ) -> Returned<'_> {
     let Some(integer) = Integer::new(kind, value) else {
-        state.raise(&format!("cannot {}: out of range for {kind}", attempt()))
+        state.raise(format_args!("cannot {attempt}: out of range for {kind}"))
     };
     state.return_integer(integer)
 }
@@ -275,14 +276,14 @@ fn less_than(state: State<'_>) -> Returned<'_> {
         // Luau asks for `b < a` when it needs `a <= b`, so the order is not known here.
         _ => {
             let (a, b) = (state.type_name(1), state.type_name(2));
-            state.raise(&format!("cannot compare {a} with {b}"))
+            state.raise(format_args!("cannot compare {a} with {b}"))
         }
     }
 }
 
 fn to_text(state: State<'_>) -> Returned<'_> {
     let text = match state.integer(1) {
-        Some(integer) => integer.value.to_string(),
+        Some(integer) => try_text(integer.value).unwrap_or_else(|| state.raise(NO_MEMORY)),
         // All light userdata share this metatable, also those that are no integers, such as the keys of the locals in a tree of `@lute/luau`.
         None => (state.text_of_light_userdata(1)).unwrap_or_else(|| refuse_this(&state)),
     };
@@ -293,7 +294,7 @@ fn to_number(state: State<'_>) -> Returned<'_> {
     let value = this(&state).value;
     let number = value as f64;
     if whole(number) != Some(value) {
-        state.raise(&format!("a number cannot hold every digit of {value}"))
+        state.raise(format_args!("a number cannot hold every digit of {value}"))
     }
     state.return_number(number)
 }

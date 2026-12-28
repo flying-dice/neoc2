@@ -24,6 +24,9 @@ Feature: Keep a script within limits
   - compiling the script and its native code, so a program should limit the size of the source
   - a `.config.luau` beside the script, which has up to 2 seconds of its own
 
+  Arguments of a native function that runs on another thread are copied, and the copies count until it returns. If there is no room for them,
+  the call is an error that the script can catch, because it can wait for other calls and try again.
+
   The memory limit does not count these:
   - what a Rust function holds in memory of its own
   - what it takes to compile the script itself, and its native code

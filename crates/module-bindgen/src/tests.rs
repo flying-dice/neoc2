@@ -17,6 +17,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
     };
     let function = |path: &str| {
         Offer::Function(vec![Binding {
+            is_async: false,
             parameters: Vec::new(),
             result: nothing.clone(),
             error: None,
@@ -179,6 +180,7 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
             luau: LuauType::Held(HeldType {
                 path: (*path).to_owned(),
                 hidden_on: Systems::new(),
+                item_count: 0,
                 definitions: BTreeMap::from([(
                     Definition {
                         crate_name: "dep".to_owned(),
@@ -550,4 +552,19 @@ fn a_method_says_where_a_value_does_not_have_it() {
     let methods =
         "HandleFunctions = {\n    --- Scripts only get it on linux.\n    copy: () -> Handle,\n}";
     assert!(types.contains(methods), "{types}");
+}
+
+#[test]
+fn a_type_with_other_parameters_on_another_system_is_refused() {
+    let functions = [("shop::open", "shop::Handle", "::Handle")];
+    let on_linux = plan_with_types("linux", &functions);
+    let mut on_windows = plan_with_types("windows", &functions);
+    for of in on_windows.each_held_type_mut() {
+        of.item_count = 1;
+    }
+    let error = Plan::merge([on_linux, on_windows]).err();
+    assert_eq!(
+        error.as_deref(),
+        Some("`shop::Handle` does not have the same type parameters on all systems")
+    );
 }

@@ -1,24 +1,40 @@
 //! Modules of libraries that were built apart from this program, as [`neoc_module::interface`] says.
 
-use std::ffi::{CString, c_int, c_void};
+use std::{
+    ffi::{CString, c_int, c_void},
+    io,
+    pin::Pin,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+    task::{Context, Poll},
+};
 
+mod copies;
 pub(crate) mod data;
 #[cfg(test)]
 mod tests;
 
+use copies::{Copies, NoRoom};
 use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
         DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
-        MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, kind,
+        MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
     },
+};
+use tokio::{
+    runtime::{Builder, Handle, Runtime},
+    sync::{Semaphore, SemaphorePermit},
+    task::{JoinError, JoinHandle},
 };
 
 use crate::{
     integer::add_types,
-    state::{self, State, c_function, set_function_with_data},
-    typed::{Argument, Value},
+    limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
+    schedule::{Call, Finish},
+    state::{self, State, async_c_function, c_function, set_function_with_data},
+    typed::{Argument, Value, catch_panic, raise_panic_message},
+    vm::Vm,
 };
 
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
@@ -49,16 +65,21 @@ macro_rules! kinds {
         }
 
         /// Raises an error in the script if it passed something else.
-        fn read(state: &State<'_>, argument: c_int, kind: u32, kept: &mut KeptData) -> Payload {
-            match kind {
-                kind::DATA => data::read(state, argument, kept),
+        fn read(
+            state: &State<'_>,
+            argument: c_int,
+            kind: u32,
+            copies: &mut Copies,
+        ) -> Result<Payload, NoRoom> {
+            Ok(match kind {
+                kind::DATA => data::read(state, argument, copies)?,
                 $(kind::$KIND => {
                     // What this points to is Luau's, and not in `held`.
                     let mut held = <$Type as Argument>::hold(state, argument);
                     $to_payload(<$Type as Argument>::lend(&mut held))
                 },)*
                 _ => unreachable!("`Check` refuses what is not in the list"),
-            }
+            })
         }
 
         /// # Safety
@@ -100,6 +121,8 @@ kinds! {
     I64, i64, |signed| Payload { signed }, |payload: &Payload| payload.signed;
     ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
 }
+
+const KNOWN_FLAGS: u32 = flag::ON_THREAD;
 
 /// The functions of a library that is loaded into this process.
 pub struct NativeModule(&'static Module);
@@ -179,7 +202,7 @@ impl Check {
                 }
                 let is_known = parameters.iter().all(|kind| is_argument(*kind))
                     && is_result(function.result)
-                    && function.flags == 0;
+                    && function.flags & !KNOWN_FLAGS == 0;
                 if !is_known {
                     return Err(format!("'{name}' needs a newer version of neoc"));
                 }
@@ -226,7 +249,12 @@ unsafe fn push(l: *mut lua_State, module: &'static Module) {
         lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for function in functions {
             let data = (&raw const *function).cast();
-            set_function_with_data(l, -2, &c_text(&function.name), data, c_function(call));
+            let native = if function.flags & flag::ON_THREAD == 0 {
+                c_function(call)
+            } else {
+                async_c_function(call_on_thread)
+            };
+            set_function_with_data(l, -2, &c_text(&function.name), data, native);
         }
         for inner in module.modules.items() {
             push(l, inner);
@@ -243,40 +271,253 @@ unsafe fn c_text(name: &Text) -> CString {
     unsafe { CString::from_vec_unchecked(name.items().to_vec()) }
 }
 
-/// What every native function is in Luau.
+/// What native functions are in Luau, but for those of [`call_on_thread`].
 fn call(state: State<'_>) -> state::Returned<'_> {
-    /// Gives back what the module has made for its result, also when Luau raises an error meanwhile.
-    struct FreedLater(Returned);
+    let function = called_function(&state);
+    let answer = Arguments::read(&state, function).pass_to(function);
+    // SAFETY: the function has returned this, and it is there until `answer` is dropped.
+    unsafe { give_or_raise(state, function, &answer.returned) }
+}
 
-    impl Drop for FreedLater {
-        fn drop(&mut self) {
-            if let Some(free) = self.0.free {
-                // SAFETY: this is the only call, and the payload is not used after it.
-                unsafe { free(self.0.owner) };
-            }
+/// How many calls run on other threads at the same time, for all VMs of the process together. More calls wait until one is free.
+const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
+
+/// Calls of a script that has ended can still have some.
+static FREE_THREADS: Semaphore = Semaphore::const_new(MOST_THREADS);
+
+/// Has the threads. With one for each VM, a script could take all that the system has by making more VMs.
+static THREADS: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
+    Builder::new_current_thread()
+        .max_blocking_threads(MOST_THREADS)
+        // A function has as much there as on the thread of the script.
+        .thread_stack_size(Vm::STACK_SIZE)
+        .build()
+});
+
+/// What native functions with [`flag::ON_THREAD`] are in Luau.
+fn call_on_thread(state: &State<'_>) -> Call {
+    // Luau raises this too, but only once the call has been given away. It would run then, and the next call that waits could get its result.
+    // SAFETY: the call is running.
+    if unsafe { lua_isyieldable(state.as_raw()) } == 0 {
+        state.raise("attempt to yield across metamethod/C-call boundary");
+    }
+    let function = called_function(state);
+    let arguments = OwnArguments::read(state, function);
+    Box::pin(async move {
+        // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
+        let result = catch_panic(async move {
+            let thread = FREE_THREADS.acquire().await.ok()?;
+            let threads = THREADS.as_ref().ok()?.handle();
+            let call = CanceledWithCall::start(threads, function, arguments, thread);
+            call.await.ok()?
+        });
+        let result = result.await;
+        let finish: Finish = Box::new(move |state| match result {
+            // SAFETY: as in `call`.
+            Ok(Some(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
+            // It neither panics nor is canceled while the script waits, so there was no thread for it.
+            _ => raise_panic_message(&state, "the system gave no thread for this call"),
+        });
+        finish
+    })
+}
+
+/// The arguments of a call. The thread that runs the function takes them, or its end takes them back. A canceled task
+/// of tokio would keep them until a thread is free.
+type NotStarted = Arc<Mutex<Option<OwnArguments>>>;
+
+/// If the script ends before the function has started, it is not called any more. One that runs already goes on.
+struct CanceledWithCall {
+    not_started: NotStarted,
+    task: JoinHandle<Option<Answer<OwnArguments>>>,
+}
+
+impl CanceledWithCall {
+    fn start(
+        threads: &Handle,
+        function: &'static Function,
+        arguments: OwnArguments,
+        thread: SemaphorePermit<'static>,
+    ) -> Self {
+        let not_started = NotStarted::new(Mutex::new(Some(arguments)));
+        let to_start = not_started.clone();
+        let task = threads.spawn_blocking(move || {
+            // Until the function returns, also if the script has ended before that. A canceled call has it until tokio is done with this
+            // task, or a script could make more and more of them.
+            let _thread = thread;
+            Some(take(&to_start)?.pass_to(function))
+        });
+        Self { not_started, task }
+    }
+}
+
+fn take(not_started: &NotStarted) -> Option<OwnArguments> {
+    // Nothing panics while it is locked.
+    let mut not_started = not_started.lock().unwrap_or_else(PoisonError::into_inner);
+    not_started.take()
+}
+
+impl Future for CanceledWithCall {
+    type Output = Result<Option<Answer<OwnArguments>>, JoinError>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.task).poll(context)
+    }
+}
+
+impl Drop for CanceledWithCall {
+    fn drop(&mut self) {
+        drop(take(&self.not_started));
+    }
+}
+
+fn called_function(state: &State<'_>) -> &'static Function {
+    // SAFETY: `push` gave the function this data, which has passed `Check` and is there forever.
+    unsafe { &*state.data().cast() }
+}
+
+struct Arguments {
+    payloads: [Payload; MAX_PARAMETERS],
+    /// Has what the payloads point to, unless that is Luau's.
+    _kept: KeptData,
+}
+
+impl Arguments {
+    /// Raises an error in the script if it passed something else than the function takes.
+    fn read(state: &State<'_>, function: &Function) -> Self {
+        let mut copies = Copies::new(usize::MAX);
+        let payloads = read_payloads(state, function, &mut copies, |_, text| Ok(text));
+        let Ok(payloads) = payloads else {
+            unreachable!("nobody has as much as there is room for");
+        };
+        Self {
+            payloads,
+            _kept: copies.finish().0,
         }
     }
 
-    // SAFETY: `push` gave the function this data, which has passed `Check` and is there forever.
-    let function = unsafe { &*state.data().cast::<Function>() };
-    let mut arguments = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-    // SAFETY: as above.
-    let parameters = unsafe { function.parameters.items() };
-    let mut kept = KeptData::default();
-    for ((payload, kind), index) in arguments.iter_mut().zip(parameters).zip(1..) {
-        *payload = read(&state, index, *kind, &mut kept);
+    /// Calls the function, which must be the one that these were read for.
+    fn pass_to(self, function: &Function) -> Answer<Self> {
+        Answer {
+            returned: self.returned_by(function),
+            _arguments: self,
+        }
     }
-    let mut result = FreedLater(Returned {
-        kind: kind::NOTHING,
-        payload: Payload { unsigned: 0 },
-        free: None,
-        owner: std::ptr::null_mut::<c_void>(),
-    });
-    // SAFETY: the arguments are of the kinds that the function asks for. Until this call ends, Luau keeps the
-    // arguments themselves, and `kept` has all of plain data.
-    unsafe { (function.call)(arguments.as_ptr(), &mut result.0) };
-    // SAFETY: the module says which kind the payload is, and it is there until `result` is dropped.
-    unsafe { give_or_raise(state, function, &result.0) }
+
+    /// The result can point into these.
+    fn returned_by(&self, function: &Function) -> Returned {
+        let mut returned = Returned {
+            kind: kind::NOTHING,
+            payload: Payload { unsigned: 0 },
+            free: None,
+            owner: std::ptr::null_mut::<c_void>(),
+        };
+        // SAFETY: the arguments are of the kinds that the function asks for.
+        unsafe { (function.call)(self.payloads.as_ptr(), &mut returned) };
+        returned
+    }
+}
+
+/// Raises an error in the script if it passed something else than the function takes. `keep` gets each text, which is Luau's.
+fn read_payloads(
+    state: &State<'_>,
+    function: &Function,
+    copies: &mut Copies,
+    keep: impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
+) -> Result<[Payload; MAX_PARAMETERS], NoRoom> {
+    let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+    for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
+        *payload = read(state, index, *kind, copies)?;
+        if matches!(*kind, kind::TEXT | kind::BYTES) {
+            // SAFETY: the kind says that it is a text.
+            payload.text = keep(copies, unsafe { payload.text })?;
+        }
+    }
+    Ok(payloads)
+}
+
+/// Arguments that point to nothing of Luau's, for a call that can go on when Luau no longer has the texts.
+struct OwnArguments {
+    arguments: Arguments,
+    /// Luau does not count the copies, so a script could fill all memory with calls that wait.
+    _held: HeldByCall,
+}
+
+// SAFETY: the pointers lead to what the arguments have kept, which moves with them.
+unsafe impl Send for OwnArguments {}
+
+impl OwnArguments {
+    /// Raises an error in the script if it passed something else than the function takes, or if there is no room for the copies, also
+    /// without garbage.
+    fn read(state: &State<'_>, function: &Function) -> Self {
+        let l = state.as_raw();
+        // SAFETY: the call is running.
+        unsafe {
+            Self::read_if_room(state, function)
+                .or_else(|NoRoom| {
+                    collect(l);
+                    Self::read_if_room(state, function)
+                })
+                .unwrap_or_else(|NoRoom| state.raise(no_room_for_call(l)))
+        }
+    }
+
+    fn read_if_room(state: &State<'_>, function: &Function) -> Result<Self, NoRoom> {
+        let l = state.as_raw();
+        // SAFETY: the call is running.
+        let mut copies = Copies::new(unsafe { room_for_call(l) });
+        copies.add(size_of::<Self>())?;
+        let payloads = read_payloads(state, function, &mut copies, |copies, text| {
+            // SAFETY: Luau still has it.
+            copies.text(unsafe { text.items() })
+        })?;
+        let (kept, bytes) = copies.finish();
+        // Reading can take memory of Luau, for its stack.
+        // SAFETY: the call is running.
+        if bytes > unsafe { room_for_call(l) } {
+            return Err(NoRoom);
+        }
+        Ok(Self {
+            arguments: Arguments {
+                payloads,
+                _kept: kept,
+            },
+            // SAFETY: the call is running.
+            _held: unsafe { hold_for_call(l, bytes) },
+        })
+    }
+
+    /// As [`Arguments::pass_to`].
+    fn pass_to(self, function: &Function) -> Answer<Self> {
+        Answer {
+            returned: self.arguments.returned_by(function),
+            _arguments: self,
+        }
+    }
+}
+
+fn kinds_of(function: &Function) -> &'static [u32] {
+    // SAFETY: the function comes from a library that is never unloaded.
+    unsafe { function.parameters.items() }
+}
+
+/// What a function has returned. Gives it back when it is dropped, also when Luau raises an error meanwhile.
+struct Answer<A> {
+    returned: Returned,
+    /// The result can point into these.
+    _arguments: A,
+}
+
+// SAFETY: `flag::ON_THREAD` allows it for what the function has returned.
+unsafe impl Send for Answer<OwnArguments> {}
+
+impl<A> Drop for Answer<A> {
+    fn drop(&mut self) {
+        if let Some(free) = self.returned.free {
+            // SAFETY: this is the only call, and the payload is not used after it.
+            unsafe { free(self.returned.owner) };
+        }
+    }
 }
 
 /// # Safety
@@ -295,7 +536,7 @@ unsafe fn give_or_raise<'call>(
                 let (code, message) = (text_field(fields, "code"), text_field(fields, "message"));
                 state.raise_with_fields(code, message, |l| data::add_fields(l, fields))
             }
-            kind::PANIC => state.raise(&format!(
+            kind::PANIC => state.raise(format_args!(
                 "{}: {}",
                 state.function_name(),
                 utf8(&payload.text)
@@ -303,7 +544,7 @@ unsafe fn give_or_raise<'call>(
             kind if kind == function.result => give(state, kind, payload),
             _ => {
                 let name = state.function_name();
-                state.raise(&format!("'{name}' did not return what its module says"))
+                state.raise(format_args!("'{name}' did not return what its module says"))
             }
         }
     }

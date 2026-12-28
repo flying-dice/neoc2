@@ -72,10 +72,12 @@ pub struct lute_ModuleFiles {
     pub push_file: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void, *const c_char),
     /// Whether there is a file with this path. A link is none.
     pub is_file: unsafe extern "C-unwind" fn(*mut c_void, *const c_char) -> bool,
+    /// Pushes what comes in on stdin until its end, or nil. Raises an error if the script may not have it.
+    pub push_input: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void),
     /// Prepares the VM that Luau's library has made for a configuration in Luau, right before that runs. Returns the most
     /// milliseconds that it can run. Each coroutine that the configuration makes must get the thread data of the one that
     /// makes it, because `types.cpp` keeps the end of that time there.
-    pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State) -> c_int,
+    pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void) -> c_int,
 }
 
 /// How the host counts what Luau's own tools take for a script. Neither function may unwind, or call anything in C++
@@ -301,6 +303,8 @@ unsafe extern "C-unwind" {
     // a Rust function that passes the rest.
     pub fn lute_compile(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_create_span(l: *mut lua_State) -> c_int;
+    /// Whether what goes through the tree of this source would overflow the stack, see `syntax_depth.h`.
+    pub fn lute_is_nested_too_deeply(source: *const c_char, size: usize) -> bool;
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;

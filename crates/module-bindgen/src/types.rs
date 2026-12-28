@@ -135,6 +135,7 @@ impl<'a> SignaturePrinter<'a> {
             LuauType::Texts => "{string}",
             LuauType::U64 => "u64",
             LuauType::I64 => "i64",
+            LuauType::Any => "any",
             // `Plan::held_types` has those of all bindings, so it is there.
             LuauType::Held(of) => &*self.names[of],
             LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),

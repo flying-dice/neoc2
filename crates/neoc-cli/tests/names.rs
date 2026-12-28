@@ -395,19 +395,19 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     assert_eq!(stdout.trim_end(), "false\tfalse", "{stderr}");
 }
 
-/// With another character in its place, the path could lead to another folder.
+/// As in Lute. With another character in its place, the path could lead to another folder.
 #[cfg(unix)]
 #[test]
-fn a_temporary_folder_that_is_not_utf_8_is_an_error() {
+fn a_temporary_folder_that_is_not_utf_8_keeps_its_bytes() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
-    let main = "print(pcall(require('@lute/system').tmpdir))";
+    let main = "print(require('@lute/system').tmpdir() == '/tmp/\\xff')";
     fs::write(dir.join("main.luau"), main).unwrap();
     let variables = [("TMPDIR", Path::new(OsStr::from_bytes(b"/tmp/\xff")))];
     let (stdout, stderr) = run_with(dir, Path::new("main.luau"), &variables);
-    assert!(stdout.contains("not UTF-8"), "{stdout}{stderr}");
+    assert_eq!(stdout, "true\n", "{stderr}");
 }
 
 /// On Linux and Windows, because macOS refuses to make a folder with such a name.
@@ -455,4 +455,45 @@ fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let shown = run(dir.path(), Path::new("main.luau"));
     assert_eq!(shown, ("true\n".to_owned(), String::new()));
+}
+
+/// Lute gives an error too. Windows does not delete a folder that a program is in.
+#[cfg(unix)]
+#[test]
+fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    fs::create_dir(dir.join("gone")).unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let script = "local luau = require('@lute/luau')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        require('@rust/std').env.set_current_dir('gone')
+        require('@lute/fs').rmdir('../gone')
+        print((pcall(luau.resolveModule, './pears', '@main.luau')))
+        print(luau.typeofModule('pears.luau'))";
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\nfalse\nnil\n", "{stderr}");
+}
+
+/// `resolveModule` also takes the folder of a module for its file.
+#[test]
+fn a_package_named_by_its_folder_gets_no_aliases_of_the_project() {
+    let dir = TempDir::new().unwrap();
+    let dir = dir.path();
+    let package = "neoc_packages/github.com/example/plums@v1.2.0";
+    fs::create_dir_all(dir.join(package)).unwrap();
+    fs::write(dir.join(package).join("init.luau"), "return 3").unwrap();
+    fs::write(dir.join("pears.luau"), "return 3").unwrap();
+    let aliases = r#"{"aliases": {"pears": "./pears"}}"#;
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
+    let script = format!(
+        "local resolve = require('@lute/luau').resolveModule
+        for _, from in {{ 'main.luau', '{package}/init.luau', '{package}' }} do
+            print((pcall(resolve, '@pears', `@{{from}}`)))
+        end"
+    );
+    fs::write(dir.join("main.luau"), script).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
+    assert_eq!(stdout, "true\nfalse\nfalse\n", "{stderr}");
 }

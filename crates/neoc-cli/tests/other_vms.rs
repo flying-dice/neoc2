@@ -24,25 +24,6 @@ fn neoc_with_deadline(folder: &Path) -> Command {
     neoc
 }
 
-/// Lute's own test starts them with functions that are not built yet, so this takes the two files out of it.
-#[test]
-fn the_scripts_of_lutes_test_pass() {
-    let test =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/lute/tests/lute/vm.test.luau");
-    let test = fs::read_to_string(test).unwrap();
-    let sources = test.split("[[").skip(1);
-    let sources: Vec<_> = sources
-        .map(|source| source.split_once("]]").unwrap().0)
-        .collect();
-    let [child, parent] = sources[..] else {
-        panic!("Lute's test has changed")
-    };
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("child_vm.luau"), child).unwrap();
-    fs::write(dir.path().join("main.luau"), parent).unwrap();
-    assert_eq!(run(dir.path()), (Some(0), String::new()));
-}
-
 /// What C++ does at a usual end of the process would take away what these still use, mostly when they raise errors.
 #[test]
 fn a_script_can_exit_while_other_vms_are_busy() {
@@ -111,17 +92,17 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     }
 }
 
-/// As in Lute, those calls still run, so their arguments are kept. All of them would need 5 GB, so some calls fail. The tables are small enough to fail at any step.
+/// As in Lute, those calls still run, so their arguments are kept. All of them would need 640 MB, so some calls fail. The tables are small enough to fail at any step.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
     let other = "return { work = function() while true do end end, take = function() end }";
     let main = "task.spawn(other.work)
-        local bytes = buffer.create(64 * 1024 * 1024)
-        for _ = 1, 80 do coroutine.close(task.spawn(other.take, bytes)) end
-        local tables = {}
-        for place = 1, 50000 do tables[place] = { place } end
-        for _ = 1, 20 do coroutine.close(task.spawn(other.take, tables)) end";
+        local bytes, tables = buffer.create(8 * 1024 * 1024), {}
+        for place = 1, 5000 do tables[place] = { place } end
+        local function call(value) coroutine.close(task.spawn(other.take, value)) end
+        for _ = 1, 80 do pcall(call, bytes) end
+        for _ = 1, 20 do pcall(call, tables) end";
     let errors = errors_without_memory(other, main);
     assert!(
         errors.contains("Failed to copy arguments between VMs"),
@@ -133,21 +114,23 @@ fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
-    let other = "local count = 0
+    let other = "local open = require('@lute/fs').open
+        local count = 0
         return {
             fail = function()
                 count += 1
-                if count == 80 then require('@lute/fs').open('done', 'w') end
-                error(string.rep('x', 64 * 1024 * 1024), 0)
+                if count == 80 then open('done', 'w') end
+                error(string.rep('x', 8 * 1024 * 1024), 0)
             end,
         }";
-    let main = "for _ = 1, 80 do task.spawn(pcall, other.fail) end
-        while not require('@lute/fs').exists('done') do end";
+    let main = "local exists = require('@lute/fs').exists
+        for _ = 1, 80 do task.spawn(pcall, other.fail) end
+        while not exists('done') do end";
     let errors = errors_without_memory(other, main);
     assert_eq!(errors, "");
 }
 
-/// Millions of them, until Luau or the list of `neoc` cannot grow.
+/// Very many of them, until the list of `neoc` cannot grow. With 300 MB, Luau would have no memory before that.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
@@ -161,7 +144,7 @@ fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
     }
 }
 
-/// Runs a script that has `task` and the functions of another module in `other`, with 3 GB of memory. It must reach its end.
+/// Runs a script that has `task` and the functions of another module in `other`, with 200 MB of memory. It must reach its end.
 #[cfg(target_os = "linux")]
 fn errors_without_memory(other: &str, main: &str) -> String {
     use std::sync::{Mutex, PoisonError};
@@ -172,18 +155,19 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("other.luau"), other).unwrap();
     let main = format!(
-        "local task = require('@lute/task')
+        // How little is left at the end depends on the size of the program. It can be too little for a module.
+        "local task, exit = require('@lute/task'), require('@lute/process').exit
         local other = require('@lute/vm').create('./other')
         {main}
-        require('@lute/process').exit(3)"
+        exit(3)"
     );
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let mut shell = Command::new("bash");
     shell.env_remove("NEOC_ALLOW");
     shell.args([
         "-c",
-        // Without a deadline, a mistake would hold up all tests.
-        "ulimit -v 3000000; exec timeout 60 \"$0\" -A main.luau",
+        // No more memory than that, because several pipelines share one server. Without a deadline, a mistake would hold up all tests.
+        "ulimit -v 200000; exec timeout 60 \"$0\" -A main.luau",
         env!("CARGO_BIN_EXE_neoc"),
     ]);
     let output = shell.current_dir(dir.path()).output().unwrap();

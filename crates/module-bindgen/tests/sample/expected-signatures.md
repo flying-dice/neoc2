@@ -2,21 +2,21 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 157 | 118 |
+| all | 202 | 130 |
 | associated constant | 0 | 2 |
-| associated function | 9 | 7 |
-| associated type | 0 | 6 |
+| associated function | 15 | 9 |
+| associated type | 0 | 10 |
 | constant | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 79 | 62 |
-| method | 12 | 8 |
-| module | 13 | 0 |
+| function | 87 | 63 |
+| method | 31 | 9 |
+| module | 14 | 0 |
 | static | 0 | 3 |
-| struct | 32 | 0 |
-| trait | 0 | 8 |
-| type alias | 1 | 3 |
+| struct | 42 | 0 |
+| trait | 0 | 12 |
+| type alias | 2 | 3 |
 | union | 2 | 0 |
 | variant | 3 | 5 |
 
@@ -64,6 +64,58 @@
 - function `signatures::chosen::times`: not available: nothing in a call tells rustc its type parameter `U`
 - function `signatures::chosen::twice`: offered as `(f64, f64) -> f64` or `(&str, &str) -> &str`
 - function `signatures::chosen::two`: offered as `(f64, f64) -> f64, or the error 'http_parse_error'` or `(f64, &str) -> f64, or the error 'http_parse_error'` or `(&str, f64) -> &str, or the error 'http_parse_error'` or `(&str, &str) -> &str, or the error 'http_parse_error'`
+- module `signatures::containers`: a table
+- struct `signatures::containers::Bag`: a table
+- method `signatures::containers::Bag::has`: offered as `(&Bag<T>, &T) -> bool`
+- method `signatures::containers::Bag::hash`: offered as `(&Bag<T>, T) -> ()`
+- method `signatures::containers::Bag::is_before`: offered as `(&Bag<T>, Option<T>, Option<T>) -> bool`
+- method `signatures::containers::Bag::is_below`: offered as `(&Bag<T>, T, &Bag<U>) -> bool`
+- method `signatures::containers::Bag::is_first`: offered as `(&Bag<T>, &T) -> bool`
+- method `signatures::containers::Bag::is_named`: offered as `(&Bag<T>, T) -> bool`
+- method `signatures::containers::Bag::keep`: offered as `(&Bag<T>, BTreeSet<K>, <signatures::containers::Two<K, T> as Second>::Out) -> ()`
+- type alias `signatures::containers::Clock`: a table
+- associated function `signatures::containers::Clock::new`: not available: it gives `containers::hidden::Clock`
+- struct `signatures::containers::Copied`: a table
+- associated function `signatures::containers::Copied::new`: not available: `Item: Copy` does not hold
+- struct `signatures::containers::Index`: a table
+- method `signatures::containers::Index::has`: offered as `(&signatures::containers::Index<K, V>, &<signatures::containers::Index<K, V> as Parts>::Key) -> bool`
+- method `signatures::containers::Index::put`: offered as `(&mut signatures::containers::Index<K, V>, K, <signatures::containers::Index<K, V> as Parts>::Value) -> ()`
+- trait `signatures::containers::Meta`: not available: scripts only get functions
+- associated type `signatures::containers::Meta::Output`: not available: scripts only get functions
+- trait `signatures::containers::Name`: not available: scripts only get functions
+- struct `signatures::containers::OnlyDefault`: a table
+- associated function `signatures::containers::OnlyDefault::new`: offered as `() -> OnlyDefault`
+- struct `signatures::containers::Pairs`: a table
+- method `signatures::containers::Pairs::and`: offered as `(&Pairs<K, V>, f64) -> f64` or `(&Pairs<K, V>, &str) -> &str`, which a script writes as `["and"]`
+- method `signatures::containers::Pairs::first`: offered as `(&Pairs<K, V>) -> Option<(&K, &V)>`
+- method `signatures::containers::Pairs::get`: offered as `(&Pairs<K, V>, &Q) -> Option<&V>`
+- method `signatures::containers::Pairs::get_or_first`: offered as `(&Pairs<K, V>, Option<&K>) -> Option<&V>`
+- method `signatures::containers::Pairs::has_value`: offered as `(&Pairs<K, V>, Option<&V>) -> bool`
+- associated function `signatures::containers::Pairs::new`: offered as `() -> Pairs<K, V>`
+- method `signatures::containers::Pairs::put`: offered as `(&mut Pairs<K, V>, K, V) -> Option<V>`
+- method `signatures::containers::Pairs::put_if_some`: offered as `(&mut Pairs<K, V>, Option<K>, V) -> ()`
+- method `signatures::containers::Pairs::sum`: not available: it takes `&Pairs<u32, u32>`
+- method `signatures::containers::Pairs::turned`: offered as `(Pairs<K, V>) -> Pairs<V, K>`
+- trait `signatures::containers::Parts`: not available: scripts only get functions
+- associated type `signatures::containers::Parts::Key`: not available: scripts only get functions
+- associated type `signatures::containers::Parts::Value`: not available: scripts only get functions
+- struct `signatures::containers::Pick`: a table
+- associated function `signatures::containers::Pick::new`: offered as `(T, Option<Item>) -> Pick<T, Option<Item>>`
+- trait `signatures::containers::Second`: not available: scripts only get functions
+- associated type `signatures::containers::Second::Out`: not available: scripts only get functions
+- struct `signatures::containers::Two`: a table
+- struct `signatures::containers::WithDefault`: a table
+- method `signatures::containers::WithDefault::into_inner`: offered as `(WithDefault<T>) -> T`
+- associated function `signatures::containers::WithDefault::new`: offered as `(T) -> WithDefault<T>`
+- struct `signatures::containers::WithMeta`: a table
+- associated function `signatures::containers::WithMeta::new`: offered as `(T) -> WithMeta<T, u8>`
+- struct `signatures::containers::WithText`: a table
+- method `signatures::containers::WithText::get`: offered as `(&WithText<T, &str>) -> &T`
+- associated function `signatures::containers::WithText::new`: offered as `(T) -> WithText<T, &str>`
+- function `signatures::containers::change_list`: offered as `(&mut Vec<T>, BTreeSet<T>) -> ()`
+- function `signatures::containers::list`: offered as `(T) -> Vec<T>`
+- function `signatures::containers::turned`: offered as `(Vec<T>) -> Vec<T>`
+- function `signatures::containers::wrap`: not available: it gives `containers::hidden::Wrapper<T>`
 - module `signatures::errors`: a table
 - trait `signatures::errors::Find`: not available: scripts only get functions
 - associated type `signatures::errors::Find::Error`: not available: scripts only get functions
@@ -115,6 +167,7 @@
 - function `signatures::errors::kind_that_needs_more`: offered as `() -> (), or the error 'kind_of_more'`
 - function `signatures::errors::kind_that_nothing_prints`: offered as `() -> (), or the error 'kind_without_debug'`
 - function `signatures::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
+- function `signatures::errors::later`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
 - function `signatures::errors::name_without_a_letter`: offered as `() -> (), or the error 'error'`
@@ -214,7 +267,8 @@
 - function `signatures::not_yet::changes_a_text`: not available: it takes `&mut str`
 - function `signatures::not_yet::character`: not available: it takes `char`
 - function `signatures::not_yet::implementor`: not available: it gives `impl Copy`
-- function `signatures::not_yet::later`: not available: it gives `impl Future<Output = ()>`
+- function `signatures::not_yet::later_object`: offered as `() -> signatures::not_yet::Object`
+- function `signatures::not_yet::later_with`: not available: it is async, and its caller chooses types
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::maybe_maybe`: not available: it gives `Option<Option<u32>>`
 - function `signatures::not_yet::maybe_nothing`: not available: it gives `Option<()>`
@@ -253,9 +307,11 @@
 - associated function `signatures::offered::WithFunction::count`: offered as `() -> u32`
 - method `signatures::offered::WithFunction::method`: offered as `(&WithFunction) -> ()`
 - function `signatures::offered::borrows`: offered as `(&str, &str) -> &str`
+- function `signatures::offered::borrows_for_later`: offered as `(&str, &str) -> &str`
 - function `signatures::offered::bytes`: offered as `(&[u8]) -> Vec<u8>`
 - function `signatures::offered::ends`: offered as `() -> ()`
 - function `signatures::offered::ends_of_comments`: offered as `() -> ()`
+- function `signatures::offered::later`: offered as `() -> ()`
 - function `signatures::offered::like_c`: offered as `(i32) -> i32`
 - module `signatures::offered::names`: a table
 - function `signatures::offered::names::end`: offered as `() -> ()`, which a script writes as `["end"]`
@@ -263,6 +319,7 @@
 - function `signatures::offered::names::loop`: offered as `() -> ()`
 - module `signatures::offered::names::type`: a table
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
+- function `signatures::offered::never_later`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
 - function `signatures::offered::parameters`: offered as `(f64, f64, f64, f64) -> f64`

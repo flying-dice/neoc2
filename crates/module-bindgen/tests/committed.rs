@@ -89,19 +89,29 @@ fn lute_is_up_to_date() {
 }
 
 fn plan_for_all_systems(crate_name: &str) -> Plan {
-    let plans = thread::scope(|scope| {
-        let plans = systems().map(|system| scope.spawn(move || plan(crate_name, system)));
-        // All must start before the first one ends.
-        let plans: Vec<_> = plans.collect();
-        let plans = plans.into_iter().map(|plan| plan.join().unwrap());
-        plans.collect::<Vec<_>>()
+    let systems: Vec<_> = systems().collect();
+    // rustc needs hundreds of MB for each system, and CI limits the memory of a process.
+    let plans = systems.chunks(2).flat_map(|systems| {
+        thread::scope(|scope| {
+            let plans = systems.iter();
+            let plans = plans.map(|system| scope.spawn(move || plan(crate_name, system)));
+            // All must start before the first one ends.
+            let plans: Vec<_> = plans.collect();
+            let plans = plans.into_iter().map(|plan| plan.join().unwrap());
+            plans.collect::<Vec<_>>()
+        })
     });
     Plan::merge(plans).unwrap()
 }
 
 fn plan(crate_name: &str, system: &str) -> Plan {
-    let is_for_system = |file: &&PathBuf| file.iter().any(|folder| folder == system);
-    let libraries = LIBRARIES.iter().filter(is_for_system);
+    // What it uses of macros is built for the system that runs rustc, and rustc looks for that too.
+    let is_host_dynamic_library =
+        |file: &PathBuf| file.extension() == Some(env::consts::DLL_EXTENSION.as_ref());
+    let is_for_system = |file: &PathBuf| file.iter().any(|folder| folder == system);
+    let libraries = LIBRARIES
+        .iter()
+        .filter(|&file| is_for_system(file) || is_host_dynamic_library(file));
     let mut arguments = vec![format!("--target={system}")];
     for library in libraries {
         let folder = library.parent().unwrap().display();

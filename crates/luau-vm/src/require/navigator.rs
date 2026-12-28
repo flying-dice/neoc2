@@ -5,6 +5,7 @@ use std::{
     ffi::{CStr, OsStr, OsString},
     path::{Component, Path, PathBuf},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use luau_sys::{
@@ -50,6 +51,8 @@ pub(crate) struct Navigator {
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
     configuration: Option<Vec<u8>>,
+    /// When the script that called `resolveModule` or `typeofModule` must end.
+    deadline: Option<Instant>,
 }
 
 /// What a link to a file is.
@@ -112,15 +115,39 @@ impl Navigator {
             resolved: None,
             followed_aliases: 0,
             configuration: None,
+            deadline: None,
         }
+    }
+
+    pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
+    }
+
+    pub(super) fn time_left(&self) -> Option<Duration> {
+        Some(self.deadline?.saturating_duration_since(Instant::now()))
+    }
+
+    pub(super) fn module_for_input(&self) -> Option<&'static str> {
+        self.files.module_for_input()
+    }
+
+    pub(super) fn input(&self) -> Option<Vec<u8>> {
+        self.files.read_input().ok()
     }
 
     /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
     pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
         self.followed_aliases = 0;
         let file = self.locate_to_resolve(name);
-        let folder = |file: &PathBuf| self.files.outermost_configuration_folder(file);
-        self.outermost_configuration_folder = file.as_ref().and_then(folder);
+        self.outermost_configuration_folder = file.as_ref().and_then(|file| {
+            if self.files.is_directory(file) {
+                // Then it is the module `init.luau` in there, which the folder itself can limit.
+                let init = file.join(INIT).with_extension(SUFFIXES[0]);
+                self.files.outermost_configuration_folder(&init)
+            } else {
+                self.files.outermost_configuration_folder(file)
+            }
+        });
         self.resolved = file.and_then(|file| self.module_to_resolve(&file, name));
         if self.resolved.is_some() {
             NAVIGATE_SUCCESS
@@ -186,23 +213,13 @@ impl Navigator {
             .map(Cow::from)
     }
 
-    /// The file with this path from a script, which can be of anything. Unlike [`Self::locate`], this knows no home folder and no library, and leaves
-    /// each `..` to the system.
+    /// The file with this path from a script, which can be of anything.
     pub(super) fn read_as_written(&self, path: &Path) -> Option<Vec<u8>> {
-        self.files.read(&self.as_written(path)?).ok()
+        self.files.read_as_written(path).ok()
     }
 
-    /// A link is none.
     pub(super) fn is_file_as_written(&self, path: &Path) -> bool {
-        self.as_written(path)
-            .is_some_and(|path| self.files.real_path(&path).is_some() && !self.files.is_link(&path))
-    }
-
-    fn as_written(&self, path: &Path) -> Option<PathBuf> {
-        // Joined with nothing, a folder would only get a `/` behind it.
-        let is_path = !path.as_os_str().is_empty();
-        let folder = self.files.current_directory();
-        is_path.then(|| Some(self.files.locate(&folder)?.join(path)))?
+        self.files.is_file_as_written(path)
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
@@ -245,9 +262,10 @@ impl Navigator {
     /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
     fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
         // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
-        let is_relative = !written.has_root() && !written.starts_with("~");
+        // On Windows, one that starts with a `/` is on the current drive, which is not always the one where neoc has started.
+        let is_relative = !written.is_absolute() && !written.starts_with("~");
         let mut path = if is_relative {
-            self.files.current_directory()
+            self.files.current_directory()?
         } else {
             PathBuf::new()
         };
@@ -657,6 +675,9 @@ impl Navigator {
             (None, None) => return CONFIG_ABSENT,
         };
         self.configuration = self.files.read(&file.real_path).ok();
+        if let Some(text) = &mut self.configuration {
+            remove_line_for_unix(text);
+        }
         status
     }
 
@@ -667,6 +688,14 @@ impl Navigator {
     /// For when the library has it.
     pub(super) fn drop_configuration(&mut self) {
         self.configuration = None;
+    }
+}
+
+/// As in Lute, a file can start with a line such as `#!/usr/bin/env lute`. The end of that line stays.
+fn remove_line_for_unix(text: &mut Vec<u8>) {
+    if text.len() > 2 && text.starts_with(b"#!") {
+        let end = text.iter().position(|byte| *byte == b'\n');
+        text.drain(..end.unwrap_or(text.len()));
     }
 }
 

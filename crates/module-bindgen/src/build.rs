@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, error::Error};
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::{plan::Binding, rustc::Rustc, source::Alternatives};
+use crate::{bindings::LINT_ATTRIBUTE, plan::Binding, rustc::Rustc, source::Alternatives};
 
 /// For each call the binding that rustc accepts, or what it says against the last one.
 pub fn build(
@@ -16,7 +16,7 @@ pub fn build(
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
-        preamble: format!("{crates}\n"),
+        preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
     };
     if let Some(error) = builder
         .errors(&[BindingToBuild::OF_NOTHING])?
@@ -39,6 +39,7 @@ type Attempt = Result<Alternatives, String>;
 #[derive(Clone, Copy)]
 struct BindingToBuild<'a> {
     source: &'a str,
+    is_async: bool,
     /// The function that it calls, if any.
     function: Option<DefPathHash>,
 }
@@ -46,6 +47,7 @@ struct BindingToBuild<'a> {
 impl BindingToBuild<'_> {
     const OF_NOTHING: Self = Self {
         source: "|| {}",
+        is_async: false,
         function: None,
     };
 }
@@ -118,8 +120,13 @@ impl Builder<'_> {
 
     fn errors(&self, bindings: &[BindingToBuild<'_>]) -> Result<Vec<BindingError>, Box<dyn Error>> {
         let offers = bindings.iter().enumerate().map(|(place, binding)| {
+            let offer = if binding.is_async {
+                "offer_async"
+            } else {
+                "offer"
+            };
             format!(
-                "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.offer(c\"\", {}); }}\n",
+                "pub fn offer_{place}(vm: &mut luau_vm::Vm) {{ let _ = vm.{offer}(c\"\", {}); }}\n",
                 binding.source
             )
         });
@@ -141,6 +148,7 @@ fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild<'_>> {
     let left = calls.iter().flatten();
     left.map(|call| BindingToBuild {
         source: &call.best.source,
+        is_async: call.best.is_async,
         function: Some(call.function),
     })
     .collect()

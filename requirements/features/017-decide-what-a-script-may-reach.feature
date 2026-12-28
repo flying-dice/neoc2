@@ -10,9 +10,10 @@ Feature: Decide what a script may reach
 
   | module          | what a script can do with it                                                                                      |
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
-  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
+  | `@lute/process` | start any other program, read and change the environment variables, which often hold passwords, and end this one  |
+  | `@lute/io`      | read what comes in on standard input, and write to the standard output                                            |
   | `@lute/luau`    | see which folders and files there are, with whole paths for those of Luau, and what types a file has, and parse, compile and run source that it has |
-  | `@lute/system`  | see which system and processor it runs on, and the folder for temporary files                                     |
+  | `@lute/system`  | see the name, system, processors, memory and uptime of the computer, and the folder for temporary files           |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
   | `@rust/std/env` | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
   | `@rust/std`     | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
@@ -108,6 +109,8 @@ Feature: Decide what a script may reach
         | script                                                               | module        |
         | print(require("@rust/lute").fs)                                      | @lute/fs      |
         | print(require("@neoc/program"))                                      | @lute/process |
+        | print(require("@rust/lute").environment)                             | @lute/process |
+        | print(require("@neoc/stdio"))                                        | @lute/io      |
         | print(require("@neoc/luau"))                                         | @lute/luau    |
         | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
         | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |

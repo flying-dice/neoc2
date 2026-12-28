@@ -5,7 +5,7 @@ Feature: Use Rust's standard library
 
   The module is generated from Rust itself, and keeps Rust's names. By hand, `neoc` only changes `process.exit`, so that no output is lost, and
   refuses the few functions that would only do harm in a script.
-  Values of types with parameters, such as a `BTreeMap`, are still to come.
+  Loops over what is in a value, such as a `BTreeMap`, are still to come.
 
   @next
   Scenario: Keep items in order
@@ -19,7 +19,7 @@ Feature: Use Rust's standard library
         print(`{name} {count}`)
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/collections main.luau`
     Then stdout is:
       """
       apples 5
@@ -64,7 +64,7 @@ Feature: Use Rust's standard library
         stock:insert(name .. " (old)", 1)
       end
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/collections main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:4:"
     And stderr contains "insert"
@@ -80,17 +80,33 @@ Feature: Use Rust's standard library
       stock:insert("apples", 5)
       print(stock:len())
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/collections main.luau`
     Then stdout is "2"
 
-  @next
+  Scenario: Find what is in a map
+    Given a file `main.luau` containing:
+      """
+      local std = require("@rust/std")
+      local stock = std.collections.BTreeMap.new()
+      stock:insert("pears", 3)
+      stock:insert("apples", 5)
+      print(stock:get("pears"), stock:get("plums"), stock:len())
+      print(stock:pop_first())
+      """
+    When I run `neoc --allow @rust/std/collections main.luau`
+    Then stdout is:
+      """
+      3	nil	2
+      apples	5
+      """
+
   Scenario Outline: What cannot be in a map says so
     Given a file `main.luau` containing:
       """
       local std = require("@rust/std")
       std.collections.BTreeMap.new():insert(<key>, <value>)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/collections main.luau`
     Then it exits with status 1
     And stderr contains "<error>"
 
@@ -108,7 +124,7 @@ Feature: Use Rust's standard library
       std.mem.drop(stock)
       stock:len()
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow @rust/std/collections main.luau`
     Then it exits with status 1
     And stderr contains "main.luau:4:"
     And stderr contains "drop"
@@ -155,12 +171,19 @@ Feature: Use Rust's standard library
     And stderr contains "<name> is not available: <reason>"
 
     Examples:
-      | module       | name       | reason                                    |
-      | process      | abort      | it would lose what the script has printed |
-      | sync.Barrier | wait       | nothing could wake the script again       |
-      | sync.Once    | wait       | nothing could wake the script again       |
-      | sync.Once    | wait_force | nothing could wake the script again       |
-      | thread       | park       | nothing could wake the script again       |
+      | module             | name          | reason                                                             |
+      | boxed.Box          | into_non_null | the memory of its value would never be free again                  |
+      | mem.ManuallyDrop   | new           | the memory of its value would never be free again                  |
+      | mem.MaybeUninit    | new           | the memory of its value would never be free again                  |
+      | process            | abort         | it would lose what the script has printed                          |
+      | sync.Barrier       | wait          | nothing could wake the script again                                |
+      | sync.Once          | wait          | nothing could wake the script again                                |
+      | sync.Once          | wait_force    | nothing could wake the script again                                |
+      | sync.OnceLock      | wait          | nothing could wake the script again                                |
+      | sync.mpsc.Receiver | recv          | nothing is sent while it waits, use `try_recv`                     |
+      | sync.mpsc.Receiver | recv_timeout  | nothing is sent while it waits, use `try_recv`                     |
+      | sync.mpsc          | sync_channel  | it aborts the program if there is too little memory, use `channel` |
+      | thread             | park          | nothing could wake the script again                                |
 
   Scenario: What Rust gives a script can have methods
     Given a file `main.luau` containing:
@@ -175,9 +198,9 @@ Feature: Use Rust's standard library
       1	500
       """
 
-  @next
+  @module-bindgen
   Scenario: A mistake is found before the script runs
-    Given the Luau types of `@rust/std` are installed in my project
+    Given the Luau types of `std` are in my project
     And a file `main.luau` containing:
       """
       --!strict
@@ -185,4 +208,4 @@ Feature: Use Rust's standard library
       std.collections.BTreeMap.new():push("pears", 3)
       """
     When I check `main.luau` with Luau's type checker
-    Then it reports line 3, because a `BTreeMap` has no `push`
+    Then it reports line 3, and no other

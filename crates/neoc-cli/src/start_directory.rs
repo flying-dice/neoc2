@@ -15,7 +15,7 @@ use {
 };
 
 /// Luau's largest text.
-const MAX_SOURCE_SIZE: u64 = 1 << 30;
+pub const MAX_SOURCE_SIZE: u64 = 1 << 30;
 
 /// The directory in which neoc has started.
 ///
@@ -179,8 +179,13 @@ fn read_known_size(mut file: File) -> io::Result<Vec<u8>> {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     file.rewind()?;
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.take(size).read_to_end(&mut bytes)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size as usize)?;
+    file.by_ref().take(size).read_to_end(&mut bytes)?;
+    // Another program can make the file shorter in the meantime.
+    if bytes.len() as u64 != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     Ok(bytes)
 }
 

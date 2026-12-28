@@ -14,6 +14,27 @@
 - associated function `std::backtrace::Backtrace::disabled`: offered as `() -> Backtrace`
 - associated function `std::backtrace::Backtrace::force_capture`: offered as `() -> Backtrace`
 - method `std::backtrace::Backtrace::status`: offered as `(&Backtrace) -> BacktraceStatus`
+- associated function `std::boxed::Box::into_non_null`: offered as `(Box<T>) -> NonNull<T>`
+- associated function `std::boxed::Box::into_non_null_with_allocator`: offered as `(Box<T>) -> (NonNull<T>, std::alloc::Global)`
+- associated function `std::boxed::Box::new`: offered as `(T) -> Box<T>`
+- associated function `std::boxed::Box::new_in`: offered as `(T, std::alloc::Global) -> Box<T>`
+- method `std::cell::Cell::into_inner`: offered as `(Cell<T>) -> T`
+- associated function `std::cell::Cell::new`: offered as `(T) -> Cell<T>`
+- method `std::cell::Cell::replace`: offered as `(&Cell<T>, T) -> T`
+- method `std::cell::Cell::set`: offered as `(&Cell<T>, T) -> ()`
+- method `std::cell::Cell::swap`: offered as `(&Cell<T>, &Cell<T>) -> ()`
+- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, fn() -> Item>) -> &T`
+- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, fn() -> Item>) -> Option<&T>`
+- method `std::cell::OnceCell::get`: offered as `(&OnceCell<T>) -> Option<&T>`
+- method `std::cell::OnceCell::into_inner`: offered as `(OnceCell<T>) -> Option<T>`
+- associated function `std::cell::OnceCell::new`: offered as `() -> OnceCell<T>`
+- method `std::cell::OnceCell::take`: offered as `(&mut OnceCell<T>) -> Option<T>`
+- method `std::cell::RefCell::into_inner`: offered as `(RefCell<T>) -> T`
+- associated function `std::cell::RefCell::new`: offered as `(T) -> RefCell<T>`
+- method `std::cell::RefCell::replace`: offered as `(&RefCell<T>, T) -> T`
+- method `std::cell::RefCell::swap`: offered as `(&RefCell<T>, &RefCell<T>) -> ()`
+- method `std::cell::UnsafeCell::into_inner`: offered as `(UnsafeCell<T>) -> T`
+- associated function `std::cell::UnsafeCell::new`: offered as `(T) -> UnsafeCell<T>`
 - method `std::char::DecodeUtf16Error::unpaired_surrogate`: offered as `(&DecodeUtf16Error) -> u16`
 - method `std::cmp::Ordering::is_eq`: offered as `(std::cmp::Ordering) -> bool`
 - method `std::cmp::Ordering::is_ge`: offered as `(std::cmp::Ordering) -> bool`
@@ -25,6 +46,134 @@
 - method `std::cmp::Ordering::then`: offered as `(std::cmp::Ordering, std::cmp::Ordering) -> std::cmp::Ordering`, which a script writes as `["then"]`
 - function `std::cmp::max`: offered as `(&str, &str) -> &str`
 - function `std::cmp::min`: offered as `(&str, &str) -> &str`
+- method `std::collections::BTreeMap::append`: offered as `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`
+- method `std::collections::BTreeMap::clear`: offered as `(&mut BTreeMap<K, V>) -> ()`
+- method `std::collections::BTreeMap::contains_key`: offered as `(&BTreeMap<K, V>, &Q) -> bool`
+- method `std::collections::BTreeMap::first_key_value`: offered as `(&BTreeMap<K, V>) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::get`: offered as `(&BTreeMap<K, V>, &Q) -> Option<&V>`
+- method `std::collections::BTreeMap::get_key_value`: offered as `(&BTreeMap<K, V>, &Q) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::insert`: offered as `(&mut BTreeMap<K, V>, K, V) -> Option<V>`
+- method `std::collections::BTreeMap::into_keys`: offered as `(BTreeMap<K, V>) -> std::collections::btree_map::IntoKeys<K, V>`
+- method `std::collections::BTreeMap::into_values`: offered as `(BTreeMap<K, V>) -> std::collections::btree_map::IntoValues<K, V>`
+- method `std::collections::BTreeMap::is_empty`: offered as `(&BTreeMap<K, V>) -> bool`
+- method `std::collections::BTreeMap::last_key_value`: offered as `(&BTreeMap<K, V>) -> Option<(&K, &V)>`
+- method `std::collections::BTreeMap::len`: offered as `(&BTreeMap<K, V>) -> usize`
+- associated function `std::collections::BTreeMap::new`: offered as `() -> BTreeMap<K, V>`
+- method `std::collections::BTreeMap::pop_first`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::pop_last`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::remove`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<V>`
+- method `std::collections::BTreeMap::remove_entry`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`
+- method `std::collections::BTreeMap::split_off`: offered as `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`
+- method `std::collections::BTreeSet::append`: offered as `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`
+- method `std::collections::BTreeSet::clear`: offered as `(&mut BTreeSet<T>) -> ()`
+- method `std::collections::BTreeSet::contains`: offered as `(&BTreeSet<T>, &Q) -> bool`
+- method `std::collections::BTreeSet::first`: offered as `(&BTreeSet<T>) -> Option<&T>`
+- method `std::collections::BTreeSet::get`: offered as `(&BTreeSet<T>, &Q) -> Option<&T>`
+- method `std::collections::BTreeSet::insert`: offered as `(&mut BTreeSet<T>, T) -> bool`
+- method `std::collections::BTreeSet::is_disjoint`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_empty`: offered as `(&BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_subset`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::is_superset`: offered as `(&BTreeSet<T>, &BTreeSet<T>) -> bool`
+- method `std::collections::BTreeSet::last`: offered as `(&BTreeSet<T>) -> Option<&T>`
+- method `std::collections::BTreeSet::len`: offered as `(&BTreeSet<T>) -> usize`
+- associated function `std::collections::BTreeSet::new`: offered as `() -> BTreeSet<T>`
+- method `std::collections::BTreeSet::pop_first`: offered as `(&mut BTreeSet<T>) -> Option<T>`
+- method `std::collections::BTreeSet::pop_last`: offered as `(&mut BTreeSet<T>) -> Option<T>`
+- method `std::collections::BTreeSet::remove`: offered as `(&mut BTreeSet<T>, &Q) -> bool`
+- method `std::collections::BTreeSet::replace`: offered as `(&mut BTreeSet<T>, T) -> Option<T>`
+- method `std::collections::BTreeSet::split_off`: offered as `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`
+- method `std::collections::BTreeSet::take`: offered as `(&mut BTreeSet<T>, &Q) -> Option<T>`
+- method `std::collections::BinaryHeap::append`: offered as `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`
+- method `std::collections::BinaryHeap::capacity`: offered as `(&BinaryHeap<T>) -> usize`
+- method `std::collections::BinaryHeap::clear`: offered as `(&mut BinaryHeap<T>) -> ()`
+- method `std::collections::BinaryHeap::into_sorted_vec`: offered as `(BinaryHeap<T>) -> Vec<T>`
+- method `std::collections::BinaryHeap::into_vec`: offered as `(BinaryHeap<T>) -> Vec<T>`
+- method `std::collections::BinaryHeap::is_empty`: offered as `(&BinaryHeap<T>) -> bool`
+- method `std::collections::BinaryHeap::len`: offered as `(&BinaryHeap<T>) -> usize`
+- associated function `std::collections::BinaryHeap::new`: offered as `() -> BinaryHeap<T>`
+- method `std::collections::BinaryHeap::peek`: offered as `(&BinaryHeap<T>) -> Option<&T>`
+- method `std::collections::BinaryHeap::pop`: offered as `(&mut BinaryHeap<T>) -> Option<T>`
+- method `std::collections::BinaryHeap::push`: offered as `(&mut BinaryHeap<T>, T) -> ()`
+- method `std::collections::BinaryHeap::shrink_to`: offered as `(&mut BinaryHeap<T>, usize) -> ()`
+- method `std::collections::BinaryHeap::shrink_to_fit`: offered as `(&mut BinaryHeap<T>) -> ()`
+- method `std::collections::BinaryHeap::try_reserve`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::BinaryHeap::try_reserve_exact`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::HashMap::capacity`: offered as `(&HashMap<K, V>) -> usize`
+- method `std::collections::HashMap::clear`: offered as `(&mut HashMap<K, V>) -> ()`
+- method `std::collections::HashMap::contains_key`: offered as `(&HashMap<K, V>, &Q) -> bool`
+- method `std::collections::HashMap::get`: offered as `(&HashMap<K, V>, &Q) -> Option<&V>`
+- method `std::collections::HashMap::get_key_value`: offered as `(&HashMap<K, V>, &Q) -> Option<(&K, &V)>`
+- method `std::collections::HashMap::insert`: offered as `(&mut HashMap<K, V>, K, V) -> Option<V>`
+- method `std::collections::HashMap::into_keys`: offered as `(HashMap<K, V>) -> std::collections::hash_map::IntoKeys<K, V>`
+- method `std::collections::HashMap::into_values`: offered as `(HashMap<K, V>) -> std::collections::hash_map::IntoValues<K, V>`
+- method `std::collections::HashMap::is_empty`: offered as `(&HashMap<K, V>) -> bool`
+- method `std::collections::HashMap::len`: offered as `(&HashMap<K, V>) -> usize`
+- associated function `std::collections::HashMap::new`: offered as `() -> HashMap<K, V>`
+- method `std::collections::HashMap::remove`: offered as `(&mut HashMap<K, V>, &Q) -> Option<V>`
+- method `std::collections::HashMap::remove_entry`: offered as `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`
+- method `std::collections::HashMap::shrink_to`: offered as `(&mut HashMap<K, V>, usize) -> ()`
+- method `std::collections::HashMap::shrink_to_fit`: offered as `(&mut HashMap<K, V>) -> ()`
+- method `std::collections::HashMap::try_reserve`: offered as `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`
+- associated function `std::collections::HashMap::with_hasher`: offered as `(RandomState) -> HashMap<K, V>`
+- method `std::collections::HashSet::capacity`: offered as `(&HashSet<T>) -> usize`
+- method `std::collections::HashSet::clear`: offered as `(&mut HashSet<T>) -> ()`
+- method `std::collections::HashSet::contains`: offered as `(&HashSet<T>, &Q) -> bool`
+- method `std::collections::HashSet::get`: offered as `(&HashSet<T>, &Q) -> Option<&T>`
+- method `std::collections::HashSet::insert`: offered as `(&mut HashSet<T>, T) -> bool`
+- method `std::collections::HashSet::is_disjoint`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_empty`: offered as `(&HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_subset`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::is_superset`: offered as `(&HashSet<T>, &HashSet<T>) -> bool`
+- method `std::collections::HashSet::len`: offered as `(&HashSet<T>) -> usize`
+- associated function `std::collections::HashSet::new`: offered as `() -> HashSet<T>`
+- method `std::collections::HashSet::remove`: offered as `(&mut HashSet<T>, &Q) -> bool`
+- method `std::collections::HashSet::replace`: offered as `(&mut HashSet<T>, T) -> Option<T>`
+- method `std::collections::HashSet::shrink_to`: offered as `(&mut HashSet<T>, usize) -> ()`
+- method `std::collections::HashSet::shrink_to_fit`: offered as `(&mut HashSet<T>) -> ()`
+- method `std::collections::HashSet::take`: offered as `(&mut HashSet<T>, &Q) -> Option<T>`
+- method `std::collections::HashSet::try_reserve`: offered as `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`
+- associated function `std::collections::HashSet::with_hasher`: offered as `(RandomState) -> HashSet<T>`
+- method `std::collections::LinkedList::append`: offered as `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`
+- method `std::collections::LinkedList::back`: offered as `(&LinkedList<T>) -> Option<&T>`
+- method `std::collections::LinkedList::clear`: offered as `(&mut LinkedList<T>) -> ()`
+- method `std::collections::LinkedList::contains`: offered as `(&LinkedList<T>, &T) -> bool`
+- method `std::collections::LinkedList::front`: offered as `(&LinkedList<T>) -> Option<&T>`
+- method `std::collections::LinkedList::is_empty`: offered as `(&LinkedList<T>) -> bool`
+- method `std::collections::LinkedList::len`: offered as `(&LinkedList<T>) -> usize`
+- associated function `std::collections::LinkedList::new`: offered as `() -> LinkedList<T>`
+- method `std::collections::LinkedList::pop_back`: offered as `(&mut LinkedList<T>) -> Option<T>`
+- method `std::collections::LinkedList::pop_front`: offered as `(&mut LinkedList<T>) -> Option<T>`
+- method `std::collections::LinkedList::push_back`: offered as `(&mut LinkedList<T>, T) -> ()`
+- method `std::collections::LinkedList::push_front`: offered as `(&mut LinkedList<T>, T) -> ()`
+- method `std::collections::LinkedList::split_off`: offered as `(&mut LinkedList<T>, usize) -> LinkedList<T>`
+- method `std::collections::VecDeque::append`: offered as `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`
+- method `std::collections::VecDeque::back`: offered as `(&VecDeque<T>) -> Option<&T>`
+- method `std::collections::VecDeque::capacity`: offered as `(&VecDeque<T>) -> usize`
+- method `std::collections::VecDeque::clear`: offered as `(&mut VecDeque<T>) -> ()`
+- method `std::collections::VecDeque::contains`: offered as `(&VecDeque<T>, &T) -> bool`
+- method `std::collections::VecDeque::front`: offered as `(&VecDeque<T>) -> Option<&T>`
+- method `std::collections::VecDeque::get`: offered as `(&VecDeque<T>, usize) -> Option<&T>`
+- method `std::collections::VecDeque::insert`: offered as `(&mut VecDeque<T>, usize, T) -> ()`
+- method `std::collections::VecDeque::is_empty`: offered as `(&VecDeque<T>) -> bool`
+- method `std::collections::VecDeque::len`: offered as `(&VecDeque<T>) -> usize`
+- associated function `std::collections::VecDeque::new`: offered as `() -> VecDeque<T>`
+- method `std::collections::VecDeque::pop_back`: offered as `(&mut VecDeque<T>) -> Option<T>`
+- method `std::collections::VecDeque::pop_front`: offered as `(&mut VecDeque<T>) -> Option<T>`
+- method `std::collections::VecDeque::push_back`: offered as `(&mut VecDeque<T>, T) -> ()`
+- method `std::collections::VecDeque::push_front`: offered as `(&mut VecDeque<T>, T) -> ()`
+- method `std::collections::VecDeque::remove`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
+- method `std::collections::VecDeque::retain_back`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::rotate_left`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::rotate_right`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::shrink_to`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::shrink_to_fit`: offered as `(&mut VecDeque<T>) -> ()`
+- method `std::collections::VecDeque::split_off`: offered as `(&mut VecDeque<T>, usize) -> VecDeque<T>`
+- method `std::collections::VecDeque::swap`: offered as `(&mut VecDeque<T>, usize, usize) -> ()`
+- method `std::collections::VecDeque::swap_remove_back`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
+- method `std::collections::VecDeque::swap_remove_front`: offered as `(&mut VecDeque<T>, usize) -> Option<T>`
+- method `std::collections::VecDeque::truncate`: offered as `(&mut VecDeque<T>, usize) -> ()`
+- method `std::collections::VecDeque::try_reserve`: offered as `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::collections::VecDeque::try_reserve_exact`: offered as `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`
 - function `std::convert::identity`: offered as `(f64) -> f64` or `(&str) -> &str`
 - variant `std::env::VarError::NotUnicode`: offered as `(OsString) -> VarError`
 - function `std::env::args`: offered as `() -> Args`
@@ -59,6 +208,7 @@
 - method `std::ffi::OsString::shrink_to_fit`: offered as `(&mut OsString) -> ()`
 - method `std::ffi::OsString::try_reserve`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
 - method `std::ffi::OsString::try_reserve_exact`: offered as `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`
+- variant `std::fmt::Result::Err`: offered as `(std::fmt::Error) -> (), or the error 'error'`
 - method `std::fs::DirBuilder::create`: offered as `(&DirBuilder, &str) -> (), or an error by its kind, else 'error'`
 - associated function `std::fs::DirBuilder::new`: offered as `() -> DirBuilder`
 - method `std::fs::DirEntry::file_name`: offered as `(&DirEntry) -> OsString`
@@ -123,6 +273,10 @@
 - function `std::fs::soft_link`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
 - function `std::fs::symlink_metadata`: offered as `(&str) -> Metadata, or an error by its kind, else 'error'`
 - function `std::fs::write`: offered as `(&str, &str) -> (), or an error by its kind, else 'error'`
+- method `std::future::Ready::into_inner`: offered as `(std::future::Ready<T>) -> T`
+- function `std::future::pending`: offered as `() -> std::future::Pending<T>`
+- function `std::future::ready`: offered as `(T) -> std::future::Ready<T>`
+- associated function `std::hash::BuildHasherDefault::new`: offered as `() -> BuildHasherDefault<H>`
 - associated function `std::hash::DefaultHasher::new`: offered as `() -> DefaultHasher`
 - associated function `std::hash::RandomState::new`: offered as `() -> RandomState`
 - associated function `std::hash::SipHasher::new`: offered as `() -> SipHasher`
@@ -131,17 +285,36 @@
 - function `std::hint::cold_path`: offered as `() -> ()`
 - function `std::hint::select_unpredictable`: offered as `(bool, f64, f64) -> f64` or `(bool, &str, &str) -> &str`
 - function `std::hint::spin_loop`: offered as `() -> ()`
+- method `std::io::BufReader::buffer`: offered as `(&BufReader<R>) -> &[u8]`
+- method `std::io::BufReader::capacity`: offered as `(&BufReader<R>) -> usize`
+- method `std::io::BufReader::get_ref`: offered as `(&BufReader<R>) -> &R`
+- method `std::io::BufReader::into_inner`: offered as `(BufReader<R>) -> R`
+- method `std::io::Chain::get_ref`: offered as `(&std::io::Chain<T, U>) -> (&T, &U)`
+- method `std::io::Chain::into_inner`: offered as `(std::io::Chain<T, U>) -> (T, U)`
+- method `std::io::Cursor::get_ref`: offered as `(&std::io::Cursor<T>) -> &T`
+- method `std::io::Cursor::into_inner`: offered as `(std::io::Cursor<T>) -> T`
+- associated function `std::io::Cursor::new`: offered as `(T) -> std::io::Cursor<T>`
+- method `std::io::Cursor::position`: offered as `(&std::io::Cursor<T>) -> u64`
+- method `std::io::Cursor::set_position`: offered as `(&mut std::io::Cursor<T>, u64) -> ()`
 - associated function `std::io::Error::from_raw_os_error`: offered as `(i32) -> std::io::Error`
 - method `std::io::Error::kind`: offered as `(&std::io::Error) -> ErrorKind`
 - associated function `std::io::Error::last_os_error`: offered as `() -> std::io::Error`
 - associated function `std::io::Error::new`: offered as `(ErrorKind, &str) -> std::io::Error`
 - associated function `std::io::Error::other`: offered as `(&str) -> std::io::Error`
 - method `std::io::Error::raw_os_error`: offered as `(&std::io::Error) -> Option<i32>`
+- method `std::io::IntoInnerError::into_error`: offered as `(IntoInnerError<W>) -> std::io::Error`
+- method `std::io::IntoInnerError::into_inner`: offered as `(IntoInnerError<W>) -> W`
+- method `std::io::IntoInnerError::into_parts`: offered as `(IntoInnerError<W>) -> (std::io::Error, W)`
 - method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
 - method `std::io::PipeWriter::try_clone`: offered as `(&PipeWriter) -> PipeWriter, or an error by its kind, else 'error'`
+- variant `std::io::Result::Ok`: offered as `(f64) -> f64, or an error by its kind, else 'error'` or `(&str) -> &str, or an error by its kind, else 'error'`
 - variant `std::io::SeekFrom::Current`: offered as `(i64) -> SeekFrom`
 - variant `std::io::SeekFrom::End`: offered as `(i64) -> SeekFrom`
 - variant `std::io::SeekFrom::Start`: offered as `(u64) -> SeekFrom`
+- method `std::io::Take::get_ref`: offered as `(&std::io::Take<T>) -> &T`
+- method `std::io::Take::into_inner`: offered as `(std::io::Take<T>) -> T`
+- method `std::io::Take::limit`: offered as `(&std::io::Take<T>) -> u64`
+- method `std::io::Take::set_limit`: offered as `(&mut std::io::Take<T>, u64) -> ()`
 - method `std::io::WriterPanicked::into_inner`: offered as `(WriterPanicked) -> Vec<u8>`
 - function `std::io::empty`: offered as `() -> std::io::Empty`
 - function `std::io::pipe`: offered as `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`
@@ -150,6 +323,15 @@
 - function `std::io::stderr`: offered as `() -> Stderr`
 - function `std::io::stdin`: offered as `() -> Stdin`
 - function `std::io::stdout`: offered as `() -> Stdout`
+- function `std::iter::empty`: offered as `() -> std::iter::Empty<T>`
+- function `std::iter::once`: offered as `(T) -> std::iter::Once<T>`
+- function `std::iter::repeat`: offered as `(T) -> std::iter::Repeat<T>`, which a script writes as `["repeat"]`
+- function `std::iter::repeat_n`: offered as `(T, usize) -> RepeatN<T>`
+- associated function `std::mem::ManuallyDrop::into_inner`: offered as `(ManuallyDrop<T>) -> T`
+- associated function `std::mem::ManuallyDrop::new`: offered as `(T) -> ManuallyDrop<T>`
+- associated function `std::mem::MaybeUninit::new`: offered as `(T) -> MaybeUninit<T>`
+- associated function `std::mem::MaybeUninit::uninit`: offered as `() -> MaybeUninit<T>`
+- associated function `std::mem::MaybeUninit::zeroed`: offered as `() -> MaybeUninit<T>`
 - function `std::mem::align_of_val`: offered as `(&str) -> usize`
 - function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
 - function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
@@ -254,6 +436,23 @@
 - method `std::net::UdpSocket::try_clone`: offered as `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::ttl`: offered as `(&UdpSocket) -> u32, or an error by its kind, else 'error'`
 - method `std::net::UdpSocket::write_timeout`: offered as `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`
+- variant `std::ops::Bound::Excluded`: offered as `(T) -> Bound<T>`
+- variant `std::ops::Bound::Included`: offered as `(T) -> Bound<T>`
+- variant `std::ops::ControlFlow::Break`: offered as `(B) -> ControlFlow<B>`
+- method `std::ops::ControlFlow::break_value`: offered as `(ControlFlow<B>) -> Option<B>`
+- method `std::ops::ControlFlow::is_break`: offered as `(&ControlFlow<B>) -> bool`
+- method `std::ops::ControlFlow::is_continue`: offered as `(&ControlFlow<B>) -> bool`
+- method `std::ops::Range::contains`: offered as `(&std::ops::Range<Idx>, &U) -> bool`
+- method `std::ops::Range::is_empty`: offered as `(&std::ops::Range<Idx>) -> bool`
+- method `std::ops::RangeFrom::contains`: offered as `(&std::ops::RangeFrom<Idx>, &U) -> bool`
+- method `std::ops::RangeInclusive::contains`: offered as `(&std::ops::RangeInclusive<Idx>, &U) -> bool`
+- method `std::ops::RangeInclusive::end`: offered as `(&std::ops::RangeInclusive<Idx>) -> &Idx`, which a script writes as `["end"]`
+- method `std::ops::RangeInclusive::into_inner`: offered as `(std::ops::RangeInclusive<Idx>) -> (Idx, Idx)`
+- method `std::ops::RangeInclusive::is_empty`: offered as `(&std::ops::RangeInclusive<Idx>) -> bool`
+- associated function `std::ops::RangeInclusive::new`: offered as `(Idx, Idx) -> std::ops::RangeInclusive<Idx>`
+- method `std::ops::RangeInclusive::start`: offered as `(&std::ops::RangeInclusive<Idx>) -> &Idx`
+- method `std::ops::RangeTo::contains`: offered as `(&RangeTo<Idx>, &U) -> bool`
+- method `std::ops::RangeToInclusive::contains`: offered as `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`
 - variant `std::option::Option::Some`: offered as `(f64) -> Option<f64>` or `(&str) -> Option<&str>`
 - method `std::option::Option::unwrap_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `std::panic::panic_any`: offered as `(f64) -> ()`
@@ -1470,6 +1669,29 @@
 - associated function `std::process::Stdio::piped`: offered as `() -> Stdio`
 - function `std::process::exit`: offered as `(i32) -> ()`
 - function `std::process::id`: offered as `() -> u32`
+- method `std::ptr::NonNull::align_offset`: offered as `(NonNull<T>, usize) -> usize`
+- method `std::ptr::NonNull::cast`: offered as `(NonNull<T>) -> NonNull<U>`
+- associated function `std::ptr::NonNull::dangling`: offered as `() -> NonNull<T>`
+- associated function `std::ptr::NonNull::from_ref`: offered as `(&T) -> NonNull<T>`
+- method `std::ptr::NonNull::is_aligned`: offered as `(NonNull<T>) -> bool`
+- method `std::range::Range::contains`: offered as `(&std::range::Range<Idx>, &U) -> bool`
+- method `std::range::Range::is_empty`: offered as `(&std::range::Range<Idx>) -> bool`
+- method `std::range::RangeFrom::contains`: offered as `(&std::range::RangeFrom<Idx>, &U) -> bool`
+- method `std::range::RangeInclusive::contains`: offered as `(&std::range::RangeInclusive<Idx>, &U) -> bool`
+- method `std::range::RangeInclusive::is_empty`: offered as `(&std::range::RangeInclusive<Idx>) -> bool`
+- method `std::range::RangeToInclusive::contains`: offered as `(&std::range::RangeToInclusive<Idx>, &U) -> bool`
+- associated function `std::rc::Rc::downgrade`: offered as `(&Rc<T>) -> std::rc::Weak<T>`
+- associated function `std::rc::Rc::into_inner`: offered as `(Rc<T>) -> Option<T>`
+- associated function `std::rc::Rc::new`: offered as `(T) -> Rc<T>`
+- associated function `std::rc::Rc::ptr_eq`: offered as `(&Rc<T>, &Rc<T>) -> bool`
+- associated function `std::rc::Rc::strong_count`: offered as `(&Rc<T>) -> usize`
+- associated function `std::rc::Rc::unwrap_or_clone`: offered as `(Rc<T>) -> T`
+- associated function `std::rc::Rc::weak_count`: offered as `(&Rc<T>) -> usize`
+- associated function `std::rc::Weak::new`: offered as `() -> std::rc::Weak<T>`
+- method `std::rc::Weak::ptr_eq`: offered as `(&std::rc::Weak<T>, &std::rc::Weak<T>) -> bool`
+- method `std::rc::Weak::strong_count`: offered as `(&std::rc::Weak<T>) -> usize`
+- method `std::rc::Weak::upgrade`: offered as `(&std::rc::Weak<T>) -> Option<Rc<T>>`
+- method `std::rc::Weak::weak_count`: offered as `(&std::rc::Weak<T>) -> usize`
 - method `std::str::Utf8Error::error_len`: offered as `(&Utf8Error) -> Option<usize>`
 - method `std::str::Utf8Error::valid_up_to`: offered as `(&Utf8Error) -> usize`
 - function `std::str::from_utf8`: offered as `(&[u8]) -> &str, or the error 'utf8_error'`
@@ -1482,26 +1704,71 @@
 - associated function `std::string::String::from_utf16le`: offered as `(&[u8]) -> String, or the error 'from_utf16_error'`
 - associated function `std::string::String::from_utf16le_lossy`: offered as `(&[u8]) -> String`
 - associated function `std::string::String::new`: offered as `() -> String`
+- associated function `std::sync::Arc::downgrade`: offered as `(&Arc<T>) -> std::sync::Weak<T>`
+- associated function `std::sync::Arc::into_inner`: offered as `(Arc<T>) -> Option<T>`
+- associated function `std::sync::Arc::new`: offered as `(T) -> Arc<T>`
+- associated function `std::sync::Arc::ptr_eq`: offered as `(&Arc<T>, &Arc<T>) -> bool`
+- associated function `std::sync::Arc::strong_count`: offered as `(&Arc<T>) -> usize`
+- associated function `std::sync::Arc::unwrap_or_clone`: offered as `(Arc<T>) -> T`
+- associated function `std::sync::Arc::weak_count`: offered as `(&Arc<T>) -> usize`
 - associated function `std::sync::Barrier::new`: offered as `(usize) -> Barrier`
 - method `std::sync::Barrier::wait`: offered as `(&Barrier) -> BarrierWaitResult`
 - method `std::sync::BarrierWaitResult::is_leader`: offered as `(&BarrierWaitResult) -> bool`
 - associated function `std::sync::Condvar::new`: offered as `() -> std::sync::Condvar`
 - method `std::sync::Condvar::notify_all`: offered as `(&std::sync::Condvar) -> ()`
 - method `std::sync::Condvar::notify_one`: offered as `(&std::sync::Condvar) -> ()`
+- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, fn() -> Item>) -> &T`
+- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, fn() -> Item>) -> Option<&T>`
+- method `std::sync::Mutex::clear_poison`: offered as `(&std::sync::Mutex<T>) -> ()`
+- method `std::sync::Mutex::into_inner`: offered as `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`
+- method `std::sync::Mutex::is_poisoned`: offered as `(&std::sync::Mutex<T>) -> bool`
+- associated function `std::sync::Mutex::new`: offered as `(T) -> std::sync::Mutex<T>`
 - method `std::sync::Once::is_completed`: offered as `(&std::sync::Once) -> bool`
 - associated function `std::sync::Once::new`: offered as `() -> std::sync::Once`
 - method `std::sync::Once::wait`: offered as `(&std::sync::Once) -> ()`
 - method `std::sync::Once::wait_force`: offered as `(&std::sync::Once) -> ()`
+- method `std::sync::OnceLock::get`: offered as `(&OnceLock<T>) -> Option<&T>`
+- method `std::sync::OnceLock::into_inner`: offered as `(OnceLock<T>) -> Option<T>`
+- associated function `std::sync::OnceLock::new`: offered as `() -> OnceLock<T>`
+- method `std::sync::OnceLock::take`: offered as `(&mut OnceLock<T>) -> Option<T>`
+- method `std::sync::OnceLock::wait`: offered as `(&OnceLock<T>) -> &T`
 - method `std::sync::OnceState::is_poisoned`: offered as `(&OnceState) -> bool`
+- method `std::sync::PoisonError::get_ref`: offered as `(&PoisonError<T>) -> &T`
+- method `std::sync::PoisonError::into_inner`: offered as `(PoisonError<T>) -> T`
+- associated function `std::sync::PoisonError::new`: offered as `(T) -> PoisonError<T>`
+- method `std::sync::RwLock::clear_poison`: offered as `(&std::sync::RwLock<T>) -> ()`
+- method `std::sync::RwLock::into_inner`: offered as `(std::sync::RwLock<T>) -> T, or the error 'poison_error'`
+- method `std::sync::RwLock::is_poisoned`: offered as `(&std::sync::RwLock<T>) -> bool`
+- associated function `std::sync::RwLock::new`: offered as `(T) -> std::sync::RwLock<T>`
+- variant `std::sync::TryLockError::Poisoned`: offered as `(PoisonError<T>) -> std::sync::TryLockError<T>`
 - method `std::sync::WaitTimeoutResult::timed_out`: offered as `(&WaitTimeoutResult) -> bool`
+- associated function `std::sync::Weak::new`: offered as `() -> std::sync::Weak<T>`
+- method `std::sync::Weak::ptr_eq`: offered as `(&std::sync::Weak<T>, &std::sync::Weak<T>) -> bool`
+- method `std::sync::Weak::strong_count`: offered as `(&std::sync::Weak<T>) -> usize`
+- method `std::sync::Weak::upgrade`: offered as `(&std::sync::Weak<T>) -> Option<Arc<T>>`
+- method `std::sync::Weak::weak_count`: offered as `(&std::sync::Weak<T>) -> usize`
 - function `std::sync::atomic::compiler_fence`: offered as `(std::sync::atomic::Ordering) -> ()`
 - function `std::sync::atomic::fence`: offered as `(std::sync::atomic::Ordering) -> ()`
 - function `std::sync::atomic::spin_loop_hint`: offered as `() -> ()`
+- method `std::sync::mpsc::Receiver::recv`: offered as `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`
+- method `std::sync::mpsc::Receiver::recv_timeout`: offered as `(&std::sync::mpsc::Receiver<T>, Duration) -> T, or the error 'recv_timeout_error'`
+- method `std::sync::mpsc::Receiver::try_recv`: offered as `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'try_recv_error'`
+- method `std::sync::mpsc::Sender::send`: offered as `(&std::sync::mpsc::Sender<T>, T) -> (), or the error 'send_error'`
+- method `std::sync::mpsc::SyncSender::send`: offered as `(&SyncSender<T>, T) -> (), or the error 'send_error'`
+- method `std::sync::mpsc::SyncSender::try_send`: offered as `(&SyncSender<T>, T) -> (), or the error 'try_send_error'`
+- variant `std::sync::mpsc::TrySendError::Disconnected`: offered as `(T) -> TrySendError<T>`
+- variant `std::sync::mpsc::TrySendError::Full`: offered as `(T) -> TrySendError<T>`
+- function `std::sync::mpsc::channel`: offered as `() -> (std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`
+- function `std::sync::mpsc::sync_channel`: offered as `(usize) -> (SyncSender<T>, std::sync::mpsc::Receiver<T>)`
+- variant `std::task::Poll::Ready`: offered as `(T) -> Poll<T>`
+- method `std::task::Poll::is_pending`: offered as `(&Poll<T>) -> bool`
+- method `std::task::Poll::is_ready`: offered as `(&Poll<T>) -> bool`
 - method `std::task::Waker::wake`: offered as `(Waker) -> ()`
 - method `std::task::Waker::wake_by_ref`: offered as `(&Waker) -> ()`
 - method `std::task::Waker::will_wake`: offered as `(&Waker, &Waker) -> bool`
 - associated function `std::thread::Builder::new`: offered as `() -> Builder`
 - method `std::thread::Builder::stack_size`: offered as `(Builder, usize) -> Builder`
+- method `std::thread::JoinHandle::is_finished`: offered as `(&JoinHandle<T>) -> bool`
 - method `std::thread::Thread::id`: offered as `(&Thread) -> ThreadId`
 - method `std::thread::Thread::name`: offered as `(&Thread) -> Option<&str>`
 - method `std::thread::Thread::unpark`: offered as `(&Thread) -> ()`
@@ -1552,3 +1819,22 @@
 - method `std::time::SystemTime::elapsed`: offered as `(&SystemTime) -> Duration, or the error 'system_time_error'`
 - associated function `std::time::SystemTime::now`: offered as `() -> SystemTime`
 - method `std::time::SystemTimeError::duration`: offered as `(&SystemTimeError) -> Duration`
+- method `std::vec::Vec::append`: offered as `(&mut Vec<T>, &mut Vec<T>) -> ()`
+- method `std::vec::Vec::capacity`: offered as `(&Vec<T>) -> usize`
+- method `std::vec::Vec::clear`: offered as `(&mut Vec<T>) -> ()`
+- method `std::vec::Vec::dedup`: offered as `(&mut Vec<T>) -> ()`
+- method `std::vec::Vec::insert`: offered as `(&mut Vec<T>, usize, T) -> ()`
+- method `std::vec::Vec::is_empty`: offered as `(&Vec<T>) -> bool`
+- method `std::vec::Vec::len`: offered as `(&Vec<T>) -> usize`
+- associated function `std::vec::Vec::new`: offered as `() -> Vec<T>`
+- associated function `std::vec::Vec::new_in`: offered as `(std::alloc::Global) -> Vec<T>`
+- method `std::vec::Vec::pop`: offered as `(&mut Vec<T>) -> Option<T>`
+- method `std::vec::Vec::push`: offered as `(&mut Vec<T>, T) -> ()`
+- method `std::vec::Vec::remove`: offered as `(&mut Vec<T>, usize) -> T`
+- method `std::vec::Vec::shrink_to`: offered as `(&mut Vec<T>, usize) -> ()`
+- method `std::vec::Vec::shrink_to_fit`: offered as `(&mut Vec<T>) -> ()`
+- method `std::vec::Vec::split_off`: offered as `(&mut Vec<T>, usize) -> Vec<T>`
+- method `std::vec::Vec::swap_remove`: offered as `(&mut Vec<T>, usize) -> T`
+- method `std::vec::Vec::truncate`: offered as `(&mut Vec<T>, usize) -> ()`
+- method `std::vec::Vec::try_reserve`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`
+- method `std::vec::Vec::try_reserve_exact`: offered as `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`

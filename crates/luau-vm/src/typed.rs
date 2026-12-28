@@ -7,8 +7,9 @@
 
 use std::{
     any::Any,
+    borrow::Cow,
     collections::HashMap,
-    ffi::c_int,
+    ffi::{CStr, c_int},
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
@@ -18,9 +19,10 @@ use std::{
 use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 
 use crate::{
+    coded::code_and_message,
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State, try_copy},
+    state::{NO_MEMORY, Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -163,8 +165,9 @@ type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
 pub struct Failure {
-    code: String,
-    message: String,
+    /// Nothing if the script gets the message alone.
+    code: Option<Cow<'static, str>>,
+    message: Cow<'static, str>,
 }
 
 // Without arguments there is nothing to borrow from. The compiler cannot tell the two `Fn` of the
@@ -401,24 +404,35 @@ fn deliver<'call, V: Value>(
 ) -> Returned<'call> {
     match result {
         Ok(value) => V::give(value, state),
-        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
+        Err(Failure {
+            code: Some(code),
+            message,
+        }) => state.raise_with_code(&code, &message),
+        Err(Failure {
+            code: None,
+            message,
+        }) => state.raise_as_it_is(&message),
     }
 }
 
 #[cold]
 fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
+    // As from `room_for_one` and the others. A copy would need memory.
+    if let Some(message) = panic.downcast_ref::<&str>() {
+        raise_panic_message(state, message)
+    }
     raise_panic_message(state, &message_of_panic(panic))
 }
 
 #[cold]
-fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
-    state.raise(&format!("{}: {message}", state.function_name()))
+pub(crate) fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
+    state.raise(format_args!("{}: {message}", state.function_name()))
 }
 
 type Panic = Box<dyn Any + Send>;
 
 /// Runs a future to its end, or to its panic.
-async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
+pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
     let mut future = pin!(future);
     std::future::poll_fn(|context| {
         // Unwind safe: after a panic, the future is only dropped.
@@ -638,7 +652,7 @@ impl Argument for Vec<&str> {
         state.texts(argument, |place, text| {
             let check = || {
                 str::from_utf8(text).unwrap_or_else(|_| {
-                    state.refuse(argument, &format!("UTF-8 text expected at {place}"))
+                    state.refuse(argument, format_args!("UTF-8 text expected at {place}"))
                 })
             };
             if text.len() <= SHORT {
@@ -735,8 +749,8 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
-/// A copy of a text, which [`copied`] makes. Without enough memory for it, a script gets an error once it is given the result: a panic in
-/// the function could meet another one, of a value that is dropped then, and end the program.
+/// A copy of a text, which [`copied`] makes, or `None` if there was too little memory for it. Then the script gets an error once it is given
+/// the result. `copied` itself does not panic, because a value that is dropped meanwhile could panic too, which ends the program.
 pub struct Copied(pub(crate) Option<Vec<u8>>);
 
 /// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
@@ -752,14 +766,18 @@ pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
     Copied(try_copy(text.as_ref()))
 }
 
+impl Copied {
+    pub(crate) fn or_raise(self, state: &State<'_>) -> Vec<u8> {
+        self.0.unwrap_or_else(|| state.raise(NO_MEMORY))
+    }
+}
+
 impl Value for Copied {
     type During<'call> = Self;
 
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
-        match value.0 {
-            Some(text) => state.return_text(&text),
-            None => state.raise("not enough memory"),
-        }
+        let text = value.or_raise(&state);
+        state.return_text(&text)
     }
 }
 
@@ -792,6 +810,32 @@ impl<A: Value, B: Value> Value for (A, B) {
     }
 }
 
+/// One table with all results of `T`, each under the name at its place.
+///
+/// ```
+/// use luau_vm::Named;
+///
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"pear", || Named { names: &[c"kind", c"count"], values: ("Conference".to_owned(), 3.0) })?;
+/// vm.run(c"=example", b"assert(pear().kind == 'Conference' and pear().count == 3)")?;
+/// vm.offer(c"sold", || (true, Named { names: &[c"count"], values: 3.0 }))?;
+/// vm.run(c"=example", b"local is_sold, what = sold() assert(is_sold == true and what.count == 3)")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Named<T> {
+    pub names: &'static [&'static CStr],
+    pub values: T,
+}
+
+impl<T: Value> Value for Named<T> {
+    type During<'call> = Named<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        state.return_named(value.names, |state| T::give(value.values, state))
+    }
+}
+
 /// A result that waits while another one is given. That can raise an error of Luau, which nothing may panic during.
 struct Pending<T>(Option<T>);
 
@@ -814,8 +858,10 @@ impl Value for () {
 
 #[cold]
 fn refuse_number(state: &State<'_>, argument: c_int, min: i128, max: i128) -> ! {
-    let expected = format!("whole number from {min} to {max} expected");
-    state.refuse(argument, &expected)
+    state.refuse(
+        argument,
+        format_args!("whole number from {min} to {max} expected"),
+    )
 }
 
 /// Whole numbers that `f64` holds exactly.
@@ -959,7 +1005,7 @@ macro_rules! position {
             fn give(value: $Number, state: State<'_>) -> Returned<'_> {
                 if !(-LARGEST_EXACT..=LARGEST_EXACT).contains(&(value as i128)) {
                     let name = state.function_name();
-                    state.raise(&format!("result of '{name}' is beyond 2^53: {value}"))
+                    state.raise(format_args!("result of '{name}' is beyond 2^53: {value}"))
                 }
                 state.return_number(value as f64)
             }
@@ -985,9 +1031,35 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
 
     #[inline]
     fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
-        result.map_err(|error| Failure {
-            code: error.code().to_owned(),
-            message: error.to_string(),
+        result.map_err(|error| {
+            let (code, message) = code_and_message(error.code(), &error);
+            Failure {
+                code: Some(code),
+                message,
+            }
+        })
+    }
+}
+
+/// An error that a script gets as this text alone, without a code or the line of the call.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"buy", || Err::<(), _>(luau_vm::TextError("sold out".into())))?;
+/// vm.run(c"=example", b"assert(select(2, pcall(buy)) == 'sold out')")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct TextError(pub String);
+
+impl<T: Value> Outcome for Result<T, TextError> {
+    type During<'call> = Result<T::During<'call>, TextError>;
+    type Value = T;
+
+    fn into_result(result: Result<T::During<'_>, TextError>) -> Result<T::During<'_>, Failure> {
+        result.map_err(|TextError(message)| Failure {
+            code: None,
+            message: message.into(),
         })
     }
 }

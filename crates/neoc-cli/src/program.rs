@@ -6,7 +6,7 @@ use std::{
     io::{self, Write},
 };
 
-use luau_vm::{Coded, Module, Offer, Refused, flush_output};
+use luau_vm::{Coded, Module, Named, Offer, Refused, TextError, flush_output};
 
 use crate::{arguments::Arguments, errors};
 
@@ -17,12 +17,37 @@ pub const MODULE: Module = Module {
             Offer::new(c"argument", argument),
             Offer::new(c"argument_count", || Arguments::of_running_script().len()),
             Offer::new(c"exit", exit),
+            // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
+            Offer::new(c"flush_output", flush_output),
+            Offer::new_async(c"finish", finish),
         ]
     },
     methods_of: None,
     modules: Vec::new,
     refused: Vec::new,
 };
+
+const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
+/// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
+/// of ours sees it.
+pub fn as_lute_says<T>(result: Result<T, ::lute::Error>) -> Result<T, TextError> {
+    result.map_err(|error| TextError(error.to_string()))
+}
+
+/// The values under these names.
+type ProcessResult = Named<(((bool, i32), Option<String>), (Vec<u8>, Vec<u8>))>;
+
+/// Waits for a program that `@rust/lute` has started, and gives Lute's `ProcessResult`.
+async fn finish(program: usize) -> Result<ProcessResult, TextError> {
+    let ((status, signal), output) = as_lute_says(::lute::process::finish(program).await)?;
+    // For a program that a signal has ended, Lute has 0 here.
+    let exit_code = status.unwrap_or(0);
+    let signal = signal.map(|signal| signal.to_string());
+    Ok(Named {
+        names: &[c"ok", c"exitcode", c"signal", c"stdout", c"stderr"],
+        values: (((status == Some(0), exit_code), signal), output),
+    })
+}
 
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
@@ -31,6 +56,14 @@ const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 pub const CHANGES_IN_STD: Module = Module {
     modules: || {
         vec![
+            Module {
+                modules: changes_in_boxed,
+                ..nothing_in(c"boxed")
+            },
+            Module {
+                modules: changes_in_mem,
+                ..nothing_in(c"mem")
+            },
             Module {
                 functions: || vec![Offer::new(c"exit", exit)],
                 refused: || refuse("abort", "it would lose what the script has printed"),
@@ -49,6 +82,26 @@ pub const CHANGES_IN_STD: Module = Module {
     ..nothing_in(c"@rust/std")
 };
 
+fn changes_in_boxed() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "into_non_null into_non_null_with_allocator",
+                NOTHING_FREES_IT,
+            )
+        },
+        ..nothing_in(c"Box")
+    }]
+}
+
+fn changes_in_mem() -> Vec<Module> {
+    let without_new = |name| Module {
+        refused: || refuse("new", NOTHING_FREES_IT),
+        ..nothing_in(name)
+    };
+    vec![without_new(c"ManuallyDrop"), without_new(c"MaybeUninit")]
+}
+
 fn changes_in_sync() -> Vec<Module> {
     vec![
         Module {
@@ -59,7 +112,33 @@ fn changes_in_sync() -> Vec<Module> {
             refused: || refuse("wait wait_force", NOTHING_WAKES_IT),
             ..nothing_in(c"Once")
         },
+        Module {
+            refused: || refuse("wait", NOTHING_WAKES_IT),
+            ..nothing_in(c"OnceLock")
+        },
+        Module {
+            modules: changes_in_mpsc,
+            refused: || {
+                refuse(
+                    "sync_channel",
+                    "it aborts the program if there is too little memory, use `channel`",
+                )
+            },
+            ..nothing_in(c"mpsc")
+        },
     ]
+}
+
+fn changes_in_mpsc() -> Vec<Module> {
+    vec![Module {
+        refused: || {
+            refuse(
+                "recv recv_timeout",
+                "nothing is sent while it waits, use `try_recv`",
+            )
+        },
+        ..nothing_in(c"Receiver")
+    }]
 }
 
 pub const fn nothing_in(name: &'static CStr) -> Module {
@@ -74,6 +153,21 @@ pub const fn nothing_in(name: &'static CStr) -> Module {
 
 fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
+}
+
+/// The system ends a program that writes to a pipe after its reader is gone, such as `head`. That is how Lute ends too, but Rust switches it off for each program. Without it, a script
+/// that never stops printing would go on for ever.
+#[cfg(unix)]
+pub fn end_when_nobody_reads() {
+    /// `SIG_DFL` on each system.
+    const DEFAULT: usize = 0;
+
+    unsafe extern "C" {
+        /// With [`DEFAULT`], nothing of this program runs when the signal comes.
+        safe fn signal(signal: c_int, handler: usize) -> usize;
+    }
+
+    signal(rustix::process::Signal::PIPE.as_raw(), DEFAULT);
 }
 
 fn exit(status: i32) {
@@ -92,12 +186,12 @@ fn exit(status: i32) {
     _exit(status)
 }
 
-/// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
-fn argument(place: u32) -> Result<String, Coded> {
+/// The argument at this place, of which 0 is the script. In WTF-8 on Windows, where it need not be proper UTF-16.
+fn argument(place: u32) -> Result<Vec<u8>, Coded> {
     let argument = Arguments::of_running_script().get(place as usize);
     let argument = argument.ok_or_else(|| {
         let error = io::Error::other(format!("there is no argument {place}"));
         Coded::new(&error, "no_argument")
     })?;
-    Ok(argument.to_string_lossy().into_owned())
+    Ok(argument.as_encoded_bytes().to_owned())
 }

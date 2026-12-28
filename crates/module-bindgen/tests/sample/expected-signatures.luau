@@ -41,6 +41,74 @@ export type i64 = typeof(setmetatable({} :: {
     __tostring: (i64) -> string,
 }))
 
+type containers_BagFunctions = {
+    --- NaN is equal to itself here.
+    has: (self: containers_Bag, one: any) -> boolean,
+    hash: (self: containers_Bag, any) -> (),
+    --- The order is that of the `Option`.
+    is_before: (self: containers_Bag, one: any?, other: any?) -> boolean,
+    --- `PartialOrd` has a type on both sides.
+    is_below: (self: containers_Bag, one: any, all: containers_Bag) -> boolean,
+    --- The order is that of the references.
+    is_first: (self: containers_Bag, one: any) -> boolean,
+    --- The trait demands an order.
+    is_named: (self: containers_Bag, any) -> boolean,
+    --- It is `T`, which nothing orders.
+    keep: (self: containers_Bag, std_collections_BTreeSet, any) -> (),
+}
+export type containers_Bag = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Bag", __index: containers_BagFunctions }))
+
+type containers_IndexFunctions = {
+    has: (self: containers_Index, key: any) -> boolean,
+    put: (self: containers_Index, key: any, value: any) -> (),
+}
+export type containers_Index = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Index", __index: containers_IndexFunctions }))
+
+type containers_OnlyDefaultFunctions = {
+    new: () -> containers_OnlyDefault,
+}
+export type containers_OnlyDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::OnlyDefault", __index: containers_OnlyDefaultFunctions }))
+
+type containers_PairsFunctions = {
+    --- Its own `T` is no parameter of the type, so it is a number or a text.
+    ["and"]: ((self: containers_Pairs, other: number) -> number) & ((self: containers_Pairs, other: string) -> string),
+    first: (self: containers_Pairs) -> (any?, any?),
+    get: (self: containers_Pairs, key: any) -> any?,
+    --- A script passes the key itself, or `nil`.
+    get_or_first: (self: containers_Pairs, key: any?) -> any?,
+    --- It is not compared.
+    has_value: (self: containers_Pairs, value: any?) -> boolean,
+    --- Nothing says what is in it, so the binding has to.
+    new: () -> containers_Pairs,
+    put: (self: containers_Pairs, key: any, value: any) -> any?,
+    --- NaN is an error here too.
+    put_if_some: (self: containers_Pairs, key: any?, value: any) -> (),
+    turned: (self: containers_Pairs) -> containers_Pairs,
+}
+export type containers_Pairs = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pairs", __index: containers_PairsFunctions }))
+
+type containers_PickFunctions = {
+    new: (value: any, other: any?) -> containers_Pick,
+}
+export type containers_Pick = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::Pick", __index: containers_PickFunctions }))
+
+type containers_WithDefaultFunctions = {
+    into_inner: (self: containers_WithDefault) -> any,
+    new: (value: any) -> containers_WithDefault,
+}
+export type containers_WithDefault = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithDefault", __index: containers_WithDefaultFunctions }))
+
+type containers_WithMetaFunctions = {
+    new: (value: any) -> containers_WithMeta,
+}
+export type containers_WithMeta = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithMeta", __index: containers_WithMetaFunctions }))
+
+type containers_WithTextFunctions = {
+    get: (self: containers_WithText) -> any,
+    new: (value: any) -> containers_WithText,
+}
+export type containers_WithText = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::containers::WithText", __index: containers_WithTextFunctions }))
+
 type errors_KindAsNumberFunctions = {
     kind: (self: errors_KindAsNumber) -> number,
 }
@@ -120,13 +188,19 @@ export type held_private_Unnamed = typeof(setmetatable({} :: {}, {} :: { ["@type
 
 export type held_secret_Unseen = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::held::secret::Unseen" }))
 
+export type not_yet_Object = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::not_yet::Object" }))
+
 type offered_WithFunctionFunctions = {
     count: () -> number,
     method: (self: offered_WithFunction) -> (),
 }
 export type offered_WithFunction = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "signatures::offered::WithFunction", __index: offered_WithFunctionFunctions }))
 
+export type std_collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: any }))
+
 export type std_time_Duration = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::time::Duration", __index: any }))
+
+export type std_vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: any }))
 
 --- What a script gets for a signature.
 return (nil :: any) :: {
@@ -154,6 +228,29 @@ return (nil :: any) :: {
         twice: ((a: number, b: number) -> number) & ((a: string, b: string) -> string),
         --- If it fails, the `code` of the error is `http_parse_error`.
         two: ((number, number) -> number) & ((number, string) -> number) & ((string, number) -> string) & ((string, string) -> string),
+    },
+    --- Types with parameters, for which the script chooses.
+    containers: {
+        --- What compares or hashes takes no NaN, however the condition says it.
+        Bag: containers_BagFunctions,
+        --- Only its keys are in an order, and both conditions say so in terms of another type.
+        Index: containers_IndexFunctions,
+        --- No argument says what `S` is, so the binding has to name the type with its default.
+        OnlyDefault: containers_OnlyDefaultFunctions,
+        Pairs: containers_PairsFunctions,
+        --- The default has another parameter in it, so a script passes a number or `nil` as the second argument.
+        Pick: containers_PickFunctions,
+        --- The bindings have the default.
+        WithDefault: containers_WithDefaultFunctions,
+        --- The default is only a `u8` once rustc has looked up what it stands for.
+        WithMeta: containers_WithMetaFunctions,
+        --- The text in the default lives for ever, and the reference to the value for the call.
+        WithText: containers_WithTextFunctions,
+        change_list: (std_vec_Vec, std_collections_BTreeSet) -> (),
+        --- Scripts have no functions of it here, because this crate does not pass it on.
+        list: (first: any) -> std_vec_Vec,
+        --- What it gives is a `Vec` that the script holds, so it takes one too, and no table.
+        turned: (list: std_vec_Vec) -> std_vec_Vec,
     },
     --- What a script gets when a function fails.
     errors: {
@@ -202,6 +299,8 @@ return (nil :: any) :: {
         --- If it fails, the `code` of the error is the name of its kind, or else `kind_with_words`.
         kind_with_words_of_its_own: () -> (),
         --- If it fails, the `code` of the error is `http_parse_error`.
+        later: (string) -> number,
+        --- If it fails, the `code` of the error is `http_parse_error`.
         name_of_the_type: (string) -> number,
         --- If it fails, the `code` of the error is `http_error`.
         name_with_a_line: () -> (),
@@ -248,6 +347,10 @@ return (nil :: any) :: {
         --- A number has no lifetime.
         value: (number) -> (),
     },
+    --- The bindgen has no way yet to offer these.
+    not_yet: {
+        later_object: () -> not_yet_Object,
+    },
     offered: {
         EnumWithFunction: {
             count: () -> number,
@@ -266,12 +369,14 @@ return (nil :: any) :: {
         --- Offered for its function.
         WithFunction: offered_WithFunctionFunctions,
         borrows: (text: string, string) -> string,
+        borrows_for_later: (text: string, string) -> string,
         bytes: (text: string) -> string,
         ends: () -> (),
         --- Luau ends a comment here, not_a_name: string,
         --- two spaces are a line break,  
         --- and here, not_a_name: string,
         ends_of_comments: () -> (),
+        later: () -> (),
         like_c: (number: number) -> number,
         --- Names that Rust or Luau only takes with something around them.
         names: {
@@ -282,6 +387,7 @@ return (nil :: any) :: {
                 plain: () -> (),
             },
         },
+        never_later: () -> (),
         nothing: () -> (),
         numbers: (whole: number, exact: number | u64, position: number, any: number) -> i64,
         --- The types only have names that Luau takes.

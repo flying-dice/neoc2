@@ -23,6 +23,17 @@ The `name` in `loom.config.luau` is the one that `require` gets in new projects,
 by it. Then, and without a `loom.config.luau`, it is the name of the repository. If that cannot be used either, `neoc install`
 fails, so a repository with the name `lute`, `neoc`, `rust`, `self` or `std` needs another `name`.
 
+## Say what users have to allow
+
+If your package loads modules that a script needs permission for, list them in a `neoc.json` at the top of the repository:
+
+```json
+{ "allow": ["@lute/fs", "plums"] }
+```
+
+`neoc install` shows this to whoever installs your package. It allows nothing: they still decide for each of their scripts. Name the modules as `--allow` takes them,
+so a native module of a package by the name of its repository in lower case. List only what your own files load. Each package that yours uses is shown with its own list.
+
 ## Release a version
 
 ```sh
@@ -74,8 +85,14 @@ A function that takes a table, or an argument that can be left out, takes a [`ne
 texts as names, and an empty one comes as a list. An
 `Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
-places counts for each. After printing text without a line ending, call `std::io::stdout().flush()`, with
-`use std::io::Write`, or the text is lost. It returns an error if nobody can get the text.
+places counts for each.
+
+After printing text without a line ending, call `std::io::stdout().flush()`, with `use std::io::Write`, or the text is lost. It returns an error if nobody can get the text.
+
+A script waits for each function until it returns. For one that can take long, use `function_on_thread` instead of `function`. The function stays the same, and only the coroutine that
+calls it waits, while the others of the script go on. A script cannot call it where it cannot wait: in a metamethod such as `__index`, or in a function for `table.sort` or `string.gsub`. A module must not call it while it loads: `require` fails then, but the call and the rest of the module still run.
+If the script closes that coroutine, the function goes on all the same, and the script waits for it before it ends. The end of `neoc`, such as with `exit`, ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
+searches folders on several threads, and to a script it is only `glob.find("shop", "**/*.luau")`.
 
 At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 

@@ -57,9 +57,9 @@ pub trait Files {
     fn locate(&self, name: &Path) -> Option<PathBuf>;
 
     /// Where the relative paths start that a script gives Lute's `resolveModule`. A folder for [`Self::locate`]. As in Lute, a program that goes to another
-    /// folder changes it.
-    fn current_directory(&self) -> PathBuf {
-        ".".into()
+    /// folder changes it. `None` if the system does not say, such as when the folder was deleted.
+    fn current_directory(&self) -> Option<PathBuf> {
+        Some(".".into())
     }
 
     /// The name of a file, which errors show unless the script that needs it has a relative path as its name, such as `./main.luau`. Then the
@@ -112,6 +112,30 @@ pub trait Files {
     /// Without one, which is the default, every script gets the file.
     fn module_to_allow(&self, _file: &Path) -> Option<String> {
         None
+    }
+
+    /// The module that scripts must be [allowed](crate::Permissions) before `typeofModule("-")` in [`luau_functions`](crate::luau_functions)
+    /// calls [`Self::read_input`]. Without one, which is the default, nothing is there.
+    fn module_for_input(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// All that comes in on stdin until its end.
+    fn read_input(&self) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// The source at a path that a script gives `typeofModule` in [`luau_functions`](crate::luau_functions), or that this finds from there. Scripts can choose
+    /// any path. The default goes the same way as for a module.
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let file = self.locate(path).and_then(|path| self.real_path(&path));
+        self.read(&file.ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    /// Whether [`Self::read_as_written`] would find a file there, and no link.
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.locate(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
     }
 
     /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
@@ -446,11 +470,35 @@ unsafe extern "C-unwind" fn get_luau_config_timeout(l: *mut lua_State, _: *mut c
 }
 
 unsafe extern "C-unwind" fn get_config_status(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
 ) -> ConfigStatus {
     // SAFETY: called by Luau's library.
-    unsafe { with_navigator(context, Navigator::read_configuration) }
+    unsafe { find_configuration(l, context, Navigator::read_configuration) }
+}
+
+/// The library compiles what is found, and would overflow the stack with syntax that is nested too deeply.
+///
+/// # Safety
+/// As for [`with_navigator`], and `l` must be running a protected call.
+unsafe fn find_configuration(
+    l: *mut lua_State,
+    context: *mut c_void,
+    read: fn(&mut Navigator) -> ConfigStatus,
+) -> ConfigStatus {
+    // SAFETY: as above. The text stays as it is during the call.
+    unsafe {
+        let status = with_navigator(context, read);
+        let is_too_deep = status == CONFIG_PRESENT_LUAU
+            && with_navigator(context, |navigator| {
+                let source = navigator.configuration().unwrap_or_default();
+                lute_is_nested_too_deeply(source.as_ptr().cast(), source.len())
+            });
+        if is_too_deep {
+            raise(l, "the syntax of a `.config.luau` is nested too deeply");
+        }
+        status
+    }
 }
 
 unsafe extern "C-unwind" fn get_config(
@@ -955,7 +1003,7 @@ unsafe fn raise_if_name_refused(l: *mut lua_State, table: c_int, name: &[u8]) {
     if let Some(reason) = abort_on_panic(|| layers.find_map(|refused| refusal(&refused(), name))) {
         let name = String::from_utf8_lossy(name);
         // SAFETY: as above.
-        unsafe { raise(l, &format!("{name} is not available: {reason}")) }
+        unsafe { raise(l, format_args!("{name} is not available: {reason}")) }
     }
 }
 

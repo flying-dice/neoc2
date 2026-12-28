@@ -31,6 +31,16 @@ pub mod offered {
         text
     }
 
+    pub async fn later() {}
+
+    pub async fn borrows_for_later<'a>(text: &'a str, _: &str) -> &'a str {
+        text
+    }
+
+    pub async fn never_later() -> ! {
+        std::future::pending().await
+    }
+
     /// The types only have names that Luau takes.
     pub fn parameters(end: f64, _: f64, größe: f64, r#type: f64) -> f64 {
         end + größe + r#type
@@ -414,6 +424,10 @@ pub mod errors {
     pub type Outcome<T = u32, E = HTTPParseError> = Result<T, E>;
 
     pub fn name_of_the_type(_: &str) -> Result<u32, HTTPParseError> {
+        Err(HTTPParseError)
+    }
+
+    pub async fn later(_: &str) -> Result<u32, HTTPParseError> {
         Err(HTTPParseError)
     }
 
@@ -818,6 +832,255 @@ pub mod chosen {
     }
 }
 
+/// Types with parameters, for which the script chooses.
+pub mod containers {
+    use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, hash::Hash, marker::PhantomData};
+
+    pub struct Pairs<K, V>(BTreeMap<K, V>);
+
+    impl<K: Ord, V> Pairs<K, V> {
+        /// Nothing says what is in it, so the binding has to.
+        pub fn new() -> Self {
+            Self(BTreeMap::new())
+        }
+
+        pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
+        where
+            K: Borrow<Q>,
+        {
+            self.0.get(key)
+        }
+
+        pub fn first(&self) -> Option<(&K, &V)> {
+            self.0.first_key_value()
+        }
+
+        /// Its own `T` is no parameter of the type, so it is a number or a text.
+        pub fn and<T>(&self, other: T) -> T {
+            other
+        }
+
+        pub fn put(&mut self, key: K, value: V) -> Option<V> {
+            self.0.insert(key, value)
+        }
+
+        /// NaN is an error here too.
+        pub fn put_if_some(&mut self, key: Option<K>, value: V) {
+            key.map(|key| self.0.insert(key, value));
+        }
+
+        /// A script passes the key itself, or `nil`.
+        pub fn get_or_first(&self, key: Option<&K>) -> Option<&V> {
+            key.map_or_else(|| self.0.values().next(), |key| self.0.get(key))
+        }
+
+        /// It is not compared.
+        pub fn has_value(&self, value: Option<&V>) -> bool {
+            value.is_some()
+        }
+
+        pub fn turned(self) -> Pairs<V, K> {
+            Pairs(BTreeMap::new())
+        }
+    }
+
+    impl Pairs<u32, u32> {
+        /// Of a map with numbers only, which no script has.
+        pub fn sum(&self) -> u32 {
+            0
+        }
+    }
+
+    /// What compares or hashes takes no NaN, however the condition says it.
+    pub struct Bag<T>(Vec<T>);
+
+    impl<T> Bag<T> {
+        /// The order is that of the references.
+        pub fn is_first(&self, one: &T) -> bool
+        where
+            for<'a> &'a T: Ord,
+        {
+            self.0.iter().all(|other| one <= other)
+        }
+
+        /// The order is that of the `Option`.
+        pub fn is_before(&self, one: Option<T>, other: Option<T>) -> bool
+        where
+            Option<T>: Ord,
+        {
+            one < other
+        }
+
+        /// `PartialOrd` has a type on both sides.
+        pub fn is_below<U>(&self, one: T, all: &Bag<U>) -> bool
+        where
+            U: PartialOrd<T>,
+        {
+            all.0.iter().any(|other| *other > one)
+        }
+
+        /// The trait demands an order.
+        pub fn is_named(&self, _: T) -> bool
+        where
+            T: Name,
+        {
+            true
+        }
+
+        pub fn hash(&self, _: T)
+        where
+            (T, u32): Hash,
+        {
+        }
+
+        /// It is `T`, which nothing orders.
+        pub fn keep<K: Ord>(&self, _: BTreeSet<K>, _: <Two<K, T> as Second>::Out) {}
+
+        /// NaN is equal to itself here.
+        pub fn has(&self, one: &T) -> bool
+        where
+            T: PartialEq,
+        {
+            self.0.contains(one)
+        }
+    }
+
+    pub trait Name: Ord {}
+    impl<T: Ord> Name for T {}
+
+    /// Only its keys are in an order, and both conditions say so in terms of another type.
+    pub struct Index<K, V>(BTreeMap<K, V>);
+    pub trait Parts {
+        type Key: Ord;
+        type Value;
+    }
+    impl<K: Ord, V> Parts for Index<K, V> {
+        type Key = K;
+        type Value = V;
+    }
+
+    impl<K, V> Index<K, V>
+    where
+        Self: Parts<Key = K, Value = V>,
+        <Self as Parts>::Key: Ord,
+    {
+        pub fn has(&self, key: &<Self as Parts>::Key) -> bool {
+            self.0.contains_key(key)
+        }
+
+        pub fn put(&mut self, key: K, value: <Self as Parts>::Value) {
+            self.0.insert(key, value);
+        }
+    }
+
+    /// The default has another parameter in it, so a script passes a number or `nil` as the second argument.
+    pub struct Pick<T, S = Option<T>>(T, S);
+    impl<T, S> Pick<T, S> {
+        pub fn new(value: T, other: S) -> Self {
+            Self(value, other)
+        }
+    }
+
+    pub struct Two<A, B>(A, B);
+    pub trait Second {
+        type Out;
+    }
+    impl<A, B> Second for Two<A, B> {
+        type Out = B;
+    }
+
+    pub trait Meta {
+        type Output;
+    }
+    impl<T> Meta for T {
+        type Output = u8;
+    }
+
+    /// The default is only a `u8` once rustc has looked up what it stands for.
+    pub struct WithMeta<T, M = <T as Meta>::Output>(T, PhantomData<M>);
+
+    impl<T> WithMeta<T, u8> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+    }
+
+    /// The text in the default lives for ever, and the reference to the value for the call.
+    pub struct WithText<T, S = &'static str>(T, PhantomData<S>);
+
+    impl<T> WithText<T> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+
+        pub fn get(&self) -> &T {
+            &self.0
+        }
+    }
+
+    /// The bindings have the default.
+    pub struct WithDefault<T, S = u8>(T, PhantomData<S>);
+
+    impl<T> WithDefault<T> {
+        pub fn new(value: T) -> Self {
+            Self(value, PhantomData)
+        }
+
+        pub fn into_inner(self) -> T {
+            self.0
+        }
+    }
+
+    /// No argument says what `S` is, so the binding has to name the type with its default.
+    pub struct OnlyDefault<S = u8>(PhantomData<S>);
+
+    impl<S> OnlyDefault<S> {
+        pub fn new() -> Self {
+            Self(PhantomData)
+        }
+    }
+
+    /// Scripts cannot hold it: `Item`, which stands for `T`, can be a text, and so is not `Copy`.
+    pub struct Copied<T: Copy>(T);
+
+    impl<T: Copy> Copied<T> {
+        pub fn new(value: T) -> Self {
+            Self(value)
+        }
+    }
+
+    /// Scripts have no functions of it here, because this crate does not pass it on.
+    pub fn list<T>(first: T) -> Vec<T> {
+        vec![first]
+    }
+
+    /// What it gives is a `Vec` that the script holds, so it takes one too, and no table.
+    pub fn turned<T>(list: Vec<T>) -> Vec<T> {
+        list
+    }
+
+    pub fn change_list<T: Ord>(_: &mut Vec<T>, _: BTreeSet<T>) {}
+
+    mod hidden {
+        pub struct Clock<S = u8>(std::marker::PhantomData<S>);
+        impl<S> Clock<S> {
+            pub fn new() -> Self {
+                Self(std::marker::PhantomData)
+            }
+        }
+
+        pub struct Wrapper<T>(pub T);
+    }
+
+    /// The only name of the type, for what its parameter is by default. That is not enough yet.
+    pub type Clock = hidden::Clock;
+
+    /// Nobody can name the type and say what is in it.
+    pub fn wrap<T>(one: T) -> hidden::Wrapper<T> {
+        hidden::Wrapper(one)
+    }
+}
+
 /// What a script passes lives for the call.
 pub mod kept {
     use std::fmt::Display;
@@ -977,7 +1240,13 @@ pub mod not_yet {
     /// No path leads to the type.
     pub fn private_type(_: Hidden) {}
 
-    pub async fn later() {}
+    pub async fn later_with<T: ToString>(value: T) -> String {
+        value.to_string()
+    }
+
+    pub async fn later_object() -> Object {
+        std::future::pending().await
+    }
 
     #[rustfmt::skip]
     pub fn many(_: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8, _: u8) {}

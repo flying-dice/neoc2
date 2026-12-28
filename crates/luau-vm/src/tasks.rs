@@ -133,18 +133,19 @@ pub(crate) unsafe fn with_tasks<R>(l: *mut lua_State, ask: impl FnOnce(&mut Task
 ///
 /// # Safety
 /// `main` must be the idle main state of a VM with [`install`]ed tasks. The script must be a new state of it with a function
-/// on top, and the reference one to it, which this releases.
+/// and `count` arguments on top, and the reference one to it, which this releases.
 pub(crate) unsafe fn run(
     main: *mut lua_State,
     coroutine: Coroutine,
     reference: c_int,
+    count: c_int,
 ) -> Result<(), Error> {
     // SAFETY: as above.
     unsafe {
         let turn = Turn {
             coroutine,
             reference,
-            resume_with: ResumeWith::Values(0),
+            resume_with: ResumeWith::Values(count),
         };
         let result = add_turn(main, turn).and_then(|()| run_turns(main));
         with_tasks(main, |tasks| {
@@ -518,7 +519,7 @@ unsafe fn resume_now(l: *mut lua_State, prepared: Prepared) -> c_int {
             _ => Some("dead"),
         };
         if let Some(status) = status {
-            raise(l, &format!("cannot resume thread with status {status}"));
+            raise(l, format_args!("cannot resume thread with status {status}"));
         }
         resume_with_finalizers(l, coroutine, arguments);
     }
@@ -579,7 +580,10 @@ unsafe extern "C-unwind" fn delay(l: *mut lua_State) -> c_int {
     unsafe {
         let Some(seconds) = seconds_in_first_argument(l) else {
             let name = CStr::from_ptr(luaL_typename(l, 1)).to_string_lossy();
-            raise(l, &format!("invalid type {name} passed into task.delay"));
+            raise(
+                l,
+                format_args!("invalid type {name} passed into task.delay"),
+            );
         };
         let duration = clamped_duration(seconds);
         // Lute's words, which name the wrong function.
