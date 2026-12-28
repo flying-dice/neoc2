@@ -19901,8 +19901,8 @@
 - function `std::mem::conjure_zst`: not available: it is unsafe
 - function `std::mem::copy`: not available: it is not in stable Rust (`mem_copy_fn`)
 - function `std::mem::discriminant`: not available: rustc refuses it: the return value of `mem::discriminant` is unspecified when called with a non-enum type
-- function `std::mem::drop`: offered as `(f64) -> ()` or `(&str) -> ()`
-- function `std::mem::forget`: offered as `(f64) -> ()` or `(&str) -> ()`
+- function `std::mem::drop`: offered as `(T) -> ()`
+- function `std::mem::forget`: offered as `(T) -> ()`
 - function `std::mem::forget_unsized`: not available: it is not in stable Rust (`forget_unsized`)
 - function `std::mem::min_align_of`: not available: nothing in a call tells rustc its type parameter `T`
 - function `std::mem::min_align_of_val`: offered as `(&str) -> usize`

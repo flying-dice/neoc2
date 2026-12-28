@@ -1076,6 +1076,12 @@ pub mod containers {
         }
     }
 
+    /// It does nothing with the value but take it, so that can be anything.
+    pub fn close<T>(_: T) {}
+
+    /// It could do something with it, so that is a number or a text.
+    pub fn close_a_copy<T: Clone>(_: T) {}
+
     /// Luau has no name for the type parameter of the container, but it is the same one for the key.
     pub fn is_in<Q: Ord + ?Sized>(all: &BTreeSet<impl Borrow<Q> + Ord>, key: &Q) -> bool {
         all.contains(key)
