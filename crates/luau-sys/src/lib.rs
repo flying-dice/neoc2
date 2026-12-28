@@ -302,9 +302,9 @@ unsafe extern "C-unwind" {
     // given to a script directly, but the host has to remember the names that scripts give to `lute_load`, see `luau.rs` of `luau-vm`. The others need
     // a Rust function that passes the rest.
     pub fn lute_compile(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    /// Why a `.config.luau` with this source must not run, although Luau would run it, or null. The text is there for ever.
+    pub fn lute_configuration_problem(source: *const c_char, size: usize) -> *const c_char;
     pub fn lute_create_span(l: *mut lua_State) -> c_int;
-    /// Whether what goes through the tree of this source would overflow the stack, see `syntax_depth.h`.
-    pub fn lute_is_nested_too_deeply(source: *const c_char, size: usize) -> bool;
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;

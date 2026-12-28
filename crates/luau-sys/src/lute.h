@@ -23,8 +23,8 @@ extern "C"
 {
 
 int lute_compile(lua_State* L, lute_NativeMemory memory);
+const char* lute_configuration_problem(const char* source, size_t size);
 int lute_create_span(lua_State* L);
-bool lute_is_nested_too_deeply(const char* source, size_t size);
 int lute_load(lua_State* L);
 int lute_parse(lua_State* L, lute_NativeMemory memory);
 int lute_parse_expression(lua_State* L, lute_NativeMemory memory);
