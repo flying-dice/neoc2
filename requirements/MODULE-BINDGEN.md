@@ -178,9 +178,10 @@ that a script has thrown away can pile up until memory runs out:
   the hasher of a `HashMap`. So one `BTreeMap` can have all kinds of `Item`, and `BTreeMap<u32, u32>` is another type, which no script can hold.
 - If a function orders or hashes an argument, as a map does with its keys, NaN is an error there. One that is already in a container comes after all
   other numbers. For a function that only asks whether two are equal, such as `VecDeque::contains`, NaN is equal to itself.
-- If there is no memory for what a function does with the values of a script, the script gets the error `not enough memory`. This holds for what is
-  added to a container of Rust's own, as by `BTreeMap.insert`, for all of another one that it appends, and for small parts, as of `Rc.new` or
-  `Sender.send`. A function of a crate that needs more than a few small parts at once can still end the program then, as in any Rust program.
+- If there is no memory for what a function does with the values of a script, the script gets the error `not enough memory`. This holds for what
+  Rust's own functions add to a container, as `BTreeMap.insert` does, for all of another one that they append, and for small parts, as of `Rc.new`
+  or `Sender.send`. A function of another crate finds its arguments as they were. If it needs more than a few small parts at once, it can still end
+  the program then, as in any Rust program.
 - What Rust documents as a panic, such as `Vec.remove` with an index that is not there, is an error in the script too. Rust also shows it on stderr.
 - These are not available: a type that demands more than `Item` has, as `Holder<T: Copy>` does, and one with parameters for which neither this crate
   nor Rust itself has a public name of its own. An alias for one choice of the parameters, such as `type Clock = hidden::Clock<u8>`, is no such name.

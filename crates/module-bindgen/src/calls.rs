@@ -666,15 +666,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         written: FnSig<'tcx>,
         arguments: GenericArgsRef<'tcx>,
     ) -> Result<Vec<(Parameter, Passed)>, Stop<'tcx>> {
-        let inputs = signature.inputs().iter().zip(written.inputs());
+        // A default such as the one of `S = Option<T>` hides in `written` that the function has bounds for `S`.
+        let own = self.tcx.fn_sig(self.id).instantiate_identity();
+        let own = own.skip_norm_wip().skip_binder().inputs();
+        let inputs = signature.inputs().iter().zip(written.inputs()).zip(own);
         // `zip` stops at the shorter one, so that each input needs a name or `None`.
         let names = self.parameter_names().iter().copied();
         inputs
             .zip(names.chain(iter::repeat(None)))
-            .map(|((&input, &written), name)| {
+            .map(|(((&input, &written), &own), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let during_call = self.during_call(input);
-                let passed = self.passed(input, written, arguments);
+                let passed = self.passed(input, own, arguments);
                 if let Some(passed) = passed
                     && let Some(luau) = self.luau_type(input)
                     && self
@@ -739,8 +742,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    /// The same for a function that changes one of Rust's containers, which can say how much it needs.
+    /// The same for a function of Rust itself that changes one of its containers, which can say how much it needs. What a function of
+    /// another crate does is not known, and more room in the container could change that.
     fn room_in_container(&self, inputs: &[Ty<'tcx>], value: Ty<'tcx>) -> Option<Room> {
+        if !self.comes_with_rustc(self.id.krate) {
+            return None;
+        }
         let (&first, others) = inputs.split_first()?;
         let ty::Ref(_, container, Mutability::Mut) = *first.kind() else {
             return None;
@@ -782,14 +789,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn passed(
         &self,
         input: Ty<'tcx>,
-        written: Ty<'tcx>,
+        own: Ty<'tcx>,
         arguments: GenericArgsRef<'tcx>,
     ) -> Option<Passed> {
         let optional = self.inside_option(input);
         let choice = optional.unwrap_or(input);
         if self.is_choice(choice) {
             return Some(Passed::Chosen {
-                needs_key: self.orders_or_hashes(written, arguments),
+                needs_key: self.orders_or_hashes(own, arguments),
                 is_borrowed: choice.is_ref(),
                 is_optional: optional.is_some(),
             });
@@ -823,12 +830,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// Whether the function orders or hashes what this argument has of a type parameter. To find out, this asks rustc whether the
     /// function could also be called with a type there that has neither.
-    fn orders_or_hashes(&self, written: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
+    fn orders_or_hashes(&self, own: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
         // As in `<Map<K, V> as Entry>::Value`, which can be `V`.
         let env = TypingEnv::non_body_analysis(self.tcx, self.id);
-        let resolved = ty::Unnormalized::new_wip(written);
+        let resolved = ty::Unnormalized::new_wip(own);
         let resolved = self.tcx.try_normalize_erasing_regions(env, resolved);
-        let mut parts = resolved.unwrap_or(written).walk();
+        let mut parts = resolved.unwrap_or(own).walk();
         parts.any(|part| match part.as_type().map(Ty::kind) {
             Some(ty::Param(parameter)) => self.needs_order_or_hash(parameter.index, arguments),
             _ => false,

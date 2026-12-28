@@ -148,7 +148,8 @@ macro_rules! hash_tables {
                 has_room(bytes_in_table::<$Entry>(self.len().saturating_sub(at)))
             }
 
-            /// Rust makes a smaller table and moves the entries. An empty one it only gives back.
+            /// Rust makes a smaller table and moves the entries. An empty one it only gives back. This also asks when the table is already as
+            /// small as it can be: after some were removed, `capacity` can be as low as `len` in a table that still gets smaller.
             fn has_room_to_shrink(&self, to: usize) -> bool {
                 has_room(bytes_in_table::<$Entry>(to.max(self.len()).min(self.capacity())))
             }

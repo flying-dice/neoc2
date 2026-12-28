@@ -6,6 +6,7 @@ use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, LinkedList, VecDeque},
     fmt::Debug,
+    hash::{BuildHasherDefault, DefaultHasher},
 };
 
 use luau_vm::{Container, room_for_one, room_to_append, room_to_shrink, room_to_split};
@@ -249,4 +250,37 @@ fn check<C: Kind>() {
             );
         }
     }
+}
+
+/// So `capacity` does not say that a table stays as it is, and `room_to_shrink` has to ask.
+#[test]
+fn a_table_without_free_places_can_still_shrink() {
+    // The same places in every run.
+    let mut all: HashSet<u64, BuildHasherDefault<DefaultHasher>> = (0..14_336).collect();
+    all.shrink_to_fit();
+    let places_before = all.capacity();
+    for number in 0..14_336 {
+        // Where others are close by, the place of a removed one stays taken.
+        all.remove(&number);
+        if all.capacity() > all.len() {
+            all.insert(number);
+        }
+    }
+    for number in 14_336.. {
+        if all.capacity() == all.len() {
+            break;
+        }
+        all.insert(number);
+    }
+    assert!(all.len() < places_before / 2, "{} are left", all.len());
+    asked(
+        "shrink_to_fit",
+        &mut all,
+        |all| room_to_shrink(all, 0),
+        |all| {
+            let before = HELD.get();
+            all.shrink_to_fit();
+            assert!(MOST.get() > before, "no smaller table was made");
+        },
+    );
 }
