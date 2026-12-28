@@ -13,6 +13,7 @@ Feature: Run my Lute project
   `@lute/time` gives what it gives in Lute wherever C++ defines the result of Lute's steps, also where that is odd. Where C++ defines
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
+  `cpus` of `@lute/system` is only on Linux yet, and an error elsewhere.
   `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute. The bytecode of `compile` is that of a newer Luau. Some
   sources are errors only here: one that is nested too deeply, because Lute crashes on it, and one with a whole number of 64 bits such as `1i`,
   because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences.
@@ -111,6 +112,31 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	Error opening file shop: no such file or directory"
+
+  Scenario: A script sees what computer it is on
+    Given a file `main.luau` containing:
+      """
+      local system = require("@lute/system")
+      print(system.hostName() ~= "", system.uptime() > 0, system.threadCount() > 0)
+      -- In units of 2^20 bytes, whatever Lute's documentation says.
+      print(system.totalMemory() > system.freeMemory(), system.freeMemory() > 1, system.totalMemory() < 2 ^ 30)
+      if system.os == "Linux" then
+          local cpus = system.cpus()
+          print(#cpus > 0, cpus[1].model ~= "", cpus[1].speed >= 0, cpus[1].times.idle > 0)
+          for name in cpus[1].times do
+              assert(table.find({ "user", "nice", "sys", "idle", "irq" }, name))
+          end
+      else
+          print("true	true	true	true")
+      end
+      """
+    When I run `neoc --allow @lute/system main.luau`
+    Then stdout is:
+      """
+      true	true	true
+      true	true	true
+      true	true	true	true
+      """
 
   Scenario: What a script prints, writes and starts comes out in the order of the script
     Given a file `main.luau` containing:
