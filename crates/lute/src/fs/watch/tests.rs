@@ -296,3 +296,35 @@ async fn a_file_is_known_in_upper_and_lower_case() {
     assert_eq!(found.last().unwrap(), "pears.TXT rename");
     assert!(found.iter().all(|change| change.starts_with("pears.TXT ")));
 }
+
+/// A file for each change would take long, so the queue gets them directly.
+#[tokio::test]
+async fn very_many_changes_come_in_parts() {
+    const WATCHERS: usize = 300;
+    const CHANGES: usize = 100;
+
+    let folder = tempdir().unwrap();
+    let group = new_watch_group().unwrap();
+    let path = folder.path().to_str().unwrap().as_bytes();
+    let watchers: Vec<_> = (0..WATCHERS).map(|_| group.watch(path).unwrap()).collect();
+    let numbers: Vec<_> = watchers.iter().map(Watcher::number).collect();
+    group.queue.add((0..CHANGES).map(|number| Happened {
+        watchers: numbers.clone(),
+        change: Change {
+            name: number.to_string().into_bytes(),
+            is_content: false,
+            is_name: true,
+        },
+    }));
+    let mut all = Vec::new();
+    while all.len() < WATCHERS * CHANGES {
+        let some = told(next_changes(group.number()).await);
+        assert!(some.len() < MOST_AT_ONCE + WATCHERS, "{}", some.len());
+        all.extend(some);
+    }
+    let expected = (0..CHANGES).flat_map(|change| {
+        let of_one = |&watcher: &usize| (watcher, format!("{change} rename"));
+        numbers.iter().map(of_one).collect::<Vec<_>>()
+    });
+    assert!(all.into_iter().eq(expected));
+}

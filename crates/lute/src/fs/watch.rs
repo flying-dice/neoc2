@@ -7,7 +7,7 @@ mod platform;
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::poll_fn,
     io,
     marker::PhantomData,
@@ -22,6 +22,8 @@ use crate::{error::Error, handles::next_number};
 /// While a script is busy, changes wait for it. More than these are lost, or they would take ever more memory. Linux keeps as many for Lute, and loses
 /// the others too.
 const MAX_WAITING: usize = 16384;
+/// So many calls of a script are told at once, or a few more. Many changes for many watchers would take much memory otherwise.
+const MOST_AT_ONCE: usize = 4096;
 
 /// Watches a path until [`Self::close`] is called, or this is dropped.
 pub struct Watcher {
@@ -47,7 +49,7 @@ struct Waiting {
     open: BTreeSet<usize>,
     /// Those that [`next_changes`] has not told of yet.
     closed: Vec<usize>,
-    happened: Vec<Happened>,
+    happened: VecDeque<Happened>,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
     /// Who waits in [`next_changes`].
@@ -150,7 +152,7 @@ impl Drop for Watcher {
 
 /// Waits until something has changed for any watcher of the group with this number. Gives the number of the watcher for each change, as a text, then the names, and then what
 /// happened: `change`, `rename`, or `change rename` for both. `closed` is the last one of a watcher, without a name. `None` if no watcher is left. Only
-/// one call can wait at a time for a group. Nothing is lost if it is given up.
+/// one call can wait at a time for a group. Nothing is lost if it is given up. If very much has happened, the next call gives the rest at once.
 pub async fn next_changes(
     group: usize,
 ) -> Result<Option<((Vec<String>, Vec<Vec<u8>>), Vec<String>)>, Error> {
@@ -187,11 +189,13 @@ impl Queue {
             return Poll::Ready(Err(problem));
         }
         let ((mut watchers, mut names), mut kinds) = Found::default();
-        for Happened {
-            watchers: all,
-            change,
-        } in mem::take(&mut waiting.happened)
+        while watchers.len() < MOST_AT_ONCE
+            && let Some(happened) = waiting.happened.pop_front()
         {
+            let Happened {
+                watchers: all,
+                change,
+            } = happened;
             let kind = match (change.is_content, change.is_name) {
                 (true, true) => "change rename",
                 (true, false) => "change",

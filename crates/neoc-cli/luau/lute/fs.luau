@@ -253,6 +253,8 @@ local function tell(group_number: number)
 			}
 			task.defer(callback, names[place], event)
 		end
+		-- These go first, as more can be there already, and each of them takes memory until it has run.
+		task.deferSelf()
 	end
 end
 

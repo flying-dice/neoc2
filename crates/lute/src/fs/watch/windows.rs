@@ -79,6 +79,7 @@ fn change_of(event: &Event, watched: &Watched) -> Option<Change> {
         Watched::Folder(path) if is_folder_itself => path.as_os_str(),
         Watched::Folder(_) => name?,
         Watched::File(file) => {
+            // libuv compares with `_wcsnicmp`, which only knows the letters of ASCII as long as a program sets no language. Lute sets none.
             let is_it = !is_folder_itself && file.eq_ignore_ascii_case(name?);
             is_it.then_some(file)?
         }
