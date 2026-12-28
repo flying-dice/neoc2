@@ -254,7 +254,7 @@ fn an_error_of_rust_is_a_text_for_the_caller() {
         "local is_ok, problem = pcall(create('./shop').fail_in_rust)
         assert(not is_ok and problem == 'no pears', problem)
         is_ok, problem = pcall(function() create('./broken_in_rust') end)
-        assert(problem == '/main.luau:4: Failed to spawn, target module error: /broken_in_rust.luau:1: no pears\\nstacktrace:\\n', problem)",
+        assert(problem == '/main.luau:4: Failed to spawn, target module error: /broken_in_rust.luau:1: no pears[C] function fail_in_rust\\n/broken_in_rust.luau:1\\n\\nstacktrace:\\n', problem)",
     )
     .unwrap();
 }
@@ -684,7 +684,7 @@ fn a_vm_that_panics_as_it_starts_is_an_error() {
 
 #[test]
 fn a_module_that_does_not_load_leaves_nothing_running() {
-    let started = "Failed to spawn, target module error: /broken.luau:1: sold out\nstacktrace:\n";
+    let started = "Failed to spawn, target module error: /broken.luau:1: sold out[C] function error\n/broken.luau:1\n\nstacktrace:\n";
     for (module, problem) in [("broken", started), ("too_large", CannotCopy::TEXT)] {
         let source = format!("create('./{module}')");
         let error = run(&mut vm_with_children(), &source).unwrap_err();

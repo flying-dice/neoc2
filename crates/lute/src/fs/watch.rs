@@ -177,7 +177,8 @@ pub async fn has_changes(group: usize) -> Result<bool, Error> {
 }
 
 /// All that had happened when the script's turn began, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed in this
-/// turn still hears of it, so take these before closing one. [`has_changes`] says when there are some, also if they were taken meanwhile.
+/// turn still hears of it, so take these before closing one. [`has_changes`] says when there are some, also if they were taken meanwhile. Whoever never waits in it gets
+/// none.
 ///
 /// Many watchers of a path would make this long, so it has each list of them only once. The results are these lists, each with the numbers of its
 /// watchers and a space between them, then for each change the place of its list, which counts from 1, then the names, and then what happened:

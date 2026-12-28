@@ -1,0 +1,50 @@
+// The way to a module, for Lute's `resolveModule` and `typeofModule`. Luau's library finds the module, but has no function in C that does so
+// without loading it.
+#pragma once
+
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "../../../vendor/luau/Require/src/Navigation.h"
+
+#include "lua.h"
+
+#include "Luau/Require.h"
+
+struct RequireErrorCapturer : Luau::Require::ErrorHandler
+{
+    std::string error;
+
+    void reportError(std::string message) override
+    {
+        error = std::move(message);
+    }
+};
+
+// The path of the module that a script gets with `requirePath`. Without one, `error` says why.
+inline std::optional<std::string> findModule(
+    lua_State* L,
+    luarequire_Configuration_init init,
+    void* ctx,
+    std::string requirePath,
+    std::string requirerChunkname,
+    std::string& error
+)
+{
+    luarequire_Configuration config = {};
+    init(&config);
+    Luau::Require::RuntimeNavigationContext context{&config, L, ctx, std::move(requirerChunkname)};
+    RequireErrorCapturer errorCapturer;
+    Luau::Require::Navigator navigator{context, errorCapturer};
+    if (navigator.navigate(std::move(requirePath)) == Luau::Require::Navigator::Status::ErrorReported)
+    {
+        error = std::move(errorCapturer.error);
+        return std::nullopt;
+    }
+    std::optional<std::string> path = context.getChunkname();
+    // Such as for one with a zero byte.
+    if (!path)
+        error = "the module has no path that a script can have";
+    return path;
+}

@@ -35,7 +35,12 @@ struct AtomicInterrupt
 
     AtomicInterrupt& operator=(const AtomicInterrupt& other)
     {
-        Function value = other;
+        return *this = Function(other);
+    }
+
+    // Luau also assigns lambdas, which convert to this.
+    AtomicInterrupt& operator=(Function value)
+    {
 #ifdef _MSC_VER
         __iso_volatile_store64(reinterpret_cast<__int64 volatile*>(&function), reinterpret_cast<__int64>(value));
 #else
