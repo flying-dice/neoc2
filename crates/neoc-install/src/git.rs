@@ -51,6 +51,7 @@ pub fn check_out(address: &str, revision: Option<&str>) -> Result<Checkout, Erro
     let git = Git(folder.path());
     // Without the files that a user wants in each new repository.
     git.run(&["init", "--quiet", "--bare", "--template="])?;
+    let revision = revision.filter(|revision| *revision != "HEAD");
     let commit = match git.fetch_only(address, revision.unwrap_or("HEAD")) {
         Ok(commit) => commit,
         // Some servers do not give a single commit away, and none finds one by the start of its name.

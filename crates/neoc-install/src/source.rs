@@ -114,10 +114,10 @@ impl Source {
 
     /// Whether these are versions of one package.
     pub fn is_same_package(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Git(one), Self::Git(other)) => one.repository == other.repository,
-            _ => match (self.repository_on_github(), other.repository_on_github()) {
-                (Some(one), Some(other)) => one == other,
+        match (self.repository_on_github(), other.repository_on_github()) {
+            (Some(one), Some(other)) => one == other,
+            _ => match (self, other) {
+                (Self::Git(one), Self::Git(other)) => one.repository == other.repository,
                 _ => self == other,
             },
         }
@@ -462,7 +462,9 @@ mod tests {
             "git+ssh://git@github.com/example/pears",
             "git@github.com:example/pears.git",
         ] {
-            assert!(parse("example/pears@v1.2.0").is_same_package(&parse(address)));
+            for other in ["example/pears@v1.2.0", "github:example/pears#main"] {
+                assert!(parse(other).is_same_package(&parse(address)), "{address}");
+            }
         }
         let elsewhere = parse("git@example.com:example/pears.git");
         assert_eq!(elsewhere.repository_on_github(), None);

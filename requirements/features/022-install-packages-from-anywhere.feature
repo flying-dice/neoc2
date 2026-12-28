@@ -215,6 +215,7 @@ Feature: Install packages from anywhere
         | git+{server}/example/pears.git#1.0      | return 1 |
         | git+{server}/example/pears.git#main     | return 2 |
         | git+{server}/example/pears.git          | return 2 |
+        | git+{server}/example/pears.git#HEAD     | return 2 |
         | {server}/example/pears.git#1.0          | return 1 |
         | github:example/pears                    | return 2 |
         | git+ssh://git@example.com{folder}/example/pears.git#1.0 | return 1 |
