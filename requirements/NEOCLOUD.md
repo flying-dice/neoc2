@@ -15,7 +15,8 @@ end)
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
 
-Built for the server to use: [a private PostgreSQL database for each app](features/023-keep-an-apps-data-private.feature).
+Built for the server to use: [a private PostgreSQL database for each app](features/023-keep-an-apps-data-private.feature), and
+[queries from scripts](features/024-query-postgresql.feature), which work in plain `neoc` too.
 
 ## Next
 

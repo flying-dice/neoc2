@@ -458,6 +458,7 @@ fn main() {
                 "module-bindgen",
                 "neoc-install",
                 "neocloud",
+                "sqlx-module",
             ];
             let is_of_neoc = !of_others.into_iter().any(has_tag);
             let is_left_out = has_tag("next") || (has_tag("native") && !native);

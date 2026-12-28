@@ -19,11 +19,11 @@
 | What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
 | `crates/module-bindgen` | `cargo test -p module-bindgen --test reports`, and `--test committed`, and the scenarios of what changed |
-| `crates/app-databases`, `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module`, `crates/neocloud` | `cargo test -p` that crate |
+| `crates/app-databases`, `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module`, `crates/neocloud`, `crates/sqlx-module` | `cargo test -p` that crate |
 | A `.feature` file | its scenarios |
 
-- **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `app-databases`, `module-bindgen`, `neoc-install` or `neocloud` for the
-  features with that tag, and `neoc-cli` for all others.
+- **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `app-databases`, `module-bindgen`, `neoc-install`, `neocloud` or `sqlx-module`
+  for the features with that tag, and `neoc-cli` for all others.
   If you do not know what a change affects, run the tests of the crate, and no more.
 - **Speed is checked only when a change asks for it.** Start the job `cost` when you think that the change may have slowed neoc: in how a call, an
   object, a string or the start of a script works, or in how neoc is built. It counts instructions, also on your machine with `bash bench/check.sh`.

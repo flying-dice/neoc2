@@ -2672,6 +2672,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlx-module"
+version = "0.0.1"
+dependencies = [
+ "app-databases",
+ "cucumber",
+ "getrandom 0.4.4",
+ "neoc-module",
+ "sqlx",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "sqlx-postgres"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
