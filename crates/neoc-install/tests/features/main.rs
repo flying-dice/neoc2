@@ -497,6 +497,7 @@ fn stdout_is(world: &mut World, expected: String) {
 
 #[then(regex = "^it prints a line containing \"(.+)\"$")]
 fn prints_a_line_containing(world: &mut World, expected: String) {
+    let expected = world.fill_in(&expected);
     let stdout = world.stdout();
     assert!(
         stdout.lines().any(|line| line.contains(&expected)),

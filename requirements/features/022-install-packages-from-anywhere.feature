@@ -209,7 +209,6 @@ Feature: Install packages from anywhere
         | git+{server}/example/pears.git#main     | return 2 |
         | git+{server}/example/pears.git          | return 2 |
         | {server}/example/pears.git#1.0          | return 1 |
-        | github:example/pears#1.0                | return 1 |
         | github:example/pears                    | return 2 |
         | git+ssh://git@example.com{folder}/example/pears.git#1.0 | return 1 |
         | git@example.com:{folder}/example/pears.git | return 2 |
@@ -232,6 +231,9 @@ Feature: Install packages from anywhere
       Given my project uses `example/pears@main` as `pears`
       When I run `neoc install`
       Then `@pears` has the entry "return 2"
+      When I run `neoc install github:example/pears#1.0`
+      Then `@pears` has the entry "return 1"
+      And `loom.config.luau` contains "pears = { rev = "1.0", source = "https://github.com/example/pears", sourceKind = "github" }"
 
     Scenario Outline: What is not there says so
       When I run `neoc install <source>`
