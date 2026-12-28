@@ -557,7 +557,7 @@ unsafe fn run_file(l: *mut lua_State, chunk_name: &CStr, source: Vec<u8>) {
                 LUA_OK => {
                     let name = chunk_name.to_string_lossy();
                     let name = name.strip_prefix('@').unwrap_or(&name);
-                    raise(l, &format!("{name}: module must return a single value"))
+                    raise(l, format_args!("{name}: module must return a single value"))
                 }
                 // As in Lute, it goes on later all the same, once what it waits for is there.
                 LUA_YIELD => {
@@ -944,7 +944,7 @@ unsafe fn raise_if_name_refused(l: *mut lua_State, table: c_int, name: &[u8]) {
     if let Some(reason) = abort_on_panic(|| layers.find_map(|refused| refusal(&refused(), name))) {
         let name = String::from_utf8_lossy(name);
         // SAFETY: as above.
-        unsafe { raise(l, &format!("{name} is not available: {reason}")) }
+        unsafe { raise(l, format_args!("{name} is not available: {reason}")) }
     }
 }
 
