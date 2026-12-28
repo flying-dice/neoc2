@@ -81,6 +81,7 @@ pub(crate) fn raise_no_memory() -> ! {
     resume_unwind(message)
 }
 
+/// For what needs a few small parts at most, such as the text of an error.
 pub(crate) fn has_room_for_parts() -> bool {
     has_room(FOR_PARTS)
 }
