@@ -1,0 +1,167 @@
+get /string => GET /string HTTP/1.1\r\nHost: a\r\n\r\n
+get /empty => GET /empty HTTP/1.1\r\nHost: a\r\n\r\n
+get /zero => GET /zero HTTP/1.1\r\nHost: a\r\n\r\n
+get /number => GET /number HTTP/1.1\r\nHost: a\r\n\r\n
+get /nil => GET /nil HTTP/1.1\r\nHost: a\r\n\r\n
+get /none => GET /none HTTP/1.1\r\nHost: a\r\n\r\n
+get /true => GET /true HTTP/1.1\r\nHost: a\r\n\r\n
+get /table => GET /table HTTP/1.1\r\nHost: a\r\n\r\n
+get /body => GET /body HTTP/1.1\r\nHost: a\r\n\r\n
+get /bodynumber => GET /bodynumber HTTP/1.1\r\nHost: a\r\n\r\n
+get /bodytable => GET /bodytable HTTP/1.1\r\nHost: a\r\n\r\n
+get /bodyfalse => GET /bodyfalse HTTP/1.1\r\nHost: a\r\n\r\n
+get /status201 => GET /status201 HTTP/1.1\r\nHost: a\r\n\r\n
+get /status204 => GET /status204 HTTP/1.1\r\nHost: a\r\n\r\n
+get /status204body => GET /status204body HTTP/1.1\r\nHost: a\r\n\r\n
+get /status304 => GET /status304 HTTP/1.1\r\nHost: a\r\n\r\n
+get /status100 => GET /status100 HTTP/1.1\r\nHost: a\r\n\r\n
+get /status418 => GET /status418 HTTP/1.1\r\nHost: a\r\n\r\n
+get /statustext => GET /statustext HTTP/1.1\r\nHost: a\r\n\r\n
+get /statusword => GET /statusword HTTP/1.1\r\nHost: a\r\n\r\n
+get /status0 => GET /status0 HTTP/1.1\r\nHost: a\r\n\r\n
+get /statusminus => GET /statusminus HTTP/1.1\r\nHost: a\r\n\r\n
+get /statusfraction => GET /statusfraction HTTP/1.1\r\nHost: a\r\n\r\n
+get /statushuge => GET /statushuge HTTP/1.1\r\nHost: a\r\n\r\n
+get /headers => GET /headers HTTP/1.1\r\nHost: a\r\n\r\n
+get /headerempty => GET /headerempty HTTP/1.1\r\nHost: a\r\n\r\n
+get /headerbad => GET /headerbad HTTP/1.1\r\nHost: a\r\n\r\n
+get /headerline => GET /headerline HTTP/1.1\r\nHost: a\r\n\r\n
+get /headertable => GET /headertable HTTP/1.1\r\nHost: a\r\n\r\n
+get /length => GET /length HTTP/1.1\r\nHost: a\r\n\r\n
+get /type => GET /type HTTP/1.1\r\nHost: a\r\n\r\n
+get /error => GET /error HTTP/1.1\r\nHost: a\r\n\r\n
+get /error0 => GET /error0 HTTP/1.1\r\nHost: a\r\n\r\n
+get /errortable => GET /errortable HTTP/1.1\r\nHost: a\r\n\r\n
+get /errornil => GET /errornil HTTP/1.1\r\nHost: a\r\n\r\n
+get /errornumber => GET /errornumber HTTP/1.1\r\nHost: a\r\n\r\n
+get /two => GET /two HTTP/1.1\r\nHost: a\r\n\r\n
+get /twotable => GET /twotable HTTP/1.1\r\nHost: a\r\n\r\n
+get /yield => GET /yield HTTP/1.1\r\nHost: a\r\n\r\n
+get /yielderror => GET /yielderror HTTP/1.1\r\nHost: a\r\n\r\n
+get /yieldnil => GET /yieldnil HTTP/1.1\r\nHost: a\r\n\r\n
+get /yieldtable => GET /yieldtable HTTP/1.1\r\nHost: a\r\n\r\n
+get /yielderrortable => GET /yielderrortable HTTP/1.1\r\nHost: a\r\n\r\n
+get /upgrade => GET /upgrade HTTP/1.1\r\nHost: a\r\n\r\n
+get /server => GET /server HTTP/1.1\r\nHost: a\r\n\r\n
+get /large => GET /large HTTP/1.1\r\nHost: a\r\n\r\n
+head /string => HEAD /string HTTP/1.1\r\nHost: a\r\n\r\n
+head /empty => HEAD /empty HTTP/1.1\r\nHost: a\r\n\r\n
+head /status204 => HEAD /status204 HTTP/1.1\r\nHost: a\r\n\r\n
+head /body => HEAD /body HTTP/1.1\r\nHost: a\r\n\r\n
+head /error => HEAD /error HTTP/1.1\r\nHost: a\r\n\r\n
+query ? => GET /q? HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a => GET /q?a HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a= => GET /q?a= HTTP/1.1\r\nHost: a\r\n\r\n
+query ?=b => GET /q?=b HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1&b=2 => GET /q?a=1&b=2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1&a=2 => GET /q?a=1&a=2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=%41%2 => GET /q?a=%41%2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=%zz => GET /q?a=%zz HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a+b=c+d => GET /q?a+b=c+d HTTP/1.1\r\nHost: a\r\n\r\n
+query ?%61=1 => GET /q?%61=1 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=b=c => GET /q?a=b=c HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a&b=1 => GET /q?a&b=1 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?&& => GET /q?&& HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1#x => GET /q?a=1#x HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=% => GET /q?a=% HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=%00b => GET /q?a=%00b HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=%e4%f6 => GET /q?a=%e4%f6 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?A=1&a=2 => GET /q?A=1&a=2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ??a=1 => GET /q??a=1 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1?b=2 => GET /q?a=1?b=2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1& => GET /q?a=1& HTTP/1.1\r\nHost: a\r\n\r\n
+query ?a=1&&b=2 => GET /q?a=1&&b=2 HTTP/1.1\r\nHost: a\r\n\r\n
+query ?ab=1&a=2 => GET /q?ab=1&a=2 HTTP/1.1\r\nHost: a\r\n\r\n
+path / => GET / HTTP/1.1\r\nHost: a\r\n\r\n
+path /%41 => GET /%41 HTTP/1.1\r\nHost: a\r\n\r\n
+path //a//b => GET //a//b HTTP/1.1\r\nHost: a\r\n\r\n
+path /a/../b => GET /a/../b HTTP/1.1\r\nHost: a\r\n\r\n
+path /a b => GET /a b HTTP/1.1\r\nHost: a\r\n\r\n
+path * => GET * HTTP/1.1\r\nHost: a\r\n\r\n
+path http://x/y?z=1 => GET http://x/y?z=1 HTTP/1.1\r\nHost: a\r\n\r\n
+path /ä => GET /\xc3\xa4 HTTP/1.1\r\nHost: a\r\n\r\n
+path a => GET a HTTP/1.1\r\nHost: a\r\n\r\n
+path /a#b => GET /a#b HTTP/1.1\r\nHost: a\r\n\r\n
+path /;x => GET /;x HTTP/1.1\r\nHost: a\r\n\r\n
+path /? => GET /? HTTP/1.1\r\nHost: a\r\n\r\n
+method get => get /m HTTP/1.1\r\nHost: a\r\n\r\n
+method PUT => PUT /m HTTP/1.1\r\nHost: a\r\n\r\n
+method POST => POST /m HTTP/1.1\r\nHost: a\r\n\r\n
+method DELETE => DELETE /m HTTP/1.1\r\nHost: a\r\n\r\n
+method OPTIONS => OPTIONS /m HTTP/1.1\r\nHost: a\r\n\r\n
+method PATCH => PATCH /m HTTP/1.1\r\nHost: a\r\n\r\n
+method CONNECT => CONNECT /m HTTP/1.1\r\nHost: a\r\n\r\n
+method TRACE => TRACE /m HTTP/1.1\r\nHost: a\r\n\r\n
+method FOO => FOO /m HTTP/1.1\r\nHost: a\r\n\r\n
+method pOsT => pOsT /m HTTP/1.1\r\nHost: a\r\n\r\n
+method A-B => A-B /m HTTP/1.1\r\nHost: a\r\n\r\n
+method  =>  /m HTTP/1.1\r\nHost: a\r\n\r\n
+header twice => GET /h HTTP/1.1\r\nHost: a\r\nX: 1\r\nX: 2\r\n\r\n
+header case => GET /h HTTP/1.1\r\nHost: a\r\nX-aB: Cd\r\n\r\n
+header empty => GET /h HTTP/1.1\r\nHost: a\r\nX:\r\n\r\n
+header spaces => GET /h HTTP/1.1\r\nHost: a\r\nX:   a b  \r\n\r\n
+header tab => GET /h HTTP/1.1\r\nHost: a\r\nX:\ta\t\r\n\r\n
+header bytes => GET /h HTTP/1.1\r\nHost: a\r\nX: \xc3\xa4\x01\r\n\r\n
+header space in name => GET /h HTTP/1.1\r\nHost: a\r\nX y: 1\r\n\r\n
+header space before colon => GET /h HTTP/1.1\r\nHost: a\r\nX : 1\r\n\r\n
+header no colon => GET /h HTTP/1.1\r\nHost: a\r\nXy\r\n\r\n
+header folded => GET /h HTTP/1.1\r\nHost: a\r\nX: a\r\n b\r\n\r\n
+header lf => GET /h HTTP/1.1\nHost: a\n\n
+header empty name => GET /h HTTP/1.1\r\nHost: a\r\n: a\r\n\r\n
+headers 40 => GET /h HTTP/1.1\r\nHost: a\r\nH0: 0\r\nH1: 1\r\nH2: 2\r\nH3: 3\r\nH4: 4\r\nH5: 5\r\nH6: 6\r\nH7: 7\r\nH8: 8\r\nH9: 9\r\nH10: 10\r\nH11: 11\r\nH12: 12\r\nH13: 13\r\nH14: 14\r\nH15: 15\r\nH16: 16\r\nH17: 17\r\nH18: 18\r\nH19: 19\r\nH20: 20\r\nH21: 21\r\nH22: 22\r\nH23: 23\r\nH24: 24\r\nH25: 25\r\nH26: 26\r\nH27: 27\r\nH28: 28\r\nH29: 29\r\nH30: 30\r\nH31: 31\r\nH32: 32\r\nH33: 33\r\nH34: 34\r\nH35: 35\r\nH36: 36\r\nH37: 37\r\nH38: 38\r\nH39: 39\r\n\r\n
+headers 60 => GET /h HTTP/1.1\r\nHost: a\r\nH0: 0\r\nH1: 1\r\nH2: 2\r\nH3: 3\r\nH4: 4\r\nH5: 5\r\nH6: 6\r\nH7: 7\r\nH8: 8\r\nH9: 9\r\nH10: 10\r\nH11: 11\r\nH12: 12\r\nH13: 13\r\nH14: 14\r\nH15: 15\r\nH16: 16\r\nH17: 17\r\nH18: 18\r\nH19: 19\r\nH20: 20\r\nH21: 21\r\nH22: 22\r\nH23: 23\r\nH24: 24\r\nH25: 25\r\nH26: 26\r\nH27: 27\r\nH28: 28\r\nH29: 29\r\nH30: 30\r\nH31: 31\r\nH32: 32\r\nH33: 33\r\nH34: 34\r\nH35: 35\r\nH36: 36\r\nH37: 37\r\nH38: 38\r\nH39: 39\r\nH40: 40\r\nH41: 41\r\nH42: 42\r\nH43: 43\r\nH44: 44\r\nH45: 45\r\nH46: 46\r\nH47: 47\r\nH48: 48\r\nH49: 49\r\nH50: 50\r\nH51: 51\r\nH52: 52\r\nH53: 53\r\nH54: 54\r\nH55: 55\r\nH56: 56\r\nH57: 57\r\nH58: 58\r\nH59: 59\r\n\r\n
+headers 110 => GET /h HTTP/1.1\r\nHost: a\r\nH0: 0\r\nH1: 1\r\nH2: 2\r\nH3: 3\r\nH4: 4\r\nH5: 5\r\nH6: 6\r\nH7: 7\r\nH8: 8\r\nH9: 9\r\nH10: 10\r\nH11: 11\r\nH12: 12\r\nH13: 13\r\nH14: 14\r\nH15: 15\r\nH16: 16\r\nH17: 17\r\nH18: 18\r\nH19: 19\r\nH20: 20\r\nH21: 21\r\nH22: 22\r\nH23: 23\r\nH24: 24\r\nH25: 25\r\nH26: 26\r\nH27: 27\r\nH28: 28\r\nH29: 29\r\nH30: 30\r\nH31: 31\r\nH32: 32\r\nH33: 33\r\nH34: 34\r\nH35: 35\r\nH36: 36\r\nH37: 37\r\nH38: 38\r\nH39: 39\r\nH40: 40\r\nH41: 41\r\nH42: 42\r\nH43: 43\r\nH44: 44\r\nH45: 45\r\nH46: 46\r\nH47: 47\r\nH48: 48\r\nH49: 49\r\nH50: 50\r\nH51: 51\r\nH52: 52\r\nH53: 53\r\nH54: 54\r\nH55: 55\r\nH56: 56\r\nH57: 57\r\nH58: 58\r\nH59: 59\r\nH60: 60\r\nH61: 61\r\nH62: 62\r\nH63: 63\r\nH64: 64\r\nH65: 65\r\nH66: 66\r\nH67: 67\r\nH68: 68\r\nH69: 69\r\nH70: 70\r\nH71: 71\r\nH72: 72\r\nH73: 73\r\nH74: 74\r\nH75: 75\r\nH76: 76\r\nH77: 77\r\nH78: 78\r\nH79: 79\r\nH80: 80\r\nH81: 81\r\nH82: 82\r\nH83: 83\r\nH84: 84\r\nH85: 85\r\nH86: 86\r\nH87: 87\r\nH88: 88\r\nH89: 89\r\nH90: 90\r\nH91: 91\r\nH92: 92\r\nH93: 93\r\nH94: 94\r\nH95: 95\r\nH96: 96\r\nH97: 97\r\nH98: 98\r\nH99: 99\r\nH100: 100\r\nH101: 101\r\nH102: 102\r\nH103: 103\r\nH104: 104\r\nH105: 105\r\nH106: 106\r\nH107: 107\r\nH108: 108\r\nH109: 109\r\n\r\n
+header 3000 => GET /h HTTP/1.1\r\nHost: a\r\nX: {3000:a}\r\n\r\n
+header 5000 => GET /h HTTP/1.1\r\nHost: a\r\nX: {5000:a}\r\n\r\n
+header 20000 => GET /h HTTP/1.1\r\nHost: a\r\nX: {20000:a}\r\n\r\n
+no host => GET /h HTTP/1.1\r\n\r\n
+two hosts => GET /h HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n
+empty host => GET /h HTTP/1.1\r\nHost:\r\n\r\n
+http 1.0 => GET /h HTTP/1.0\r\nHost: a\r\n\r\n
+http 1.0 keep => GET /h HTTP/1.0\r\nHost: a\r\nConnection: keep-alive\r\n\r\n
+http 1.0 no host => GET /h HTTP/1.0\r\n\r\n
+http 0.9 => GET /h\r\n\r\n
+http 2.0 => GET /h HTTP/2.0\r\nHost: a\r\n\r\n
+http 1.2 => GET /h HTTP/1.2\r\nHost: a\r\n\r\n
+http lower => GET /h http/1.1\r\nHost: a\r\n\r\n
+close => GET /string HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n
+close upper => GET /string HTTP/1.1\r\nHost: a\r\nConnection: Close\r\n\r\n
+pipeline => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /empty HTTP/1.1\r\nHost: a\r\n\r\nGET /x HTTP/1.1\r\nHost: a\r\n\r\n
+pipeline yield => GET /yield HTTP/1.1\r\nHost: a\r\n\r\nGET /string HTTP/1.1\r\nHost: a\r\n\r\n
+garbage => \x16\x03\x01\r\n\r\n
+only line ends => \r\n\r\nGET /h HTTP/1.1\r\nHost: a\r\n\r\n
+body => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\na\x00b\r\n
+body get => GET /b HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab
+body short => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nab
+body long => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nab
+length word => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: x\r\n\r\n
+length minus => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: -1\r\n\r\n
+length plus => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: +1\r\n\r\na
+length twice => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na
+length twice other => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab
+length huge => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999999999999999\r\n\r\n
+length list => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 1, 1\r\n\r\na
+length empty => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length:\r\n\r\n
+chunked => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n3;x=y\r\ncde\r\n0\r\n\r\n
+chunked upper => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: Chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n
+chunked trailer => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\nX: y\r\n\r\n
+chunked bad => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n
+chunked and length => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n2\r\nab\r\n0\r\n\r\n
+gzip chunked => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n
+te other => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip\r\n\r\n2\r\nab\r\n0\r\n\r\n
+chunk hex => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n0123456789\r\n0a\r\n0123456789\r\n0\r\n\r\n
+expect => POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\nab
+upgrade => GET /u HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n
+pipeline bad => GET /string HTTP/1.1\r\nHost: a\r\n\r\nX: y\r\n\r\n
+pipeline two bad => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /empty HTTP/1.1\r\nHost: a\r\n\r\nX: y\r\n\r\n
+pipeline large bad => GET /large HTTP/1.1\r\nHost: a\r\n\r\nX: y\r\n\r\n
+pipeline string large bad => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /large HTTP/1.1\r\nHost: a\r\n\r\nX: y\r\n\r\n
+pipeline yield bad => GET /yield HTTP/1.1\r\nHost: a\r\n\r\nX: y\r\n\r\n
+pipeline string half => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /st
+pipeline close more => GET /string HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\nGET /empty HTTP/1.1\r\nHost: a\r\n\r\n
+pipeline version => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /h HTTP/1.0\r\nHost: a\r\n\r\n
+pipeline host => GET /string HTTP/1.1\r\nHost: a\r\n\r\nGET /h HTTP/1.1\r\n\r\n
+parts then bad => GET /string HTTP/1.1\r\nHost: a\r\n\r\n | X: y\r\n\r\n
+parts => GE | T /p HTTP/1.1\r\nHo | st: a\r\nContent-Length: 4\r\n\r\na | bc | d
+parts chunked => POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n2\r | \nab\r\n | 0\r\n\r | \n
+half closed => GET /string HTTP/1.1\r\nHost: a\r\n\r\n | <end>

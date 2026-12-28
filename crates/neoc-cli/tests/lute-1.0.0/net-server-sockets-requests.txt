@@ -1,0 +1,102 @@
+upgrade /yes => <socket /yes> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /after => <socket /after> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /no => <socket /no> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /refuse => <socket /refuse> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /text => <socket /text> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /error => <socket /error> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /errorafter => <socket /errorafter> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /errortable => <socket /errortable> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /yield => <socket /yield> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /yieldafter => <socket /yieldafter> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /upgradelater => <socket /upgradelater> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /dot => <socket /dot> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /anytable => <socket /anytable> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /options => <socket /options> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+upgrade /spawn => <socket /spawn> | \x81\x82\x00\x00\x00\x00hi | \x88\x82\x00\x00\x00\x00\x03\xe8
+plain request => GET /yes HTTP/1.1\r\nHost: a\r\n\r\n
+plain body => POST /yes HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab
+no key => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n
+no upgrade header => GET /yes HTTP/1.1\r\nHost: a\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n
+other upgrade => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: h2c\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+upper upgrade => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: WebSocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+no connection header => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+short key => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: abc\r\nSec-WebSocket-Version: 13\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+version 8 => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+no version => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+post => POST /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+protocol => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: a, b\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+extensions => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n | \x81\x82\x00\x00\x00\x00hi
+query => GET /yes?a=1 HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n | \x88\x82\x00\x00\x00\x00\x03\xe8
+with handshake => GET /yes HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n\x81\x85\x00\x00\x00\x00early\x88\x82\x00\x00\x00\x00\x03\xe8
+frame text => <socket /yes> | \x81\x82\x00\x00\x00\x00hi
+frame binary => <socket /yes> | \x82\x83\x00\x00\x00\x00a\x00b
+frame empty => <socket /yes> | \x81\x80\x00\x00\x00\x00 | \x82\x80\x00\x00\x00\x00
+frame bad utf8 => <socket /yes> | \x81\x81\x00\x00\x00\x00\xff
+frame split utf8 => <socket /yes> | \x01\x81\x00\x00\x00\x00\xc3 | \x80\x81\x00\x00\x00\x00\xa4
+frame fragments => <socket /yes> | \x01\x82\x00\x00\x00\x00ab | \x00\x82\x00\x00\x00\x00cd | \x80\x82\x00\x00\x00\x00ef
+frame fragments with ping => <socket /yes> | \x01\x82\x00\x00\x00\x00ab | \x89\x81\x00\x00\x00\x00p | \x80\x82\x00\x00\x00\x00cd
+frame continuation alone => <socket /yes> | \x80\x81\x00\x00\x00\x00x
+frame text in fragments => <socket /yes> | \x01\x82\x00\x00\x00\x00ab | \x81\x82\x00\x00\x00\x00cd
+frame ping => <socket /yes> | \x89\x82\x00\x00\x00\x00pp
+frame ping 0 => <socket /yes> | \x89\x80\x00\x00\x00\x00
+frame ping 126 => <socket /yes> | \x89\xfe\x00~\x00\x00\x00\x00{126:p}
+frame pong => <socket /yes> | \x8a\x81\x00\x00\x00\x00p
+frame ping fragment => <socket /yes> | \t\x81\x00\x00\x00\x00p
+frame rsv => <socket /yes> | \xc1\x81\x00\x00\x00\x00x
+frame op 3 => <socket /yes> | \x83\x81\x00\x00\x00\x00x
+frame op 11 => <socket /yes> | \x8b\x81\x00\x00\x00\x00x
+frame unmasked => <socket /yes> | \x81\x02hi
+frame close => <socket /yes> | \x88\x82\x00\x00\x00\x00\x03\xe8
+frame close empty => <socket /yes> | \x88\x80\x00\x00\x00\x00
+frame close 1 => <socket /yes> | \x88\x81\x00\x00\x00\x00\x03
+frame close bye => <socket /yes> | \x88\x85\x00\x00\x00\x00\x03\xe9bye
+frame close 4000 => <socket /yes> | \x88\x83\x00\x00\x00\x00\x0f\xa0x
+frame close 1005 => <socket /yes> | \x88\x82\x00\x00\x00\x00\x03\xed
+frame close 1006 => <socket /yes> | \x88\x82\x00\x00\x00\x00\x03\xee
+frame close 999 => <socket /yes> | \x88\x82\x00\x00\x00\x00\x03\xe7
+frame close 5000 => <socket /yes> | \x88\x82\x00\x00\x00\x00\x13\x88
+frame close bad utf8 => <socket /yes> | \x88\x83\x00\x00\x00\x00\x03\xe8\xff
+frame close long => <socket /yes> | \x88\xfd\x00\x00\x00\x00\x03\xe8{123:r}
+frame close too long => <socket /yes> | \x88\xfe\x00~\x00\x00\x00\x00\x03\xe8{124:r}
+frame message after close => <socket /yes> | \x88\x82\x00\x00\x00\x00\x03\xe8\x81\x84\x00\x00\x00\x00late
+frame drop => <socket /yes> | <end>
+frame reset => <socket /yes> | <reset>
+frame 70000 => <socket /yes> | \x81\xff\x00\x00\x00\x00\x00\x01\x11p\x00\x00\x00\x00{70000:a}
+frame 16 MiB => <socket /yes> | \x81\xff\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00{16777216:a}
+frame 16 MiB and 1 => <socket /yes> | \x81\xff\x00\x00\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00{16777217:a}
+frame 8 and 9 MiB => <socket /yes> | \x01\xff\x00\x00\x00\x00\x00\x80\x00\x00\x00\x00\x00\x00{8388608:a} | \x80\xff\x00\x00\x00\x00\x00\x90\x00\x00\x00\x00\x00\x00{9437184:a}
+frame split => <socket /yes> | \x81\x85\x00\x00 | \x00\x00hello
+say send => <socket /yes> | \x81\x84\x00\x00\x00\x00send
+say bare => <socket /yes> | \x81\x84\x00\x00\x00\x00bare
+say error => <socket /yes> | \x81\x85\x00\x00\x00\x00error
+say wait => <socket /yes> | \x81\x84\x00\x00\x00\x00wait
+say close => <socket /yes> | \x81\x85\x00\x00\x00\x00close
+say close word => <socket /yes> | \x81\x8a\x00\x00\x00\x00close word
+say close text => <socket /yes> | \x81\x8a\x00\x00\x00\x00close text
+say close table => <socket /yes> | \x81\x8b\x00\x00\x00\x00close table
+say close fraction => <socket /yes> | \x81\x8e\x00\x00\x00\x00close fraction
+say close long => <socket /yes> | \x81\x8a\x00\x00\x00\x00close long
+say close big => <socket /yes> | \x81\x89\x00\x00\x00\x00close big
+say close minus => <socket /yes> | \x81\x8b\x00\x00\x00\x00close minus
+say close 0 => <socket /yes> | \x81\x87\x00\x00\x00\x00close 0
+say close 999 => <socket /yes> | \x81\x89\x00\x00\x00\x00close 999
+say close 1000 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1000
+say close 1001 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1001
+say close 1002 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1002
+say close 1003 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1003
+say close 1004 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1004
+say close 1005 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1005
+say close 1006 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1006
+say close 1007 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1007
+say close 1011 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1011
+say close 1012 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1012
+say close 1014 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1014
+say close 1015 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1015
+say close 1016 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 1016
+say close 2999 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 2999
+say close 3000 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 3000
+say close 4000 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 4000
+say close 4999 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 4999
+say close 5000 => <socket /yes> | \x81\x8a\x00\x00\x00\x00close 5000
+say close bye => <socket /yes> | \x81\x89\x00\x00\x00\x00close bye
+say close reason => <socket /yes> | \x81\x8c\x00\x00\x00\x00close reason

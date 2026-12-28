@@ -57,6 +57,14 @@ pub fn set(name: &[u8], value: Option<&[u8]>) -> Result<(), Error> {
     with_changes(|changes| changes.set(name, value))
 }
 
+/// Whether scripts have changed one with such a name.
+pub(crate) fn has_changed(is_meant: impl Fn(&[u8]) -> bool) -> bool {
+    with_changes(|changes| {
+        let mut names = changes.variables.keys();
+        names.any(|name| is_meant(name.0.as_encoded_bytes()))
+    })
+}
+
 /// Every variable: each name, and behind it the value.
 pub fn all() -> Vec<Vec<u8>> {
     with_changes(|changes| changes.all())

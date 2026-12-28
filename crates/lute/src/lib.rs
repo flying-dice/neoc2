@@ -10,6 +10,9 @@ pub mod environment;
 mod error;
 pub mod fs;
 mod handles;
+mod net;
+pub mod net_client;
+pub mod net_server;
 #[doc(hidden)]
 pub mod order;
 mod os_text;

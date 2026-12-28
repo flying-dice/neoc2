@@ -1,0 +1,7 @@
+# Two lines each: Lute's, then neoc's.
+
+# Lute reads memory that it has given back here: it has the headers of a request no more when its body comes later.
+parts => open HTTP/1.1 200 OK\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 23\r\n\r\n"GET" "/p" [] [] "abcd"
+parts => open HTTP/1.1 200 OK\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 54\r\n\r\n"GET" "/p" [] ["content-length"="4","host"="a"] "abcd"
+parts chunked => open HTTP/1.1 200 OK\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 22\r\n\r\n"POST" "/b" [] [] "ab"
+parts chunked => open HTTP/1.1 200 OK\r\nDate: X\r\nuWebSockets: 20\r\nContent-Length: 62\r\n\r\n"POST" "/b" [] ["host"="a","transfer-encoding"="chunked"] "ab"
