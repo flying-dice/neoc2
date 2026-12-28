@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use socket2::SockRef;
+use socket2::{Domain, SockRef, Socket, Type};
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lute-1.0.0");
 /// Between two parts.
@@ -141,12 +141,17 @@ fn read_all(source: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
 }
 
 /// Each one only once, as several servers can share a port, and then one gets what is for the other. And none that the system gives to a client in between.
+/// This must not listen: a program that another thread starts at that moment has it for a while too, and would get the client.
 fn free_port() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(10_000);
 
     loop {
         let port = NEXT.fetch_add(1, Ordering::Relaxed);
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
+        // Or else the server could not have it before that program lets go of it.
+        socket.set_reuse_address(true).unwrap();
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        if socket.bind(&address.into()).is_ok() {
             return port;
         }
     }
