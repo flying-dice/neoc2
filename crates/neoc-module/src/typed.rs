@@ -87,7 +87,7 @@ pub trait Outcome: Sealed {
 
 /// Keeps a function that captures nothing, so that [`forgotten_function`] finds it. For `neoc` too.
 #[doc(hidden)]
-pub fn forget_function<F>(function: F) {
+pub const fn forget_function<F>(function: F) {
     const {
         assert!(
             size_of::<F>() == 0,

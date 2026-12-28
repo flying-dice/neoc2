@@ -249,6 +249,12 @@ export type backtrace_Backtrace = typeof(setmetatable({} :: {}, {} :: { ["@type"
 export type backtrace_BacktraceStatus = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::backtrace::BacktraceStatus" }))
 
 type boxed_BoxFunctions = {
+    --- Returns a reference to the underlying allocator.
+    ---
+    --- Note: this is an associated function, which means that you have
+    --- to call it as `Box::allocator(&b)` instead of `b.allocator()`. This
+    --- is so that there is no conflict with a method on the inner type.
+    allocator: (b: boxed_Box) -> alloc_Global,
     --- Consumes the `Box`, returning a wrapped `NonNull` pointer.
     ---
     --- The pointer will be properly aligned.
@@ -1149,7 +1155,7 @@ type collections_BTreeMapFunctions = {
     --- ```
     split_off: (self: collections_BTreeMap, key: any) -> collections_BTreeMap,
 }
-export type collections_BTreeMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::BTreeMap", __index: collections_BTreeMapFunctions }))
+export type collections_BTreeMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::BTreeMap", __index: collections_BTreeMapFunctions, __iter: (collections_BTreeMap) -> () -> (any?, any) }))
 
 type collections_BTreeSetFunctions = {
     --- Moves all elements from `other` into `self`, leaving `other` empty.
@@ -1501,7 +1507,7 @@ type collections_BTreeSetFunctions = {
     --- ```
     take: (self: collections_BTreeSet, value: any) -> any?,
 }
-export type collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: collections_BTreeSetFunctions }))
+export type collections_BTreeSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::set::BTreeSet", __index: collections_BTreeSetFunctions, __iter: (collections_BTreeSet) -> () -> any? }))
 
 type collections_BinaryHeapFunctions = {
     --- Moves all the elements of `other` into `self`, leaving `other` empty.
@@ -1815,7 +1821,7 @@ type collections_BinaryHeapFunctions = {
     --- If it fails, the `code` of the error is `try_reserve_error`.
     try_reserve_exact: (self: collections_BinaryHeap, additional: number) -> (),
 }
-export type collections_BinaryHeap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::binary_heap::BinaryHeap", __index: collections_BinaryHeapFunctions }))
+export type collections_BinaryHeap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::binary_heap::BinaryHeap", __index: collections_BinaryHeapFunctions, __iter: (collections_BinaryHeap) -> () -> any? }))
 
 type collections_HashMapFunctions = {
     --- Returns the number of elements the map can hold without reallocating.
@@ -2169,7 +2175,7 @@ type collections_HashMapFunctions = {
     --- ```
     with_hasher: (hash_builder: hash_RandomState) -> collections_HashMap,
 }
-export type collections_HashMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::HashMap", __index: collections_HashMapFunctions }))
+export type collections_HashMap = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::map::HashMap", __index: collections_HashMapFunctions, __iter: (collections_HashMap) -> () -> (any?, any) }))
 
 type collections_HashSetFunctions = {
     --- Returns the number of elements the set can hold without reallocating.
@@ -2478,7 +2484,7 @@ type collections_HashSetFunctions = {
     --- ```
     with_hasher: (hasher: hash_RandomState) -> collections_HashSet,
 }
-export type collections_HashSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::set::HashSet", __index: collections_HashSetFunctions }))
+export type collections_HashSet = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::collections::hash::set::HashSet", __index: collections_HashSetFunctions, __iter: (collections_HashSet) -> () -> any? }))
 
 type collections_LinkedListFunctions = {
     --- Moves all elements from `other` to the end of the list.
@@ -2730,7 +2736,7 @@ type collections_LinkedListFunctions = {
     --- ```
     split_off: (self: collections_LinkedList, at: number) -> collections_LinkedList,
 }
-export type collections_LinkedList = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::linked_list::LinkedList", __index: collections_LinkedListFunctions }))
+export type collections_LinkedList = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::linked_list::LinkedList", __index: collections_LinkedListFunctions, __iter: (collections_LinkedList) -> () -> any? }))
 
 type collections_VecDequeFunctions = {
     --- Moves all the elements of `other` into `self`, leaving `other` empty.
@@ -3311,7 +3317,7 @@ type collections_VecDequeFunctions = {
     --- If it fails, the `code` of the error is `try_reserve_error`.
     try_reserve_exact: (self: collections_VecDeque, additional: number) -> (),
 }
-export type collections_VecDeque = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::vec_deque::VecDeque", __index: collections_VecDequeFunctions }))
+export type collections_VecDeque = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::vec_deque::VecDeque", __index: collections_VecDequeFunctions, __iter: (collections_VecDeque) -> () -> any? }))
 
 export type collections_btree_map_IntoKeys = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::collections::btree::map::IntoKeys" }))
 
@@ -6448,6 +6454,17 @@ type net_SocketAddrFunctions = {
 export type net_SocketAddr = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::net::socket_addr::SocketAddr", __index: net_SocketAddrFunctions }))
 
 type net_SocketAddrV4Functions = {
+    --- Returns the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV4, Ipv4Addr};
+    ---
+    --- let socket = SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 8080);
+    --- assert_eq!(socket.ip(), &Ipv4Addr::new(127, 0, 0, 1));
+    --- ```
+    ip: (self: net_SocketAddrV4) -> net_Ipv4Addr,
     --- Creates a new socket address from an [`IPv4` address] and a port number.
     ---
     --- [`IPv4` address]: Ipv4Addr
@@ -6520,6 +6537,17 @@ type net_SocketAddrV6Functions = {
     --- assert_eq!(socket.flowinfo(), 10);
     --- ```
     flowinfo: (self: net_SocketAddrV6) -> number,
+    --- Returns the IP address associated with this socket address.
+    ---
+    --- # Examples
+    ---
+    --- ```
+    --- use std::net::{SocketAddrV6, Ipv6Addr};
+    ---
+    --- let socket = SocketAddrV6::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 8080, 0, 0);
+    --- assert_eq!(socket.ip(), &Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1));
+    --- ```
+    ip: (self: net_SocketAddrV6) -> net_Ipv6Addr,
     --- Creates a new socket address from an [`IPv6` address], a 16-bit port number,
     --- and the `flowinfo` and `scope_id` fields.
     ---
@@ -7657,6 +7685,14 @@ type net_UdpSocketFunctions = {
 export type net_UdpSocket = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::net::udp::UdpSocket", __index: net_UdpSocketFunctions }))
 
 export type num_FpCategory = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::FpCategory" }))
+
+export type num_IntErrorKind = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::error::IntErrorKind" }))
+
+type num_ParseIntErrorFunctions = {
+    --- Outputs the detailed cause of parsing an integer failing.
+    kind: (self: num_ParseIntError) -> num_IntErrorKind,
+}
+export type num_ParseIntError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::num::error::ParseIntError", __index: num_ParseIntErrorFunctions }))
 
 type ops_BoundFunctions = {
     --- An exclusive bound.
@@ -11225,7 +11261,7 @@ type sync_mpsc_ReceiverFunctions = {
     --- If it fails, the `code` of the error is `try_recv_error`.
     try_recv: (self: sync_mpsc_Receiver) -> any,
 }
-export type sync_mpsc_Receiver = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Receiver", __index: sync_mpsc_ReceiverFunctions }))
+export type sync_mpsc_Receiver = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::sync::mpsc::Receiver", __index: sync_mpsc_ReceiverFunctions, __iter: (sync_mpsc_Receiver) -> () -> any? }))
 
 type sync_mpsc_SenderFunctions = {
     --- Attempts to send a value on this channel, returning it back if it could
@@ -11411,7 +11447,11 @@ type task_PollFunctions = {
 }
 export type task_Poll = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::poll::Poll", __index: task_PollFunctions }))
 
+export type task_RawWakerVTable = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "core::task::wake::RawWakerVTable" }))
+
 type task_WakerFunctions = {
+    --- Gets the `vtable` pointer used to create this `Waker`.
+    vtable: (self: task_Waker) -> task_RawWakerVTable,
     --- Wakes up the task associated with this `Waker`.
     ---
     --- As long as the executor keeps running and the task is not finished,
@@ -12336,6 +12376,8 @@ type time_SystemTimeErrorFunctions = {
 export type time_SystemTimeError = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "std::time::SystemTimeError", __index: time_SystemTimeErrorFunctions }))
 
 type vec_VecFunctions = {
+    --- Returns a reference to the underlying allocator.
+    allocator: (self: vec_Vec) -> alloc_Global,
     --- Moves all the elements of `other` into `self`, leaving `other` empty.
     ---
     --- # Panics
@@ -12746,7 +12788,7 @@ type vec_VecFunctions = {
     --- If it fails, the `code` of the error is `try_reserve_error`.
     try_reserve_exact: (self: vec_Vec, additional: number) -> (),
 }
-export type vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: vec_VecFunctions }))
+export type vec_Vec = typeof(setmetatable({} :: {}, {} :: { ["@type"]: "alloc::vec::Vec", __index: vec_VecFunctions, __iter: (vec_Vec) -> () -> any? }))
 
 --- # The Rust Standard Library
 ---
@@ -21300,6 +21342,34 @@ return (nil :: any) :: {
         --- }
         --- ```
         UdpSocket: net_UdpSocketFunctions,
+    },
+    --- Additional functionality for numerics.
+    ---
+    --- This module provides some extra types that are useful when doing numerical
+    --- work. See the individual documentation for each piece for more information.
+    num: {
+        --- An error which can be returned when parsing an integer.
+        ---
+        --- For example, this error is returned by the `from_str_radix()` functions
+        --- on the primitive integer types (such as [`i8::from_str_radix`])
+        --- and is used as the error type in their [`FromStr`] implementations.
+        ---
+        --- [`FromStr`]: crate::str::FromStr
+        ---
+        --- # Potential causes
+        ---
+        --- Among other causes, `ParseIntError` can be thrown because of leading or trailing whitespace
+        --- in the string e.g., when it is obtained from the standard input.
+        --- Using the [`str::trim()`] method ensures that no whitespace remains before parsing.
+        ---
+        --- # Example
+        ---
+        --- ```
+        --- if let Err(e) = i32::from_str_radix("a12", 10) {
+        ---     println!("Failed conversion to i32: {e}");
+        --- }
+        --- ```
+        ParseIntError: num_ParseIntErrorFunctions,
     },
     --- Overloadable operators.
     ---

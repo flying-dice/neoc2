@@ -1,0 +1,84 @@
+name: NeoC2 CI
+on:
+  push:
+    branches: ['**']
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.deleted == false
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0-bookworm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [format, clippy, workspace, bindgen, valgrind-child-native, valgrind-rest]
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+      RUST_TEST_THREADS: 4
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Prepare build cache
+        if: matrix.check != 'format'
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ccache zstd
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/target/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_EXTRAFILES=$(c++ -print-prog-name=cc1plus):$(command -v as)" >> "$GITHUB_ENV"
+      - name: Restore build cache
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.check != 'format'
+        with:
+          # A fresh branch can reuse the latest compatible default-branch build.
+          key: neoc-v1-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', '.cargo/**') }}-${{ github.sha }}
+          restore-keys: neoc-v1-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', '.cargo/**') }}-
+          path: &build-paths |
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+            /usr/local/cargo/git/db
+            target/ccache
+            target/debug
+            target/release
+      - name: Install Valgrind
+        if: startsWith(matrix.check, 'valgrind-')
+        run: apt-get install --yes --no-install-recommends valgrind
+      - name: Run check
+        shell: bash
+        env:
+          CXX: ccache c++
+          CCACHE_MAXSIZE: 1G
+          CCACHE_COMPILERCHECK: content
+          CHECK: ${{ matrix.check }}
+        run: |
+          ulimit -d 4000000
+          rustup toolchain install --no-self-update
+          valgrind_tests() {
+            local flags='valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect --soname-synonyms=somalloc=nouserintercepts'
+            cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$flags'" -- --test-threads=1 "$@"
+          }
+          case "$CHECK" in
+            format) cargo fmt --check ;;
+            clippy) cargo clippy --workspace --all-targets -- -D warnings ;;
+            workspace) cargo test --workspace --exclude module-bindgen ;;
+            bindgen) cargo test --package module-bindgen ;;
+            valgrind-child-native) valgrind_tests child:: native:: ;;
+            valgrind-rest) valgrind_tests --skip child:: --skip native:: ;;
+            *) exit 1 ;;
+          esac
+      # Only the default branch publishes caches. MR builds cannot displace the shared baseline.
+      - name: Publish build cache
+        if: matrix.check != 'format' && github.ref_name == github.event.repository.default_branch && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          path: *build-paths

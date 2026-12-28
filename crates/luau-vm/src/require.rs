@@ -28,7 +28,7 @@ use crate::{
     integer::add_types,
     loaded,
     native::NativeModule,
-    object::{ObjectType, push_prepared_metatable, set_methods},
+    object::{ObjectType, push_loop, push_prepared_metatable, set_methods},
     permissions::Permissions,
     place::stack_lines,
     state::{abort_on_panic, bytes_at, raise, raise_text, set_function, text_at},
@@ -825,9 +825,8 @@ unsafe fn set_modules(l: *mut lua_State, modules: &[(&'static CStr, Table)]) {
     }
 }
 
-/// Pushes a list for [`publish_methods`]: the metatable of each type in the module, and the table with its functions.
-/// They take turns: the metatable is at an odd place, and its table right behind it. This does all that can fail, so a
-/// module that fails leaves the types as they were.
+/// Pushes a list for [`publish_methods`]. Each type in the module has three places there, one after the other: its metatable, the table with
+/// its functions, and what [`push_loop`] pushes. This does all that can fail, so a module that fails leaves the types as they were.
 ///
 /// # Safety
 /// `l` must be running a protected call, with the result of `push_table` for the same table on top.
@@ -857,6 +856,8 @@ unsafe fn add_methods(l: *mut lua_State, list_index: c_int, table: &Table) {
             lua_rawseti(l, list_index, next);
             lua_pushvalue(l, -1);
             lua_rawseti(l, list_index, next + 1);
+            push_loop(l, of);
+            lua_rawseti(l, list_index, next + 2);
         }
         for (name, inside) in &table.inside {
             lua_rawgetfield(l, -1, name.as_ptr());
@@ -866,16 +867,17 @@ unsafe fn add_methods(l: *mut lua_State, list_index: c_int, table: &Table) {
     }
 }
 
-/// Takes a list from [`push_methods`] off the stack, and gives the types their methods. Raises no error.
+/// Takes a list from [`push_methods`] off the stack, and gives the types their methods and loops. Raises no error.
 ///
 /// # Safety
 /// `l` must be running a protected call, with room for a few values, and the list on top.
 unsafe fn publish_methods(l: *mut lua_State) {
     // SAFETY: as above.
     unsafe {
-        for place in (1..=lua_objlen(l, -1)).step_by(2) {
+        for place in (1..=lua_objlen(l, -1)).step_by(3) {
             lua_rawgeti(l, -1, place);
             lua_rawgeti(l, -2, place + 1);
+            lua_rawgeti(l, -3, place + 2);
             set_methods(l);
             lua_settop(l, -2);
         }

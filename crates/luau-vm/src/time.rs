@@ -11,7 +11,7 @@ use crate::{
 };
 
 pub(crate) use timespec::Timespec;
-use timespec::to_int;
+use timespec::{to_int, to_integer};
 
 mod timespec;
 
@@ -51,6 +51,8 @@ impl Kind {
 /// - `now()` gives an instant, and `since(instant)` the seconds from then until now.
 /// - `create(seconds, nanoseconds)`, and one for each unit, such as `minutes(count)`, give a duration.
 ///   [`task_functions`](crate::task_functions) take one for a time.
+/// - `since_1970(seconds, nanoseconds)` gives the duration that `@lute/fs` has for the time of a file. Its seconds can be below 0 and have more
+///   than 32 bits, which no function of Lute makes.
 pub fn time_functions() -> Vec<Offer> {
     // SAFETY: `c_function` makes one that is sound to call from any script.
     let offer = |name, function| unsafe { Offer::without_integers(name, function) };
@@ -61,6 +63,7 @@ pub fn time_functions() -> Vec<Offer> {
         ),
         offer(c"since", c_function(seconds_since_first_argument)),
         offer(c"create", c_function(create)),
+        offer(c"since_1970", c_function(since_1970)),
         offer(
             c"nanoseconds",
             c_function(|state| match to_int(state.number(1)) {
@@ -128,6 +131,16 @@ fn create(state: State<'_>) -> Returned<'_> {
             state.raise("duration components cannot be negative")
         }
         (Some(seconds), Some(nanoseconds)) => Some(Timespec::new(seconds, nanoseconds)),
+        _ => None,
+    };
+    return_duration(state, duration)
+}
+
+fn since_1970(state: State<'_>) -> Returned<'_> {
+    let duration = match (to_integer(state.number(1)), to_int(state.number(2))) {
+        (Some(seconds), Some(nanoseconds @ 0..=999_999_999)) => {
+            Some(Timespec::of_clock(seconds, nanoseconds))
+        }
         _ => None,
     };
     return_duration(state, duration)

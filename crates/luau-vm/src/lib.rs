@@ -19,6 +19,7 @@ mod integer;
 mod item;
 mod limits;
 mod loaded;
+mod loops;
 mod luau;
 mod memory;
 mod native;
@@ -58,5 +59,5 @@ pub use room::{
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::{Copied, Either, Named, TextError, copied};
+pub use typed::{Copied, Either, Named, TextError, Value, copied};
 pub use vm::{Error, Offer, Vm};
