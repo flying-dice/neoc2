@@ -53,9 +53,11 @@ pub use neoc_module::ErrorCode;
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, NativeLibrary, Refused};
-pub use room::{Container, room_for_all_of, room_for_copy, room_for_one, room_for_parts};
+pub use room::{
+    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
+};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::{Copied, Either, copied};
+pub use typed::{Copied, Either, Named, TextError, copied};
 pub use vm::{Error, Offer, Vm};

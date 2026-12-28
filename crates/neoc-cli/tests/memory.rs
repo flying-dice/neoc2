@@ -11,7 +11,7 @@ const FILL_MEMORY: &str = r#"
 local std = require("@rust/std")
 local texts = {}
 while true do
-    local fits, text = pcall(string.rep, "x", 50_000_000 + #texts)
+    local fits, text = pcall(string.rep, "x", 10_000_000 + #texts)
     if not fits then break end
     table.insert(texts, text)
 end
@@ -76,6 +76,46 @@ print(one:len() > 1000, other:len() > 1000)
     assert_eq!(
         printed_with(300_000, script),
         "false\tappend: not enough memory\ntrue\ttrue\n"
+    );
+}
+
+/// Rust adds the shorter heap to the longer one, so it is the longer one that has to grow.
+#[test]
+fn a_heap_that_cannot_take_all_of_a_longer_one_is_an_error_in_the_script() {
+    let script = r#"
+local std = require("@rust/std")
+local one, other = std.collections.BinaryHeap.new(), std.collections.BinaryHeap.new()
+one:push(1)
+for number = 1, 2 ^ 21 do other:push(number) end
+print(pcall(one.append, one, other))
+print(one:len(), other:len())
+"#;
+    // The longer one is full with 64 MB, and grows to 128 MB.
+    assert_eq!(
+        printed_with(150_000, script),
+        "false\tappend: not enough memory\n1\t2097152\n"
+    );
+}
+
+/// What takes values out or gives memory back needs none, so a script can go on with it.
+#[test]
+fn a_script_without_memory_can_free_some() {
+    let script = r#"
+local list, map, table = std.vec.Vec.new(), std.collections.BTreeMap.new(), std.collections.HashMap.new()
+while pcall(map.insert, map, map:len(), 0) do end
+print(pcall(map.first_key_value, map))
+print(pcall(map.pop_first, map))
+map:clear()
+while pcall(list.push, list, 0) do end
+list:clear()
+print(pcall(list.shrink_to_fit, list), list:capacity())
+while pcall(table.insert, table, table:len(), 0) do end
+table:clear()
+print(pcall(table.shrink_to_fit, table), table:capacity())
+"#;
+    assert_eq!(
+        printed_with_full_memory(script),
+        "true\t0\t0\ntrue\t0\t0\ntrue\t0\ntrue\t0\n"
     );
 }
 
@@ -158,7 +198,7 @@ print(fits or problem, string.find(select(2, pcall(step)), "'clear' ended this l
 }
 
 fn printed_with_full_memory(script: &str) -> String {
-    printed_with(1_000_000, &format!("{FILL_MEMORY}{script}"))
+    printed_with(200_000, &format!("{FILL_MEMORY}{script}"))
 }
 
 /// The memory is in kilobytes.

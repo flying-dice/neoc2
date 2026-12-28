@@ -17,6 +17,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
     };
     let function = |path: &str| {
         Offer::Function(vec![Binding {
+            is_async: false,
             parameters: Vec::new(),
             result: nothing.clone(),
             error: None,
@@ -610,6 +611,7 @@ fn a_type_can_have_its_loop_on_one_system_only() {
     let open = ("shop::open", "shop::Handle", "::Handle");
     let mut on_linux = plan_with_types("linux", &[open]);
     let entries = Binding {
+        is_async: false,
         parameters: Vec::new(),
         result: Type {
             rust: "u32".to_owned(),
@@ -623,7 +625,7 @@ fn a_type_can_have_its_loop_on_one_system_only() {
         kind: "struct",
         documentation: String::new(),
         systems: on_linux.systems.clone(),
-        answer: Answer::Offered(Offer::Table(Some(Loop::Offered(entries)))),
+        answer: Answer::Offered(Offer::Table(Some(Loop::Offered(Box::new(entries))))),
     });
     let on_windows = plan_with_types("windows", &[open]);
     let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();

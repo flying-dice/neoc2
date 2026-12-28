@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 224 | 131 |
+| all | 229 | 131 |
 | associated constant | 0 | 2 |
 | associated function | 18 | 9 |
 | associated type | 0 | 10 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 84 | 64 |
+| function | 89 | 64 |
 | method | 39 | 9 |
 | module | 16 | 0 |
 | static | 0 | 3 |
@@ -185,6 +185,7 @@
 - function `signatures::errors::kind_that_needs_more`: offered as `() -> (), or the error 'kind_of_more'`
 - function `signatures::errors::kind_that_nothing_prints`: offered as `() -> (), or the error 'kind_without_debug'`
 - function `signatures::errors::kind_with_words_of_its_own`: offered as `() -> (), or an error by its kind, else 'kind_with_words'`
+- function `signatures::errors::later`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_of_the_type`: offered as `(&str) -> u32, or the error 'http_parse_error'`
 - function `signatures::errors::name_with_a_line`: offered as `() -> (), or the error 'http_error'`
 - function `signatures::errors::name_without_a_letter`: offered as `() -> (), or the error 'error'`
@@ -293,7 +294,8 @@
 - function `signatures::not_yet::changes_a_text`: not available: it takes `&mut str`
 - function `signatures::not_yet::character`: not available: it takes `char`
 - function `signatures::not_yet::implementor`: not available: it gives `impl Copy`
-- function `signatures::not_yet::later`: not available: it gives `impl Future<Output = ()>`
+- function `signatures::not_yet::later_object`: offered as `() -> signatures::not_yet::Object`
+- function `signatures::not_yet::later_with`: not available: it is async, and its caller chooses types
 - function `signatures::not_yet::many`: not available: it takes more arguments than `luau-vm` passes
 - function `signatures::not_yet::maybe_maybe`: not available: it gives `Option<Option<u32>>`
 - function `signatures::not_yet::maybe_nothing`: not available: it gives `Option<()>`
@@ -332,9 +334,11 @@
 - associated function `signatures::offered::WithFunction::count`: offered as `() -> u32`
 - method `signatures::offered::WithFunction::method`: offered as `(&WithFunction) -> ()`
 - function `signatures::offered::borrows`: offered as `(&str, &str) -> &str`
+- function `signatures::offered::borrows_for_later`: offered as `(&str, &str) -> &str`
 - function `signatures::offered::bytes`: offered as `(&[u8]) -> Vec<u8>`
 - function `signatures::offered::ends`: offered as `() -> ()`
 - function `signatures::offered::ends_of_comments`: offered as `() -> ()`
+- function `signatures::offered::later`: offered as `() -> ()`
 - function `signatures::offered::like_c`: offered as `(i32) -> i32`
 - module `signatures::offered::names`: a table
 - function `signatures::offered::names::end`: offered as `() -> ()`, which a script writes as `["end"]`
@@ -342,6 +346,7 @@
 - function `signatures::offered::names::loop`: offered as `() -> ()`
 - module `signatures::offered::names::type`: a table
 - function `signatures::offered::names::type::plain`: offered as `() -> ()`
+- function `signatures::offered::never_later`: offered as `() -> ()`
 - function `signatures::offered::nothing`: offered as `() -> ()`
 - function `signatures::offered::numbers`: offered as `(u8, u64, usize, f64) -> i64`
 - function `signatures::offered::parameters`: offered as `(f64, f64, f64, f64) -> f64`

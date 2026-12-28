@@ -9,6 +9,7 @@ mod program;
 mod question;
 mod sources;
 mod start_directory;
+mod stdio;
 mod terminal;
 
 use std::{
@@ -24,8 +25,8 @@ use std::{
 };
 
 use luau_vm::{
-    CountingAllocator, Files, Module, Vm, hash_functions, luau_functions, task_functions,
-    time_functions, vm_functions,
+    CountingAllocator, Files, Module, Vm, flush_output, hash_functions, luau_functions,
+    task_functions, time_functions, vm_functions,
 };
 
 use crate::{
@@ -42,6 +43,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
+    stdio::MODULE,
     LUAU,
     TASK,
     VM,
@@ -81,12 +83,14 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
        neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
-    // Returning, unlike `process::exit`, writes out what C still holds of the script's output.
-    run_command_line().unwrap_or_else(|error| {
+    let status = run_command_line().unwrap_or_else(|error| {
         // If nobody can read it, the status still says that there was one. `eprintln!` would panic.
         let _ = writeln!(io::stderr(), "{error}");
         ExitCode::FAILURE
-    })
+    });
+    // C would do that as the process ends, but on Windows not always, once the script has started a program.
+    flush_output();
+    status
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
@@ -109,6 +113,8 @@ type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
 fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
+    #[cfg(unix)]
+    program::end_when_nobody_reads();
     if has_enough_stack() {
         return run(file, arguments);
     }
@@ -157,7 +163,9 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         wants_native_code: arguments.wants_native_code,
     };
     let mut vm = new_vm(files, permissions, other_vms)?;
-    let result = vm.run(&name, &source);
+    let of_script = &arguments.of_script;
+    let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
+    let result = vm.run_with_arguments(&name, &source, &of_script);
     // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
     let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();

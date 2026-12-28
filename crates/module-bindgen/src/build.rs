@@ -19,7 +19,7 @@ pub fn build(
         preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
     };
     if let Some(error) = builder
-        .errors(&[BindingToBuild::new("|| {}", None)])?
+        .errors(&[BindingToBuild::new("|| {}", false, None)])?
         .into_iter()
         .next()
     {
@@ -45,9 +45,10 @@ struct BindingToBuild {
 }
 
 impl BindingToBuild {
-    fn new(source: &str, function: Option<DefPathHash>) -> Self {
+    fn new(source: &str, is_async: bool, function: Option<DefPathHash>) -> Self {
+        let offer = if is_async { "offer_async" } else { "offer" };
         Self {
-            expression: format!("vm.offer(c\"\", {source})"),
+            expression: format!("vm.{offer}(c\"\", {source})"),
             function,
         }
     }
@@ -55,7 +56,7 @@ impl BindingToBuild {
     fn of(call: &Alternatives) -> Self {
         let source = &call.best.source;
         if call.function.is_some() {
-            return Self::new(source, call.function);
+            return Self::new(source, call.best.is_async, call.function);
         }
         Self {
             expression: source.clone(),

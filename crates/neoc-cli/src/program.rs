@@ -7,7 +7,7 @@ use std::{
     sync::mpsc::Receiver,
 };
 
-use luau_vm::{Coded, Item, Module, ObjectType, Offer, Refused, flush_output};
+use luau_vm::{Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, flush_output};
 
 use crate::{arguments::Arguments, errors};
 
@@ -18,6 +18,9 @@ pub const MODULE: Module = Module {
             Offer::new(c"argument", argument),
             Offer::new(c"argument_count", || Arguments::of_running_script().len()),
             Offer::new(c"exit", exit),
+            // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
+            Offer::new(c"flush_output", flush_output),
+            Offer::new_async(c"finish", finish),
         ]
     },
     methods_of: None,
@@ -26,6 +29,27 @@ pub const MODULE: Module = Module {
 };
 
 const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
+/// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
+/// of ours sees it.
+pub fn as_lute_says<T>(result: Result<T, ::lute::Error>) -> Result<T, TextError> {
+    result.map_err(|error| TextError(error.to_string()))
+}
+
+/// The values under these names.
+type ProcessResult = Named<(((bool, i32), Option<String>), (Vec<u8>, Vec<u8>))>;
+
+/// Waits for a program that `@rust/lute` has started, and gives Lute's `ProcessResult`.
+async fn finish(program: usize) -> Result<ProcessResult, TextError> {
+    let ((status, signal), output) = as_lute_says(::lute::process::finish(program).await)?;
+    // For a program that a signal has ended, Lute has 0 here.
+    let exit_code = status.unwrap_or(0);
+    let signal = signal.map(|signal| signal.to_string());
+    Ok(Named {
+        names: &[c"ok", c"exitcode", c"signal", c"stdout", c"stderr"],
+        values: (((status == Some(0), exit_code), signal), output),
+    })
+}
+
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
@@ -134,6 +158,21 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 
+/// The system ends a program that writes to a pipe after its reader is gone, such as `head`. That is how Lute ends too, but Rust switches it off for each program. Without it, a script
+/// that never stops printing would go on for ever.
+#[cfg(unix)]
+pub fn end_when_nobody_reads() {
+    /// `SIG_DFL` on each system.
+    const DEFAULT: usize = 0;
+
+    unsafe extern "C" {
+        /// With [`DEFAULT`], nothing of this program runs when the signal comes.
+        safe fn signal(signal: c_int, handler: usize) -> usize;
+    }
+
+    signal(rustix::process::Signal::PIPE.as_raw(), DEFAULT);
+}
+
 fn exit(status: i32) {
     unsafe extern "C" {
         /// Of the C library on each system. Unlike `exit`, it does not first run what C++ has left for the end: that would take away what other
@@ -150,12 +189,12 @@ fn exit(status: i32) {
     _exit(status)
 }
 
-/// The argument at this place, of which 0 is the script. What is not UTF-8 in it becomes the character `U+FFFD`.
-fn argument(place: u32) -> Result<String, Coded> {
+/// The argument at this place, of which 0 is the script. In WTF-8 on Windows, where it need not be proper UTF-16.
+fn argument(place: u32) -> Result<Vec<u8>, Coded> {
     let argument = Arguments::of_running_script().get(place as usize);
     let argument = argument.ok_or_else(|| {
         let error = io::Error::other(format!("there is no argument {place}"));
         Coded::new(&error, "no_argument")
     })?;
-    Ok(argument.to_string_lossy().into_owned())
+    Ok(argument.as_encoded_bytes().to_owned())
 }

@@ -95,6 +95,7 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
   error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+  An `async fn` is offered with what it gives in the end: the script waits for that, and its other tasks go on meanwhile.
   If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
   and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
   `nil` after a `None`, and the first one says whether there is any.
@@ -121,6 +122,7 @@ A line of the report says one of these:
     still offered, such as those of other crates.
   - "rustc refuses it: its path leads to another item": as with a function `Shape::Circle` of an enum with a variant `Circle(f64)`. Rust calls the
     variant.
+  - "it is async, and its caller chooses types": a function around it that has chosen them can be offered.
   - "a compiled crate does not say whether its `extern crate` is hidden": a `pub use` does say it. So what `alloc` offers is there with
     `pub extern crate alloc as inner;` and `pub use inner as alloc;`. For a crate that the package uses, `pub use other_crate;` is enough
     from edition 2018 on.
@@ -179,9 +181,10 @@ that a script has thrown away can pile up until memory runs out:
   the hasher of a `HashMap`. So one `BTreeMap` can have all kinds of `Item`, and `BTreeMap<u32, u32>` is another type, which no script can hold.
 - If a function orders or hashes an argument, as a map does with its keys, NaN is an error there. One that is already in a container comes after all
   other numbers. For a function that only asks whether two are equal, such as `VecDeque::contains`, NaN is equal to itself.
-- If there is no memory for what a function does with the values of a script, the script gets the error `not enough memory`. This holds for what is
-  added to a container of Rust's own, as by `BTreeMap.insert`, for all of another one that it appends, and for small parts, as of `Rc.new` or
-  `Sender.send`. A function of a crate that needs more than a few small parts at once can still end the program then, as in any Rust program.
+- If there is no memory for what a function does with the values of a script, the script gets the error `not enough memory`. This holds for what
+  Rust's own functions add to a container, as `BTreeMap.insert` does, for all of another one that they append, and for small parts, as of `Rc.new`
+  or `Sender.send`. A function of another crate finds its arguments as they were. If it needs more than a few small parts at once, it can still end
+  the program then, as in any Rust program.
 - What Rust documents as a panic, such as `Vec.remove` with an index that is not there, is an error in the script too. Rust also shows it on stderr.
 - These are not available: a type that demands more than `Item` has, as `Holder<T: Copy>` does, and one with parameters for which neither this crate
   nor Rust itself has a public name of its own. An alias for one choice of the parameters, such as `type Clock = hidden::Clock<u8>`, is no such name.
