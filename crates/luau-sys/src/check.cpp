@@ -12,6 +12,9 @@
 
 #include "Luau/Require.h"
 
+#include "lute.h"
+#include "native_memory.h"
+
 #define CHECK(function, ...) static_assert(std::is_same_v<decltype(&function), __VA_ARGS__>, #function " has changed")
 
 static_assert(std::is_same_v<lua_Alloc, void* (*)(void*, void*, size_t, size_t)>);
@@ -37,6 +40,10 @@ static_assert(offsetof(lua_Debug, userdata) == 4 * sizeof(void*) + 4 * sizeof(in
 static_assert(sizeof(lua_Debug) == offsetof(lua_Debug, ssbuf) + 256 && LUA_IDSIZE == 256);
 static_assert(offsetof(lua_Debug, ssbuf) == offsetof(lua_Debug, userdata) + sizeof(void*));
 
+CHECK_FIELD(lute_NativeMemory, 0, take, bool (*)(lua_State*, size_t));
+CHECK_FIELD(lute_NativeMemory, 1, give_back, void (*)(lua_State*, size_t));
+static_assert(sizeof(lute_NativeMemory) == 2 * sizeof(void*));
+
 static_assert(LUA_GCRESTART == 1);
 static_assert(LUA_GCCOLLECT == 2);
 static_assert(LUA_GCCOUNT == 3);
@@ -49,6 +56,7 @@ static_assert(LUA_OK == 0);
 static_assert(LUA_TNONE == -1);
 static_assert(LUA_TNIL == 0);
 static_assert(LUA_TBOOLEAN == 1);
+static_assert(LUA_TLIGHTUSERDATA == 2);
 static_assert(LUA_TNUMBER == 3);
 static_assert(LUA_TVECTOR == 4);
 static_assert(LUA_VECTOR_SIZE == 3);
@@ -74,6 +82,7 @@ CHECK(lua_concat, void (*)(lua_State*, int));
 CHECK(lua_costatus, int (*)(lua_State*, lua_State*));
 CHECK(lua_cpcall, int (*)(lua_State*, lua_CFunction, void*));
 CHECK(lua_createtable, void (*)(lua_State*, int, int));
+CHECK(lua_encodepointer, uintptr_t (*)(lua_State*, uintptr_t));
 CHECK(lua_gc, int (*)(lua_State*, int, int));
 CHECK(lua_getallocf, lua_Alloc (*)(lua_State*, void**));
 CHECK(lua_getfield, int (*)(lua_State*, int, const char*));
@@ -125,7 +134,6 @@ CHECK(lua_remove, void (*)(lua_State*, int));
 CHECK(lua_replace, void (*)(lua_State*, int));
 CHECK(lua_resetthread, void (*)(lua_State*));
 CHECK(lua_resume, int (*)(lua_State*, lua_State*, int));
-CHECK(lua_resumeerror, int (*)(lua_State*, lua_State*));
 CHECK(lua_setfield, void (*)(lua_State*, int, const char*));
 CHECK(lua_setlightuserdataname, void (*)(lua_State*, int, const char*));
 CHECK(lua_setmetatable, int (*)(lua_State*, int));
@@ -135,7 +143,6 @@ CHECK(lua_settop, void (*)(lua_State*, int));
 CHECK(lua_setuserdatadtor, void (*)(lua_State*, int, lua_Destructor));
 CHECK(lua_setuserdatametatable, void (*)(lua_State*, int));
 CHECK(lua_stackdepth, int (*)(lua_State*));
-CHECK(lua_status, int (*)(lua_State*));
 CHECK(lua_toboolean, int (*)(lua_State*, int));
 CHECK(lua_tobuffer, void* (*)(lua_State*, int, size_t*));
 CHECK(lua_tocfunction, lua_CFunction (*)(lua_State*, int));
@@ -171,6 +178,11 @@ CHECK(luau_codegen_create, void (*)(lua_State*));
 CHECK(luau_codegen_supported, int (*)());
 CHECK(luau_compile, char* (*)(const char*, size_t, lua_CompileOptions*, size_t*));
 CHECK(luau_load, int (*)(lua_State*, const char*, const char*, size_t, int));
+CHECK(lute_compile, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_create_span, int (*)(lua_State*));
+CHECK(lute_load, int (*)(lua_State*));
+CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

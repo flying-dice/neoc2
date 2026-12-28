@@ -1,4 +1,4 @@
-#[cfg(windows)]
+#[cfg(not(unix))]
 use std::env;
 use std::path;
 

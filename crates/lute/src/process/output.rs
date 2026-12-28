@@ -1,23 +1,20 @@
 //! What a program writes to stdout and to stderr, both read at once, because the program waits if nobody reads one.
 
-use std::{future, io, process::ExitStatus, time::Duration};
+use std::{future, io, process::ExitStatus};
 
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Child,
-    time::timeout,
 };
 
 use crate::error::Error;
 
 const SIZE_OF_PART: usize = 64 << 10;
 
-/// How long a pipe may give nothing after the program has ended until what is left in it counts as read. Usually it is closed at once. If another
-/// program has it too, only Windows needs this time, where another thread reads.
-const LONGEST_SILENCE: Duration = Duration::from_millis(100);
-
-/// No less than what a pipe holds. Whatever comes behind that after the end of the program is not from it.
-const LARGEST_PIPE: usize = 1 << 20;
+/// How long after the end of the program what it has left in its pipes can take to arrive. Only for Windows, where another thread reads them. If another program has
+/// them too, this always passes.
+#[cfg(windows)]
+const TIME_FOR_REST: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// How the program has ended, and what it has written to stdout and stderr, which must be piped. As in Lute, this does not wait for others that have the
 /// pipes too. If one output is longer than `max_size`, that is an error at once, and the program is ended.
@@ -35,7 +32,17 @@ pub(super) async fn output_of(
         status = program.wait() => status.map_err(Error::Waiting)?,
         failed = both => failed.map_err(Error::ProgramOutput)?,
     };
-    let rest = tokio::try_join!(stdout.read_rest(max_size), stderr.read_rest(max_size));
+    #[cfg(windows)]
+    let rest = async {
+        let both =
+            async { tokio::try_join!(stdout.read_to_end(max_size), stderr.read_to_end(max_size)) };
+        tokio::time::timeout(TIME_FOR_REST, both)
+            .await
+            .unwrap_or(Ok(((), ())))
+    }
+    .await;
+    #[cfg(unix)]
+    let rest = (stdout.read_rest(max_size)).and_then(|()| stderr.read_rest(max_size));
     rest.map_err(Error::ProgramOutput)?;
     Ok((status, [stdout.text, stderr.text]))
 }
@@ -62,18 +69,6 @@ impl<T: AsyncRead + Unpin> Output<T> {
         Ok(())
     }
 
-    /// What is left after the end of the program.
-    async fn read_rest(&mut self, max_size: usize) -> io::Result<()> {
-        let mut size = 0;
-        while size < LARGEST_PIPE {
-            match timeout(LONGEST_SILENCE, self.read_part(max_size)).await {
-                Ok(Ok(0)) | Err(_) => break,
-                Ok(read) => size += read?,
-            }
-        }
-        Ok(())
-    }
-
     /// How many bytes came, or 0 at the end.
     async fn read_part(&mut self, max_size: usize) -> io::Result<usize> {
         let Some(pipe) = &mut self.pipe else {
@@ -83,11 +78,44 @@ impl<T: AsyncRead + Unpin> Output<T> {
         if size == 0 {
             self.pipe = None;
         }
+        self.keep_part(size, max_size)?;
+        Ok(size)
+    }
+}
+
+impl<T> Output<T> {
+    fn keep_part(&mut self, size: usize, max_size: usize) -> io::Result<()> {
         if size > max_size - self.text.len() {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         self.text.try_reserve(size)?;
         self.text.extend(&self.part[..size]);
-        Ok(size)
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+impl<T: std::os::fd::AsFd> Output<T> {
+    /// What the pipe holds now. After the end of the program that is all it has left, and what comes later is from others that have the pipe too.
+    fn read_rest(&mut self, max_size: usize) -> io::Result<()> {
+        use rustix::io::{Errno, ioctl_fionread, read};
+
+        let Some(pipe) = self.pipe.take() else {
+            return Ok(());
+        };
+        let mut left = ioctl_fionread(&pipe)?;
+        while left > 0 {
+            let end = left.min(SIZE_OF_PART as u64) as usize;
+            match read(&pipe, &mut self.part[..end]) {
+                Ok(0) | Err(Errno::AGAIN) => break,
+                Ok(size) => {
+                    self.keep_part(size, max_size)?;
+                    left -= size as u64;
+                }
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
     }
 }

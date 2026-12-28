@@ -19,12 +19,15 @@ mod hashes;
 mod integer;
 mod item;
 mod limits;
+mod loaded;
+mod luau;
 mod memory;
 mod native;
 mod object;
 mod permissions;
 mod place;
 mod require;
+mod room;
 mod schedule;
 mod state;
 mod tags;
@@ -43,6 +46,7 @@ pub use handles::handle_functions;
 pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;
+pub use luau::luau_functions;
 pub use memory::CountingAllocator;
 pub use native::NativeModule;
 /// [`Coded`] gives a code to an error of another crate.
@@ -50,8 +54,11 @@ pub use neoc_module::ErrorCode;
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use require::{Files, Module, NativeLibrary, Refused};
+pub use room::{
+    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
+};
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::{Copied, Either, copied};
+pub use typed::{Copied, Either, Named, TextError, copied};
 pub use vm::{Error, Offer, Vm};

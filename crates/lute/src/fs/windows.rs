@@ -4,7 +4,7 @@ use std::{
     fs::{self, File, FileType, Metadata, OpenOptions},
     io,
     os::windows::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, symlink_dir, symlink_file},
-    path::Path,
+    path::{self, Path},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -71,8 +71,16 @@ pub fn path_to_look_up(path: &[u8]) -> &[u8] {
     }
 }
 
+/// Whether it is `NUL`, by any of its names. Lute can look that up, and Rust cannot.
+pub fn is_null_device(path: &Path) -> bool {
+    path::absolute(path).is_ok_and(|path| path.as_os_str().eq_ignore_ascii_case(r"\\.\NUL"))
+}
+
 /// Finds a link that leads nowhere too.
 pub fn find(path: &Path) -> io::Result<()> {
+    if is_null_device(path) {
+        return Ok(());
+    }
     fs::symlink_metadata(path).map(drop)
 }
 

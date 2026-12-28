@@ -11,7 +11,7 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Vm, hash_functions,
+    Coded, Error, Everything, Files, Module, Object, Vm, hash_functions,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
@@ -21,6 +21,7 @@ use crate::{
 thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RUNNING: Cell<usize> = const { Cell::new(0) };
+    static MAY_END: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Counts the calls that are running, or were not dropped.
@@ -43,6 +44,15 @@ async fn echo(milliseconds: f64, text: &str) -> String {
     let _running = Running::new();
     sleep(Duration::from_secs_f64(milliseconds / 1000.0)).await;
     text.to_owned()
+}
+
+/// Until the script calls `let_go`.
+async fn wait_until_let_go() -> String {
+    let _running = Running::new();
+    while !MAY_END.get() {
+        tokio::task::yield_now().await;
+    }
+    "held".to_owned()
 }
 
 async fn never() {
@@ -79,16 +89,15 @@ const CRYPTO: Module = Module {
 };
 const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
 
-/// Files that wait or yield, and what is in them. Some of them try to go on after that.
+/// Files that wait or yield, and what is in them. One of them is resumed several times after that.
 const WAITING_FILES: [(&str, &str); 3] = [
     ("/shop/waits.luau", "task.wait()"),
     (
         "/shop/escapes.luau",
         "task.defer(function(me)
             task.defer(me)
-            for _, resume in { task.spawn, coroutine.resume } do
-                note((string.gsub(select(-1, pcall(resume, me)), '^.*: ', '')))
-            end
+            task.spawn(me)
+            note(select(2, coroutine.resume(me)))
         end, coroutine.running())
         task.wait()",
     ),
@@ -146,8 +155,17 @@ fn with_functions(mut vm: Vm) -> Vm {
     vm.report_failed_tasks(|error| {
         NOTES.with_borrow_mut(|notes| notes.push(format!("!{error}")));
     });
+    vm.register(c"collect", |state| {
+        state.collect();
+        state.return_nothing()
+    })
+    .unwrap();
     vm.offer(c"running", || RUNNING.get()).unwrap();
     vm.offer_async(c"echo", echo).unwrap();
+    MAY_END.set(false);
+    vm.offer_async(c"wait_until_let_go", wait_until_let_go)
+        .unwrap();
+    vm.offer(c"let_go", || MAY_END.set(true)).unwrap();
     vm.offer_async(c"never", never).unwrap();
     vm.offer_async(c"fail", fail).unwrap();
     vm.offer_async(c"panics", panics).unwrap();
@@ -172,6 +190,7 @@ fn notes(source: &str) -> String {
     notes
 }
 
+/// The same with the error of the script, which is empty if it did not fail.
 fn failure(source: &str) -> (String, String) {
     let (notes, result) = run_in(&mut vm(), source);
     (notes, result.err().unwrap_or_default())
@@ -237,7 +256,7 @@ fn closing_a_coroutine_ends_nothing_that_it_waits_for() {
     let start = Instant::now();
     let source = "
         local closed = {
-            task.spawn(echo, 100, 'x'),
+            task.spawn(wait_until_let_go),
             task.spawn(function() task.wait(0.1) note('never') end),
             task.delay(0.1, note, 'never'),
             task.defer(note, 'never'),
@@ -248,7 +267,8 @@ fn closing_a_coroutine_ends_nothing_that_it_waits_for() {
             assert(coroutine.status(waits) == 'dead')
         end
         task.wait()
-        note(running())";
+        note(running())
+        let_go()";
     assert_eq!(notes(source), "cancelled cancelled cancelled cancelled 1");
     assert!(start.elapsed() >= Duration::from_millis(100));
 }
@@ -286,11 +306,6 @@ fn only_texts_and_numbers_show_what_failed() {
 #[test]
 fn nothing_keeps_what_a_failed_script_had() {
     let mut vm = vm();
-    vm.register(c"collect", |state| {
-        state.collect();
-        state.return_nothing()
-    })
-    .unwrap();
     let source = "
         local weak = setmetatable({}, { __mode = 'v' })
         task.defer(function() collect() note(if weak[1] then 'kept' else 'gone') end)
@@ -417,7 +432,7 @@ fn what_a_coroutine_leaves_for_its_end_runs() {
     assert_eq!(failure(source).0, "! ! !nan !");
     let source =
         "coroutine.finally(coroutine.running(), function() task.wait() error('late', 0) end)";
-    assert_eq!(failure(source), ("!late".into(), "".into()));
+    assert_eq!(failure(source), ("".into(), "late".into()));
 }
 
 /// As in Lute.
@@ -452,9 +467,9 @@ fn something_else_can_resume_a_coroutine_that_waits() {
             assert_eq!(notes(&source), format!("early {result} end"), "{source}");
         }
     }
-    // It is in another call then, which does not get this one's result as its own.
+    // It is in another call then, which returns the result of the first one. Its own comes when the coroutine has ended.
     let source = "
-        local waits = task.spawn(function() note(echo(10, 'first')) note(echo(30, 'second')) end)
+        local waits = task.spawn(function() note(echo(10, 'first')) note(wait_until_let_go()) let_go() end)
         coroutine.resume(waits, 'early')";
     assert_eq!(notes(source), "early first");
     // One that gets a turn while it runs already, and one that has two.
@@ -464,6 +479,143 @@ fn something_else_can_resume_a_coroutine_that_waits() {
         task.defer(coroutine.running())
         note('runs')";
     assert_eq!(failure(source).0, "runs once twice");
+}
+
+/// As in Lute, a wait that is over comes before the next turn, not after all that have theirs already.
+#[test]
+fn what_has_waited_gets_its_values_before_the_next_turn() {
+    let source = "
+        local waits = task.defer(function() note(tostring(task.wait())) end)
+        task.defer(function() task.defer(waits, 'early') end)";
+    assert_eq!(notes(source), "early");
+}
+
+/// As in Lute, where a timer that has run out is something left to do until after the next turn.
+#[test]
+fn an_error_right_after_a_wait_for_a_time_does_not_count() {
+    let mut vm = vm();
+    for (source, is_ignored) in [
+        ("task.wait() error('no', 0)", true),
+        (
+            "task.defer(function() task.wait() error('no', 0) end) task.defer(note, 'other')",
+            false,
+        ),
+        ("task.wait() task.deferSelf() error('no', 0)", false),
+        // Both timers count from the start of the same turn, so they run out together.
+        (
+            "task.delay(0.02, function() end)
+            local start = os.clock()
+            while os.clock() - start < 0.03 do end
+            task.wait(0.02) error('no', 0)",
+            false,
+        ),
+        ("error('no', 0)", false),
+    ] {
+        assert_eq!(run_in(&mut vm, source).1.unwrap_err(), "no", "{source}");
+        assert_eq!(vm.is_last_error_ignored(), is_ignored, "{source}");
+    }
+}
+
+/// Also if something else runs for its end.
+#[test]
+fn a_coroutine_is_returned_as_it_was_given() {
+    for last in ["", "task.wait() note('waited')", "error('no', 0)"] {
+        let source = format!(
+            "local function work() coroutine.finally(coroutine.running(), function() {last} end) end
+            for _, start in {{ task.spawn, task.resume, task.defer }} do
+                local given = coroutine.create(work)
+                assert(start(given) == given)
+            end
+            note('same')"
+        );
+        assert!(failure(&source).0.contains("same"), "{last}");
+    }
+}
+
+/// It was closed in the call, and runs another function now.
+#[test]
+fn a_result_comes_to_what_the_coroutine_does_by_then() {
+    let source = "
+        local waits = task.spawn(echo, 20, 'result')
+        coroutine.close(waits)
+        task.defer(waits, function()
+            note(tostring((coroutine.yield())))
+            note(coroutine.yield())
+        end)
+        coroutine.resume(waits)";
+    assert_eq!(notes(source), "nil result");
+}
+
+/// It names the line that waits. A coroutine that is closed has none.
+#[test]
+fn a_result_over_the_limit_ends_the_script_at_once() {
+    let mut vm = vm();
+    vm.offer_async(c"large", async || "x".repeat(8 << 20))
+        .unwrap();
+    vm.limit(Limits {
+        time: None,
+        memory: Some(4 << 20),
+    });
+    let source = "\ntask.spawn(function() large() end)";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert!(error.starts_with("main.luau:2: the script"), "{error}");
+    let source = "coroutine.close(task.spawn(large)) task.wait(3600)";
+    let error = run_in(&mut vm, source).1.unwrap_err();
+    assert_eq!(
+        error,
+        "the script needs more memory than its limit of 4 MiB"
+    );
+}
+
+/// Whichever step fails while several can go on.
+#[test]
+fn a_script_without_memory_leaves_nothing_behind() {
+    let mut vm = vm();
+    vm.offer(c"refuse_after", |allocations: u32| {
+        ALLOCATIONS_LEFT.set(Some(allocations));
+    })
+    .unwrap();
+    vm.offer(c"hold", || Object::new(Running::new())).unwrap();
+    for allocations in 0..30 {
+        NOTES.take();
+        let source = format!(
+            "local task = require('@neoc/task')
+            local function start()
+                local held = hold()
+                return task.spawn(function() echo(0, 'x') return held end)
+            end
+            for _ = 1, 3 do coroutine.close(start()) start() end
+            refuse_after({allocations})"
+        );
+        let _ = vm.run(c"@main.luau", source.as_bytes());
+        ALLOCATIONS_LEFT.set(None);
+        vm.run(c"@main.luau", b"collect() collect()").unwrap();
+        assert_eq!(RUNNING.get(), 0, "{allocations}");
+    }
+}
+
+#[test]
+fn an_error_of_an_async_call_names_the_line_that_waits() {
+    let source = "note(tostring(select(2, pcall(function()
+            fail('rain')
+        end))))
+        fail('snow')";
+    assert_eq!(
+        failure(source),
+        ("main.luau:2: rain".into(), "main.luau:4: snow".into())
+    );
+}
+
+/// As in Lute, where an error is the only thing that a closed coroutine still gets a turn for.
+#[test]
+fn an_error_of_a_call_is_told_also_if_its_coroutine_was_closed() {
+    let source = "coroutine.close(task.spawn(fail, 'rain'))";
+    assert_eq!(failure(source), ("".into(), "rain".into()));
+    let mut vm = vm();
+    vm.offer(c"is_told", || NOTES.with_borrow(|notes| !notes.is_empty()))
+        .unwrap();
+    let source = format!("{source} repeat task.wait() until is_told() note('last')");
+    assert_eq!(run_in(&mut vm, &source), ("!rain last".into(), Ok(())));
 }
 
 /// The error of its call is raised where it is, and not in the call that it was in.
@@ -541,7 +693,7 @@ fn what_cannot_be_scheduled_is_an_error() {
     assert!(failure(source).0.starts_with(&expected.join(" ")));
 }
 
-/// As in Lute: it is an error then, but for one that has returned or was closed only with arguments. After that error it is one that has failed.
+/// As in Lute: a turn without arguments does nothing to one that has returned or was closed. With arguments it is an error, and the coroutine is one that has failed from then on. For such a one, every turn is an error.
 #[test]
 fn a_coroutine_that_has_ended_can_get_a_turn() {
     const DEAD: &str = "!cannot resume dead coroutine";
@@ -590,7 +742,7 @@ fn a_coroutine_that_has_ended_can_get_a_turn() {
     assert!(start.elapsed() >= Duration::from_millis(50));
 }
 
-/// Where Luau cannot wait, its finalizers run before it has lost the turn that it had.
+/// The finalizer runs while its coroutine still has a turn, and adds another. Neither does anything once the coroutine has ended.
 #[test]
 fn a_finalizer_can_give_its_ended_coroutine_a_turn() {
     let source = "
@@ -635,15 +787,18 @@ fn odd_times_are_no_time_or_a_very_long_one() {
         for _, time in { -1, 0/0, -math.huge, 'soon', true, {} } do assert(task.wait(time) < 10) end
         local waits = task.spawn(function() task.wait(math.huge) end)
         task.wait(0.01)
-        note(coroutine.status(waits))";
+        note(coroutine.status(waits))
+        string.rep('x', 5e6)";
+    // Only a limit ends a script that still waits.
     let mut vm = vm();
     vm.limit(Limits {
-        time: Some(Duration::from_millis(500)),
-        memory: None,
+        time: None,
+        memory: Some(4 << 20),
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "suspended");
-    result.unwrap_err();
+    let error = result.unwrap_err();
+    assert!(error.contains("more memory than its limit"), "{error}");
 }
 
 /// Lute has whole milliseconds, so less than one is no time, and does not change the order of two tasks.
@@ -710,6 +865,13 @@ fn a_module_that_waits_is_refused_and_goes_on() {
         assert!(notes.starts_with("module can not yield\n"), "{notes}");
         assert!(notes.ends_with(" went on"), "{notes}");
     }
+    let (notes, error) = failure("pcall(require, './escapes')");
+    let late = "!cannot resume non-suspended coroutine";
+    assert_eq!(
+        notes,
+        format!("went on attempt to call a number value {late}")
+    );
+    assert_eq!(error, "cannot resume non-suspended coroutine");
 }
 
 #[test]
@@ -834,11 +996,6 @@ fn a_text_stays_as_long_as_its_call() {
         let first = text.as_bytes()[0];
         assert!(text.bytes().all(|byte| byte == first));
         NOTES.with_borrow_mut(|notes| notes.push(format!("{}{}", &text[..1], text.len())));
-    })
-    .unwrap();
-    vm.register(c"collect", |state| {
-        state.collect();
-        state.return_nothing()
     })
     .unwrap();
     let source = "
@@ -966,17 +1123,18 @@ fn a_call_that_is_stopped_drops_its_future_before_its_texts() {
         local call = task.spawn(hold, 'clo' .. 'sed')
         task.wait()
         coroutine.close(call)
-        note('then')";
+        note('then')
+        string.rep('x', 5e6)";
     // Only a limit ends a script while a call of it still waits.
     vm.limit(Limits {
-        time: Some(Duration::from_millis(500)),
-        memory: None,
+        time: None,
+        memory: Some(4 << 20),
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "then closed");
     assert_eq!(
         result.unwrap_err(),
-        "the script takes longer than its limit of 500ms"
+        "main.luau:6: the script needs more memory than its limit of 4 MiB"
     );
 }
 
@@ -1234,8 +1392,8 @@ fn an_error_can_show_the_stack() {
         line.repeat(9),
         line.repeat(9)
     );
-    assert_eq!(notes, format!("!no\n{short} !{long}"));
-    assert_eq!(result, Ok(()));
+    assert_eq!(notes, format!("!no\n{short}"));
+    assert_eq!(result, Err(long));
     // As in Luau, however long a name is.
     let name = "x".repeat(10_000);
     let source = format!("local function {name}() error('no', 0) end {name}()");
@@ -1249,3 +1407,5 @@ fn an_error_can_show_the_stack() {
     let error = run_in(&mut vm, &source).1.unwrap_err();
     assert_eq!(error.len(), "no\nstacktrace:\n".len() + 4095);
 }
+
+mod corners;

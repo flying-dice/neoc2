@@ -1,18 +1,21 @@
 # Review rules for neoc
 
-Enforce the clean-code principles below, on top of the usual review.
+A panic or an abort that input from outside can reach is a defect: from a script, a file, the network or the environment. An `unwrap` that the
+code just above makes safe is not, and neither is one in a test.
 
-- **Blocking:** a violation that this merge request introduces and that you score above 0.5.
-- **Advisory:** a violation you score at 0.5 or below.
-- Name the principle and the score for both.
-- Do not report a violation that has a `TODO: clean-code` marker saying why it was left, or one that was there before.
-- Apply the gates on BOUNDARY and PANIC, and the exemptions for tests.
-- The sections on when to run the audit, on proportionality and on clearing markers are for authors. Skip them.
+## Leave the tests to CI
+
+CI runs all tests, lints and memory checks on every merge request. So do not run `cargo test --workspace`, all tests of a crate, Clippy or Valgrind over
+everything, nor anything in a loop to see how often it fails, and do not wait with `sleep` for such a run. Read the code, and run a single test
+or a few lines of script only to confirm a particular problem that you suspect. Other changes wait until your review ends.
+
+Neoc sets no limit for scripts. So run each one of yours with limits, such as `ulimit -v 3000000; timeout 60 neoc ...`, and leave nothing running.
+
+The job `cost` is optional. That it has not run is no defect. If this change plausibly makes neoc slower, say that it should be started.
 
 ## Not a defect
 
-These three are about behaviour. Report them as suggestions, which do not block. Score clean-code violations as above, even where one of the three
-applies:
+Report these three as low, if at all:
 
 - **A stated limit:** the code at that place, or a document of this merge request, says what does not work and why. Check the statement: if it is
   untrue, or something wrong is offered or done because of the limit, it is a defect.
@@ -20,7 +23,20 @@ applies:
   hand. It comes from the developer, whose code the build runs anyway.
 - **A gap in a test** that hides nothing wrong today. It is a defect if you can name what this merge request does wrong and the test lets through.
 
-None of the three applies to what a script can do, to `unsafe` code, or to the memory of a running program. A defect there blocks, even if a
+None of the three applies to what a script can do, to `unsafe` code, or to the memory of a running program. A defect there counts in full, even if a
 comment, a document or a `TODO: clean-code` marker explains it.
 
-@.claude/skills/clean-code/SKILL.md
+## Generated files
+
+Do not read these, they are too large. Leave them out of `git diff`:
+
+```sh
+git diff BASE HEAD -- ':!crates/rust-std/generated' ':!crates/module-bindgen/tests/sample/expected-std.md'
+```
+
+Tests make them again and compare them:
+
+- `crates/rust-std/generated/`, in `cargo test --package module-bindgen --test committed`
+- `crates/module-bindgen/tests/sample/expected-std.md`, in `cargo test --package module-bindgen --test reports`
+
+Add only files here that a test compares, as nobody else notices a change by hand.

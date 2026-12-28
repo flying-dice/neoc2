@@ -85,29 +85,36 @@ fn nobody_waits_for_what_a_program_leaves_behind() {
     assert!(start.elapsed().as_secs() < 20);
 }
 
+#[cfg(unix)]
+#[test]
+fn what_a_program_leaves_behind_writes_too_late() {
+    let (_, (stdout, _)) = in_shell("(sleep 0.04; echo later) & echo now").unwrap();
+    assert_eq!(stdout, b"now\n");
+}
+
 /// A script cannot stop waiting for a program that it has started, but it can come to its end.
 #[cfg(unix)]
 #[test]
 fn a_program_runs_at_once_and_ends_with_its_vm() {
     let folder = tempfile::TempDir::new().unwrap();
-    let place = |name: &str| folder.path().join(name);
-    let start = |delay: &str, name: &str| {
-        let command = format!("sleep {delay}; : > '{}'", place(name).display());
-        start_in_shell(command.as_bytes(), None, None, vec![], "none").unwrap()
-    };
-    let program = start("0", "runs at once");
-    while !place("runs at once").exists() {
+    let directory = os_text::into_bytes(folder.path().into());
+    let start =
+        |command: &[u8]| start_in_shell(command, None, Some(&directory), vec![], "none").unwrap();
+    let program = start(b": >runs");
+    let start_of_wait = std::time::Instant::now();
+    while !folder.path().join("runs").exists() {
+        assert!(start_of_wait.elapsed().as_secs() < 20);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     drop(finish(program));
     let ended = wait_for(async {
-        let program = finish(start("0.3", "ends"));
+        let program = finish(start(b"sleep 0.3; : >ends"));
         let short = std::time::Duration::from_millis(50);
         tokio::time::timeout(short, program).await
     });
     assert!(ended.is_err());
     std::thread::sleep(std::time::Duration::from_millis(500));
-    assert!(!place("ends").exists());
+    assert!(!folder.path().join("ends").exists());
 }
 
 #[test]
@@ -224,7 +231,7 @@ fn a_program_is_found_as_lute_finds_it() {
         (".", "", None),
         ("", "", None),
     ] {
-        let found = search::find(program.as_ref(), folder, path.as_ref());
+        let found = search::find(program.as_ref(), folder, true, path.as_ref());
         let expected = expected.map(|file| folder.join(file));
         assert_eq!(
             found.map(|file| fs::canonicalize(file).unwrap()),
@@ -232,4 +239,8 @@ fn a_program_is_found_as_lute_finds_it() {
             "{program}"
         );
     }
+    assert_eq!(
+        search::find("here".as_ref(), folder, false, "sub".as_ref()),
+        None
+    );
 }

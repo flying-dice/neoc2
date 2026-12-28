@@ -15,9 +15,10 @@ lute = { path = "../lute" }
 neoc-module = { path = "../neoc-module" }
 neoc-packages = { path = "../neoc-packages" }
 rust-std = { path = "../rust-std" }
+tokio = { version = "1.55", default-features = false, features = ["rt", "sync"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", default-features = false, features = ["event", "fs", "process", "pty", "std", "termios"] }
+rustix = { version = "1", default-features = false, features = ["event", "fs", "pipe", "process", "pty", "std", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

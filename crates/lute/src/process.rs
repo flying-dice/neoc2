@@ -7,8 +7,12 @@ use std::{
     env,
     ffi::OsStr,
     fs, io,
+    path::PathBuf,
     process::{Command, ExitStatus, Stdio},
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
 };
 
 use output::output_of;
@@ -42,9 +46,23 @@ pub fn home_directory() -> Result<Vec<u8>, Error> {
     };
     let home = match environment::get(variable.as_bytes())? {
         Some(home) => Some(home).filter(|home| home.len() >= least_size),
-        None => env::home_dir().map(|home| os_text::into_bytes(home.into())),
+        None => home_of_account().map(|home| os_text::into_bytes(home.into())),
     };
     home.ok_or(Error::NoHomeDirectory)
+}
+
+/// What the system has noted for the user. `env::home_dir` first looks at a variable that a script can have removed.
+#[cfg(unix)]
+fn home_of_account() -> Option<PathBuf> {
+    use nix::unistd::{Uid, User};
+
+    let user = User::from_uid(Uid::effective()).ok().flatten()?;
+    Some(user.dir)
+}
+
+#[cfg(windows)]
+fn home_of_account() -> Option<PathBuf> {
+    known_folders::get_known_folder_path(known_folders::KnownFolder::Profile)
 }
 
 /// The file of the running program.
@@ -125,6 +143,15 @@ pub async fn finish(program: usize) -> Result<Finished, Error> {
     Ok(((status.code(), signal(status)), (stdout, stderr)))
 }
 
+/// Whether a program was ever started that has the stdin of this one. It could get what is typed next, also after its end, because others that it has started have
+/// that stdin too.
+#[doc(hidden)]
+pub fn has_shared_input() -> bool {
+    HAS_SHARED_INPUT.load(Relaxed)
+}
+
+static HAS_SHARED_INPUT: AtomicBool = AtomicBool::new(false);
+
 thread_local! {
     /// Those that [`finish`] was not called for yet.
     static STARTED: RefCell<BTreeMap<usize, Child>> = RefCell::default();
@@ -174,29 +201,57 @@ fn start_with(
     variables: &[&[u8]],
     stdio: &str,
 ) -> Result<usize, Error> {
-    let [stdin, stdout, stderr] = match stdio {
-        "default" => [Stdio::null(), Stdio::piped(), Stdio::piped()],
-        "inherit" => [(); 3].map(|()| Stdio::inherit()),
-        "none" => [(); 3].map(|()| Stdio::null()),
-        _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
-    };
     let directory = directory.map(path_for_program).transpose()?;
-    let mut command = new_command(program, directory.as_deref(), &read_variables(variables)?)?;
+    let variables = read_variables(variables)?;
+    let new_command = |program: &OsStr| {
+        let [stdin, stdout, stderr] = match stdio {
+            "default" => [Stdio::null(), Stdio::piped(), Stdio::piped()],
+            "inherit" => [(); 3].map(|()| Stdio::inherit()),
+            "none" => [(); 3].map(|()| Stdio::null()),
+            _ => return Err(Error::UnknownStdio(shown(stdio.as_bytes()))),
+        };
+        let mut command = new_command(program, directory.as_deref(), &variables)?;
+        if let Some(directory) = &directory {
+            command.current_dir(directory);
+        }
+        command.stdin(stdin).stdout(stdout).stderr(stderr);
+        let mut command = tokio::process::Command::from(command);
+        command.kill_on_drop(true);
+        Ok(command)
+    };
+    let mut command = new_command(program)?;
     command.args(arguments);
-    if let Some(directory) = directory {
-        command.current_dir(&*directory);
-    }
-    command.stdin(stdin).stdout(stdout).stderr(stderr);
-    let mut command = tokio::process::Command::from(command);
-    command.kill_on_drop(true);
     let runtime = RUNTIME.as_ref();
     let _entered = runtime
         .map_err(|error| Error::Spawning(error.kind().into()))?
         .enter();
     let number = handles::next_number()?;
-    let program = command.spawn().map_err(Error::Spawning)?;
+    let started = command.spawn();
+    // On Linux, a file that the system cannot start is a script for the shell, as in Lute.
+    #[cfg(target_os = "linux")]
+    let started = if !is_no_program(&started) {
+        started
+    } else if program.as_encoded_bytes().contains(&b'/') {
+        let mut shell = new_command(OsStr::new("/bin/sh"))?;
+        shell.arg(program).args(arguments).spawn()
+    } else {
+        // Rust has another function of C look for the program then, which does the same.
+        match env::var_os("PATH") {
+            Some(path) => command.env("PATH", path),
+            None => command.env_remove("PATH"),
+        };
+        command.spawn()
+    };
+    let program = started.map_err(Error::Spawning)?;
+    HAS_SHARED_INPUT.fetch_or(stdio == "inherit", Relaxed);
     STARTED.with_borrow_mut(|started| started.insert(number, program));
     Ok(number)
+}
+
+#[cfg(target_os = "linux")]
+fn is_no_program(started: &io::Result<Child>) -> bool {
+    let error = started.as_ref().err().and_then(io::Error::raw_os_error);
+    error == Some(nix::errno::Errno::ENOEXEC as i32)
 }
 
 /// The name and the value of a variable.
@@ -248,7 +303,13 @@ fn new_command(
         }
         None => env::var_os("PATH"),
     };
-    let program = search::find(program, &directory, &path.unwrap_or_default());
+    let looks_here_first = environment::get(b"NoDefaultCurrentDirectoryInExePath")?.is_none();
+    let program = search::find(
+        program,
+        &directory,
+        looks_here_first,
+        &path.unwrap_or_default(),
+    );
     let program = program.ok_or_else(|| Error::Spawning(io::ErrorKind::NotFound.into()))?;
     let mut command = Command::new(program);
     if let Some(all) = changed {

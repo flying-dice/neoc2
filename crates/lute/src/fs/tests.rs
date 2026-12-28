@@ -116,7 +116,8 @@ fn a_copy_has_the_permissions_of_the_file() {
 
     let folder = TempDir::new().unwrap();
     let (source, target) = (within(&folder, "source"), within(&folder, "target"));
-    put(&source, b"content");
+    // With content, Linux takes the 4 away again, unless the administrator copies it.
+    put(&source, b"");
     put(&target, b"longer than that");
     let file = fs::File::open(path_of(&source).unwrap()).unwrap();
     file.set_permissions(fs::Permissions::from_mode(0o4751))
@@ -131,9 +132,62 @@ fn a_copy_has_the_permissions_of_the_file() {
     wait(copy(&source, &target)).unwrap();
     let about = fs::metadata(path_of(&target).unwrap()).unwrap();
     assert_eq!(about.mode() & 0o7777, 0o4751);
-    // libuv sets both times before it writes, which changes the other one again.
     assert_eq!(about.accessed().unwrap(), long_ago);
-    assert_eq!(contents(&target), b"content");
+    assert_eq!(contents(&target), b"");
+}
+
+/// `/proc/version` is on a file system that notes none. Lute has 0 then.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_without_a_time_of_creation_has_0() {
+    let (_, (_, times)) = wait(metadata(b"/proc/version")).unwrap();
+    assert_eq!(times[..2], ["0", "0"]);
+    assert_ne!(times[4], "0");
+}
+
+/// A file of `/sys` says that it has 4096 bytes, and has fewer.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_copy_that_ends_too_early_is_an_error_and_leaves_nothing() {
+    let folder = TempDir::new().unwrap();
+    let target = within(&folder, "target");
+    let copied = wait(copy(b"/sys/kernel/uevent_seqnum", &target));
+    assert_eq!(kind_of_error(copied), Some(ErrorKind::UnexpectedEof));
+    assert!(!wait(exists(&target)).unwrap());
+}
+
+/// A path can be most of the memory that there is, and the system refuses it anyway.
+#[test]
+fn only_the_start_of_a_path_that_is_too_long_is_copied() {
+    for text in ["x", "ä", "€", "🍐"] {
+        for before in ["", "x", "xx", "xxx"] {
+            let path = before.to_owned() + &text.repeat(MAX_PATH_SIZE);
+            let start = path_of(path.as_bytes()).unwrap();
+            let size = start.as_os_str().len();
+            assert!((MAX_PATH_SIZE - 3..=MAX_PATH_SIZE).contains(&size));
+            assert!(path.starts_with(start.to_str().unwrap()));
+            assert_eq!(
+                kind_of_error(wait(exists(path.as_bytes()))),
+                Some(ErrorKind::InvalidFilename)
+            );
+        }
+    }
+    // The first path is still what the system looks at first.
+    let long = vec![b'x'; MAX_PATH_SIZE + 1];
+    let copied = wait(copy(b"no such file", &long));
+    assert_eq!(kind_of_error(copied), Some(ErrorKind::NotFound));
+}
+
+#[cfg(windows)]
+#[test]
+fn the_null_device_is_there() {
+    for name in [&b"NUL"[..], b"nul", br"\\.\NUL"] {
+        assert!(wait(exists(name)).unwrap());
+        assert_eq!(wait(file_type(name)).unwrap(), "char");
+        let ((kind, size), (is_readonly, times)) = wait(metadata(name)).unwrap();
+        assert_eq!((&*kind, size, is_readonly), ("char", 0.0, false));
+        assert_eq!(times, ["0"; 6]);
+    }
 }
 
 /// This opens the pipe on both ends, and each end waits for the other.

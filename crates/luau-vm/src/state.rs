@@ -16,8 +16,9 @@ use crate::{
     integer::{Integer, Kind},
     memory,
     object::{self, Content, Stored},
+    place::line_of_caller,
     schedule::{Call, Finish},
-    tasks::{finish_wait_for_call, wait_for_call},
+    tasks::{coroutine_of_results, wait_for_call},
     time::{self, Timespec},
 };
 
@@ -283,6 +284,19 @@ impl<'call> State<'call> {
         name.to_string_lossy().into_owned()
     }
 
+    /// As Luau's `tostring` writes a light userdata without a metatable. Nothing for any other value.
+    pub(crate) fn text_of_light_userdata(&self, argument: c_int) -> Option<String> {
+        check_index(argument);
+        // SAFETY: as in `number`.
+        let address = unsafe {
+            if lua_type(self.0, argument) != LUA_TLIGHTUSERDATA {
+                return None;
+            }
+            lua_encodepointer(self.0, lua_topointer(self.0, argument).addr())
+        };
+        Some(format!("{}: 0x{address:016x}", self.type_name(argument)))
+    }
+
     #[inline]
     pub fn return_number(self, number: f64) -> Returned<'call> {
         // SAFETY: the call is running, and has room for this one value.
@@ -434,14 +448,39 @@ impl<'call> State<'call> {
     #[inline]
     pub(crate) fn return_both(
         self,
-        one: impl FnOnce(Self) -> Returned<'call>,
-        other: impl FnOnce(Self) -> Returned<'call>,
+        first: impl FnOnce(Self) -> Returned<'call>,
+        second: impl FnOnce(Self) -> Returned<'call>,
     ) -> Returned<'call> {
-        let count = one(Self(self.0, PhantomData)).0;
-        // Both can be pairs themselves, so there is no end to what `one` can leave on the stack.
+        let count = first(Self(self.0, PhantomData)).0;
+        // Both can be pairs themselves, so there is no end to what `first` can leave on the stack.
         // SAFETY: the call is running.
         unsafe { luaL_checkstack(self.0, LUA_MINSTACK, c"results".as_ptr()) };
-        Returned(count + other(self).0, PhantomData)
+        Returned(count + second(self).0, PhantomData)
+    }
+
+    /// A table with what `give` returns, each under the name at its place. What has no name is an error.
+    pub(crate) fn return_named(
+        self,
+        names: &[&CStr],
+        give: impl FnOnce(Self) -> Returned<'call>,
+    ) -> Returned<'call> {
+        let count = give(Self(self.0, PhantomData)).0;
+        if usize::try_from(count) != Ok(names.len()) {
+            self.raise(&format!("{count} results for {} names", names.len()))
+        }
+        // SAFETY: the call is running, and this makes room for the table and a copy of each result. The results are on top of the stack.
+        unsafe {
+            luaL_checkstack(self.0, 2, c"results".as_ptr());
+            lua_createtable(self.0, 0, count);
+            for (place, name) in names.iter().enumerate() {
+                lua_pushvalue(self.0, place as c_int - count - 1);
+                lua_setfield(self.0, -2, name.as_ptr());
+            }
+            // In place of the results. Other values of the same call can be below them.
+            lua_insert(self.0, -count - 1);
+            lua_settop(self.0, -count - 1);
+        }
+        Returned(1, PhantomData)
     }
 
     /// Lets `call` borrow from what is held for the time of the call.
@@ -459,6 +498,12 @@ impl<'call> State<'call> {
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
         unsafe { raise(self.0, message) }
+    }
+
+    /// Raises just this text, without the line of the call.
+    pub(crate) fn raise_as_it_is(&self, message: &str) -> ! {
+        // SAFETY: the call is running, and has room for this one value.
+        unsafe { raise_text(self.0, message.as_bytes()) }
     }
 
     /// Raises an error that says which argument is wrong, in the words of Luau's own.
@@ -548,12 +593,36 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
                 ptr::fn_addr_eq(function, show_coded_error as lua_CFunction)
             }) {
                 lua_getupvalue(l, -1, 1);
-                text = Some(bytes_at(l, -1).to_vec());
+                text = Some(copy_of_error(bytes_at(l, -1)));
             }
         }
         lua_settop(l, top);
         text
     }
+}
+
+/// What takes the place of an error that there is no memory for. Luau's words.
+pub(crate) const NO_MEMORY: &str = "not enough memory";
+
+/// A script can raise a text that is so long that the system has no memory for a copy.
+fn copy_of_error(text: &[u8]) -> Vec<u8> {
+    try_copy(text).unwrap_or_else(|| NO_MEMORY.into())
+}
+
+/// The same as [`try_copy`].
+pub(crate) fn try_copy_text(text: &str) -> Option<String> {
+    let mut copy = String::new();
+    copy.try_reserve_exact(text.len()).ok()?;
+    copy.push_str(text);
+    Some(copy)
+}
+
+/// Nothing if there is no memory for it. What a script has can be of any size.
+pub(crate) fn try_copy(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(bytes.len()).ok()?;
+    copy.extend_from_slice(bytes);
+    Some(copy)
 }
 
 /// What scripts and people are told of an error, as in Lute: a text, also a number. Errors of Rust functions are texts in Lute. Here they are tables, of which this returns what they show.
@@ -565,20 +634,13 @@ pub(crate) unsafe fn text_of_error(l: *mut lua_State, index: c_int) -> Option<Ve
     unsafe {
         match lua_type(l, index) {
             // Puts the text of a number in its place.
-            LUA_TSTRING | LUA_TNUMBER => Some(text_argument(l, index)),
+            LUA_TSTRING | LUA_TNUMBER => {
+                luaL_checklstring(l, index, &mut 0);
+                Some(copy_of_error(bytes_at(l, index)))
+            }
             LUA_TTABLE => text_of_coded_error(l, index),
             _ => None,
         }
-    }
-}
-
-/// # Safety
-/// `l` must be running a call.
-pub(crate) unsafe fn text_argument(l: *mut lua_State, index: c_int) -> Vec<u8> {
-    // SAFETY: as above.
-    unsafe {
-        luaL_checklstring(l, index, &mut 0);
-        bytes_at(l, index).to_vec()
     }
 }
 
@@ -614,14 +676,17 @@ pub(crate) unsafe fn raise(l: *mut lua_State, message: &str) -> ! {
     }
 }
 
-/// Pushes a message after the line of the script that made the running call.
+/// Pushes a message after the line of the script that made the running call, or that waits for what this returns.
 ///
 /// # Safety
 /// `l` must be running a call, with room for two values.
 unsafe fn push_with_place(l: *mut lua_State, message: &str) {
     // SAFETY: as above.
     unsafe {
-        luaL_where(l, 1);
+        match coroutine_of_results(l) {
+            Some(coroutine) => push_text(l, &line_of_caller(coroutine)),
+            None => luaL_where(l, 1),
+        }
         push_text(l, message.as_bytes());
         lua_concat(l, 2);
     }
@@ -656,7 +721,7 @@ fn check_index(argument: c_int) {
 pub(crate) struct NativeFunction {
     /// Runs when a script calls the function.
     pub call: lua_CFunction,
-    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never does.
+    /// Runs when the coroutine goes on after `call` suspended it. `None` if it never suspends it, or if what the coroutine is resumed with are its results, as for async functions.
     pub resume: Option<lua_Continuation>,
 }
 
@@ -683,7 +748,7 @@ where
     forget_function(function);
     NativeFunction {
         call: start::<F>,
-        resume: Some(finish_wait_for_call),
+        resume: None,
     }
 }
 

@@ -115,12 +115,17 @@ fn lute_is_up_to_date() {
 }
 
 fn plan_for_all_systems(crate_name: &str) -> Plan {
-    let plans = thread::scope(|scope| {
-        let plans = systems().map(|system| scope.spawn(move || plan(crate_name, system)));
-        // All must start before the first one ends.
-        let plans: Vec<_> = plans.collect();
-        let plans = plans.into_iter().map(|plan| plan.join().unwrap());
-        plans.collect::<Vec<_>>()
+    let systems: Vec<_> = systems().collect();
+    // rustc needs hundreds of MB for each system, and CI limits the memory of a process.
+    let plans = systems.chunks(2).flat_map(|systems| {
+        thread::scope(|scope| {
+            let plans = systems.iter();
+            let plans = plans.map(|system| scope.spawn(move || plan(crate_name, system)));
+            // All must start before the first one ends.
+            let plans: Vec<_> = plans.collect();
+            let plans = plans.into_iter().map(|plan| plan.join().unwrap());
+            plans.collect::<Vec<_>>()
+        })
     });
     Plan::merge(plans).unwrap()
 }

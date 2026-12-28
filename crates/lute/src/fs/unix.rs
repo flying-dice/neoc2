@@ -8,6 +8,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use nix::errno::Errno;
 use rustix::fs as system;
 
 use super::Mode;
@@ -43,6 +44,11 @@ pub fn path_to_look_up(path: &[u8]) -> &[u8] {
     path
 }
 
+/// Whether Rust cannot look it up, but Lute can. Here `/dev/null` is a file like any other.
+pub fn is_null_device(_: &Path) -> bool {
+    false
+}
+
 pub fn find(path: &Path) -> io::Result<()> {
     Ok(system::access(path, system::Access::EXISTS)?)
 }
@@ -50,7 +56,7 @@ pub fn find(path: &Path) -> io::Result<()> {
 /// 1970 if the file system does not say it, and the last change of anything about the file if the system has no way to say it.
 pub fn creation_time(about: &Metadata) -> SystemTime {
     about.created().unwrap_or_else(|error| {
-        if error.kind() != io::ErrorKind::Unsupported {
+        if error.kind() != io::ErrorKind::Unsupported || has_statx() {
             return UNIX_EPOCH;
         }
         let nanoseconds = Duration::from_nanos(about.ctime_nsec().unsigned_abs());
@@ -62,6 +68,23 @@ pub fn creation_time(about: &Metadata) -> SystemTime {
         };
         second + nanoseconds
     })
+}
+
+/// Whether the system can say when a file was created, if the file system knows it. Rust has the same error for both.
+#[cfg(target_os = "linux")]
+fn has_statx() -> bool {
+    use std::sync::LazyLock;
+
+    static HAS_STATX: LazyLock<bool> = LazyLock::new(|| {
+        let no_flags = system::AtFlags::empty();
+        system::statx(system::CWD, "/", no_flags, system::StatxFlags::BTIME).is_ok()
+    });
+    *HAS_STATX
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_statx() -> bool {
+    false
 }
 
 /// In the order of the bytes of their names.
@@ -88,12 +111,23 @@ pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
     let mode = Mode::from_raw_mode(about_source.mode() as _);
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::CLOEXEC;
     let opened = open_with(target, flags, mode)?;
-    let copied = copy_into(&opened, &source, &about_source, mode);
+    let copied = copy_into(&opened, &source, &about_source, mode)
+        .and(close(source))
+        .and(close(opened));
     if copied.is_err() {
         // What went wrong before says more than why this does.
         let _ = fs::remove_file(target);
     }
     copied
+}
+
+/// Some network drives only say here that they could not keep what was written.
+fn close(file: File) -> io::Result<()> {
+    match nix::unistd::close(file) {
+        // The file is closed all the same.
+        Err(Errno::EINTR | Errno::EINPROGRESS) => Ok(()),
+        closed => Ok(closed?),
+    }
 }
 
 fn copy_into(
@@ -129,7 +163,12 @@ fn copy_into(
         return Err(error.into());
     }
     // Not more than there was at first. What the system makes while somebody reads it, as in `/proc`, has no size and is not copied.
-    io::copy(&mut source.take(about_source.len()), &mut &*target).map(drop)
+    let size = io::copy(&mut source.take(about_source.len()), &mut &*target)?;
+    // Lute never ends if somebody has made the file shorter meanwhile.
+    if size < about_source.len() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
 }
 
 /// Linux lets nobody change permissions there.

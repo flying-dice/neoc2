@@ -100,14 +100,17 @@ fn read_all_within(file: &fs::File, size: usize) -> io::Result<Vec<u8>> {
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with an `a`.
 pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let file = handles::get(handle)?;
-    let contents = contents.to_owned();
+    let mut copy = Vec::new();
+    let room = copy.try_reserve_exact(contents.len());
+    room.map_err(|_| Error::NotEnoughMemory)?;
+    copy.extend_from_slice(contents);
     let written = on_a_thread(move || {
         let mut file = &*file;
         // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
-        if contents.is_empty() {
-            return file.write(&contents).map(drop);
+        if copy.is_empty() {
+            return file.write(&copy).map(drop);
         }
-        file.write_all(&contents)
+        file.write_all(&copy)
     });
     written.await.map_err(Error::Writing)
 }
@@ -152,6 +155,9 @@ pub async fn exists(path: &[u8]) -> Result<bool, Error> {
 /// `file`, `dir`, `fifo`, `socket`, `char`, `block` or `unknown`, for what a link leads to.
 pub async fn file_type(path: &[u8]) -> Result<String, Error> {
     with_path(platform::path_to_look_up(path), |path| {
+        if platform::is_null_device(path) {
+            return Ok("char".to_owned());
+        }
         let found = fs::metadata(path)?;
         Ok(platform::type_label(found.file_type()).to_owned())
     })
@@ -163,6 +169,10 @@ pub async fn file_type(path: &[u8]) -> Result<String, Error> {
 /// with numbers: the seconds since 1970, below 0 for one before that, and the nanoseconds after that second.
 pub async fn metadata(path: &[u8]) -> Result<((String, f64), (bool, Vec<String>)), Error> {
     with_path(platform::path_to_look_up(path), |path| {
+        if platform::is_null_device(path) {
+            let never = vec!["0".to_owned(); 6];
+            return Ok((("char".to_owned(), 0.0), (false, never)));
+        }
         let found = fs::metadata(path)?;
         let times = [
             platform::creation_time(&found),
@@ -267,8 +277,20 @@ async fn on_a_thread<T: Send + 'static>(
     answer.unwrap_or_else(|error| resume_unwind(error.into_panic()))
 }
 
+/// More than any system takes: Windows 32,767 units of UTF-16, each up to three bytes here, and the others less.
+const MAX_PATH_SIZE: usize = 128 << 10;
+
+/// Without the end of a path that no system takes. The rest is too long as well, so the system says why, and a script cannot use up the memory.
 fn path_of(bytes: &[u8]) -> Result<PathBuf, Error> {
-    let path = os_text::from_bytes(bytes).map(|path| PathBuf::from(path.into_owned()));
+    let end = if bytes.len() > MAX_PATH_SIZE {
+        // Between two characters, which have four bytes at most. What is no text can end anywhere.
+        let mut ends = (MAX_PATH_SIZE - 3..=MAX_PATH_SIZE).rev();
+        ends.find(|&end| bytes[end] & 0xC0 != 0x80)
+            .unwrap_or(MAX_PATH_SIZE)
+    } else {
+        bytes.len()
+    };
+    let path = os_text::from_bytes(&bytes[..end]).map(|path| PathBuf::from(path.into_owned()));
     path.ok_or_else(|| Error::File(io::ErrorKind::InvalidInput.into()))
 }
 

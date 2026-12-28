@@ -1,4 +1,7 @@
-use std::io;
+use std::{
+    io,
+    sync::{LazyLock, Mutex, PoisonError},
+};
 
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
@@ -49,8 +52,17 @@ pub fn free_memory() -> f64 {
 
 fn memory(of: fn(&System) -> u64) -> f64 {
     let known = MemoryRefreshKind::nothing().with_ram();
-    let system = System::new_with_specifics(RefreshKind::nothing().with_memory(known));
-    system.map_or(0.0, |system| of(&system) as f64)
+    // One for all calls, because on macOS each new one keeps something of the system for as long as the program runs.
+    static SYSTEM: LazyLock<Mutex<Option<System>>> = LazyLock::new(|| {
+        let nothing = RefreshKind::nothing();
+        Mutex::new(System::new_with_specifics(nothing).ok())
+    });
+    let mut system = SYSTEM.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(system) = &mut *system else {
+        return 0.0;
+    };
+    system.refresh_memory_specifics(known);
+    of(system) as f64
 }
 
 /// Only Linux says in files how long each processor has worked. Elsewhere that takes calls of the system for which there is no safe crate.
