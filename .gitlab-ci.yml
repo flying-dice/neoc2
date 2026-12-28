@@ -65,15 +65,22 @@ barricade:
     - export CCACHE_EXTRAFILES="$(c++ -print-prog-name=cc1plus):$(command -v as)" # `c++` only starts these two
     - rustup toolchain install --no-self-update
 
-# Compare both test paths on the same commit before switching the local test to manual.
+# Only same-project detached MRs have a source commit the GitHub push mirror can verify.
 github-actions:wait:
   timeout: 40m
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
+    - &mirrored_tests
+      if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
       changes: *test_files
 
 test:
   extends: .rust
+  rules:
+    - <<: *mirrored_tests
+      when: manual
+      allow_failure: true
+    # Keep automatic local coverage for forks, merged results and merge trains.
+    - !reference [.rust, rules]
   variables:
     # `--fair-sched`: a script that is busy would otherwise keep the thread waiting that stops it.
     # `--soname-synonyms` keeps the `operator new` of `native_memory.cpp`, for which Valgrind has one of its own.

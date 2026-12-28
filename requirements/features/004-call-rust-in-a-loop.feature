@@ -3,8 +3,9 @@ Feature: Call Rust in a loop
   I want calls to Rust to be nearly free
   So that I can call it for every item, instead of saving work up into batches
 
-  The limit is a first target. It is for release builds, on every machine that runs these tests.
+  The limit is a first target. It is for release builds, measured only in performance tests.
 
+  @performance
   Scenario: A million calls
     Given a Rust function `add` that adds two numbers
     And a file `main.luau` containing:
@@ -17,4 +18,4 @@ Feature: Call Rust in a loop
       """
     When I run the script
     Then it prints "500000500000"
-    And it finishes within 50 ms
+    And it succeeds with a performance target of 50 ms

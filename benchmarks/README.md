@@ -17,6 +17,17 @@ Everything they find stays in `results/GROUP/NAME/`, as the tools wrote it. `res
 The dev container has all these tools. Cycles and cache misses need the counters of the processor, which many virtual
 machines do not show.
 
+## Check the release speed targets
+
+On an idle performance host, run the release scenarios with their millisecond limits enabled.
+
+```sh
+NEOC_CHECK_SPEED=1 cargo test -p neoc-cli --test features
+```
+
+Ordinary tests run the same scripts and check their output and exit status. Only the performance run repeats them against a speed target.
+The shutdown deadline still applies to every run because it checks that exit does not wait for a sleeping worker.
+
 ## Add a benchmark
 
 **A benchmark does only the work it is named for.** `arithmetic` calculates and does not format its result, `string-join` joins strings and does not
