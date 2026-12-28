@@ -1,5 +1,5 @@
 //! What lets [`Vm::offer`](crate::Vm::offer) take an ordinary Rust function, and [`Vm::offer_async`](crate::Vm::offer_async) an `async` one.
-//! Such a one borrows texts from the stack of the coroutine that waits for it, and gets copies of the rest: see [`AsyncArgument`].
+//! Such a one borrows texts, which a table in Luau's registry keeps until the call has finished, and gets copies of the rest: see [`AsyncArgument`].
 //!
 //! Nearly all of it is safe code on top of [`State`]. A Luau error must not reach `catch_unwind`, which
 //! would end the process, so only the function itself runs in there, and what it returns is made
@@ -8,7 +8,7 @@
 use std::{
     any::Any,
     collections::HashMap,
-    ffi::c_int,
+    ffi::{CStr, c_int},
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
@@ -20,7 +20,7 @@ use neoc_module::{ErrorCode, drop_panic, message_of_panic};
 use crate::{
     integer::{Kind, whole},
     schedule::{Call, Finish},
-    state::{Returned, State},
+    state::{Returned, State, try_copy},
     tasks::KeptText,
 };
 
@@ -112,7 +112,7 @@ pub trait Argument {
     fn lend<'call>(held: &'call mut Self::Held<'_>) -> Self::During<'call>;
 }
 
-/// An [`Argument`] that an async function can take too. Luau keeps it on the stack of the coroutine while that waits, so it stays valid until
+/// An [`Argument`] that an async function can take too. `wait_for_call` has Luau keep it until the call has finished, so it stays valid until
 /// the function has ended or is dropped.
 pub trait AsyncArgument: Argument {
     /// What the future of the function has for as long as it runs. [`Self::lend_kept`] makes the argument from it.
@@ -121,7 +121,7 @@ pub trait AsyncArgument: Argument {
     /// Reads the argument, as [`Argument::hold`] does.
     ///
     /// # Safety
-    /// What this returns must be gone before the running call of Luau is. That is so in the future of `wait_for_call`.
+    /// What this returns may only be in the future that the running call of Luau gives to `wait_for_call`.
     unsafe fn keep(state: &State<'_>, argument: c_int) -> Self::Kept;
 
     fn lend_kept(kept: &Self::Kept) -> Self::During<'_>;
@@ -163,7 +163,8 @@ type During<'call, V> = <V as Value>::During<'call>;
 
 /// What is left of an error when only its texts are needed.
 pub struct Failure {
-    code: String,
+    /// Nothing if the script gets the message alone.
+    code: Option<String>,
     message: String,
 }
 
@@ -401,7 +402,14 @@ fn deliver<'call, V: Value>(
 ) -> Returned<'call> {
     match result {
         Ok(value) => V::give(value, state),
-        Err(failure) => state.raise_with_code(&failure.code, &failure.message),
+        Err(Failure {
+            code: Some(code),
+            message,
+        }) => state.raise_with_code(&code, &message),
+        Err(Failure {
+            code: None,
+            message,
+        }) => state.raise_as_it_is(&message),
     }
 }
 
@@ -411,14 +419,14 @@ fn raise_panic(state: &State<'_>, panic: Panic) -> ! {
 }
 
 #[cold]
-fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
+pub(crate) fn raise_panic_message(state: &State<'_>, message: &str) -> ! {
     state.raise(&format!("{}: {message}", state.function_name()))
 }
 
 type Panic = Box<dyn Any + Send>;
 
 /// Runs a future to its end, or to its panic.
-async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
+pub(crate) async fn catch_panic<T>(future: impl Future<Output = T>) -> Result<T, Panic> {
     let mut future = pin!(future);
     std::future::poll_fn(|context| {
         // Unwind safe: after a panic, the future is only dropped.
@@ -472,7 +480,7 @@ macro_rules! async_by_reference {
     };
 }
 
-/// For texts in a table. The copy of it on the stack keeps them, whatever the script does with its own meanwhile.
+/// For texts in a table. Reading makes a copy of that, which is kept as the other arguments are, whatever the script does with its own meanwhile.
 macro_rules! async_texts_in_table {
     ($Type:ty) => {
         impl AsyncArgument for Vec<&$Type> {
@@ -735,8 +743,8 @@ macro_rules! borrowed_text {
 
 borrowed_text!(str, [u8]);
 
-/// A copy of a text, which [`copied`] makes. Without enough memory for it, a script gets an error once it is given the result: a panic in
-/// the function could meet another one, of a value that is dropped then, and end the program.
+/// A copy of a text, which [`copied`] makes, or `None` if there was too little memory for it. Then the script gets an error once it is given
+/// the result. `copied` itself does not panic, because a value that is dropped meanwhile could panic too, which ends the program.
 pub struct Copied(pub(crate) Option<Vec<u8>>);
 
 /// A copy of a borrowed text, for a function that cannot return the text itself, such as a closure. `to_owned` would end the program if
@@ -749,23 +757,21 @@ pub struct Copied(pub(crate) Option<Vec<u8>>);
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub fn copied(text: &(impl AsRef<[u8]> + ?Sized)) -> Copied {
-    let text = text.as_ref();
-    let mut copy = Vec::new();
-    let has_room = copy.try_reserve_exact(text.len()).is_ok();
-    Copied(has_room.then(|| {
-        copy.extend_from_slice(text);
-        copy
-    }))
+    Copied(try_copy(text.as_ref()))
+}
+
+impl Copied {
+    pub(crate) fn or_raise(self, state: &State<'_>) -> Vec<u8> {
+        self.0.unwrap_or_else(|| state.raise("not enough memory"))
+    }
 }
 
 impl Value for Copied {
     type During<'call> = Self;
 
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
-        match value.0 {
-            Some(text) => state.return_text(&text),
-            None => state.raise("not enough memory"),
-        }
+        let text = value.or_raise(&state);
+        state.return_text(&text)
     }
 }
 
@@ -795,6 +801,32 @@ impl<A: Value, B: Value> Value for (A, B) {
             |state| A::give(a, state),
             move |state| B::give(b.0.take().expect("only this takes it"), state),
         )
+    }
+}
+
+/// One table with all results of `T`, each under the name at its place.
+///
+/// ```
+/// use luau_vm::Named;
+///
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"pear", || Named { names: &[c"kind", c"count"], values: ("Conference".to_owned(), 3.0) })?;
+/// vm.run(c"=example", b"assert(pear().kind == 'Conference' and pear().count == 3)")?;
+/// vm.offer(c"sold", || (true, Named { names: &[c"count"], values: 3.0 }))?;
+/// vm.run(c"=example", b"local is_sold, what = sold() assert(is_sold == true and what.count == 3)")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+pub struct Named<T> {
+    pub names: &'static [&'static CStr],
+    pub values: T,
+}
+
+impl<T: Value> Value for Named<T> {
+    type During<'call> = Named<T::During<'call>>;
+    const NEEDS_INTEGER_TYPES: bool = T::NEEDS_INTEGER_TYPES;
+
+    fn give<'call>(value: Self::During<'call>, state: State<'call>) -> Returned<'call> {
+        state.return_named(value.names, |state| T::give(value.values, state))
     }
 }
 
@@ -992,8 +1024,31 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     #[inline]
     fn into_result(result: Result<T::During<'_>, E>) -> Result<T::During<'_>, Failure> {
         result.map_err(|error| Failure {
-            code: error.code().to_owned(),
+            code: Some(error.code().to_owned()),
             message: error.to_string(),
+        })
+    }
+}
+
+/// An error that a script gets as this text alone, without a code or the line of the call.
+///
+/// ```
+/// let mut vm = luau_vm::Vm::new()?;
+/// vm.offer(c"buy", || Err::<(), _>(luau_vm::TextError("sold out".into())))?;
+/// vm.run(c"=example", b"assert(select(2, pcall(buy)) == 'sold out')")?;
+/// # Ok::<(), luau_vm::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct TextError(pub String);
+
+impl<T: Value> Outcome for Result<T, TextError> {
+    type During<'call> = Result<T::During<'call>, TextError>;
+    type Value = T;
+
+    fn into_result(result: Result<T::During<'_>, TextError>) -> Result<T::During<'_>, Failure> {
+        result.map_err(|TextError(message)| Failure {
+            code: None,
+            message,
         })
     }
 }

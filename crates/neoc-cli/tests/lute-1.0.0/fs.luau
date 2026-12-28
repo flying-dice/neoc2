@@ -1,12 +1,14 @@
 -- Prints what `@lute/fs` gives in each mode, for each kind of file, for wrong arguments and at odd places, a line for each.
 -- `fs-expected.txt` is what Lute 1.0.0 printed, `fs-differences.txt` where neoc differs, and `lute_reference.rs` compares. To make
--- `fs-expected.txt` again, with Lute 1.0.0 for Linux on x86-64:
---   lute fs.luau >fs-expected.txt
+-- `fs-expected.txt` again, with Lute 1.0.0 for Linux on x86-64, run it in a new folder, because it makes `5` and `7` there and removes them:
+--   folder=$(mktemp -d) && cp fs.luau "$folder" && (cd "$folder" && lute fs.luau) >fs-expected.txt
 -- Never copy to `/dev/null` or another device here: Lute removes the target when a copy fails, which root may do.
 local fs = require("@lute/fs")
 local process = require("@lute/process")
 local system = require("@lute/system")
 local task = require("@lute/task")
+
+assert(not fs.exists("5") and not fs.exists("7"), "Run this in a new folder: it removes `5` and `7`.")
 
 local root = `{system.tmpdir()}/neoc_fs_{math.random(2 ^ 30)}`
 local as_pattern = string.gsub(root, "%p", "%%%0")
@@ -243,7 +245,8 @@ end
 for _, mode in { "4755", "2755", "1777", "444", "640" } do
 	local copy = `{root}/copy{mode}`
 	put(copy, "longer than text")
-	put(file, "text")
+	-- With content, Linux takes the 4 and the 2 away again, unless the administrator copies it.
+	put(file, if #mode == 4 then "" else "text")
 	run("chmod", mode, file)
 	run("touch", "-d", "2001-02-03 04:05:06.789 UTC", file)
 	show(`copy with {mode}`, function()

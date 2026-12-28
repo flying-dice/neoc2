@@ -3,6 +3,8 @@
 
 use std::{collections::HashMap, env, fs, path::Path, process::Command};
 
+use tempfile::TempDir;
+
 const DIR: &str = "tests/lute-1.0.0";
 
 #[test]
@@ -13,6 +15,16 @@ fn time_gives_what_it_gives_in_lute() {
 #[test]
 fn crypto_gives_what_it_gives_in_lute() {
     compare("crypto");
+}
+
+#[test]
+fn odd_trees_loaded_sources_and_options_are_those_of_lute() {
+    compare("luau");
+}
+
+#[test]
+fn generated_trees_are_those_of_lute() {
+    compare("luau-trees");
 }
 
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
@@ -39,8 +51,12 @@ fn programs_run_as_in_lute() {
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
+    // Some of them write into the folder that they run in, and remove it again.
+    let folder = TempDir::new().unwrap();
+    let script = format!("{name}.luau");
+    fs::copy(dir.join(&script), folder.path().join(&script)).unwrap();
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.args(["-A", &format!("{name}.luau")]).current_dir(&dir);
+    neoc.args(["-A", &script]).current_dir(folder.path());
     let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");

@@ -14,8 +14,8 @@ use std::{
 };
 
 use crate::{
-    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions, values::CannotCopy,
-    vm_functions,
+    Coded, Error, Everything, Files, Limits, Module, State, Vm, task_functions,
+    tests::ALLOCATIONS_LEFT, values::CannotCopy, vm_functions,
 };
 
 const MODULES: &[Module] = &[
@@ -39,6 +39,7 @@ const MODULES: &[Module] = &[
 const SHOP: &str = "
 local task = require('@neoc/task')
 local missing = 0
+local kept = {}
 return {
     same = function(...) return ... end,
     change = function(bytes) buffer.writeu8(bytes, 0, 99) return bytes end,
@@ -56,9 +57,13 @@ return {
     end,
     missing = function() return missing end,
     forget = function()
+        -- Whoever keeps the function that runs a call does not keep the call.
         KEPT = debug.info(2, 'f')
-        task.defer(coroutine.close, coroutine.running())
         task.delay(0.01, collect)
+        coroutine.yield()
+    end,
+    close = function()
+        task.defer(coroutine.close, coroutine.running())
         coroutine.yield()
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
@@ -71,9 +76,12 @@ return {
     end,
     wait_until_released_later = function() task.defer(wait_until_released) end,
     start = function() task.delay(0.02, done) end,
+    done = done,
+    block_later = function() task.defer(block) end,
+    refuse_after = refuse_after,
+    keep = function(count) for _ = 1, count do table.insert(kept, coroutine.create(print)) end end,
+    keep_running = function() task.spawn(function() while not is_over() do task.wait(0.05) end end) end,
     start_in_another = function() require('@neoc/vm').create('./shop').start() end,
-    fail_later = function() task.delay(0.01, error) end,
-    fail_later_in_another = function() require('@neoc/vm').create('./shop').fail_later() end,
     fail_deeply = function()
         local function fail(depth) if depth > 0 then fail(depth - 1) end error({}, 0) end
         task.wait()
@@ -356,6 +364,105 @@ impl Drop for Open {
     }
 }
 
+/// As in Lute, whose function for this returns all that has come onto the stack of its call.
+#[test]
+fn a_call_also_returns_what_others_gave_to_its_coroutine() {
+    let source = "
+        local same = create('./shop').same
+        local got = {}
+        local caller = task.spawn(function() got = { same() } end)
+        task.defer(caller, 'a')
+        task.resume(caller, 'b')
+        assert(table.concat(got, ' ') == 'a b')";
+    run(&mut vm_with_children(), source).unwrap();
+}
+
+/// The other VM is busy until nothing is left of its functions here.
+#[test]
+fn a_call_that_was_closed_runs_all_the_same() {
+    static DONE: AtomicUsize = AtomicUsize::new(0);
+    static IS_COLLECTED: AtomicBool = AtomicBool::new(false);
+
+    let mut vm = vm();
+    vm.offer(c"set_collected", || {
+        IS_COLLECTED.store(true, Ordering::Relaxed)
+    })
+    .unwrap();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"done", || {
+            DONE.fetch_add(1, Ordering::Relaxed);
+        })?;
+        vm.offer(c"block", || {
+            let start = Instant::now();
+            while !IS_COLLECTED.load(Ordering::Relaxed) && start.elapsed().as_secs() < 20 {
+                thread::sleep(Duration::from_millis(1));
+            }
+        })?;
+        Ok(vm)
+    });
+    let source = "
+        local function start()
+            local shop = create('./shop')
+            shop.block_later()
+            coroutine.close(task.spawn(shop.done))
+        end
+        start()
+        collect()
+        collect()
+        set_collected()";
+    run(&mut vm, source).unwrap();
+    drop(vm);
+    assert_eq!(DONE.load(Ordering::Relaxed), 1);
+}
+
+/// Whatever step of the call that is, and at once. The other VM still has something to do, so it can take long until Luau collects a call there that nothing goes on with.
+#[test]
+fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+
+    let mut vm = vm();
+    vm.add_child_vms(|| {
+        let mut vm = self::vm();
+        vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
+        vm.offer(c"refuse_after", |allocations: u32| {
+            ALLOCATIONS_LEFT.set(Some(allocations));
+        })?;
+        vm.report_failed_tasks(|_| ());
+        Ok(vm)
+    });
+    let source = "
+        local value = {}
+        for size = 2000, 2010 do table.insert(value, { string.rep('x', size), buffer.create(size) }) end
+        local refused, slowest = 0, 0
+        for allocations = 0, 40 do
+            local shop = create('./shop')
+            shop.keep_running()
+            shop.refuse_after(allocations)
+            for _ = 1, 3 do
+                if not pcall(shop.same, value, value, 5) then refused += 1 end
+            end
+        end
+        -- Luau asks for memory for many small values at once. So what is refused here depends on how many there are, and is the coroutine of the call at times.
+        for count = 0, 80, 2 do
+            local shop = create('./shop')
+            shop.keep_running()
+            shop.keep(count)
+            shop.refuse_after(0)
+            for _ = 1, 3 do
+                local start = os.clock()
+                pcall(shop.same)
+                slowest = math.max(slowest, os.clock() - start)
+            end
+        end
+        assert(refused > 5, refused)
+        assert(slowest < 10, slowest)";
+    let result = run(&mut vm, source);
+    // Also if it has failed before, or else the end of the VM would wait for the others.
+    IS_OVER.store(true, Ordering::Relaxed);
+    result.unwrap();
+}
+
 /// One holds what the other waits for, and Luau can collect them in any order.
 #[test]
 fn vms_that_wait_for_each_other_can_be_collected() {
@@ -599,8 +706,14 @@ fn create_needs_a_script_that_calls_it() {
 
 #[test]
 fn a_call_that_nothing_goes_on_with_is_an_error() {
-    let error = run(&mut vm_with_children(), "create('./shop').forget()").unwrap_err();
-    assert_eq!(error, "nothing in the other VM goes on with this call");
+    for call in ["forget", "close"] {
+        let source = format!("create('./shop').{call}()");
+        let error = run(&mut vm_with_children(), &source).unwrap_err();
+        assert_eq!(
+            error, "nothing in the other VM goes on with this call",
+            "{call}"
+        );
+    }
 }
 
 /// It ends the process, so the test starts itself again.

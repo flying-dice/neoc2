@@ -122,7 +122,10 @@ pub fn paths_of_types(tcx: TyCtxt<'_>, items: &[Named]) -> HashMap<DefId, String
             // One with parameters is no path without its arguments.
             DefKind::TyAlias if tcx.generics_of(id).count() == 0 => {
                 let of = tcx.type_of(id).instantiate_identity().skip_norm_wip();
-                if let Some(definition) = of.ty_adt_def() {
+                // Nor is an alias that chooses them a path for the type with others.
+                if let Some(definition) = of.ty_adt_def()
+                    && tcx.generics_of(definition.did()).count() == 0
+                {
                     let path = || named.path.clone();
                     paths.entry(definition.did()).or_insert_with(path);
                 }

@@ -17,8 +17,8 @@ use crate::{
     permissions::Permissions,
     require::{Files, Module, Navigator, push_require},
     state::{
-        NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
-        set_function, text_at,
+        NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
+        set_function, text_at, try_copy_text,
     },
     tasks::{self, Tasks},
     typed::{Arguments, AsyncFunction, Function, call},
@@ -227,9 +227,8 @@ impl Vm {
     /// until the call is over. What it returns must be its own, such as a `String` and not a `&str`. It can borrow what
     /// [`offer`](Self::offer) lists, but it cannot take a type of the program: no [`Object`](crate::Object), and no `&T` or `&mut T` of one.
     ///
-    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. If the script ends or closes the coroutine
-    /// before that, the future is dropped. If it tries to resume the coroutine by other means, that is an error
-    /// where it tries, and the call goes on.
+    /// A script always waits for it, so others can have their turn before it gets the result, even if that is there at once. The call goes on if the script
+    /// closes the coroutine or resumes it by other means before that. The future is only dropped early if the script has to stop before its end, such as for a limit or for lack of memory.
     ///
     /// A metamethod, the function given to `table.sort` or `string.gsub`, and a module while it loads cannot wait. A call from
     /// there is an error. A `pcall` around the call changes nothing about that, and is no hindrance elsewhere.
@@ -332,15 +331,15 @@ impl Vm {
         }
     }
 
-    /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. Without this, they go to stderr. A
-    /// panic in `report` ends the process.
+    /// Calls `report` with each error that nothing in a script catches, when it happens, unless it is the result of the script. In a VM that a script has made,
+    /// there is nobody for that result, so `report` gets it too. Without this, they go to stderr. A panic in `report` ends the process.
     ///
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
     /// vm.report_failed_tasks(|error| println!("a task failed: {error}"));
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
-    pub fn report_failed_tasks(&mut self, report: impl Fn(&str) + 'static) {
+    pub fn report_failed_tasks(&mut self, report: impl Fn(String) + 'static) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
         unsafe { (*self.tasks).report = Rc::new(report) };
     }
@@ -375,6 +374,8 @@ impl Vm {
     /// Give the thread [`Self::STACK_SIZE`] of stack.
     ///
     /// Returns an error if the thread is panicking.
+    ///
+    /// [`is_last_error_ignored`](Self::is_last_error_ignored) tells whether Lute would exit as if there was no error.
     pub fn run(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
         self.run_with_arguments(name, source, &[])
     }
@@ -392,6 +393,8 @@ impl Vm {
         source: &[u8],
         arguments: &[&[u8]],
     ) -> Result<(), Error> {
+        // SAFETY: the VM is open, and `&mut self` means it is idle.
+        unsafe { (*self.tasks).is_last_error_ignored = false };
         if thread::panicking() {
             return Err("cannot run a script while the thread is panicking".into());
         }
@@ -457,11 +460,18 @@ impl Vm {
                 arguments: &[],
             };
             let result = self.run_with_globals(&script, |l| child::set_globals(l, path));
-            if let Err(error) = &result {
+            result.map_err(|error| {
+                let copy = try_copy_text(&error);
                 abort_on_panic(|| ((*self.tasks).report)(error));
-            }
-            result
+                copy.unwrap_or_else(|| NO_MEMORY.into())
+            })
         }
+    }
+
+    /// Whether the error that [`run`](Self::run) has just returned changes nothing about how the script counts, which has not failed then. As in Lute, that is so if it comes right after a wait for a time.
+    pub fn is_last_error_ignored(&self) -> bool {
+        // SAFETY: the VM is open and idle, so nothing else uses this.
+        unsafe { (*self.tasks).is_last_error_ignored }
     }
 
     /// # Safety
@@ -505,6 +515,7 @@ impl Vm {
             };
             self.limiter.end_script();
             if self.limiter.was_stopped() {
+                (*self.tasks).is_last_error_ignored = false;
                 // Before `Limiter::within` collects, so that what its modules hold is released too.
                 protect(self.main, |main| self.forget_modules(main))?;
             }

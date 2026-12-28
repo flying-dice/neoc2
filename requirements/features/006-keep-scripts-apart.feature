@@ -16,10 +16,10 @@ Feature: Keep scripts apart
     Then it prints "5"
 
     Examples:
-      | script                                                                                 |
-      | own = 1                                                                                |
-      | add, assert = nil                                                                      |
-      | error(setmetatable({}, { __tostring = function() add, own = nil, 1 return "no" end })) |
+      | script                                                                     |
+      | own = 1                                                                    |
+      | add, assert = 1, 2                                                         |
+      | coroutine.finally(coroutine.running(), function() add, own = nil, 1 end)   |
 
   Scenario Outline: A script cannot change what all scripts share
     When a script runs `<script>`

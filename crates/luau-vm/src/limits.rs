@@ -2,10 +2,13 @@
 //! `decisions/2026-12-25-stop-a-script-at-its-limits.md`.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     ffi::{c_int, c_void},
     ptr,
-    sync::atomic::{AtomicPtr, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicPtr, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -21,10 +24,14 @@ pub struct Limits {
     /// So does a call of a Rust function or of one of Luau's own: the script stops once it returns.
     pub time: Option<Duration>,
     /// How many bytes the VM may hold while a script runs, its own libraries included: about 0.35 MB.
-    /// What Rust functions hold themselves, compiling, native code and the VM of a `.config.luau` do not count.
+    /// Arguments of native functions on other threads count too, until the function has returned and the script has the result, if it still waits. A call that they do not fit for is an error that a script can catch.
+    /// What Luau's parser and compiler hold for a script that calls them counts too, until they are done.
+    /// What Rust functions hold themselves, compiling the script itself, native code and the VM of a `.config.luau`
+    /// do not count.
     ///
     /// What the script no longer uses counts until it is collected, which happens as memory fills up. One
-    /// piece that is larger than half of what is free can be refused before that. With less than an eighth
+    /// piece that is larger than half of what is free can be refused before that, and all that Luau's parser or
+    /// compiler takes in one call is such a piece. With less than an eighth
     /// of the limit free, so can a smaller piece, and with less than a sixteenth any piece. Otherwise such a
     /// script would do nothing but collect. So choose a limit well above what a script keeps.
     pub memory: Option<usize>,
@@ -35,7 +42,10 @@ pub struct Limits {
 /// Luau has its address, so it stays where it is until the VM is closed.
 pub(crate) struct Limiter {
     limits: Cell<Limits>,
+    /// By the VM, and by Luau's own tools for its script, see [`count_memory`].
     used: Cell<usize>,
+    /// The least since the last collection of ours. What is more can be garbage.
+    least_used: Cell<usize>,
     /// With more than this, garbage is due for collection.
     collect_above: Cell<usize>,
     main: Cell<*mut lua_State>,
@@ -47,6 +57,20 @@ pub(crate) struct Limiter {
     pending_refusal: Cell<bool>,
     /// Why the script was stopped, for its host.
     stopped: RefCell<Option<Stopped>>,
+    /// What calls on other threads hold outside of Luau. Made when the first one does, because few scripts have some.
+    held_by_calls: OnceCell<Arc<AtomicUsize>>,
+}
+
+/// Memory for a call on another thread. It counts until this is dropped, on whichever thread.
+pub(crate) struct HeldByCall {
+    bytes: usize,
+    held_by_calls: Arc<AtomicUsize>,
+}
+
+impl Drop for HeldByCall {
+    fn drop(&mut self) {
+        self.held_by_calls.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
 }
 
 struct Stopped {
@@ -60,12 +84,36 @@ impl Limiter {
         Self {
             limits: Cell::default(),
             used: Cell::new(0),
+            least_used: Cell::new(0),
             collect_above: Cell::new(usize::MAX),
             main: Cell::new(ptr::null_mut()),
             memory_limited_coroutine: Cell::new(ptr::null_mut()),
             pending_refusal: Cell::new(false),
             deadline: Cell::new(None),
             stopped: RefCell::default(),
+            held_by_calls: OnceCell::new(),
+        }
+    }
+
+    /// How much Luau may hold: what calls on other threads hold is not there for it.
+    fn limit_of_luau(&self) -> Option<usize> {
+        let limit = self.limits.get().memory?;
+        Some(limit.saturating_sub(self.held_by_calls()))
+    }
+
+    pub fn held_by_calls(&self) -> usize {
+        let held = self.held_by_calls.get();
+        held.map_or(0, |held| held.load(Ordering::Relaxed))
+    }
+
+    /// Counts what a call on another thread holds, which must fit into [`room_for_call`]. Luau gets that much less until then.
+    pub fn hold(&self, bytes: usize) -> HeldByCall {
+        let held_by_calls = Arc::clone(self.held_by_calls.get_or_init(Arc::default));
+        held_by_calls.fetch_add(bytes, Ordering::Relaxed);
+        self.update_threshold();
+        HeldByCall {
+            bytes,
+            held_by_calls,
         }
     }
 
@@ -147,7 +195,7 @@ impl Limiter {
     /// An idle main state must be [attached](Self::attach).
     pub unsafe fn start_script(&self) {
         let main = self.main.get();
-        let Some(limit) = self.limits.get().memory else {
+        let Some(limit) = self.limit_of_luau() else {
             return;
         };
         // Nearly all of it is what an earlier script has left.
@@ -158,7 +206,7 @@ impl Limiter {
         self.memory_limited_coroutine.set(main);
         if self.used.get() > limit {
             // SAFETY: the main state is alive.
-            unsafe { self.stop_for_memory(limit) };
+            unsafe { self.stop_for_memory() };
         }
     }
 
@@ -229,9 +277,9 @@ impl Limiter {
     ///
     /// # Safety
     /// `memory_limited_coroutine` must be alive.
-    unsafe fn stop_for_memory(&self, limit: usize) {
+    unsafe fn stop_for_memory(&self) {
         let coroutine = self.memory_limited_coroutine.get();
-        let limit = size_text(limit);
+        let limit = size_text(self.limits.get().memory.unwrap_or(usize::MAX));
         let reason = format!("the script needs more memory than its limit of {limit}");
         if !self.was_stopped() {
             self.pending_refusal.set(true);
@@ -265,20 +313,54 @@ impl Limiter {
             .is_some_and(|deadline| deadline <= Instant::now())
     }
 
-    fn plan_collection(&self) {
-        self.collect_above.set(self.collection_threshold());
+    /// Whether the VM may grow to `used`. If not, this stops its script. If it may, this asks Luau to collect when that is due.
+    ///
+    /// # Safety
+    /// There may only be a limit while a main state is [attached](Self::attach), and a script for it only while that
+    /// script is alive.
+    unsafe fn prepare_growth(&self, used: usize) -> bool {
+        if used <= self.collect_above.get() {
+            return true;
+        }
+        // SAFETY: as above.
+        unsafe {
+            if let Some(limit) = self.limit_of_luau()
+                && used > limit
+                && !self.memory_limited_coroutine.get().is_null()
+            {
+                self.stop_for_memory();
+                return false;
+            }
+            self.request_collection();
+        }
+        true
     }
 
-    /// How much the VM may hold before the next collection. That leaves half of what is free for
+    /// The VM holds only `used` from now on.
+    fn shrink_to(&self, used: usize) {
+        self.used.set(used);
+        // Luau collects by itself too, and what that has freed is not room for garbage.
+        self.least_used.set(self.least_used.get().min(used));
+        self.update_threshold();
+    }
+
+    /// To be called when there can be no garbage.
+    fn plan_collection(&self) {
+        self.least_used.set(self.used.get());
+        self.update_threshold();
+    }
+
+    /// Sets how much the VM may hold before the next collection. That leaves half of what was free after the last one for
     /// garbage, and room for one more piece as large. With little free, garbage gets [`least_between_collections`]
     /// all the same, up to the limit itself, and then nothing is collected before a piece is refused.
-    /// It is never above the limit, so `allocate` need only look at one of the two.
-    fn collection_threshold(&self) -> usize {
-        let used = self.used.get();
-        self.limits.get().memory.map_or(usize::MAX, |limit| {
+    /// It is never above the limit, so `prepare_growth` need only look at one of the two.
+    fn update_threshold(&self) {
+        let used = self.least_used.get();
+        let threshold = self.limit_of_luau().map_or(usize::MAX, |limit| {
             let garbage = (limit.saturating_sub(used) / 2).max(least_between_collections(limit));
             used.saturating_add(garbage).min(limit)
-        })
+        });
+        self.collect_above.set(threshold);
     }
 
     /// Has [`interrupt`] called at the next place where Luau may collect, which is then the next
@@ -347,6 +429,73 @@ pub(crate) unsafe fn collect(l: *mut lua_State) {
     unsafe { limiter_of(l).collect(l) };
 }
 
+/// How many bytes a call on another thread can hold.
+///
+/// # Safety
+/// `l` must be running a call in a [`Vm`](crate::Vm).
+pub(crate) unsafe fn room_for_call(l: *mut lua_State) -> usize {
+    // SAFETY: as above.
+    let limiter = unsafe { limiter_of(l) };
+    let limit = limiter.limit_of_luau();
+    limit.map_or(usize::MAX, |limit| limit.saturating_sub(limiter.used.get()))
+}
+
+/// Counts what a call on another thread holds, which must fit into [`room_for_call`].
+///
+/// # Safety
+/// As for [`room_for_call`].
+pub(crate) unsafe fn hold_for_call(l: *mut lua_State, bytes: usize) -> HeldByCall {
+    // SAFETY: as above.
+    let limiter = unsafe { limiter_of(l) };
+    let held = limiter.hold(bytes);
+    if limiter.used.get() > limiter.collect_above.get() {
+        // What was little garbage before can be too much for what Luau still gets.
+        // SAFETY: as above.
+        unsafe { limiter.collect(l) };
+    }
+    held
+}
+
+/// The error if there is no room for a call. Unlike after what Luau is refused, a script can go on: it can wait for some of its calls.
+///
+/// # Safety
+/// As for [`room_for_call`].
+pub(crate) unsafe fn no_room_for_call(l: *mut lua_State) -> String {
+    // SAFETY: as above.
+    let limit = unsafe { limiter_of(l) }.limits.get().memory;
+    format!(
+        "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of {}",
+        size_text(limit.unwrap_or(usize::MAX))
+    )
+}
+
+/// Counts memory that Luau's own tools take beside the allocator. False if the script must do without.
+///
+/// # Safety
+/// `l` must be running a call in a [`Vm`](crate::Vm).
+pub(crate) unsafe fn count_memory(l: *mut lua_State, size: usize) -> bool {
+    // SAFETY: as above.
+    unsafe {
+        let limiter = limiter_of(l);
+        let used = limiter.used.get().saturating_add(size);
+        let allowed = limiter.prepare_growth(used);
+        if allowed {
+            limiter.used.set(used);
+        }
+        allowed
+    }
+}
+
+/// Takes back what [`count_memory`] has counted, once the tool has freed it.
+///
+/// # Safety
+/// As for [`count_memory`], which must have counted as much.
+pub(crate) unsafe fn uncount_memory(l: *mut lua_State, size: usize) {
+    // SAFETY: as above.
+    let limiter = unsafe { limiter_of(l) };
+    limiter.shrink_to(limiter.used.get() - size);
+}
+
 /// Luau's allocator, as `luaL_newstate` has it, but counted.
 unsafe extern "C-unwind" fn allocate(
     limiter: *mut c_void,
@@ -365,24 +514,12 @@ unsafe extern "C-unwind" fn allocate(
         // More than an address can count is over any limit, and `realloc` refuses it.
         let used = (limiter.used.get() - old_size).saturating_add(new_size);
         // Luau counts on it that memory can always be made smaller.
-        if new_size > old_size && used > limiter.collect_above.get() {
-            if let Some(limit) = limiter.limits.get().memory
-                && used > limit
-                && !limiter.memory_limited_coroutine.get().is_null()
-            {
-                limiter.stop_for_memory(limit);
-                return ptr::null_mut();
-            }
-            limiter.request_collection();
+        if new_size > old_size && !limiter.prepare_growth(used) {
+            return ptr::null_mut();
         }
         if new_size == 0 {
             free(memory);
-            limiter.used.set(used);
-            // Luau collects by itself too, and what that has freed is not room for garbage.
-            let above = limiter.collect_above.get();
-            limiter
-                .collect_above
-                .set(above.min(limiter.collection_threshold()));
+            limiter.shrink_to(used);
             return ptr::null_mut();
         }
         let memory = realloc(memory, new_size);

@@ -19,8 +19,12 @@ pub fn thread_count() -> u32 {
         allowed.or_else(|_| std::thread::available_parallelism().map(|count| count.get() as u32));
     let allowed = allowed.unwrap_or(1);
     let group = read("/proc/self/cgroup");
-    let share = group
-        .and_then(|group| share_of_group(&group, |file| read(&format!("/sys/fs/cgroup/{file}"))));
+    let read_in_groups = |file: &str| {
+        let path = format!("/sys/fs/cgroup/{file}");
+        // libuv has no room for a longer one, and finds nothing then.
+        (path.len() < 256).then(|| read(&path))?
+    };
+    let share = group.and_then(|group| share_of_group(&group, read_in_groups));
     // Rounded down.
     share
         .map_or(allowed, |share| allowed.min(share as u32))

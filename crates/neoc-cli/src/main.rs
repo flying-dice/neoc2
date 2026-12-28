@@ -1,4 +1,5 @@
 mod arguments;
+mod errors;
 mod files;
 mod install;
 mod lute;
@@ -8,6 +9,7 @@ mod program;
 mod question;
 mod sources;
 mod start_directory;
+mod stdio;
 mod terminal;
 
 use std::{
@@ -24,7 +26,7 @@ use std::{
 
 use luau_vm::{
     CountingAllocator, Files, Module, Vm, flush_output, handle_functions, hash_functions,
-    task_functions, time_functions, vm_functions,
+    luau_functions, task_functions, time_functions, vm_functions,
 };
 
 use crate::{
@@ -41,7 +43,8 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
-    program::OUTPUT,
+    stdio::MODULE,
+    LUAU,
     TASK,
     VM,
     TIME,
@@ -50,6 +53,11 @@ const MODULES: &[Module] = &[
     rust_std::MODULE,
     program::CHANGES_IN_STD,
 ];
+
+const LUAU: Module = Module {
+    functions: luau_functions,
+    ..program::nothing_in(c"@neoc/luau")
+};
 
 const TASK: Module = Module {
     functions: task_functions,
@@ -82,17 +90,13 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
 
 fn main() -> ExitCode {
     let status = run_command_line().unwrap_or_else(|error| {
-        show_error(&error);
+        // If nobody can read it, the status still says that there was one. `eprintln!` would panic.
+        let _ = writeln!(io::stderr(), "{error}");
         ExitCode::FAILURE
     });
     // C would do that as the process ends, but on Windows not always, once the script has started a program.
     flush_output();
     status
-}
-
-/// If nobody can read it, the status still says that there was one. `eprintln!` would panic.
-fn show_error(error: &dyn Display) {
-    let _ = writeln!(io::stderr(), "{error}");
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
@@ -168,16 +172,18 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let of_script = &arguments.of_script;
     let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
     let result = vm.run_with_arguments(&name, &source, &of_script);
+    // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
+    let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
     ::lute::fs::close_all();
     // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
-    if let Err(error) = &result {
-        show_error(error);
+    if let Err(error) = result {
+        errors::tell(error);
     }
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     drop(ending);
-    // As in Lute, only the last thing that ran decides. What failed before that, or in another VM, was shown when it did.
-    Ok(if result.is_err() {
+    errors::finish();
+    Ok(if has_failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
@@ -199,6 +205,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
         Vm::without_native_code()?
     };
     vm.show_stack();
+    vm.report_failed_tasks(errors::tell);
     vm.add_require(files, MODULES, permissions)?;
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(

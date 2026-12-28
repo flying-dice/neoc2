@@ -14,16 +14,19 @@ Feature: Run my Lute project
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
   `cpus` of `@lute/system` is only on Linux yet, and an error elsewhere.
-  `@lute/crypto` gives what it gives in Lute. An error of `@lute` is a text, with the words
-  of Lute wherever Lute has an error too.
+  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute. The bytecode of `compile` is that of a newer Luau. Some
+  sources are errors only here: one that is nested too deeply, because Lute crashes on it, and one with a whole number of 64 bits such as `1i`,
+  because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences.
+  An error of `@lute` is a text, with the words of Lute wherever Lute has an error too, but for a few that
+  [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
   `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
-  cannot wait: while a module loads, or in a metamethod. Lute does what was asked in a metamethod all the same, and gives its result to
-  whatever the script waits for next. Here it is only the error.
+  cannot wait: while a module loads, or in a metamethod. That is an error, but what was asked happens all the same, and in a metamethod its result goes to
+  whatever the script waits for next. A script that catches such an error should not wait for anything afterwards.
 
-  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process` and `@lute/fs`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). The last two only on Linux, because the system decides some of it. The files that end in
-  `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, loaded sources and options of `compile` in `@lute/luau`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it.
+  The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
   Scenario Outline: Lute's own tests pass
@@ -71,14 +74,17 @@ Feature: Run my Lute project
       | file              |
       | lute/vm.test.luau |
 
-    @next
-    Examples: `@lute/luau`. Three cases of the first need Luau's type checker
+    Examples: `@lute/luau`
       | file                         |
-      | std/luau.test.luau           |
       | std/syntax/parser.test.luau  |
       | std/syntax/printer.test.luau |
       | std/syntax/query.test.luau   |
       | std/syntax/utils.test.luau   |
+
+    @next
+    Examples: `@lute/luau`, which needs `resolveModule`, and `typeofModule`, for which Luau's type checker is missing
+      | file               |
+      | std/luau.test.luau |
 
     @next
     Examples: `@lute/net`
@@ -113,6 +119,31 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "false	Error opening file shop: no such file or directory"
+
+  Scenario: A script sees what computer it is on
+    Given a file `main.luau` containing:
+      """
+      local system = require("@lute/system")
+      print(system.hostName() ~= "", system.uptime() > 0, system.threadCount() > 0)
+      -- In units of 2^20 bytes, whatever Lute's documentation says.
+      print(system.totalMemory() > system.freeMemory(), system.freeMemory() > 1, system.totalMemory() < 2 ^ 30)
+      if system.os == "Linux" then
+          local cpus = system.cpus()
+          print(#cpus > 0, cpus[1].model ~= "", cpus[1].speed >= 0, cpus[1].times.idle > 0)
+          for name in cpus[1].times do
+              assert(table.find({ "user", "nice", "sys", "idle", "irq" }, name))
+          end
+      else
+          print("true	true	true	true")
+      end
+      """
+    When I run `neoc --allow @lute/system main.luau`
+    Then stdout is:
+      """
+      true	true	true
+      true	true	true
+      true	true	true	true
+      """
 
   Scenario: Others go on while a script waits for a file
     Given a file `main.luau` containing:
@@ -170,6 +201,48 @@ Feature: Run my Lute project
       closed
       """
 
+  Scenario: What a waiting coroutine gets early does not change the result that comes later
+    Given a file `main.luau` containing:
+      """
+      local process, io = require("@lute/process"), require("@lute/io")
+      local waiting = coroutine.create(function()
+        print(process.system("echo pears", { system = "/bin/sh" }))
+        local result = coroutine.yield()
+        print(result.stdout, result.ok)
+        io.write("plums\n")
+        print(coroutine.yield())
+      end)
+      coroutine.resume(waiting)
+      coroutine.resume(waiting, "early")
+      require("@lute/task").wait(0.5)
+      coroutine.resume(waiting, "early too")
+      """
+    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    Then stdout is:
+      """
+      early
+      pears
+      	true
+      plums
+      early too
+      """
+
+  Scenario: A script that has removed its home folder gets the one of its user
+    Given a file `main.luau` containing:
+      """
+      local process = require("@lute/process")
+      print(process.homedir())
+      process.env.HOME = nil
+      print(process.homedir() == "/nowhere")
+      """
+    And the environment variable `HOME` is "/nowhere"
+    When I run `neoc --allow @lute/process main.luau`
+    Then stdout is:
+      """
+      /nowhere
+      false
+      """
+
   Scenario: A script that writes `nil` behind a text writes nothing
     Given a file `main.luau` containing:
       """
@@ -221,31 +294,6 @@ Feature: Run my Lute project
       """
     When I run `neoc --allow @lute/process,@lute/system main.luau`
     Then stdout is "/pears	/plums"
-
-  Scenario: A script sees what computer it is on
-    Given a file `main.luau` containing:
-      """
-      local system = require("@lute/system")
-      print(system.hostName() ~= "", system.uptime() > 0, system.threadCount() > 0)
-      -- In units of 2^20 bytes, whatever Lute's documentation says.
-      print(system.totalMemory() > system.freeMemory(), system.freeMemory() > 1, system.totalMemory() < 2 ^ 30)
-      if system.os == "Linux" then
-          local cpus = system.cpus()
-          print(#cpus > 0, cpus[1].model ~= "", cpus[1].speed >= 0, cpus[1].times.idle > 0)
-          for name in cpus[1].times do
-              assert(table.find({ "user", "nice", "sys", "idle", "irq" }, name))
-          end
-      else
-          print("true	true	true	true")
-      end
-      """
-    When I run `neoc --allow @lute/system main.luau`
-    Then stdout is:
-      """
-      true	true	true
-      true	true	true
-      true	true	true	true
-      """
 
   Scenario: A text for the system ends before its first zero byte, as in Lute
     Given a file `main.luau` containing:
@@ -483,6 +531,39 @@ Feature: Run my Lute project
       | message                    |
       | "pears"                    |
       | buffer.fromstring("pears") |
+
+  Scenario: A script can change the source of another one
+    Given a file `main.luau` containing:
+      """
+      local parser = require("@std/syntax/parser")
+      local printer = require("@std/syntax/printer")
+      local query = require("@std/syntax/query")
+      local utils = require("@std/syntax/utils")
+      local file = parser.parse("-- today\nlocal price = 3 -- each\n")
+      local numbers = query.findAllFromRoot(file, utils.isExprConstantNumber)
+      print(printer.printFile(file, numbers:replace(function() return "4" end)))
+      """
+    When I run `neoc --allow @lute/luau main.luau`
+    Then stdout is:
+      """
+      -- today
+      local price = 4 -- each
+
+      """
+
+  Scenario: A script can run source that it has as a text
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      print(luau.load(luau.compile("return pears * 2"), "prices", { pears = 3 })())
+      print(pcall(luau.load, luau.compile("return +"), "prices"))
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/process,@lute/system main.luau`
+    Then stdout is:
+      """
+      6
+      false	prices:1: Expected identifier when parsing expression, got '+'
+      """
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

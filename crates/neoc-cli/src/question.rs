@@ -7,6 +7,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use luau_vm::flush_output;
 
 use crate::{
+    errors, stdio,
     terminal::{Terminal, output, size, wait_until_shown},
     warn,
 };
@@ -60,7 +61,25 @@ pub struct Question<'a> {
 impl Question<'_> {
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
     pub fn ask(&self) -> bool {
+        // A script that reads already would get the answer.
+        let Some(_input) = stdio::reserve_input() else {
+            warn("neoc cannot ask while the script reads what is typed");
+            return false;
+        };
+        if lute::process::has_shared_input() {
+            warn(
+                "neoc cannot ask, because a program that the script has started could read the answer",
+            );
+            return false;
+        }
+        // What comes later could change what the question seems to say.
+        if !stdio::finish_or_give_up() {
+            return false;
+        }
         flush_output();
+        if !errors::finish_or_give_up() {
+            return false;
+        }
         let mut note = "";
         loop {
             match self.show_and_read(note) {
