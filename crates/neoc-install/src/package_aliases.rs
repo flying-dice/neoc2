@@ -89,13 +89,13 @@ pub fn warnings_for_names(
             if warnings.len() == MOST_WARNINGS {
                 warnings.push(format!(
                     "warning: `{}` loads more names that it does not explain",
-                    package.release
+                    package.source
                 ));
                 return warnings;
             }
             warnings.push(format!(
                 "warning: {path} of `{}` loads `@{}`, but the package does not say what that is for every system, so neoc's `require` may not find it",
-                package.release,
+                package.source,
                 start_of(&name)
             ));
         }
