@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    plan::{Answer, Binding, HeldType, Offer, Plan, names_in},
+    plan::{Answer, Binding, HeldType, Loop, Offer, Plan, names_in},
     systems::{Systems, restriction},
 };
 
@@ -18,11 +18,13 @@ pub struct Entry<'a> {
     documentation: Vec<(Systems, &'a str)>,
     /// Systems can have different bindings.
     pub functions: Vec<(Systems, &'a [Binding])>,
+    /// What a loop over a value gives, if this is the table of a type.
+    pub loops: Vec<(Systems, &'a Binding)>,
     pub members: BTreeMap<&'a str, Entry<'a>>,
     /// The type that this table belongs to, if scripts can hold values of it, with the systems where
     /// a function has them. Elsewhere it can be a module.
     pub held_type: Option<(&'a HeldType, Systems)>,
-    /// Where it is a table with a function somewhere inside.
+    /// Where it is a table with a function somewhere inside, or of a type that scripts can loop over.
     pub table_on: Systems,
     /// Where it is any of the two.
     pub offered_on: Systems,
@@ -34,15 +36,12 @@ pub struct Entry<'a> {
 impl Plan {
     /// The table of the crate.
     pub(crate) fn root(&self) -> Entry<'_> {
-        self.root_with(&self.held_types())
+        self.root_and_held_types().0
     }
 
-    /// The table of the crate, in which that of each held type knows its type. `held_types` must be all of [`Plan::held_types`], which
-    /// this does not find again.
-    pub(crate) fn root_with<'a>(
-        &'a self,
-        held_types: &BTreeMap<&'a HeldType, Systems>,
-    ) -> Entry<'a> {
+    /// The table of the crate, in which that of each held type knows its type, and all of [`Plan::held_types`].
+    pub(crate) fn root_and_held_types(&self) -> (Entry<'_>, BTreeMap<&HeldType, Systems>) {
+        let held_types = self.held_types();
         let mut root = Entry::default();
         for item in &self.items {
             // Of a type without a name, a script cannot even ask for what is inside.
@@ -57,8 +56,14 @@ impl Plan {
                 Answer::Offered(offer) => {
                     let documentation = (item.systems.clone(), &*item.documentation);
                     entry.documentation.push(documentation);
-                    if let Offer::Function(bindings) = offer {
-                        entry.functions.push((item.systems.clone(), bindings));
+                    match offer {
+                        Offer::Function(bindings) => {
+                            entry.functions.push((item.systems.clone(), bindings));
+                        }
+                        Offer::Table(Some(Loop::Offered(entries))) => {
+                            entry.loops.push((item.systems.clone(), entries));
+                        }
+                        Offer::Table(_) => {}
                     }
                 }
                 Answer::NotAvailable(reason) => entry.not_available.push((&item.systems, reason)),
@@ -68,7 +73,7 @@ impl Plan {
         // Without anything for scripts, the table of the crate is empty, but there.
         root.table_on = self.systems.clone();
         root.offered_on = self.systems.clone();
-        for (of, systems) in held_types {
+        for (of, systems) in &held_types {
             let public_on = of.public_on(systems);
             if !public_on.is_empty()
                 && let Some(mut names) = names_inside(&self.crate_name, &of.path)
@@ -78,7 +83,7 @@ impl Plan {
                 entry.held_type = Some((of, public_on));
             }
         }
-        root
+        (root, held_types)
     }
 }
 
@@ -99,6 +104,8 @@ impl<'a> Entry<'a> {
             entry.find_where_offered();
             self.table_on.extend(entry.offered_on.iter().cloned());
         }
+        let of_loops = self.loops.iter().flat_map(|(systems, _)| systems);
+        self.table_on.extend(of_loops.cloned());
         let of_functions = self.functions.iter().flat_map(|(systems, _)| systems);
         self.offered_on = of_functions.chain(&self.table_on).cloned().collect();
     }
@@ -117,6 +124,7 @@ impl<'a> Entry<'a> {
         Self {
             documentation: those_on(on, &self.documentation),
             functions: those_on(on, &self.functions),
+            loops: those_on(on, &self.loops),
             members: members
                 .map(|(name, one)| (*name, one.only_on(on)))
                 .collect(),

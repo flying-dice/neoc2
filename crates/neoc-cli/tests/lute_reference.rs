@@ -56,6 +56,13 @@ fn errors_of_fs_are_those_of_lute() {
     compare("fs-errors");
 }
 
+/// With programs of Linux that change the times and permissions of a file.
+#[cfg(target_os = "linux")]
+#[test]
+fn fs_does_what_it_does_in_lute() {
+    compare("fs");
+}
+
 /// A shell runs most of the programs, and some of the reasons are those of the system.
 #[cfg(target_os = "linux")]
 #[test]
@@ -66,8 +73,15 @@ fn programs_run_as_in_lute() {
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
+    // Some of them write into the folder that they run in, and some look for the others.
+    let scripts = TempDir::new().unwrap();
+    for entry in fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), scripts.path().join(entry.file_name())).unwrap();
+    }
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.args(["-A", &format!("{name}.luau")]).current_dir(&dir);
+    neoc.args(["-A", &format!("{name}.luau")])
+        .current_dir(&scripts);
     let temporary = TempDir::new().unwrap();
     // The folder of a package, because no configuration above one counts.
     let folder = temporary

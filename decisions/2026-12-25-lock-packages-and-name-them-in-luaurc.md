@@ -4,7 +4,7 @@ Date: 2026-12-25
 
 ## Status
 
-Proposed
+Accepted by the owner on 2026-12-28: "Yes fine".
 
 ## Context
 
@@ -12,8 +12,7 @@ Proposed
 other, which commands there are, and how a package is published. The old neoc had one set of names for a whole project and no list of what was
 installed, and [both hurt](../.journal/2026-12-23-the-old-package-manager.md). [The consultants](../.journal/2026-12-25-consult-packages.md) were asked.
 Where nothing speaks against it, this follows [what the old neoc does today](../.journal/2026-12-25-compare-packages-with-the-old-neoc.md), as the
-owner wants for every open design. At the owner's request, [a panel of experts](../.debates/2026-12-25-packages.md) then argued both sides and decided what is here. The owner has not looked at the
-outcome yet.
+owner wants for every open design. At the owner's request, [a panel of experts](../.debates/2026-12-25-packages.md) then argued both sides and decided what is here.
 
 ## Decision
 
@@ -51,7 +50,8 @@ outcome yet.
 ### Names
 
 - `neoc install example/pears` calls a package by the name in its manifest. If neoc has an alias with that name itself, as for `@lute`, it takes the name of the
-  repository. A manifest can still name a package `lute`. Then it is installed, but gets no alias.
+  repository. A manifest can still name a package `lute`. Then it is installed, but gets no alias. Only the types of `@rust/std` get theirs, by the
+  name `rust` in the manifest of the project: [they are a package](2026-12-23-install-modules-as-packages.md), and the module comes with neoc.
 - neoc does not look outside of a package for a name that this does not explain, and `neoc install` warns about one that it sees in a `require`. Luau's checker and
   editors do look there, so they can accept what neoc refuses. Tests and examples in a package can cause warnings that matter to nobody.
 - Every alias of a project that leads into `neoc_packages` by a relative path belongs to neoc, which removes it if no package has that name.

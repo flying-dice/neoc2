@@ -4,6 +4,7 @@ mod files;
 mod install;
 mod lute;
 mod native;
+mod opening;
 mod permissions;
 mod program;
 mod question;
@@ -44,6 +45,7 @@ const MODULES: &[Module] = &[
     lute::MODULE,
     program::MODULE,
     stdio::MODULE,
+    opening::MODULE,
     LUAU,
     TASK,
     VM,
