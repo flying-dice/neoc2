@@ -4,7 +4,7 @@ use std::{
     mem::MaybeUninit,
     os::fd::{AsFd, OwnedFd},
     path::Path,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
     thread,
 };
 
@@ -12,19 +12,17 @@ use rustix::{
     event::{PollFd, PollFlags, poll},
     fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
     io::Errno,
-    pipe::{PipeFlags, pipe_with},
 };
 
 use super::{Change, Happened, Queue, lock};
 
-/// Linux allows a user few of its `inotify` instances, often 128 for all programs together. So all watchers share one, as in Lute.
-pub(super) static SHARED: Mutex<Weak<Shared>> = Mutex::new(Weak::new());
+/// Linux allows a user few of its `inotify` instances, often 128 for all programs together. So all watchers share one. As in Lute, it stays when nobody
+/// watches any more: the system takes a while to end one, and a script that starts again and again would have too many.
+pub(super) static SHARED: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
 
 pub(super) struct Shared {
     events: Arc<OwnedFd>,
     pub(super) followers: Arc<Mutex<Followers>>,
-    /// The end of a pipe that nothing is written to. Once it is dropped, the thread that waits for changes ends.
-    _source: OwnedFd,
 }
 
 /// Who wants to know of the changes. By the system's number for a path, which is the same for all that watch it.
@@ -35,10 +33,12 @@ pub(super) struct Followers {
     has_failed: bool,
 }
 
+#[derive(Default)]
 struct Followed {
-    own_name: Vec<u8>,
     /// By the number of the watcher, so the first one comes first, as in libuv.
     watchers: BTreeMap<usize, Arc<Queue>>,
+    /// What each group calls the path itself, from its first watcher. Links can give a file several names.
+    own_names: Vec<(Arc<Queue>, Vec<u8>)>,
 }
 
 pub struct Source {
@@ -62,14 +62,13 @@ impl Source {
         // The thread waits for this too, so it knows the path before it tells of its first change.
         let mut followers = lock(&shared.followers);
         let place = inotify::add_watch(&shared.events, path, changes)?;
-        let followed = followers.paths.entry(place).or_insert_with(|| {
+        let followed = followers.paths.entry(place).or_default();
+        if followed.own_name(&queue).is_none() {
             let path = path.as_os_str().as_encoded_bytes();
             let own_name = path.rsplit(|&byte| byte == b'/').next();
-            Followed {
-                own_name: own_name.unwrap_or_default().to_owned(),
-                watchers: BTreeMap::new(),
-            }
-        });
+            let own_name = own_name.unwrap_or_default().to_owned();
+            followed.own_names.push((queue.clone(), own_name));
+        }
         followed.watchers.insert(watcher, queue);
         drop(followers);
         Ok(Self {
@@ -86,7 +85,13 @@ impl Drop for Source {
         let Some(followed) = followers.paths.get_mut(&self.path) else {
             return;
         };
-        followed.watchers.remove(&self.watcher);
+        if let Some(queue) = followed.watchers.remove(&self.watcher) {
+            let mut others = followed.watchers.values();
+            if !others.any(|other| Arc::ptr_eq(other, &queue)) {
+                let is_other = |(other, _): &(Arc<Queue>, _)| !Arc::ptr_eq(other, &queue);
+                followed.own_names.retain(is_other);
+            }
+        }
         if followed.watchers.is_empty() {
             followers.paths.remove(&self.path);
             // An error if the system has stopped by itself, because the path is gone.
@@ -95,40 +100,41 @@ impl Drop for Source {
     }
 }
 
+impl Followed {
+    fn own_name(&self, queue: &Arc<Queue>) -> Option<&Vec<u8>> {
+        let mut names = self.own_names.iter();
+        let (_, name) = names.find(|(other, _)| Arc::ptr_eq(other, queue))?;
+        Some(name)
+    }
+}
+
 impl Shared {
     /// The one that is in use, or else a new one.
     fn get() -> io::Result<Arc<Self>> {
         let mut current = lock(&SHARED);
-        if let Some(shared) = current.upgrade()
+        if let Some(shared) = &*current
             && !lock(&shared.followers).has_failed
         {
-            return Ok(shared);
+            return Ok(shared.clone());
         }
         let events = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
-        let (is_dropped, source) = pipe_with(PipeFlags::CLOEXEC)?;
         let shared = Arc::new(Self {
             events: Arc::new(events),
             followers: Arc::default(),
-            _source: source,
         });
         let (events, followers) = (shared.events.clone(), shared.followers.clone());
         // Not one of tokio's, which the end of the program would wait for.
         thread::Builder::new()
             .stack_size(64 * 1024)
-            .spawn(move || tell_all(&events, &is_dropped, &followers))?;
-        *current = Arc::downgrade(&shared);
+            .spawn(move || tell_all(&events, &followers))?;
+        *current = Some(shared.clone());
         Ok(shared)
     }
 }
 
-fn tell_all(events: &OwnedFd, is_dropped: &OwnedFd, followers: &Mutex<Followers>) {
+fn tell_all(events: &OwnedFd, followers: &Mutex<Followers>) {
     let error = loop {
-        match wait(events, is_dropped) {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(error) => break error,
-        }
-        if let Err(error) = read_all(events, followers) {
+        if let Err(error) = wait(events).and_then(|()| read_all(events, followers)) {
             break error;
         }
     };
@@ -140,16 +146,15 @@ fn tell_all(events: &OwnedFd, is_dropped: &OwnedFd, followers: &Mutex<Followers>
     followers.paths.clear();
 }
 
-/// Whether something has changed. If not, nobody wants to know any more.
-fn wait(events: &OwnedFd, is_dropped: &OwnedFd) -> Result<bool, Errno> {
-    let of = |file| PollFd::from_borrowed_fd(file, PollFlags::IN);
-    let mut files = [of(events.as_fd()), of(is_dropped.as_fd())];
-    while let Err(error) = poll(&mut files, None) {
-        if error != Errno::INTR {
-            return Err(error);
+/// Until something has changed.
+fn wait(events: &OwnedFd) -> Result<(), Errno> {
+    let mut file = [PollFd::from_borrowed_fd(events.as_fd(), PollFlags::IN)];
+    loop {
+        match poll(&mut file, None) {
+            Err(Errno::INTR) => {}
+            result => return result.map(drop),
         }
     }
-    Ok(files[1].revents().is_empty())
 }
 
 /// Tells of all changes that there are by now.
@@ -186,10 +191,11 @@ fn read_all(events: &OwnedFd, followers: &Mutex<Followers>) -> Result<(), Errno>
         }
         let content = ReadFlags::ATTRIB | ReadFlags::MODIFY;
         for (queue, watchers) in threads {
+            let name = name.as_ref().or_else(|| followed.own_name(queue));
             of_queue(&mut told, queue).push(Happened {
                 watchers,
                 change: Change {
-                    name: name.as_ref().unwrap_or(&followed.own_name).clone(),
+                    name: name.cloned().unwrap_or_default(),
                     is_content: happened.intersects(content),
                     // Anything else, as in libuv. So a folder in it that gets other permissions counts as renamed too, because the system also
                     // says that it is a folder.
@@ -204,7 +210,7 @@ fn read_all(events: &OwnedFd, followers: &Mutex<Followers>) -> Result<(), Errno>
     Ok(())
 }
 
-/// There are only as many as VMs that watch something.
+/// There are only as many as groups that watch something.
 fn of_queue<'all, 'queue, T>(
     all: &'all mut Vec<(&'queue Arc<Queue>, Vec<T>)>,
     queue: &'queue Arc<Queue>,

@@ -6,7 +6,8 @@
 mod platform;
 
 use std::{
-    collections::BTreeSet,
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
     future::poll_fn,
     io, mem,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -27,8 +28,14 @@ pub struct Watcher {
     source: Mutex<Option<platform::Source>>,
 }
 
-/// What has happened to all that one thread watches, in the order of the system. A script can have several watchers, and must not hear that a file came
-/// to one folder before it went from the other.
+/// Makes watchers whose changes come together, in the order of the system. A script can have several, and must not hear that a file came to one folder
+/// before it went from the other. What another group watches is not mixed in.
+pub struct WatchGroup {
+    number: usize,
+    queue: Arc<Queue>,
+}
+
+/// What has happened to all that one group watches.
 #[derive(Default)]
 struct Queue(Mutex<Waiting>);
 
@@ -60,14 +67,39 @@ struct Change {
 }
 
 thread_local! {
-    static QUEUE: Arc<Queue> = Arc::default();
+    /// Of each group that is there, by its number.
+    static QUEUES: RefCell<BTreeMap<usize, Arc<Queue>>> = RefCell::default();
 }
 
-/// What is in a folder below this one does not count.
-pub fn watch(path: &[u8]) -> Result<Watcher, Error> {
+pub fn new_watch_group() -> Result<WatchGroup, Error> {
+    let number = next_number()?;
+    let queue = Arc::<Queue>::default();
+    QUEUES.with_borrow_mut(|queues| queues.insert(number, queue.clone()));
+    Ok(WatchGroup { number, queue })
+}
+
+impl WatchGroup {
+    /// By which [`next_changes`] knows it.
+    pub fn number(&self) -> usize {
+        self.number
+    }
+
+    /// What is in a folder below this one does not count.
+    pub fn watch(&self, path: &[u8]) -> Result<Watcher, Error> {
+        watch(path, self.queue.clone())
+    }
+}
+
+impl Drop for WatchGroup {
+    fn drop(&mut self) {
+        // The thread can be about to end.
+        let _ = QUEUES.try_with(|queues| queues.borrow_mut().remove(&self.number));
+    }
+}
+
+fn watch(path: &[u8], queue: Arc<Queue>) -> Result<Watcher, Error> {
     let path = path_of(path)?;
     let number = next_number()?;
-    let queue = QUEUE.with(Arc::clone);
     // First, as something can happen at once.
     queue.lock().open.insert(number);
     let source = platform::Source::of(&path, number, queue.clone());
@@ -109,11 +141,14 @@ impl Drop for Watcher {
     }
 }
 
-/// Waits until something has changed for any watcher of this thread. Gives the number of the watcher for each change, as a text, then the names, and then what
+/// Waits until something has changed for any watcher of the group with this number. Gives the number of the watcher for each change, as a text, then the names, and then what
 /// happened: `change`, `rename`, or `change rename` for both. `closed` is the last one of a watcher, without a name. `None` if no watcher is left. Only
-/// one call can wait at a time. Nothing is lost if it is given up.
-pub async fn next_changes() -> Result<Option<((Vec<String>, Vec<Vec<u8>>), Vec<String>)>, Error> {
-    let queue = QUEUE.with(Arc::clone);
+/// one call can wait at a time for a group. Nothing is lost if it is given up.
+pub async fn next_changes(
+    group: usize,
+) -> Result<Option<((Vec<String>, Vec<Vec<u8>>), Vec<String>)>, Error> {
+    let queue = QUEUES.with_borrow(|queues| queues.get(&group).cloned());
+    let queue = queue.ok_or(Error::Closed)?;
     let found = poll_fn(|context| queue.poll(context)).await;
     found.map_err(Error::File)
 }

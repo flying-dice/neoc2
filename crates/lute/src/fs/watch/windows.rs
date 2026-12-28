@@ -1,5 +1,7 @@
-//! `notify` asks `ReadDirectoryChangesW`, as libuv does. This differs from Lute: a short name of DOS, such as `PEARSA~1.TXT`, stays as the system tells
-//! it, and is not taken for the file with the long one.
+//! `notify` asks `ReadDirectoryChangesW`, as libuv does. This differs from Lute:
+//!
+//! - A short name of DOS, such as `PEARSA~1.TXT`, stays as the system tells it, and is not taken for the file with the long one.
+//! - That a file was only read is not told, nor that only the time of that has changed. `notify` does not ask the system for it, and has no option to.
 
 use std::{
     ffi::{OsStr, OsString},

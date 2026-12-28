@@ -19,7 +19,7 @@ use std::{
 
 use tokio::task::spawn_blocking;
 
-pub use self::watch::{Watcher, next_changes, watch};
+pub use self::watch::{WatchGroup, Watcher, new_watch_group, next_changes};
 use crate::{MAX_TEXT_SIZE, error::Error, os_text, system_error};
 
 /// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not

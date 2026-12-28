@@ -743,6 +743,21 @@ Feature: Run my Lute project
     When I run `neoc --allow @lute/fs main.luau`
     Then stdout is "done"
 
+  Scenario: A closed watcher lets go of the handles that its function has
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local other = fs.watch(".", print)
+      local closed = fs.watch(".", function() print(other) end)
+      other = nil
+      closed:close()
+      -- Until Luau collects.
+      for _ = 1, 100 do buffer.create(1024 * 1024) end
+      print("done")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is "done"
+
   Scenario: A script that only watches goes on
     Given a file `main.luau` containing:
       """
