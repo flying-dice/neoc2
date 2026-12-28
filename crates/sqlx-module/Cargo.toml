@@ -1,0 +1,25 @@
+[package]
+name = "sqlx-module"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# The library is what `neoc` loads.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+getrandom = "0.4"
+neoc-module = { path = "../neoc-module" }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.55", default-features = false, features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+app-databases = { path = "../app-databases" }
+cucumber = "0.23"
+tempfile = "3"
+tokio = { version = "1.55", default-features = false, features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "features"
+harness = false

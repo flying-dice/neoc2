@@ -50,4 +50,5 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 `crates/neoc-module` makes a [native module](docs/publish-a-package.md#write-a-native-module) from Rust functions, for packages.
 `crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.
 `crates/app-databases` gives each app of [NeoCloud](requirements/NEOCLOUD.md) a PostgreSQL database of its own.
+`crates/sqlx-module` is a native module with which scripts [query PostgreSQL](requirements/features/024-query-postgresql.feature).
 `crates/module-bindgen` is a build tool that [decides what scripts get of a Rust crate](requirements/MODULE-BINDGEN.md).
