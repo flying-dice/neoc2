@@ -32,3 +32,6 @@ change	b
 later	b
 change	c
 change	d
+# so does one that replaces the last one
+closed
+change	f

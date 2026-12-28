@@ -113,6 +113,10 @@ impl Drop for WatchGroup {
     fn drop(&mut self) {
         // The thread can be about to end.
         let _ = QUEUES.try_with(|queues| queues.borrow_mut().remove(&self.number));
+        let follower = self.queue.lock().follower.take();
+        if let Some(follower) = follower {
+            follower.abort();
+        }
     }
 }
 
@@ -246,7 +250,7 @@ impl Queue {
         }
     }
 
-    /// Until no watcher is left.
+    /// For as long as the group is there. Between two watchers there can be none, and nothing else would start this again before the second one closes.
     fn follow(&self, context: &mut Context<'_>) -> Poll<()> {
         let mut waiting = self.lock();
         if waiting.told < waiting.happened.len() {
@@ -256,9 +260,6 @@ impl Queue {
             if let Some(waker) = waiting.waker.take() {
                 waker.wake();
             }
-        }
-        if waiting.open.is_empty() {
-            return Poll::Ready(());
         }
         waiting.waker_of_follower = Some(context.waker().clone());
         Poll::Pending
