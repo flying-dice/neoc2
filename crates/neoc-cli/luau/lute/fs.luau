@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/fs`. Lute's `watch` is not built yet.
 --
 -- As in Lute, a coroutine that calls one of these functions waits until the system has answered, and the others go on.

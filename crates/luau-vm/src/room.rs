@@ -48,7 +48,7 @@ pub fn room_for_one(container: &mut impl Container) {
 
 /// The same for a function that needs a few small parts at most, such as `Rc::new` or `Sender::send`.
 pub fn room_for_parts() {
-    if !has_room(FOR_PARTS) {
+    if !has_room_for_parts() {
         raise_no_memory();
     }
 }
@@ -79,6 +79,11 @@ pub fn room_to_shrink(container: &impl Container, to: usize) {
 fn raise_no_memory() -> ! {
     let message: Box<dyn Any + Send> = Box::new(NO_MEMORY);
     resume_unwind(message)
+}
+
+/// For what needs a few small parts at most, such as the text of an error.
+pub(crate) fn has_room_for_parts() -> bool {
+    has_room(FOR_PARTS)
 }
 
 /// Whether the system gives this many bytes now. They are free again afterwards, for what needs them next.

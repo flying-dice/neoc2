@@ -27,6 +27,18 @@ fn generated_trees_are_those_of_lute() {
     compare("luau-trees");
 }
 
+#[test]
+fn modules_are_found_as_in_lute() {
+    compare("luau-resolve");
+}
+
+/// Lute follows links on Windows.
+#[cfg(unix)]
+#[test]
+fn modules_behind_links_are_missing_as_in_lute() {
+    compare("luau-resolve-links");
+}
+
 /// The system decides some of them, such as why a folder cannot be removed like a file, and Lute printed these on Linux.
 #[cfg(target_os = "linux")]
 #[test]
@@ -51,12 +63,28 @@ fn programs_run_as_in_lute() {
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
-    // Some of them write into the folder that they run in, and remove it again.
-    let folder = TempDir::new().unwrap();
-    let script = format!("{name}.luau");
-    fs::copy(dir.join(&script), folder.path().join(&script)).unwrap();
+    // Some of them write into the folder that they run in, and some look for the others.
+    let scripts = TempDir::new().unwrap();
+    for entry in fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), scripts.path().join(entry.file_name())).unwrap();
+    }
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.args(["-A", &script]).current_dir(folder.path());
+    neoc.args(["-A", &format!("{name}.luau")])
+        .current_dir(&scripts);
+    let temporary = TempDir::new().unwrap();
+    // The folder of a package, because no configuration above one counts.
+    let folder = temporary
+        .path()
+        .join(neoc_packages::folder_of("lute/reference@v1.0.0"));
+    fs::create_dir_all(&folder).unwrap();
+    assert!(
+        cfg!(windows) || !folder.to_string_lossy().contains('\\'),
+        "Lute would read the `\\` in {folder:?} as a `/`"
+    );
+    for variable in ["TMPDIR", "TMP", "TEMP"] {
+        neoc.env(variable, &folder);
+    }
     let output = neoc.env_remove("NEOC_ALLOW").output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
