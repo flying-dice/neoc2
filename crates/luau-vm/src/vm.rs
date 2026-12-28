@@ -15,7 +15,7 @@ use crate::{
     limits::{Limiter, Limits},
     object::{self, forget_methods},
     permissions::Permissions,
-    require::{Files, Module, Navigator, push_require},
+    require::{Files, Module, Navigator, keep_navigator, push_require},
     state::{
         NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at, try_copy_text,
@@ -325,7 +325,10 @@ impl Vm {
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
         unsafe {
             self.change_globals(|l| {
+                keep_navigator(l, navigator);
                 push_require(l, navigator);
+                // Last, because scripts would see it after an error. Without it they get no module, and so none of the
+                // functions that use what `keep_navigator` has added.
                 lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
             })
         }

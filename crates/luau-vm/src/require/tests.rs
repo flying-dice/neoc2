@@ -598,7 +598,11 @@ struct Relative(Memory);
 
 impl Files for Relative {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
-        Some(name.to_owned())
+        Some(if name == Path::new("astray") {
+            "/home/../stand/pears.luau".into()
+        } else {
+            name.to_owned()
+        })
     }
 
     fn name(&self, file: &Path) -> PathBuf {
@@ -645,6 +649,69 @@ fn a_file_is_never_taken_for_a_rust_module() {
         assert(not pcall(require, '@rust/../pears'))";
     vm.run(c"@main.luau", source).unwrap();
 }
+
+#[test]
+fn modules_resolve_with_paths_that_start_at_no_root() {
+    let files = Relative(Memory::new(&[
+        (".luaurc", r#"{ "aliases": { "box": "./shop" } }"#),
+        ("main.luau", ""),
+        ("shop/main.luau", ""),
+        ("shop/pears.luau", ""),
+        ("shop/fruit/init.luau", ""),
+    ]));
+    let source = b"local resolve = require('@test/luau').resolveModule
+        for path, file in {
+            ['./pears'] = 'shop/pears.luau', ['./fruit'] = 'shop/fruit/init.luau', ['../main'] = 'main.luau', ['@box/pears'] = 'shop/pears.luau',
+        } do
+            assert(resolve(path, '@shop/main.luau') == file, path)
+        end
+        assert(resolve('./shop/pears', '@main.luau') == 'shop/pears.luau')
+        assert(not pcall(resolve, '../../main', '@shop/main.luau'))
+        assert(resolve('./pears', '@shop/fruit/../main.luau') == 'shop/pears.luau')
+        assert(not pcall(resolve, '@self', '@../shop/main.luau'))";
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, LUAU, Everything).unwrap();
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+/// A path that starts at no root has no `/` in front of its first name.
+#[test]
+fn the_folder_where_relative_paths_start_can_be_a_module() {
+    let resolve = |files: &[(&'static str, &'static str)], expected: &str| {
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(Relative(Memory::new(files)), LUAU, Everything)
+            .unwrap();
+        let source = format!(
+            "assert(require('@test/luau').resolveModule('./', '@main.luau') == '{expected}')"
+        );
+        vm.run(c"@main.luau", source.as_bytes()).unwrap();
+    };
+    resolve(
+        &[("main.luau", ""), ("init.luau", ""), ("/init.luau", "")],
+        "init.luau",
+    );
+    resolve(&[("main.luau", ""), ("/init.luau", "")], "");
+}
+
+/// A host must not give such a path, see [`Files::locate`].
+#[test]
+fn a_path_of_the_host_with_a_parent_in_it_resolves_to_nothing() {
+    let files = Relative(Memory::new(&[("/stand/pears.luau", "")]));
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, LUAU, Everything).unwrap();
+    let source = b"local resolve = require('@test/luau').resolveModule
+        assert(resolve('@self', '@/stand/pears.luau') == '/stand/pears.luau')
+        assert(not pcall(resolve, '@self', '@astray'))";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+const LUAU: &[Module] = &[Module {
+    name: c"@test/luau",
+    functions: crate::luau_functions,
+    methods_of: None,
+    modules: Vec::new,
+    refused: Vec::new,
+}];
 
 /// Loads `pears.luau` by an alias in this `.config.luau`.
 fn run_with_configuration(configuration: &str) -> Result<(), Error> {
@@ -1147,23 +1214,33 @@ fn too_many_aliases_that_name_each_other_are_an_error() {
         );
         let files = Memory::new(&[
             ("/home/shop/.luaurc", &configuration),
+            ("/home/shop/main.luau", ""),
             ("/shop/pears.luau", "return 3"),
         ]);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(files, &[], Everything).unwrap();
+        vm.add_require(files, LUAU, Everything).unwrap();
         vm
     };
+    let resolve = b"assert(require('@test/luau').resolveModule('@a0/pears', '@main.luau') == '/shop/pears.luau')";
     let source = b"assert(require('@a0/pears') == 3)";
     let mut vm = vm_with_aliases(100);
     // Each `require` counts from the start.
     for _ in 0..2 {
         vm.run(c"@main.luau", source).unwrap();
     }
+    // Lute follows more.
+    let mut vm = vm_with_aliases(1000);
+    for _ in 0..2 {
+        vm.run(c"@main.luau", resolve).unwrap();
+        assert!(vm.run(c"@main.luau", source).is_err());
+    }
     // The configuration is also longer than the buffer that Luau's library tries first.
     let mut vm = vm_with_aliases(15_000);
     for _ in 0..2 {
-        let error = vm.run(c"@main.luau", source).unwrap_err();
-        assert!(error.contains("too many aliases"), "{error}");
+        for source in [&source[..], resolve] {
+            let error = vm.run(c"@main.luau", source).unwrap_err();
+            assert!(error.contains("too many aliases"), "{error}");
+        }
     }
 }
 

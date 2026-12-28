@@ -111,6 +111,10 @@ impl Files for FilesAndLibrary {
         path.is_absolute().then_some(path)
     }
 
+    fn current_directory(&self) -> PathBuf {
+        env::current_dir().unwrap_or_else(|_| ".".into())
+    }
+
     fn name(&self, file: &Path) -> PathBuf {
         let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
         // A folder on the disk can have a name like one of the library, or like the home folder.
@@ -148,6 +152,10 @@ impl Files for FilesAndLibrary {
         } else {
             self.start_directory.is_directory(path)
         }
+    }
+
+    fn is_link(&self, path: &Path) -> bool {
+        !has_library_prefix(path) && self.start_directory.is_link(path)
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {

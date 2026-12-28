@@ -12,7 +12,10 @@ use luau_sys::{
     NAVIGATE_AMBIGUOUS, NAVIGATE_NOT_FOUND, NAVIGATE_SUCCESS, NavigateResult,
 };
 
-use super::{Files, Module, NativeLibrary};
+use super::{
+    Files, Module, NativeLibrary,
+    module_path::{self, ModulePath},
+};
 use crate::{native::NativeModule, permissions::Permissions};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
@@ -33,15 +36,23 @@ pub(crate) struct Navigator {
     outermost_configuration_folder: Option<PathBuf>,
     place: Place,
     found: Found,
-    /// How many aliases the running `require` has followed.
+    /// The module that `resolveModule` is at, which of the fields above only uses `files` and
+    /// `outermost_configuration_folder`.
+    resolved: Option<ModulePath>,
+    /// How many aliases the running `require` or `resolveModule` has followed.
     followed_aliases: usize,
     /// What is in the configuration that `read_configuration` found, until the library has it. `None` if it
     /// cannot be read.
     configuration: Option<Vec<u8>>,
 }
 
-/// Luau's library calls itself for an alias that names another alias, and has no limit of its own.
-const MAX_ALIASES: usize = 100;
+/// What a link to a file is.
+#[derive(Clone, Copy, PartialEq)]
+enum Links {
+    Followed,
+    /// For Lute's `resolveModule`.
+    Missing,
+}
 
 /// Where a path belongs. The two are never mixed up, even if a file has a path like a Rust module.
 #[derive(Clone, Copy)]
@@ -91,9 +102,120 @@ impl Navigator {
             outermost_configuration_folder: None,
             place: Place::Files,
             found: Found::Nothing,
+            resolved: None,
             followed_aliases: 0,
             configuration: None,
         }
+    }
+
+    /// Starts to resolve a module for Lute's `resolveModule`, from the script with this name. As in Lute the script must be there, and a folder will do.
+    pub(super) fn start_to_resolve(&mut self, name: &Path) -> NavigateResult {
+        self.followed_aliases = 0;
+        let file = self.locate_to_resolve(name);
+        let folder = |file: &PathBuf| self.files.outermost_configuration_folder(file);
+        self.outermost_configuration_folder = file.as_ref().and_then(folder);
+        self.resolved = file.and_then(|file| self.module_to_resolve(&file, name));
+        if self.resolved.is_some() {
+            NAVIGATE_SUCCESS
+        } else {
+            NAVIGATE_NOT_FOUND
+        }
+    }
+
+    /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.
+    pub(super) fn go_to_configured_to_resolve(&mut self, path: &Path) -> NavigateResult {
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let below_home = match bytes {
+            b"~" => Some(&b""[..]),
+            [b'~', separator, rest @ ..] if module_path::is_separator(separator) => Some(rest),
+            _ => None,
+        };
+        if below_home.is_none() && !path.has_root() {
+            return self.while_resolving(|module, files| module.go_along(files, bytes));
+        }
+        // On Windows the host knows both kinds, and `\\?\` needs its own.
+        let with_slashes = |path: &[u8]| {
+            let mut path = path.to_vec();
+            path.iter_mut()
+                .filter(|byte| **byte == b'\\')
+                .for_each(|byte| *byte = b'/');
+            path
+        };
+        let changed = match below_home {
+            Some(rest) => Some([b"~/", &with_slashes(rest)[..]].concat()),
+            None => cfg!(unix).then(|| with_slashes(bytes)),
+        };
+        let path = match &changed {
+            Some(path) => path_from_bytes(path),
+            None => Some(path.into()),
+        };
+        let located = path.and_then(|path| Some((self.locate_to_resolve(&path)?, path)));
+        match located.and_then(|(file, path)| self.module_to_resolve(&file, &path)) {
+            Some(module) => {
+                self.resolved = Some(module);
+                NAVIGATE_SUCCESS
+            }
+            None => NAVIGATE_NOT_FOUND,
+        }
+    }
+
+    /// The file with this path from a script. As in Lute, a `..` takes away the name before it, whatever is there.
+    fn locate_to_resolve(&self, written: &Path) -> Option<PathBuf> {
+        // Then it does not start with `@std` or `~` once a `..` has taken away what is before that.
+        let is_relative = !written.has_root() && !written.starts_with("~");
+        let mut path = if is_relative {
+            self.files.current_directory()
+        } else {
+            PathBuf::new()
+        };
+        for part in written.components() {
+            let is_name_before =
+                matches!(path.components().next_back(), Some(Component::Normal(_)));
+            // The home folder is not the name `~`.
+            if part == Component::ParentDir && is_name_before && path != Path::new("~") {
+                path.pop();
+            } else if part != Component::ParentDir || !path.has_root() {
+                path.push(part);
+            }
+        }
+        self.locate(&path)
+    }
+
+    /// Asks the module that `resolveModule` is at.
+    pub(super) fn while_resolving(
+        &mut self,
+        ask: impl FnOnce(&mut ModulePath, &dyn Files) -> NavigateResult,
+    ) -> NavigateResult {
+        let module = self.resolved.as_mut();
+        module.map_or(NAVIGATE_NOT_FOUND, |module| ask(module, &*self.files))
+    }
+
+    /// The path of the module that `resolveModule` has found. `None` if a text of C cannot have it, because it has a zero byte.
+    pub(super) fn resolved_file(&self) -> Option<Vec<u8>> {
+        let path = self.resolved.as_ref()?.file(&*self.files);
+        (!path.contains(&0)).then_some(path)
+    }
+
+    /// As [`Self::read_configuration`], for the module that `resolveModule` is at.
+    pub(super) fn read_configuration_to_resolve(&mut self) -> ConfigStatus {
+        let Some(module) = &self.resolved else {
+            return CONFIG_ABSENT;
+        };
+        let mut folder = module.configuration_folder(&*self.files);
+        // An empty one is where the relative paths of the host start.
+        if !folder.is_empty() || module.has_root() {
+            folder.push(b'/');
+        }
+        match path_from_bytes(&folder) {
+            Some(folder) => self.read_configuration_in(&folder, Links::Missing),
+            None => CONFIG_ABSENT,
+        }
+    }
+
+    /// The module or folder of this file by Lute's rules, or nothing. A script has written its path as `written`.
+    fn module_to_resolve(&self, file: &Path, written: &Path) -> Option<ModulePath> {
+        let is_drive_left_out = cfg!(windows) && written.has_root() && !written.is_absolute();
+        ModulePath::new(&*self.files, file, is_drive_left_out)
     }
 
     pub(super) fn start_at_script(&mut self, name: &Path) -> NavigateResult {
@@ -205,10 +327,10 @@ impl Navigator {
         NAVIGATE_SUCCESS
     }
 
-    /// Counts one more alias for the running `require`, and says whether that many are allowed.
-    pub(super) fn try_count_alias(&mut self) -> bool {
+    /// Counts one more alias for the running `require` or `resolveModule`, and says how many that are now.
+    pub(super) fn count_alias(&mut self) -> usize {
         self.followed_aliases += 1;
-        self.followed_aliases <= MAX_ALIASES
+        self.followed_aliases
     }
 
     /// Goes to what the program itself has behind this alias, if anything.
@@ -391,11 +513,20 @@ impl Navigator {
     /// Looks for the file with the aliases of this folder, and reads it if there is exactly one. The library
     /// only asks for it on the way up from a script, so the folder is always one of [`Files`].
     pub(super) fn read_configuration(&mut self) -> ConfigStatus {
+        let folder = self.path.clone();
+        self.read_configuration_in(&folder, Links::Followed)
+    }
+
+    fn read_configuration_in(&mut self, folder: &Path, links: Links) -> ConfigStatus {
         let outermost = self.outermost_configuration_folder.as_deref();
-        if outermost.is_some_and(|outermost| !self.path.starts_with(outermost)) {
+        if outermost.is_some_and(|outermost| !folder.starts_with(outermost)) {
             return CONFIG_ABSENT;
         }
-        let file = |name: &str| self.file_at(self.path.join(name));
+        let file = |name: &str| {
+            let file = self.file_at(folder.join(name))?;
+            let is_missing = links == Links::Missing && self.files.is_link(&file.path);
+            (!is_missing).then_some(file)
+        };
         let (status, file) = match (file(JSON_CONFIGURATION), file(LUAU_CONFIGURATION)) {
             (Some(_), Some(_)) => return CONFIG_AMBIGUOUS,
             (Some(json), None) => (CONFIG_PRESENT_JSON, json),
@@ -448,27 +579,32 @@ fn with_suffix(path: &Path, suffix: impl AsRef<OsStr>) -> PathBuf {
     path.into()
 }
 
-/// The path that a text of Luau's library is, which has the bytes of `OsStr::as_encoded_bytes`. `None` if no path on
+/// The path that a text of Luau's library is.
+pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
+    path_from_bytes(text.to_bytes())
+}
+
+/// The path with these bytes of `OsStr::as_encoded_bytes`. `None` if no path on
 /// this system has these bytes.
 #[cfg(unix)]
-pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
+pub(super) fn path_from_bytes(bytes: &[u8]) -> Option<Cow<'_, Path>> {
     use std::os::unix::ffi::OsStrExt;
 
-    Some(Path::new(OsStr::from_bytes(text.to_bytes())).into())
+    Some(Path::new(OsStr::from_bytes(bytes)).into())
 }
 
 /// On Windows these bytes are WTF-8: UTF-8, but a name can also have one half of a pair in UTF-16, which then has
 /// three bytes, as if it were a letter. Of Rust's own functions only `OsStr::from_encoded_bytes_unchecked` reads
 /// that, which is `unsafe` and trusts the bytes.
 #[cfg(windows)]
-pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
+pub(super) fn path_from_bytes(whole: &[u8]) -> Option<Cow<'_, Path>> {
     use std::os::windows::ffi::OsStringExt;
 
-    if let Ok(text) = text.to_str() {
+    if let Ok(text) = str::from_utf8(whole) {
         return Some(Path::new(text).into());
     }
     let mut units = Vec::new();
-    let mut bytes = text.to_bytes();
+    let mut bytes = whole;
     while let Err(error) = str::from_utf8(bytes) {
         let (letters, rest) = bytes.split_at(error.valid_up_to());
         units.extend(str::from_utf8(letters).ok()?.encode_utf16());
@@ -481,6 +617,6 @@ pub(super) fn path_of(text: &CStr) -> Option<Cow<'_, Path>> {
     units.extend(str::from_utf8(bytes).ok()?.encode_utf16());
     let path = OsString::from_wide(&units);
     // Two halves behind each other are one letter now, which has other bytes.
-    let is_same = path.as_encoded_bytes() == text.to_bytes();
+    let is_same = path.as_encoded_bytes() == whole;
     is_same.then(|| PathBuf::from(path).into())
 }

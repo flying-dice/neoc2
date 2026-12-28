@@ -57,6 +57,22 @@ impl StartDirectory {
         self.kind(path).is_ok_and(|kind| kind.is_dir())
     }
 
+    /// Whether the path itself is a link. On Windows Lute sees what the link leads to, so there it never is.
+    #[cfg(not(unix))]
+    pub fn is_link(&self, _: &Path) -> bool {
+        false
+    }
+
+    #[cfg(unix)]
+    pub fn is_link(&self, path: &Path) -> bool {
+        use rustix::fs::{AtFlags, FileType, lstat};
+
+        let found = lstat(path).map_err(io::Error::from);
+        let ask = |opened: &Opened, path: &Path| opened.look_up(path, AtFlags::SYMLINK_NOFOLLOW);
+        let found = self.or_from_here(found, path, ask);
+        found.is_ok_and(|found| FileType::from_raw_mode(found.st_mode).is_symlink())
+    }
+
     /// Where this is, without links. It is an error if the system does not say, such as for a path that is too long.
     pub fn real_path(&self, path: &Path) -> io::Result<PathBuf> {
         let found = fs::canonicalize(path);
@@ -100,7 +116,8 @@ impl StartDirectory {
     #[cfg(unix)]
     fn look_up(&self, path: &Path) -> io::Result<rustix::fs::Stat> {
         let found = rustix::fs::stat(path).map_err(io::Error::from);
-        self.or_from_here(found, path, Opened::look_up)
+        let ask = |opened: &Opened, path: &Path| opened.look_up(path, rustix::fs::AtFlags::empty());
+        self.or_from_here(found, path, ask)
     }
 
     /// Asks again by the way from this directory if the system could not say anything about the path.
@@ -173,10 +190,8 @@ mod unix {
             open(CWD, Path::new("."), ON_THE_WAY).map(Self)
         }
 
-        pub fn look_up(&self, path: &Path) -> io::Result<Stat> {
-            self.at_end_of(path, |folder, path| {
-                Ok(statat(folder, path, AtFlags::empty())?)
-            })
+        pub fn look_up(&self, path: &Path, flags: AtFlags) -> io::Result<Stat> {
+            self.at_end_of(path, |folder, path| Ok(statat(folder, path, flags)?))
         }
 
         pub fn read(&self, path: &Path) -> io::Result<Vec<u8>> {

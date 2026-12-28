@@ -276,7 +276,7 @@ unsafe extern "C-unwind" {
         environment: c_int,
     ) -> c_int;
 
-    // From `syntax.cpp` and `compile.cpp`, and named after the functions of Lute that they are like. Unlike `luau_compile` and
+    // From `syntax.cpp`, `compile.cpp` and `resolve.cpp`, and named after the functions of Lute that they are like. Unlike `luau_compile` and
     // `luau_load`, these are for scripts to call, and check what a script passes. Those with only `l` can be
     // given to a script directly, but the host has to remember the names that scripts give to `lute_load`, see `luau.rs` of `luau-vm`. The others need
     // a Rust function that passes the rest.
@@ -285,6 +285,11 @@ unsafe extern "C-unwind" {
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    pub fn lute_resolve_module(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
 }
 
 unsafe extern "C" {
