@@ -12,6 +12,14 @@ variables:
   CARGO_BUILD_JOBS: 4
   RUST_TEST_THREADS: 4
 
+# A newer merge cancels only jobs that say so, and those even if others of their pipeline are over. Merge requests keep GitLab's default.
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      auto_cancel:
+        on_new_commit: interruptible
+    - when: always
+
 barricade:
   timeout: 1h
 
@@ -88,6 +96,30 @@ cost:
       allow_failure: true
   script:
     - bash bench/check.sh
+
+# Tells after a merge whether main became slower. It may fail, nothing waits for it, and it makes way for merge requests.
+performance-on-main:
+  extends: .rust
+  timeout: 20m
+  interruptible: true # by the next merge, whose own run measures this one too
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+      when: delayed
+      start_in: 10 minutes # several merges in a row are measured once
+      allow_failure: true
+  retry:
+    max: 2
+    exit_codes: 75 # it made way for a merge request
+  variables:
+    CARGO_BUILD_JOBS: 2
+  cache:
+    key: performance-last-measured
+    paths: [bench/last.json]
+    when: always
+  before_script:
+    - *limits # monitor.py does the rest itself
+  script:
+    - python3 bench/monitor.py
 
 # GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
 code-quality-base:
