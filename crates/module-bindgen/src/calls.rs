@@ -176,6 +176,9 @@ impl<'tcx> Calls<'tcx> {
                 "only code with the same `#[target_feature]` can call it safely".to_owned(),
             );
         }
+        if tcx.asyncness(id).is_async() && tcx.generics_of(id).requires_monomorphization(tcx) {
+            return Some("it is async, and its caller chooses types".to_owned());
+        }
         if signature.c_variadic() {
             return Some("it takes any number of arguments, as in C".to_owned());
         }
@@ -370,8 +373,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let signature = self.signature(arguments, chosen)?;
         let written = self.calls.written(self.id);
-        let (value, error) = self.calls.value_and_error(signature.output());
-        let (written_value, written_error) = self.calls.value_and_error(written.output());
+        let is_async = self.tcx.asyncness(self.id).is_async();
+        let outputs = if is_async {
+            // Nothing in it is left to infer.
+            let output = self.output_of_future(signature.output())?;
+            [output, output]
+        } else {
+            [signature.output(), written.output()]
+        };
+        let [(value, error), (written_value, written_error)] =
+            outputs.map(|output| self.calls.value_and_error(output));
         let parameters = self.parameters(signature, written)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
@@ -390,6 +401,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .tcx
                 .generics_of(self.id)
                 .requires_monomorphization(self.tcx),
+            is_async,
         };
         let is_in_a_block = self.tcx.is_foreign_item(self.id);
         self.check_whole(arguments)?;
@@ -421,6 +433,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
         self.choose(signature, chosen)?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
+    }
+
+    /// What an `async fn` gives in the end. To rustc it returns some future.
+    fn output_of_future(&self, future: Ty<'tcx>) -> Result<Ty<'tcx>, Stop<'tcx>> {
+        let output = self.tcx.require_lang_item(LangItem::FutureOutput, DUMMY_SP);
+        let output = Ty::new_projection(self.tcx, ty::IsRigid::No, output, [future]);
+        let output = self
+            .ocx
+            .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(output));
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        Ok(self.infcx.deeply_resolve_ignoring_regions(output))
     }
 
     /// The type that the function is in, or that it makes as a variant, is the one of the alias.
