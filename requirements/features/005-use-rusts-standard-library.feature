@@ -205,9 +205,9 @@ Feature: Use Rust's standard library
       1	500
       """
 
-  @module-bindgen
+  @neoc-install
   Scenario: A mistake is found before the script runs
-    Given the Luau types of `std` are in my project
+    Given the Luau types of `@rust/std` are installed in my project
     And a file `main.luau` containing:
       """
       --!strict
@@ -215,4 +215,4 @@ Feature: Use Rust's standard library
       std.collections.BTreeMap.new():push("pears", 3)
       """
     When I check `main.luau` with Luau's type checker
-    Then it reports line 3, and no other
+    Then it reports only line 3, with "push"
