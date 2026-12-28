@@ -31,7 +31,11 @@ use super::{
     transport::Transport,
     until_zero,
 };
-use crate::{error::Error, handles::next_number};
+use crate::{
+    error::Error,
+    handles::next_number,
+    order::{Kind, let_others_first},
+};
 
 /// So many wait for the script. Then those who send more wait too.
 const WAITING_EVENTS: usize = 64;
@@ -223,6 +227,7 @@ pub async fn next_event(server: usize) -> Result<((String, usize), (Vec<u8>, u16
         }
         CONNECTIONS.with_borrow_mut(|connections| connections.remove(&happened.connection.number));
     };
+    let_others_first(Kind::Input).await;
     SERVERS.with_borrow_mut(|servers| {
         if let Some(server) = servers.get_mut(&server) {
             server.events = Some(events);
