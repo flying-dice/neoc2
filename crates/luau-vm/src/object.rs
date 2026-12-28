@@ -5,6 +5,7 @@
 
 use std::{
     any::{Any, TypeId, type_name},
+    borrow::Cow,
     cell::{BorrowMutError, Ref, RefCell, RefMut},
     ffi::{CString, c_int, c_void},
     hash::{Hash, Hasher},
@@ -124,7 +125,7 @@ impl<T> Owned<T> {
 /// An [`Owned`] of any type.
 trait Slot {
     /// Nobody else can use the value while the result is there.
-    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String>;
+    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, Cow<'static, str>>;
 
     fn loops(&self) -> &Loops;
 }
@@ -153,7 +154,7 @@ impl<T> HeldToTake<'_, T> {
 }
 
 impl<T: 'static> Slot for Owned<T> {
-    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, String> {
+    fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, Cow<'static, str>> {
         let content = self.content.try_borrow_mut();
         let content = content.or_else(|_| self.end_loops_and_borrow(&function_name));
         let content = content.map_err(|_| about_used::<T>())?;
@@ -188,7 +189,7 @@ pub(crate) fn hold_any<'state>(
     if !has_room_for_parts() {
         state.raise(NO_MEMORY);
     }
-    let taker = slot.taker(state.function_name());
+    let taker = slot.taker(state.copy_of_function_name());
     Some(taker.unwrap_or_else(|problem| state.refuse(argument, &problem)))
 }
 
@@ -615,15 +616,21 @@ fn borrow_exclusively<'call, T: 'static>(
 
 #[cold]
 fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
-    state.refuse(argument, &about_used::<T>())
+    state.refuse(argument, about_used::<T>())
 }
 
-fn about_used<T>() -> String {
-    format!("this call uses the {} already", short_name::<T>())
+fn about_used<T>() -> Cow<'static, str> {
+    if !has_room_for_parts() {
+        return NO_MEMORY.into();
+    }
+    format!("this call uses the {} already", short_name::<T>()).into()
 }
 
-fn about_taken<T>(function: &str) -> String {
-    format!("the {} is gone, '{function}' took it", short_name::<T>())
+fn about_taken<T>(function: &str) -> Cow<'static, str> {
+    if !has_room_for_parts() {
+        return NO_MEMORY.into();
+    }
+    format!("the {} is gone, '{function}' took it", short_name::<T>()).into()
 }
 
 #[cold]
@@ -631,7 +638,7 @@ fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> 
     let Content::TakenBy(function) = content else {
         unreachable!("only for a value that is gone")
     };
-    state.refuse(argument, &about_taken::<T>(function))
+    state.refuse(argument, about_taken::<T>(function))
 }
 
 impl<T: 'static> Argument for &T {
@@ -692,7 +699,7 @@ impl<T: 'static> Argument for Object<T> {
     fn hold<'state>(state: &State<'state>, argument: c_int) -> Self::Held<'state> {
         HeldToTake {
             content: borrow_exclusively(state, argument),
-            function_name: state.function_name(),
+            function_name: state.copy_of_function_name(),
         }
     }
 
