@@ -10,6 +10,7 @@ use std::{
 };
 
 use luau_vm::{Module, Offer, TextError};
+use lute::order::{Kind, let_others_first};
 use tokio::task::spawn_blocking;
 
 pub use output::finish_or_give_up;
@@ -64,11 +65,9 @@ async fn read() -> Result<Vec<u8>, TextError> {
         let _input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
         read_now()
     });
-    as_lute_says(
-        result
-            .await
-            .unwrap_or_else(|error| resume_unwind(error.into_panic())),
-    )
+    let result = result.await;
+    let_others_first(Kind::Input).await;
+    as_lute_says(result.unwrap_or_else(|error| resume_unwind(error.into_panic())))
 }
 
 /// Whoever reads from stdin, or asks there.

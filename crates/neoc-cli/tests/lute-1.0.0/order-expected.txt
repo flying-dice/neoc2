@@ -1,0 +1,22 @@
+# a time, a program and a file
+file
+program
+time
+waited
+# programs that end in another order than they start
+file
+first
+second
+third
+time
+# another VM
+vm
+file
+time
+# reading takes one turn more
+file
+time
+# a program whose coroutine is closed holds up nobody
+read
+program
+time

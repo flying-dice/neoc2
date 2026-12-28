@@ -10,15 +10,22 @@ mod platform;
 
 use std::{
     fs,
+    future::{pending, poll_fn},
     io::{self, Read, Write},
-    panic::resume_unwind,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::{Path, PathBuf},
+    pin::Pin,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use tokio::task::spawn_blocking;
+use tokio::{sync::oneshot, task::spawn_blocking};
 
-use crate::{MAX_TEXT_SIZE, error::Error, os_text, system_error};
+use crate::{
+    MAX_TEXT_SIZE,
+    error::Error,
+    order::{Kind, let_others_first},
+    os_text, system_error,
+};
 
 /// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not
 /// quite what C does with them:
@@ -105,14 +112,38 @@ impl Mode {
 /// in a text, as it is for a device that never ends.
 pub async fn read(handle: usize) -> Result<Vec<u8>, Error> {
     let file = handles::get(handle)?;
-    let contents = on_a_thread(move || read_all_within(&file, MAX_TEXT_SIZE)).await;
+    let start = on_a_thread({
+        let file = file.clone();
+        move || read_up_to(&file, FIRST_PART)
+    });
+    let start = start.await.map_err(Error::Reading)?;
+    if start.is_empty() {
+        return Ok(start);
+    }
+    let contents = on_a_thread(move || read_rest_within(&file, start, MAX_TEXT_SIZE)).await;
     contents.map_err(Error::Reading)
 }
 
-fn read_all_within(file: &fs::File, size: usize) -> io::Result<Vec<u8>> {
-    let mut contents = Vec::new();
-    let mut up_to_one_too_many = file.take(size as u64 + 1);
-    if up_to_one_too_many.read_to_end(&mut contents)? > size {
+/// Lute reads and writes in parts of this size, and other coroutines have their turn after each. It would be slow to do the same, but one turn shows in a script, so the first part is alone.
+const FIRST_PART: usize = 4096;
+
+fn read_up_to(mut file: &fs::File, size: usize) -> io::Result<Vec<u8>> {
+    let mut part = vec![0; size];
+    let size = loop {
+        match file.read(&mut part) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            read => break read?,
+        }
+    };
+    part.truncate(size);
+    Ok(part)
+}
+
+/// Behind what was read already.
+fn read_rest_within(file: &fs::File, mut contents: Vec<u8>, size: usize) -> io::Result<Vec<u8>> {
+    let left = size.saturating_sub(contents.len());
+    let mut up_to_one_too_many = file.take(left as u64 + 1);
+    if up_to_one_too_many.read_to_end(&mut contents)? > left {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     Ok(contents)
@@ -125,14 +156,23 @@ pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
     let room = copy.try_reserve_exact(contents.len());
     room.map_err(|_| Error::NotEnoughMemory)?;
     copy.extend_from_slice(contents);
-    let written = on_a_thread(move || {
-        let mut file = &*file;
-        // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
-        if copy.is_empty() {
-            return file.write(&copy).map(drop);
+    let start = on_a_thread({
+        let file = file.clone();
+        move || {
+            let mut file = &*file;
+            // Without contents, `write_all` does not call the system, and so would accept a file that is only open to read.
+            if copy.is_empty() {
+                let _none = file.write(&copy)?;
+            }
+            file.write_all(&copy[..copy.len().min(FIRST_PART)])?;
+            Ok(copy)
         }
-        file.write_all(&copy)
     });
+    let copy = start.await.map_err(Error::Writing)?;
+    if copy.len() <= FIRST_PART {
+        return Ok(());
+    }
+    let written = on_a_thread(move || (&*file).write_all(&copy[FIRST_PART..]));
     written.await.map_err(Error::Writing)
 }
 
@@ -293,9 +333,27 @@ async fn with_paths(
 async fn on_a_thread<T: Send + 'static>(
     ask: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
-    // Nothing cancels it once it has begun, and nobody waits here if the runtime ends before.
-    let answer = spawn_blocking(ask).await;
-    answer.unwrap_or_else(|error| resume_unwind(error.into_panic()))
+    let (sender, mut answer) = oneshot::channel();
+    // Nothing cancels it once it has begun.
+    let mut work = Some(move || {
+        // Nobody waits any more if the script has ended.
+        let _ = sender.send(catch_unwind(AssertUnwindSafe(ask)));
+    });
+    let answer = poll_fn(|context| {
+        // First, so that the answer always wakes this. If it could be there before anybody waits for it, the order of what a script gets would be chance.
+        let polled = Pin::new(&mut answer).poll(context);
+        if let Some(work) = work.take() {
+            drop(spawn_blocking(work));
+        }
+        polled
+    });
+    let answer = answer.await;
+    let_others_first(Kind::File).await;
+    match answer {
+        Ok(answer) => answer.unwrap_or_else(|panic| resume_unwind(panic)),
+        // The runtime has ended before it began.
+        Err(_) => pending().await,
+    }
 }
 
 /// More than any system takes: Windows 32,767 units of UTF-16, each up to three bytes here, and the others less.

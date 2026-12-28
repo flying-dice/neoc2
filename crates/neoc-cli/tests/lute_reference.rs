@@ -60,6 +60,13 @@ fn programs_run_as_in_lute() {
     compare("process");
 }
 
+/// With programs, which libuv notices in another order on Windows. Lute printed these on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_has_finished_comes_in_the_order_of_lute() {
+    compare("order");
+}
+
 /// Nearly each line is `expression => result`, and the expression says which line a difference is for. Any other line counts as a whole.
 fn compare(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(DIR);
