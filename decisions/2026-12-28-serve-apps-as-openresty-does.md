@@ -39,9 +39,10 @@ warns not to rely "too heavily on in-memory data objects for things like session
   refuses more, because waiting for room could last forever.
 - `@lute/crypto` hashes passwords as in `neoc`, with 1 GiB for each call that the limit of a VM does not count. Apps get an error from it until there is a better way.
 - The client gets a 504 after 10 seconds, and the VM [stops the request](2026-12-28-stop-a-request-and-not-its-app.md), also one that calculates for ever. The others of the VM wait until then.
+- An app that is removed or replaced answers the requests that it has, and then its VMs are stopped, with what they do in the background.
 
 ## Left open
 
 - To share the memory and threads of one server between many apps: [#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13).
-- To change a running app: [#12](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/12). VMs end when nothing is left to do, so an app with an endless task needs something else.
+- To change a running app: [#12](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/12).
 - WebSockets, more modules for apps, and files that are not Luau.

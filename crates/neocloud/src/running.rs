@@ -1,18 +1,19 @@
 //! Runs an app: one VM for each core, each on a thread of its own, as OpenResty has one for each worker.
 
 use std::{
+    collections::HashMap,
     ffi::CString,
     fmt::Display,
     io::{self, Write},
     sync::{
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
-    thread,
+    thread::{self, ThreadId},
     time::{Duration, Instant},
 };
 
-use luau_vm::{Limits, SharedThreads, Vm};
+use luau_vm::{Limits, SharedThreads, StopHandle, Vm};
 use sqlx_module::Pool;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -37,14 +38,17 @@ const WAITING_REQUESTS: usize = 1024;
 /// A VM that ends starts again, but only once in this time.
 const TIME_PER_START: Duration = Duration::from_secs(1);
 
-/// Its VMs end when this is dropped, once all of their tasks have.
+/// Its VMs are stopped when this is dropped, also what they do in the background. Whoever waits for an answer holds this, so nobody does then.
 pub struct RunningApp {
     requests: Arc<Queue<Request>>,
+    stops: Arc<VmStops>,
 }
 
 impl Drop for RunningApp {
     fn drop(&mut self) {
+        // First, so that no VM that ends starts again.
         self.requests.close();
+        self.stops.stop_all();
     }
 }
 
@@ -56,9 +60,10 @@ impl RunningApp {
         port: u16,
         database: Option<Arc<Pool>>,
     ) -> Result<Self, String> {
-        // If the start fails, dropping this ends the VMs that have started.
+        // If the start fails, dropping this stops the VMs.
         let running = Self {
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
+            stops: Arc::default(),
         };
         let fail = |problem: String| format!("{}: {problem}", app.name);
         let threads = SharedThreads::new(Pool::CONNECTIONS as usize);
@@ -71,6 +76,7 @@ impl RunningApp {
                 let vm = AppVm {
                     app: app.clone(),
                     requests: running.requests.clone(),
+                    stops: running.stops.clone(),
                     port,
                     database: database.clone(),
                     threads: threads.clone(),
@@ -128,9 +134,43 @@ impl RunningApp {
     }
 }
 
+/// What stops the VMs of an app. Each of its threads has one VM at a time. `None` once all of them are to end.
+struct VmStops(Mutex<Option<HashMap<ThreadId, StopHandle>>>);
+
+impl Default for VmStops {
+    fn default() -> Self {
+        Self(Mutex::new(Some(HashMap::new())))
+    }
+}
+
+impl VmStops {
+    /// Keeps the handle of this thread's VM, in place of the one before. `false` if the VMs are to end: then this one must not run.
+    fn keep(&self, handle: StopHandle) -> bool {
+        let mut handles = self.handles();
+        let Some(handles) = handles.as_mut() else {
+            return false;
+        };
+        handles.insert(thread::current().id(), handle);
+        true
+    }
+
+    fn stop_all(&self) {
+        let handles = self.handles().take();
+        for handle in handles.into_iter().flat_map(HashMap::into_values) {
+            handle.stop();
+        }
+    }
+
+    fn handles(&self) -> MutexGuard<'_, Option<HashMap<ThreadId, StopHandle>>> {
+        // Nothing panics while it is locked.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 struct AppVm {
     app: Arc<App>,
     requests: Arc<Queue<Request>>,
+    stops: Arc<VmStops>,
     port: u16,
     database: Option<Arc<Pool>>,
     /// For queries, one for each connection. So those that wait hold up no other app.
@@ -180,6 +220,9 @@ impl AppVm {
                 let _ = started.send(Ok(()));
             }
         };
+        if !self.stops.keep(vm.stop_handle()) {
+            return Ok(());
+        }
         database::connect(self.database.clone(), || {
             serving::connect(self.requests.clone(), self.port, on_serve, || {
                 vm.run(&name, source)

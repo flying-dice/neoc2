@@ -12,7 +12,7 @@ mod postgresql;
 use std::{
     collections::HashSet,
     fs,
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
@@ -35,6 +35,7 @@ struct World {
     postgresql: Option<postgresql::Server>,
     database_url: String,
     last_response: Option<Response>,
+    under_way: Option<JoinHandle<Response>>,
     #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
 }
@@ -48,6 +49,7 @@ impl World {
             postgresql: None,
             database_url: String::new(),
             last_response: None,
+            under_way: None,
             #[cfg(unix)]
             holds_lock: None,
         }
@@ -76,6 +78,8 @@ struct Server {
     process: Child,
     /// What it says once it can answer. Empty if it has ended without.
     first_line: String,
+    /// What comes after that line.
+    stdout: Arc<Mutex<String>>,
     stderr: Arc<Mutex<String>>,
     stderr_reader: Option<JoinHandle<()>>,
 }
@@ -97,16 +101,8 @@ impl Server {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let stderr = Arc::<Mutex<String>>::default();
-        let mut errors = BufReader::new(process.stderr.take().unwrap());
-        let all = stderr.clone();
-        let stderr_reader = thread::spawn(move || {
-            let mut line = String::new();
-            while errors.read_line(&mut line).is_ok_and(|size| size > 0) {
-                all.lock().unwrap().push_str(&line);
-                line.clear();
-            }
-        });
+        let errors = BufReader::new(process.stderr.take().unwrap());
+        let (stderr, stderr_reader) = collect(errors);
         let mut first_line = String::new();
         let mut stdout = BufReader::new(process.stdout.take().unwrap());
         // The app can print before.
@@ -117,10 +113,11 @@ impl Server {
             }
         }
         // So that the program can go on to print.
-        thread::spawn(move || stdout.read_to_end(&mut Vec::new()));
+        let (stdout, _) = collect(stdout);
         Self {
             process,
             first_line,
+            stdout,
             stderr,
             stderr_reader: Some(stderr_reader),
         }
@@ -142,6 +139,20 @@ impl Server {
         }
         (status, self.stderr.lock().unwrap().clone())
     }
+}
+
+/// Reads all of it on a thread of its own.
+fn collect(mut lines: impl BufRead + Send + 'static) -> (Arc<Mutex<String>>, JoinHandle<()>) {
+    let text = Arc::<Mutex<String>>::default();
+    let all = text.clone();
+    let reader = thread::spawn(move || {
+        let mut line = String::new();
+        while lines.read_line(&mut line).is_ok_and(|size| size > 0) {
+            all.lock().unwrap().push_str(&line);
+            line.clear();
+        }
+    });
+    (text, reader)
 }
 
 impl Drop for Server {
@@ -330,6 +341,72 @@ fn stderr_contains(world: &mut World, text: String) {
 fn all_cores_answer(world: &mut World, path: String, status: u16) {
     let responses = request_at_once(&world.server().address(), &path, cores());
     assert!(responses.iter().all(|response| response.status == status));
+}
+
+/// Waits until the server has printed more than the first `length` bytes.
+fn wait_for_output(world: &World, length: usize) {
+    const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
+    let start = Instant::now();
+    while printed(world) <= length {
+        assert!(start.elapsed() < LONGEST_WAIT, "it has printed nothing");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn printed(world: &World) -> usize {
+    world.server().stdout.lock().unwrap().len()
+}
+
+#[given("the app goes on printing")]
+fn goes_on_printing(world: &mut World) {
+    wait_for_output(world, printed(world));
+}
+
+#[then("the app has printed")]
+fn has_printed(world: &mut World) {
+    wait_for_output(world, 0);
+}
+
+#[then("the app stops printing")]
+fn stops_printing(world: &mut World) {
+    /// Far longer than the app takes from one line to the next.
+    const QUIET: Duration = Duration::from_secs(1);
+    /// Luau would stop a task that is busy without a pause after 10 seconds anyway, so this is shorter than what is left of them.
+    const LONGEST_WAIT: Duration = Duration::from_secs(4);
+
+    let start = Instant::now();
+    let (mut length, mut since) = (printed(world), start);
+    while since.elapsed() < QUIET {
+        assert!(start.elapsed() < LONGEST_WAIT, "it goes on printing");
+        thread::sleep(Duration::from_millis(10));
+        if printed(world) != length {
+            (length, since) = (printed(world), Instant::now());
+        }
+    }
+}
+
+#[then("NeoCloud reports no error")]
+fn no_error(world: &mut World) {
+    assert_eq!(*world.server().stderr.lock().unwrap(), "");
+}
+
+#[given(regex = "^a request to `(.+)` is under way$")]
+fn under_way(world: &mut World, path: String) {
+    let address = world.server().address();
+    let length = printed(world);
+    world.under_way = Some(thread::spawn(move || {
+        request(&address, "GET", &path, "", b"")
+    }));
+    // The app prints once it has the request.
+    wait_for_output(world, length);
+}
+
+#[then(regex = "^that request is answered ([0-9]+) with \"(.*)\"$")]
+fn under_way_answered(world: &mut World, status: u16, body: String) {
+    let response = world.under_way.take().expect("none was sent");
+    let response = response.join().unwrap();
+    assert_eq!((response.status, response.body), (status, body));
 }
 
 #[tokio::main]

@@ -25,7 +25,9 @@ Feature: Deploy an app
 
   Limits:
   - An archive may have 8 MiB, and 64 MiB unpacked. What counts of it is the same as in a folder.
-  - An app that is removed or replaced gets no more requests, but tasks that it has in the background go on until they end, or the server does.
+  - An app that is removed or replaced gets no more requests. Those that it has are still answered, and then everything of it ends, also tasks in the background. So work
+    that it has left to do after an answer is cut off. The same goes for an app that is refused. Only what runs at that moment in PostgreSQL, in Rust or in one of Luau's
+    own functions, such as `string.find`, still runs to its end. A statement can take 10 seconds, and what it changes stays.
   - What `main.luau` does to the app's database as it starts stays, also if the deployment is refused then. The app before it goes on with that database, so such changes have to suit both.
   - Each app can have 10 connections to PostgreSQL, whatever that has room for in all.
   - One server at a time uses a database. A second one would not hear of changes.
@@ -100,6 +102,77 @@ Feature: Deploy an app
     And `GET /apps/ada/` answers 200 with "pears"
     When I deploy the folder `notes` as `ada`
     Then `GET /apps/ada/` answers 200 with "pears"
+
+  # Alone, because these look at what happens at a certain time, and a step of another scenario that waits would hold them up.
+  @serial
+  Scenario: A request that runs is still answered when its app is replaced
+    Given a file `slow/main.luau` containing:
+      """
+      local task = require("@lute/task")
+      require("@lute/net/server").serve(function()
+        print(string.rep("begun ", 1000))
+        task.wait(2)
+        return "old"
+      end)
+      """
+    And I deploy the folder `slow` as `shop`
+    And a request to `/apps/shop/` is under way
+    When I deploy the folder `hello` as `shop`
+    Then `GET /apps/shop/` answers 200 with "Hello"
+    And that request is answered 200 with "old"
+
+  @serial
+  Scenario Outline: Tasks in the background end with their app
+    Given a file `ticks/main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local line = string.rep("tick ", 1000)
+      task.spawn(function()
+        task.wait(0.1)
+        while true do
+          print(line)
+          <pause>
+        end
+      end)
+      require("@lute/net/server").serve(function() return "ticks" end)
+      """
+    And I deploy the folder `ticks` as `shop`
+    And the app goes on printing
+    When <the app ends>
+    Then the app stops printing
+    And NeoCloud reports no error
+
+    Examples:
+      | pause                                                           | the app ends                          |
+      | task.wait(0.05)                                                 | I deploy the folder `hello` as `shop` |
+      | task.wait(0.05)                                                 | I send `DELETE /api/apps/shop`        |
+      | local later = os.clock() + 0.05 repeat until os.clock() > later | I deploy the folder `hello` as `shop` |
+      | local later = os.clock() + 0.05 repeat until os.clock() > later | I send `DELETE /api/apps/shop`        |
+
+  @serial
+  Scenario Outline: Tasks in the background end with an app that is refused
+    Given a file `ticks/main.luau` containing:
+      """
+      local task = require("@lute/task")
+      local line = string.rep("tick ", 1000)
+      task.spawn(function()
+        task.wait(<start>)
+        while true do
+          print(line)
+          <pause>
+        end
+      end)
+      """
+    When I deploy the folder `ticks` as `shop`
+    Then the API answers 422 with `{"error":"shop: it has not come to `serve` of `@lute/net/server` in 10 seconds"}`
+    And the app has printed
+    And the app stops printing
+    And NeoCloud reports no error
+
+    Examples:
+      | start | pause                                                           |
+      | 0     | task.wait(0.05)                                                 |
+      | 7     | local later = os.clock() + 0.05 repeat until os.clock() > later |
 
   Scenario Outline: Nobody gets to the API without the token
     When I send `<request>` with the header `<header>`
