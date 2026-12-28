@@ -1,0 +1,50 @@
+name: NeoC2 CI
+on:
+  push:
+    branches: ['**']
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.deleted == false
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0-bookworm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [format, clippy, workspace, bindgen, valgrind-child-native, valgrind-rest]
+    env:
+      CARGO_BUILD_JOBS: 4
+      RUST_TEST_THREADS: 4
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Valgrind
+        if: startsWith(matrix.check, 'valgrind-')
+        run: apt-get update && apt-get install --yes --no-install-recommends valgrind
+      - name: Run check
+        shell: bash
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          ulimit -d 4000000
+          rustup toolchain install --no-self-update
+          valgrind_tests() {
+            local flags='valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect --soname-synonyms=somalloc=nouserintercepts'
+            cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$flags'" -- --test-threads=1 "$@"
+          }
+          case "$CHECK" in
+            format) cargo fmt --check ;;
+            clippy) cargo clippy --workspace --all-targets -- -D warnings ;;
+            workspace) cargo test --workspace --exclude module-bindgen ;;
+            bindgen) cargo test --package module-bindgen ;;
+            valgrind-child-native) valgrind_tests child:: native:: ;;
+            valgrind-rest) valgrind_tests --skip child:: --skip native:: ;;
+            *) exit 1 ;;
+          esac
