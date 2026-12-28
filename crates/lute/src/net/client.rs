@@ -2,7 +2,7 @@
 
 use std::{
     fmt::Write,
-    mem,
+    io, mem,
     path::Path,
     str::Utf8Error,
     sync::{
@@ -139,19 +139,21 @@ pub(super) async fn in_background<R: Send + 'static>(
     }
 
     let is_unwanted = IsUnwanted::default();
-    // The caller may be on a runtime without a clock.
-    let getting_room = runtime()?.spawn(room_for_request());
-    let _waiting = Waiting(is_unwanted.clone(), getting_room.abort_handle());
-    let room = getting_room.await;
-    let room = room.map_err(|error| Error::Network(error.to_string()))?;
+    let is_unwanted_too = is_unwanted.clone();
     let (tell, result) = oneshot::channel();
-    // Not one of tokio's threads: if the system has no more of them, tokio would let this wait for others, maybe for ever.
-    let started = thread::Builder::new()
-        .name("request".into())
-        .spawn(move || {
+    // Of its own, so that it also goes on while the script is busy.
+    let starting = runtime()?.spawn(async move {
+        let room = room_for_request().await;
+        // Not one of tokio's threads: if the system has no more of them, tokio would let this wait for others, maybe for ever.
+        let thread = thread::Builder::new().name("request".into());
+        let started = thread.spawn(move || {
             let _room = room;
-            let _ = tell.send(action(is_unwanted));
+            let _ = tell.send(action(is_unwanted_too));
         });
+        started.map(drop)
+    });
+    let _waiting = Waiting(is_unwanted, starting.abort_handle());
+    let started = starting.await.map_err(io::Error::other).flatten();
     started.map_err(|error| Error::Network(error.to_string()))?;
     result
         .await

@@ -136,6 +136,60 @@ fn scripts_can_choose_a_proxy() {
     assert_eq!(lines, expected);
 }
 
+#[test]
+fn a_request_starts_while_the_script_is_busy() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let asked = thread::spawn(move || {
+        let _ = server.accept().unwrap();
+        Instant::now()
+    });
+    let script = format!(
+        "require('@lute/task').spawn(pcall, require('@lute/net').client.request, 'http://127.0.0.1:{port}/')
+        local start = os.clock()
+        while os.clock() < start + 1 do end"
+    );
+    assert_eq!(run("@lute/net,@lute/task", &script), [""; 0]);
+    assert!(asked.join().unwrap().elapsed() > Duration::from_millis(500));
+}
+
+/// The next request can be there before the server's own thread hears that the last one is answered.
+#[test]
+fn a_fast_client_loses_no_request() {
+    const REQUESTS: usize = 3000;
+
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    let script = format!(
+        "local task, count = require('@lute/task'), 0
+        local server
+        server = require('@lute/net').server.serve({{ port = {port}, handler = function()
+            task.wait()
+            count += 1
+            if count == {REQUESTS} then task.delay(0.1, server.close) end
+            return 'pears'
+        end }})"
+    );
+    fs::write(dir.path().join("main.luau"), script).unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]).current_dir(dir.path());
+    let neoc = piped(neoc);
+
+    let mut socket = connected(port);
+    socket.set_nodelay(true).unwrap();
+    for request in 0..REQUESTS {
+        send(&mut socket, "GET / HTTP/1.1\r\nHost: pears\r\n\r\n").unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"pears") {
+            let mut part = [0; 1024];
+            let size = socket.read(&mut part).unwrap();
+            assert!(size > 0, "after {request} requests");
+            answer.extend(&part[..size]);
+        }
+    }
+    finish(neoc);
+}
+
 /// These are one more than usually go on at once, and each needs another one. Lute hangs at four.
 #[test]
 fn a_server_can_ask_itself_many_times_at_once() {

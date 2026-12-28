@@ -91,6 +91,8 @@ struct Connection {
     held: Mutex<Vec<u8>>,
     holds: AtomicBool,
     can_upgrade: AtomicBool,
+    /// The answer may have been sent already, so the client can send the next request. [`Command::Answered`] comes a little later.
+    is_answered: AtomicBool,
     /// Nothing more is sent or told to the script.
     is_closing: AtomicBool,
 }
@@ -283,6 +285,7 @@ pub fn answer_later(connection: usize) {
 pub fn respond(connection: usize, status: &[u8], headers: Vec<&[u8]>, body: &[u8]) {
     let taken = CONNECTIONS.with_borrow_mut(|connections| connections.remove(&connection));
     let Some(connection) = taken else { return };
+    connection.is_answered.store(true, Ordering::Release);
     match head_of_answer(status, &headers, body.len()) {
         Ok(head) => connection.write_answer(&[&head, body]),
         Err(_) => connection.transport.close(),
@@ -485,6 +488,7 @@ async fn serve(stream: TcpStream, mut settings: Settings) {
         held: Mutex::default(),
         holds: AtomicBool::new(false),
         can_upgrade: AtomicBool::new(false),
+        is_answered: AtomicBool::new(false),
         is_closing: AtomicBool::new(false),
     });
     let mut client = Client {
@@ -673,6 +677,9 @@ impl Client {
 
     /// Nothing may come before the answer.
     async fn check_silence(&mut self) -> Result<(), Over> {
+        if self.connection.is_answered.load(Ordering::Acquire) {
+            return Ok(());
+        }
         match self.parser.next() {
             Ok(None) => Ok(()),
             Ok(Some(_)) => Err(Over),
@@ -694,6 +701,7 @@ impl Client {
             .unwrap_or_else(PoisonError::into_inner) = Request { head, body };
         let can_upgrade = kind == "upgrade";
         connection.can_upgrade.store(can_upgrade, Ordering::Relaxed);
+        connection.is_answered.store(false, Ordering::Relaxed);
         let has_more = !self.parser.input.is_empty();
         connection.holds.store(has_more, Ordering::Relaxed);
         self.waits_for_answer = true;
