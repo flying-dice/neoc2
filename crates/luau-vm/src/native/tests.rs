@@ -575,8 +575,8 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
     });
     let mut vm = Vm::new().unwrap();
     vm.limit(crate::Limits {
-        time: None,
         memory: Some(16 << 20),
+        ..crate::Limits::default()
     });
     const TASK: crate::Module = crate::Module {
         name: c"@lute/task",

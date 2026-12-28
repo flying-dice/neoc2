@@ -106,6 +106,8 @@ impl RunningApp {
     }
 
     pub async fn answer(&self, head: Head, body: Body) -> Result<Answer, NoAnswer> {
+        // Before the VM can start the request, so its time is up there only once it is here.
+        let start = Instant::now();
         let (answer, answered) = oneshot::channel();
         let request = Request { head, body, answer };
         // Until this function ends, also because the client has gone.
@@ -118,6 +120,10 @@ impl RunningApp {
             })?;
         let answered = timeout(LONGEST_REQUEST, answered).await;
         let answered = answered.map_err(|_| NoAnswer::TooLate)?;
+        // Then this can be what the VM says about a request that it has stopped.
+        if start.elapsed() >= LONGEST_REQUEST {
+            return Err(NoAnswer::TooLate);
+        }
         answered.unwrap_or(Err(NoAnswer::Stopped))
     }
 }
@@ -163,6 +169,7 @@ impl AppVm {
         vm.limit(Limits {
             time: None,
             memory: Some(MOST_MEMORY),
+            request: Some(LONGEST_REQUEST),
         });
         let name = CString::new(format!("@./{MAIN}")).expect("it has no zero byte");
         let source = self.app.files.get(MAIN).unwrap_or_default();

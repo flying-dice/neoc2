@@ -27,6 +27,7 @@ pub(crate) use resolve::{keep_navigator, resolve_module, type_of_module};
 
 use crate::{
     integer::add_types,
+    limits::limiter_of,
     loaded,
     native::NativeModule,
     object::{ObjectType, push_loop, push_prepared_metatable, set_methods},
@@ -613,6 +614,7 @@ unsafe fn run_file(l: *mut lua_State, required: &CStr, chunk_name: &CStr, source
         let state = lua_newthread(main);
         lua_xmove(main, l, 1);
         luaL_sandboxthread(state);
+        limiter_of(l).requests.share(l, state);
 
         let is_loaded = load_source(state, chunk_name, &source);
         // The file can load others, which would keep the sources of all of them in memory.

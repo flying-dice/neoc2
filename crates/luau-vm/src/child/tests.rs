@@ -795,11 +795,11 @@ fn create_needs_a_host_that_offers_it_without_limits() {
     let limits = [
         Limits {
             time: Some(Duration::from_secs(60)),
-            memory: None,
+            ..Limits::default()
         },
         Limits {
-            time: None,
             memory: Some(64 << 20),
+            ..Limits::default()
         },
     ];
     for limit in limits {

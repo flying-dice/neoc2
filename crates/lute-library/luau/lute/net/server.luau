@@ -3,6 +3,7 @@
 -- `@lute/net/server`.
 local server = require("@rust/lute").net_server
 local handles = require("@neoc/handles")
+local requests = require("@neoc/requests")
 local task = require("@neoc/task")
 local arguments = require("@internal/arguments")
 local network = require("@internal/network")
@@ -139,9 +140,9 @@ local function answer_of(response: any): (string, { string }, string)
 	return STATUS_TEXTS[status] or `{status} Status`, headers, if is_text(body) then tostring(body) else ""
 end
 
-local function answer_error(connection: number, problem: unknown)
+local function answer_of_error(problem: unknown): (string, { string }, string)
 	local text = if is_text(problem) then until_zero(tostring(problem)) else "Server error"
-	server.respond(connection, STATUS_TEXTS[500], {}, "Server error: " .. text)
+	return STATUS_TEXTS[500], {}, "Server error: " .. text
 end
 
 -- For `server:upgrade(request)` with the server that `serve` gives: what makes a WebSocket of each request.
@@ -212,20 +213,27 @@ local function handle(connection: number, can_upgrade: boolean, handler: Handler
 		if is_over then
 			return
 		end
-		is_over = true
-		if ok then
-			server.respond(connection, status, headers, body)
-		else
-			answer_error(connection, problem)
+		if not ok then
+			status, headers, body = answer_of_error(problem)
 		end
+		server.respond(connection, status, headers, body)
+		-- Not before: a request can be stopped at any call, and is answered below if it was not here.
+		is_over = true
 	end
-	local coroutine_of_handler = task.spawn(function()
+	local coroutine_of_handler = requests.spawn(function()
 		finish(pcall(handler, request, server_of_request))
+	end, function(reason)
+		if not is_over then
+			is_over = true
+			server.respond(connection, answer_of_error(reason))
+		end
 	end)
-	if coroutine.status(coroutine_of_handler) == "dead" then
+	local has_ended = coroutine.status(coroutine_of_handler) == "dead"
+	if has_ended and is_over then
 		return
 	end
-	if can_upgrade then
+	-- One that has ended without an answer was stopped, and gets that later.
+	if can_upgrade and not has_ended then
 		coroutine.close(coroutine_of_handler)
 		if not is_over then
 			is_over = true

@@ -1,7 +1,9 @@
-// What can fail on the stack of another state.
+// What can fail on the stack of another state, or must not be done with it.
 
 #include "ldo.h"
-#include "lua.h"
+#include "lgc.h"
+#include "lobject.h"
+#include "lstate.h"
 
 static void grow(lua_State* L, void* size)
 {
@@ -15,6 +17,23 @@ extern "C" void make_room_on_other(lua_State* L, lua_State* other, int size)
     int status = luaD_rawrunprotected(other, grow, &size);
     if (status != LUA_OK)
         luaD_throw(L, status);
+}
+
+// Whether a collection has found that nothing reaches this coroutine, and has yet to free it. Its upvalues are closed or gone then, but it still has a list of them.
+extern "C" int is_about_to_be_freed(lua_State* L)
+{
+    return isdead(L->global, obj2gco(L));
+}
+
+// Makes a coroutine that waits one that has failed, so that nothing can resume it, and nothing runs that it has left for its end. This changes nothing that running code can use, not even native code, so it is
+// possible in `interrupt`. `lua_resetthread` has to follow later, which closes its upvalues.
+extern "C" void fail_suspended(lua_State* L)
+{
+    L->status = LUA_ERRRUN;
+    L->finalizers = nullptr;
+    // `coroutine.close` returns the error from the top. Each stack has room for a few values more than its functions may use.
+    setnilvalue(L->top);
+    L->top++;
 }
 
 // As in `lib.rs`.

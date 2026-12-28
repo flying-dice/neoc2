@@ -35,7 +35,7 @@ pub fn lute_module_for(module: &str) -> Option<String> {
         "@neoc/time" => Some("@lute/time".to_owned()),
         "@neoc/vm" => Some("@lute/vm".to_owned()),
         "@rust/lute/net_client" => Some("@lute/net/client".to_owned()),
-        "@rust/lute/net_server" => Some("@lute/net/server".to_owned()),
+        "@neoc/requests" | "@rust/lute/net_server" => Some("@lute/net/server".to_owned()),
         _ => Some(format!("@lute{}", module.strip_prefix("@rust/lute")?)),
     }
 }

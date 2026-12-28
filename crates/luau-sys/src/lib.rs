@@ -144,13 +144,24 @@ unsafe extern "C-unwind" {
     /// From `finalizers.cpp`: forgets what a coroutine has left for its end.
     ///
     /// # Safety
-    /// It must be alive.
+    /// It must be alive, and not be running.
     pub fn drop_finalizers(l: *mut lua_State);
     /// From `stacks.cpp`: gives `other` room for as many more values, even if it has as many as a script may have. Raises an error on `l` if there is no memory for that.
     ///
     /// # Safety
     /// `l` must be running a protected call. `other` must be alive, and of the same VM.
     pub fn make_room_on_other(l: *mut lua_State, other: *mut lua_State, size: c_int);
+
+    /// From `stacks.cpp`: makes a coroutine that waits one that has failed. That is also possible in `interrupt`, and `lua_resetthread` has to follow later.
+    ///
+    /// # Safety
+    /// It must be suspended, and not be freed yet.
+    pub fn fail_suspended(l: *mut lua_State);
+    /// From `stacks.cpp`: 1 if a collection has found that nothing reaches this coroutine, and has yet to free it. Nothing may use it then.
+    ///
+    /// # Safety
+    /// It must not be freed yet.
+    pub fn is_about_to_be_freed(l: *mut lua_State) -> c_int;
 
     /// From `stacks.cpp`: resumes `other` as `lua_resume` does, or as `lua_resumeerror` for [`RESUME_WITH_ERROR`]. Returns [`RESUME_WITHOUT_MEMORY`] if there is none
     /// to tell that it cannot be resumed, where those would raise an error that belongs to `other`.
@@ -254,6 +265,7 @@ unsafe extern "C-unwind" {
     pub fn lua_setmetatable(l: *mut lua_State, index: c_int) -> c_int;
     pub fn lua_setreadonly(l: *mut lua_State, index: c_int, enabled: c_int);
     pub fn lua_setthreaddata(l: *mut lua_State, data: *mut c_void);
+    pub fn lua_status(l: *mut lua_State) -> c_int;
     pub fn lua_settop(l: *mut lua_State, index: c_int);
     pub fn lua_setuserdatadtor(l: *mut lua_State, tag: c_int, destructor: Option<lua_Destructor>);
     pub fn lua_setuserdatametatable(l: *mut lua_State, tag: c_int);

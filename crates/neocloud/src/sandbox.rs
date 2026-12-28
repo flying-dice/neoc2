@@ -26,6 +26,7 @@ pub const MODULES: &[Module] = &[
     lute_library::TIME,
     lute_library::CRYPTO,
     lute_library::HANDLES,
+    lute_library::REQUESTS,
 ];
 
 fn modules_of_lute() -> Vec<Module> {

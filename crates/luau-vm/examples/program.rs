@@ -1,13 +1,22 @@
 //! A program with functions for scripts:
-//! `program [--time MS] [--memory MIB] low-level|typed FILE...` runs the files, one after the
+//! `program [--time MS] [--memory MIB] [--request MS] low-level|typed FILE...` runs the files, one after the
 //! other in one VM.
 
 use std::{
-    env, error::Error, ffi::CString, fmt, fs, iter::Peekable, process::ExitCode, thread,
+    env,
+    error::Error,
+    ffi::CString,
+    fmt, fs, io,
+    iter::Peekable,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    thread,
     time::Duration,
 };
 
-use luau_vm::{CountingAllocator, ErrorCode, Limits, Object, Vm};
+use luau_vm::{
+    CountingAllocator, ErrorCode, Everything, Files, Limits, Module, Object, Vm, request_functions,
+};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -27,7 +36,10 @@ fn run() -> Outcome {
         Some("low-level") => register_low_level(&mut vm)?,
         Some("typed") => offer_typed(&mut vm)?,
         _ => {
-            return Err("usage: program [--time MS] [--memory MIB] low-level|typed FILE...".into());
+            return Err(
+                "usage: program [--time MS] [--memory MIB] [--request MS] low-level|typed FILE..."
+                    .into(),
+            );
         }
     }
 
@@ -49,6 +61,7 @@ fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcom
         let value = arguments.next().ok_or("a limit needs a value")?;
         match &*flag {
             "--time" => limits.time = Some(Duration::from_millis(value.parse()?)),
+            "--request" => limits.request = Some(Duration::from_millis(value.parse()?)),
             "--memory" => {
                 let bytes = value.parse::<usize>()?.checked_mul(1 << 20);
                 limits.memory = Some(bytes.ok_or("the limit is more than memory can be")?);
@@ -59,7 +72,46 @@ fn limits_from(arguments: &mut Peekable<impl Iterator<Item = String>>) -> Outcom
     Ok(limits)
 }
 
+/// A program would keep this for its own Luau files.
+const REQUESTS: Module = Module {
+    name: c"@program/requests",
+    functions: request_functions,
+    modules: Vec::new,
+    refused: Vec::new,
+    methods_of: None,
+};
+
+/// Scripts can load the modules, and no files.
+struct NoFiles;
+
+impl Files for NoFiles {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        Some(name.to_owned())
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        file.to_owned()
+    }
+
+    fn real_path(&self, _: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn is_directory(&self, _: &Path) -> bool {
+        false
+    }
+
+    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
+        None
+    }
+}
+
 fn offer_typed(vm: &mut Vm) -> Result<(), luau_vm::Error> {
+    vm.add_require(NoFiles, &[REQUESTS], Everything)?;
     vm.offer(c"copies", copies)?;
     vm.offer(c"load", load)?;
     vm.offer(c"broken", broken)?;
