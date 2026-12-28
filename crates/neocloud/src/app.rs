@@ -8,11 +8,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use flate2::read::GzDecoder;
+use tar::Archive;
+
 /// The file that runs first.
 pub const MAIN: &str = "main.luau";
 const MOST_FILES: usize = 2000;
 const MOST_BYTES: usize = 8 << 20;
 const LONGEST_NAME: usize = 48;
+/// In bytes once it is unpacked, with all that does not count as part of the app.
+const LARGEST_ARCHIVE: u64 = 64 << 20;
 
 pub struct App {
     pub name: Name,
@@ -59,10 +64,19 @@ impl AppFiles {
     pub fn read_from(folder: &Path) -> Result<Self, String> {
         let mut files = Self::default();
         files.add_folder(folder, "")?;
-        if files.get(MAIN).is_none() {
+        files.with_main()
+    }
+
+    fn with_main(self) -> Result<Self, String> {
+        if self.get(MAIN).is_none() {
             return Err(format!("there is no `{MAIN}`"));
         }
-        Ok(files)
+        Ok(self)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        let contents = self.contents.iter();
+        contents.map(|(path, content)| (path.as_str(), content.as_slice()))
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
@@ -98,41 +112,92 @@ impl AppFiles {
             } else {
                 format!("{path}/{name}")
             };
-            // Also one that a link leads to.
-            if file.is_dir() {
-                if name.starts_with('.') {
-                    continue;
+            if kind.is_dir() {
+                if !name.starts_with('.') {
+                    self.add_folder(&file, &path)?;
                 }
-                if !kind.is_dir() {
-                    return Err(is_link(&path));
-                }
-                self.add_folder(&file, &path)?;
                 continue;
             }
-            match kind_of(&file) {
-                Kind::Source if !kind.is_file() => return Err(is_link(&path)),
-                Kind::Source => {
-                    let content = self.read(&file).map_err(|error| fail(&file, error))?;
-                    self.add(path, content)?;
-                }
-                Kind::Native => {
-                    return Err(format!(
-                        "NeoCloud loads no native modules, such as `{path}`"
-                    ));
-                }
-                Kind::Other => {}
-            }
+            self.add_file(path, kind.is_file(), || File::open(&file))?;
         }
         Ok(())
     }
 
+    /// Unpacks a `.tar.gz`.
+    fn read_archive(archive: &[u8]) -> Result<Self, String> {
+        // One more byte shows that it is too large.
+        let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
+        let mut files = Self::default();
+        let added = files.add_archive(&mut unpacked);
+        if unpacked.limit() == 0 {
+            // It was cut off there, whatever else that looks like.
+            let size = LARGEST_ARCHIVE >> 20;
+            return Err(format!(
+                "the archive has more than {size} MiB once it is unpacked"
+            ));
+        }
+        added?;
+        files.with_main()
+    }
+
+    fn add_archive(&mut self, unpacked: &mut impl Read) -> Result<(), String> {
+        let broken = |_| "this is no `.tar.gz`, or a part of it is missing".to_owned();
+        for entry in Archive::new(&mut *unpacked).entries().map_err(broken)? {
+            let mut entry = entry.map_err(broken)?;
+            let kind = entry.header().entry_type();
+            // With the names of files as in a folder. `git archive` writes one entry that is no file, about all of them.
+            let path = String::from_utf8(entry.path_bytes().into_owned());
+            let Some(path) = path.ok().filter(|_| !kind.is_pax_global_extensions()) else {
+                continue;
+            };
+            // `tar` writes `./main.luau` for a file of the folder that it is in.
+            let parts = path.split('/').filter(|part| !matches!(*part, "" | "."));
+            let path = parts.collect::<Vec<_>>().join("/");
+            let is_in_hidden = path
+                .rsplit_once('/')
+                .is_some_and(|(folder, _)| folder.starts_with('.') || folder.contains("/."));
+            if !kind.is_dir() && !is_in_hidden {
+                self.add_file(path, kind.is_file(), || Ok(&mut entry))?;
+            }
+        }
+        // The end of the gzip file says whether something is missing.
+        io::copy(unpacked, &mut io::sink()).map_err(broken)?;
+        Ok(())
+    }
+
+    /// If it counts as part of an app. `is_file` is false for a link.
+    fn add_file<R: Read>(
+        &mut self,
+        path: String,
+        is_file: bool,
+        open: impl FnOnce() -> io::Result<R>,
+    ) -> Result<(), String> {
+        let kind = kind_of(&path);
+        if matches!(kind, Kind::Hidden) {
+            return Ok(());
+        }
+        if !is_file {
+            // What it leads to can be anywhere, and need not be there on another computer.
+            return Err(format!("`{path}` is a link or no ordinary file"));
+        }
+        match kind {
+            Kind::Source => {
+                let content = open().and_then(|file| self.read(file));
+                let content = content.map_err(|error| format!("{path}: {error}"))?;
+                self.add(path, content)
+            }
+            Kind::Native => Err(format!(
+                "NeoCloud loads no native modules, such as `{path}`"
+            )),
+            Kind::Hidden | Kind::Other => Ok(()),
+        }
+    }
+
     /// No more than what shows [`Self::add`] that it is too large.
-    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+    fn read(&self, file: impl Read) -> io::Result<Vec<u8>> {
         let room = MOST_BYTES - self.size + 1;
         let mut content = Vec::new();
-        File::open(file)?
-            .take(room as u64)
-            .read_to_end(&mut content)?;
+        file.take(room as u64).read_to_end(&mut content)?;
         Ok(content)
     }
 
@@ -149,9 +214,12 @@ impl AppFiles {
     }
 }
 
-/// What it leads to can be anywhere, and need not be there on another computer.
-fn is_link(path: &str) -> String {
-    format!("`{path}` is a link or no ordinary file")
+impl From<BTreeMap<String, Vec<u8>>> for AppFiles {
+    /// Of an app that was checked before.
+    fn from(contents: BTreeMap<String, Vec<u8>>) -> Self {
+        let size = contents.values().map(Vec::len).sum();
+        Self { contents, size }
+    }
 }
 
 enum Kind {
@@ -159,14 +227,23 @@ enum Kind {
     Source,
     /// The library of a native module, on any system.
     Native,
+    /// Such as those that macOS puts beside others in an archive.
+    Hidden,
     Other,
 }
 
-fn kind_of(file: &Path) -> Kind {
-    if file.file_name().is_some_and(|name| name == ".luaurc") {
+fn kind_of(path: &str) -> Kind {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    if name == ".luaurc" {
         return Kind::Source;
     }
-    match file.extension().and_then(|extension| extension.to_str()) {
+    if name.starts_with('.') {
+        return Kind::Hidden;
+    }
+    match Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+    {
         Some("luau" | "lua") => Kind::Source,
         Some("so" | "dll" | "dylib") => Kind::Native,
         _ => Kind::Other,
@@ -185,11 +262,74 @@ impl App {
             AppFiles::read_from(&real_folder).map_err(|problem| format!("{name}: {problem}"))?;
         Ok(Self { name, files })
     }
+
+    /// `archive` is a `.tar.gz` of its folder.
+    pub fn from_archive(name: Name, archive: &[u8]) -> Result<Self, String> {
+        let files =
+            AppFiles::read_archive(archive).map_err(|problem| format!("{name}: {problem}"))?;
+        Ok(Self { name, files })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use flate2::{Compression, write::GzEncoder};
+    use tar::{Builder, EntryType, Header};
+
     use super::*;
+
+    fn unpack(files: &[(&str, EntryType, &[u8])]) -> Result<AppFiles, String> {
+        AppFiles::read_archive(&pack(files))
+    }
+
+    fn pack(files: &[(&str, EntryType, &[u8])]) -> Vec<u8> {
+        let mut archive = Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for (path, kind, content) in files {
+            let mut header = Header::new_gnu();
+            header.set_entry_type(*kind);
+            header.set_size(content.len() as u64);
+            archive.append_data(&mut header, path, *content).unwrap();
+        }
+        archive.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn an_archive_has_the_same_files_as_its_folder() {
+        let files = unpack(&[
+            ("./", EntryType::Directory, b""),
+            ("./main.luau", EntryType::Regular, b"1"),
+            ("./a/.luaurc", EntryType::Regular, b"2"),
+            ("./a/readme.md", EntryType::Regular, b"3"),
+            ("./a/._b.luau", EntryType::Regular, b"4"),
+            ("./.git/c.luau", EntryType::Regular, b"5"),
+            ("./.git/d.luau", EntryType::Symlink, b""),
+            ("about all", EntryType::XGlobalHeader, b""),
+        ]);
+        let files = files.unwrap();
+        let expected: [(&str, &[u8]); 2] = [("a/.luaurc", b"2"), (MAIN, b"1")];
+        assert_eq!(files.iter().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn an_archive_with_a_link_or_a_part_missing_is_refused() {
+        let main = (MAIN, EntryType::Regular, &[0; 10_000][..]);
+        let link = ("a", EntryType::Symlink, &b""[..]);
+        assert!(unpack(&[main]).is_ok());
+        assert!(unpack(&[main, link]).is_err());
+        let archive = pack(&[main]);
+        let part = &archive[..archive.len() - 4];
+        assert!(AppFiles::read_archive(part).is_err());
+    }
+
+    #[test]
+    fn a_small_archive_cannot_become_a_large_one() {
+        let zeros = vec![0; LARGEST_ARCHIVE as usize];
+        let files = unpack(&[
+            (MAIN, EntryType::Regular, b""),
+            ("zeros", EntryType::Regular, &zeros),
+        ]);
+        assert!(files.is_err_and(|problem| problem.contains("64 MiB")));
+    }
 
     #[test]
     fn a_name_fits_into_a_url_and_a_host() {

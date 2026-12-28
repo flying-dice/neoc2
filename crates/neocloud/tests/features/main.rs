@@ -1,6 +1,9 @@
 //! Runs the features about NeoCloud against the real program, from outside.
 
 mod client;
+// The servers that NeoCloud runs on are tested on Linux, as in CI.
+#[cfg(unix)]
+mod deploying;
 // As for the tests of `app-databases`.
 #[cfg(unix)]
 #[path = "../../../app-databases/tests/features/server.rs"]
@@ -32,6 +35,8 @@ struct World {
     postgresql: Option<postgresql::Server>,
     database_url: String,
     last_response: Option<Response>,
+    #[cfg(unix)]
+    holds_lock: Option<sqlx::PgConnection>,
 }
 
 impl World {
@@ -43,6 +48,8 @@ impl World {
             postgresql: None,
             database_url: String::new(),
             last_response: None,
+            #[cfg(unix)]
+            holds_lock: None,
         }
     }
 
@@ -51,7 +58,13 @@ impl World {
     }
 
     fn check(&mut self, method: &str, path: &str, head: &str, body: &str, status: u16) -> &str {
-        let response = request(&self.server().address(), method, path, head, body);
+        let response = request(
+            &self.server().address(),
+            method,
+            path,
+            head,
+            body.as_bytes(),
+        );
         assert_eq!(response.status, status, "{response:?}");
         &self.last_response.insert(response).body
     }
@@ -69,11 +82,17 @@ struct Server {
 
 impl Server {
     fn start(world: &World, arguments: &str) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_neocloud"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_neocloud"));
+        command
             .args(arguments.split(' '))
-            .env("NEOCLOUD_LISTEN", "127.0.0.1:0")
             .env("NEOCLOUD_DATABASE_URL", &world.database_url)
-            .current_dir(world.dir.path())
+            .current_dir(world.dir.path());
+        Self::run(command)
+    }
+
+    fn run(mut command: Command) -> Self {
+        let mut process = command
+            .env("NEOCLOUD_LISTEN", "127.0.0.1:0")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -249,10 +268,10 @@ fn beside_a_busy_one(world: &mut World, count: usize, path: String, busy_path: S
     }
     let address = world.server().address();
     thread::scope(|scope| {
-        let busy = scope.spawn(|| request(&address, "GET", &busy_path, "", ""));
+        let busy = scope.spawn(|| request(&address, "GET", &busy_path, "", b""));
         thread::sleep(Duration::from_millis(100));
         for _ in 0..count {
-            assert_eq!(request(&address, "GET", &path, "", "").status, 200);
+            assert_eq!(request(&address, "GET", &path, "", b"").status, 200);
         }
         assert!(!busy.is_finished(), "one had to wait for it");
         assert_eq!(busy.join().unwrap().status, 200);
@@ -261,7 +280,7 @@ fn beside_a_busy_one(world: &mut World, count: usize, path: String, busy_path: S
 
 fn request_at_once(address: &str, path: &str, count: usize) -> Vec<Response> {
     thread::scope(|scope| {
-        let requests = (0..count).map(|_| scope.spawn(|| request(address, "GET", path, "", "")));
+        let requests = (0..count).map(|_| scope.spawn(|| request(address, "GET", path, "", b"")));
         let requests: Vec<_> = requests.collect();
         let responses = requests.into_iter().map(|request| request.join().unwrap());
         responses.collect()
@@ -307,7 +326,8 @@ fn all_cores_answer(world: &mut World, path: String, status: u16) {
     assert!(responses.iter().all(|response| response.status == status));
 }
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
     // Cucumber would take a name in place of the filter below, and run what is not tested here.
     let name = options.re_filter.take();
@@ -320,10 +340,11 @@ fn main() {
         .filter_run(FEATURES, move |feature, rule, scenario| {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
-            let has_tag = |tag| tags.clone().any(|other| other == tag);
-            has_tag("neocloud") && !has_tag("next") && has_name(&scenario.name)
+            let has_tag = |tag: &str| tags.clone().any(|other| other == tag);
+            let is_possible = cfg!(unix) || !has_tag("postgresql");
+            has_tag("neocloud") && !has_tag("next") && is_possible && has_name(&scenario.name)
         });
-    let result = futures::executor::block_on(run);
+    let result = run.await;
     assert!(!result.execution_has_failed(), "the spec is not met");
     assert!(result.passed_steps() > 0, "no scenario ran");
 }

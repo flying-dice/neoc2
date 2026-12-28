@@ -1,8 +1,7 @@
 //! The server that everyone reaches. It gives each request to the app that its path names.
 
 use std::{
-    collections::BTreeMap, convert::Infallible, error::Error, future::poll_fn, pin::Pin, sync::Arc,
-    time::Duration,
+    convert::Infallible, error::Error, future::poll_fn, pin::Pin, sync::Arc, time::Duration,
 };
 
 use axum::{
@@ -30,8 +29,8 @@ use tokio_io_timeout::TimeoutStream;
 
 use crate::{
     app::Name,
+    apps::{self, Apps},
     body::Body,
-    running::RunningApp,
     serving::{Answer, Head, NoAnswer},
 };
 
@@ -41,6 +40,8 @@ const LARGEST_BODY: usize = 8 << 20;
 static ROOM_FOR_BODIES: Semaphore = Semaphore::const_new(256 << 20);
 /// Until the whole head has come, also of the next request on a connection.
 const LONGEST_HEAD: Duration = Duration::from_secs(10);
+/// For an app that starts with the server.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
 const LONGEST_BODY: Duration = Duration::from_secs(30);
 /// For a client that takes nothing of an answer. As in Lute.
 const LONGEST_WRITE: Duration = Duration::from_secs(10);
@@ -48,10 +49,17 @@ const LONGEST_WRITE: Duration = Duration::from_secs(10);
 /// [`LONGEST_WRITE`].
 const SEND_BUFFER: usize = 128 << 10;
 
-pub type Apps = Arc<BTreeMap<Name, RunningApp>>;
+/// The URL of an app, without the server.
+pub fn path_of(app: &Name) -> String {
+    format!("{APPS}{app}/")
+}
 
-pub async fn serve(listener: TcpListener, apps: Apps) -> Result<Infallible, Box<dyn Error>> {
-    let router = Router::new().fallback(answer).with_state(apps);
+/// Answers whatever has no route with the app that its path names.
+pub fn router(apps: Arc<Apps>) -> Router {
+    Router::new().fallback(answer).with_state(apps)
+}
+
+pub async fn serve(listener: TcpListener, router: Router) -> Result<Infallible, Box<dyn Error>> {
     let mut server = http1::Builder::new();
     server
         .timer(TokioTimer::new())
@@ -75,7 +83,7 @@ pub async fn serve(listener: TcpListener, apps: Apps) -> Result<Infallible, Box<
 
 type Refusal = (StatusCode, String);
 
-async fn answer(State(apps): State<Apps>, request: Request) -> Response {
+async fn answer(State(apps): State<Arc<Apps>>, request: Request) -> Response {
     match answer_from_app(&apps, request).await {
         Ok(response) => response,
         Err(refusal) => refusal.into_response(),
@@ -91,8 +99,14 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
     };
     // The path goes to the app as it was sent, so nothing decodes it here.
     let (name, path) = path.split_at(path.find('/').unwrap_or(path.len()));
-    let app = Name::new(name).ok().and_then(|name| apps.get(&name));
-    let app = app.ok_or_else(|| not_found(format!("there is no app `{}`", name.escape_debug())))?;
+    let no_app = || not_found(format!("there is no app `{}`", name.escape_debug()));
+    let name = Name::new(name).map_err(|_| no_app())?;
+    let app = timeout(LONGEST_WAIT, apps.once_started(&name)).await;
+    let app = app.map_err(|_| {
+        let problem = "the app has not started yet".to_owned();
+        (StatusCode::SERVICE_UNAVAILABLE, problem)
+    })?;
+    let app = app.ok_or_else(no_app)?;
     let query = parts.uri.query();
     let query = query.map_or_else(String::new, |query| format!("?{query}"));
     if path.is_empty() {
@@ -100,6 +114,11 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         let location = format!("{APPS}{name}/{query}");
         return Ok((StatusCode::PERMANENT_REDIRECT, [(LOCATION, location)]).into_response());
     }
+
+    let apps::State::Running(app) = app else {
+        let problem = "the app does not run".to_owned();
+        return Err((StatusCode::BAD_GATEWAY, problem));
+    };
 
     let headers = parts.headers.iter();
     let headers = headers.map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()));
@@ -110,11 +129,7 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         query,
         headers: headers.collect(),
     };
-    let body = timeout(LONGEST_BODY, read_body(body)).await;
-    let body = body.map_err(|_| {
-        let problem = "the body did not come in time".to_owned();
-        (StatusCode::REQUEST_TIMEOUT, problem)
-    })??;
+    let body = read_body(body, LONGEST_BODY).await?;
     let answer = app.answer(head, body).await.map_err(|problem| {
         let (status, problem) = match problem {
             NoAnswer::Stopped => (
@@ -146,7 +161,15 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
     })
 }
 
-async fn read_body(mut body: body::Body) -> Result<Body, Refusal> {
+pub async fn read_body(body: body::Body, longest: Duration) -> Result<Body, Refusal> {
+    let body = timeout(longest, read_all(body)).await;
+    body.unwrap_or_else(|_| {
+        let problem = "the body did not come in time".to_owned();
+        Err((StatusCode::REQUEST_TIMEOUT, problem))
+    })
+}
+
+async fn read_all(mut body: body::Body) -> Result<Body, Refusal> {
     let too_large = || {
         let problem = format!("the body has more than {} MiB", LARGEST_BODY >> 20);
         (StatusCode::PAYLOAD_TOO_LARGE, problem)

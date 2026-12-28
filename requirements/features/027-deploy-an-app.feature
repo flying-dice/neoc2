@@ -1,0 +1,162 @@
+@neocloud @postgresql
+Feature: Deploy an app
+  As an app developer
+  I want to send my app to a running server
+  So that it is at its URL from then on
+
+  `neocloud serve` answers requests with all deployed apps, each [at its URL](024-open-an-app-at-a-url.feature), and has an API to manage them. It takes its settings from
+  the environment, where no other user of the computer sees them. `NEOCLOUD_DATABASE_URL` is the PostgreSQL database that keeps the apps, and each app gets [one of its
+  own](026-store-data-in-an-app.feature) beside it. `NEOCLOUD_API_TOKEN` is what every request to the API has to bring, as `Authorization: Bearer TOKEN`. Without one of
+  them it does not start.
+
+  | Request                            | What it does                                                                                    |
+  | ---------------------------------- | ----------------------------------------------------------------------------------------------- |
+  | `POST /api/apps/NAME/deployments`  | Deploys the app in the body, a `.tar.gz` with `main.luau` at its top. Answers 201 once it runs. |
+  | `GET /api/apps`                    | Lists the apps with their paths, and whether each is `starting`, `running` or has `failed`.     |
+  | `DELETE /api/apps/NAME`            | Removes an app and its files, but not its data. Answers 204.                                    |
+
+  So a folder is deployed with `tar -cz -C FOLDER . | curl --fail-with-body --data-binary @- -H "Authorization: Bearer $TOKEN" URL/api/apps/NAME/deployments`.
+
+  Answers are JSON. A refusal is `{"error": "..."}`, with 400 for a name that no app can have, 401 without the token, 404 for an app that is not there, 422 for an app that cannot
+  run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to deploy or remove the app again. A deployment under the name of
+  another app takes its place, once the new one runs.
+
+  When the server starts, its apps start one after the other. A request for one that has not started yet waits for up to 10 seconds, and then gets 503.
+
+  Limits:
+  - An archive may have 8 MiB, and 64 MiB unpacked. What counts of it is the same as in a folder.
+  - An app that is removed or replaced gets no more requests, but tasks that it has in the background go on until they end, or the server does.
+  - What `main.luau` does to the app's database as it starts stays, also if the deployment is refused then. The app before it goes on with that database, so such changes have to suit both.
+  - Each app can have 10 connections to PostgreSQL, whatever that has room for in all.
+  - One server at a time uses a database. A second one would not hear of changes.
+  - The server has no HTTPS of its own, and connects to PostgreSQL without encryption. For others than its own computer it needs something in front.
+
+  Background:
+    Given a file `hello/main.luau` containing:
+      """
+      require("@lute/net/server").serve(function() return require("./page") end)
+      """
+    And a file `hello/page.luau` containing:
+      """
+      return "Hello"
+      """
+    And a server with a database
+
+  Scenario: An app is at its URL after it is deployed
+    When I deploy the folder `hello` as `shop`
+    Then the API answers 201 with `{"name":"shop","path":"/apps/shop/","state":"running"}`
+    And `GET /apps/shop/` answers 200 with "Hello"
+    And `GET /apps/shop` leads to `/apps/shop/`
+
+  Scenario: Deployed apps survive a restart
+    Given I deploy the folder `hello` as `shop`
+    And I deploy the folder `hello` as `blog`
+    When the server starts again
+    Then `GET /apps/shop/` answers 200 with "Hello"
+    And `GET /apps/blog/` answers 200 with "Hello"
+
+  Scenario: A deployment takes the place of the one before
+    Given I deploy the folder `hello` as `shop`
+    And a file `other/main.luau` containing:
+      """
+      require("@lute/net/server").serve(function() return "other" end)
+      """
+    When I deploy the folder `other` as `shop`
+    Then `GET /apps/shop/` answers 200 with "other"
+    When the server starts again
+    Then `GET /apps/shop/` answers 200 with "other"
+
+  Scenario: Operators list and remove apps
+    Given I deploy the folder `hello` as `shop`
+    And I deploy the folder `hello` as `blog`
+    When I send `DELETE /api/apps/shop`
+    Then the API answers 204 with ``
+    And `GET /apps/shop/` answers 404 with "there is no app `shop`"
+    When the server starts again
+    Then `GET /apps/blog/` answers 200 with "Hello"
+    When I send `GET /api/apps`
+    Then the API answers 200 with `{"apps":[{"name":"blog","path":"/apps/blog/","state":"running"}]}`
+    When I send `DELETE /api/apps/shop`
+    Then the API answers 404 with `{"error":"there is no app `shop`"}`
+
+  Scenario: Two apps on one server do not see the data of each other
+    Given a file `notes/main.luau` containing:
+      """
+      local sqlx = require("@sqlx")
+      local pool = sqlx.PgPool.connect("postgres://localhost/notes")
+      sqlx.raw_sql("CREATE TABLE IF NOT EXISTS notes (note text)"):execute(pool)
+      require("@lute/net/server").serve(function(request)
+        if request.method == "POST" then
+          sqlx.query("INSERT INTO notes VALUES ($1)"):bind(request.body):execute(pool)
+        end
+        return sqlx.query("SELECT coalesce(string_agg(note, ' '), 'none') FROM notes"):fetch_one(pool):get(0)
+      end)
+      """
+    When I deploy the folder `notes` as `ada`
+    And I deploy the folder `notes` as `bob`
+    Then `POST /apps/ada/` with the header `X-Kind: note` and the body "pears" answers 200 with "pears"
+    And `GET /apps/bob/` answers 200 with "none"
+    And `POST /apps/bob/` with the header `X-Kind: note` and the body "plums" answers 200 with "plums"
+    And `GET /apps/ada/` answers 200 with "pears"
+    When I deploy the folder `notes` as `ada`
+    Then `GET /apps/ada/` answers 200 with "pears"
+
+  Scenario Outline: Nobody gets to the API without the token
+    When I send `<request>` with the header `<header>`
+    Then the API answers 401 with `{"error":"this needs the token of the server"}`
+    And that answer has the header `www-authenticate: Bearer`
+
+    Examples:
+      | request                          | header                      |
+      | GET /api/apps                    | X-Kind: none                |
+      | GET /api/apps                    | Authorization: Bearer wrong |
+      | DELETE /api/apps/shop            | Authorization: Bearer       |
+      | POST /api/apps/shop/deployments  | Authorization: Basic secret |
+
+  Scenario Outline: An app that cannot run changes nothing
+    Given I deploy the folder `hello` as `shop`
+    And a file `broken/<file>` containing:
+      """
+      <script>
+      """
+    When I deploy the folder `broken` as `<name>`
+    Then the API answers <status> with `{"error":"<error>"}`
+    And `GET /apps/shop/` answers 200 with "Hello"
+
+    Examples:
+      | file       | script      | name | status | error                                                                                          |
+      | other.luau | print("on") | shop | 422    | shop: there is no `main.luau`                                                                  |
+      | main.luau  | error("no") | shop | 422    | shop: ./main.luau:1: no                                                                        |
+      | main.luau  | print("on") | shop | 422    | shop: it ended without `serve` of `@lute/net/server`                                           |
+      | pears.so   | -           | shop | 422    | shop: NeoCloud loads no native modules, such as `pears.so`                                     |
+      | main.luau  | print("on") | Shop | 400    | `Shop` is no name for an app: it takes up to 48 of `a` to `z`, `0` to `9` and `-` between them |
+
+  Scenario: What is no archive is refused
+    When I send `POST /api/apps/shop/deployments`
+    Then the API answers 422 with `{"error":"shop: this is no `.tar.gz`, or a part of it is missing"}`
+
+  Scenario: A database that does not answer holds up only the change
+    Given I deploy the folder `hello` as `shop`
+    And something else has locked the database
+    When I send `DELETE /api/apps/shop`
+    Then the API answers 500 with `{"error":"the database of the server fails: nothing has changed"}`
+    And `GET /apps/shop/` answers 200 with "Hello"
+
+  Scenario: An app that no longer runs does not hold up the others
+    Given I deploy the folder `hello` as `shop`
+    And the database has an app `old` with the script `error("no")`
+    When the server starts again
+    Then `GET /apps/shop/` answers 200 with "Hello"
+    And `GET /apps/old/` answers 502 with "the app does not run"
+    And stderr contains "old: ./main.luau:1: no"
+    When I send `GET /api/apps`
+    Then the API answers 200 with `{"apps":[{"name":"old","path":"/apps/old/","state":"failed"},{"name":"shop","path":"/apps/shop/","state":"running"}]}`
+
+  Scenario Outline: The server does not start without its settings
+    When I start the server without `<setting>`
+    Then it fails with "<setting> is not set"
+
+    Examples:
+      | setting               |
+      | NEOCLOUD_DATABASE_URL |
+      | NEOCLOUD_API_TOKEN    |

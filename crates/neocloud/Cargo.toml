@@ -6,7 +6,8 @@ publish.workspace = true
 
 [dependencies]
 app-databases = { path = "../app-databases" }
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+flate2 = "1"
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
 luau-vm = { path = "../luau-vm" }
@@ -14,16 +15,19 @@ lute = { path = "../lute" }
 lute-library = { path = "../lute-library" }
 neoc-module = { path = "../neoc-module" }
 neoc-packages = { path = "../neoc-packages" }
+serde_json = "1"
 socket2 = "0.6"
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
 sqlx-module = { path = "../sqlx-module" }
+subtle = "2"
+tar = { version = "0.4", default-features = false }
 tokio = { version = "1.55", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-io-timeout = "1.2"
 
 [dev-dependencies]
 cucumber = "0.23"
-futures = "0.3"
 tempfile = "3"
+tokio = { version = "1.55", default-features = false, features = ["macros", "rt-multi-thread"] }
 
 [[test]]
 name = "features"

@@ -1,16 +1,19 @@
 //! NeoCloud's server, which runs apps and gives them the requests for their URLs.
 
+mod api;
 mod app;
+mod apps;
 mod body;
 mod database;
+mod deployments;
 mod http;
+mod postgres;
 mod queue;
 mod running;
 mod sandbox;
 mod serving;
 
 use std::{
-    collections::BTreeMap,
     convert::Infallible,
     env,
     error::Error,
@@ -25,24 +28,25 @@ use std::{
 use app_databases::AppDatabases;
 use luau_vm::CountingAllocator;
 use sqlx::postgres::PgConnectOptions;
-use sqlx_module::Pool;
 use tokio::net::TcpListener;
 
-use crate::{
-    app::{App, Name},
-    running::RunningApp,
-};
+use crate::{app::App, apps::Apps, deployments::Deployments, postgres::Postgres};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-const USAGE: &str = "usage: neocloud dev [--listen ADDRESS] FOLDER";
+const USAGE: &str = "usage: neocloud dev [--listen ADDRESS] FOLDER
+       neocloud serve [--listen ADDRESS]";
+const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
+
 /// For what [`Arguments::listen`] is without the flag.
 const LISTEN_VARIABLE: &str = "NEOCLOUD_LISTEN";
+// These have no flags, because others can see the arguments of a program.
 /// The address of a PostgreSQL, with a login that can create others and databases.
 const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
-const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
+/// What every request to the API has to bring.
+const TOKEN_VARIABLE: &str = "NEOCLOUD_API_TOKEN";
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
@@ -55,26 +59,41 @@ fn main() -> ExitCode {
 
 /// Until something fails.
 fn run() -> Outcome<Infallible> {
-    let arguments = Arguments::parse(env::args_os().skip(1))?;
-    let app = App::from_folder(&arguments.folder)?;
-    tokio::runtime::Builder::new_multi_thread()
+    let Arguments { listen, command } = Arguments::parse(env::args_os().skip(1))?;
+    let address = listen
+        .or_else(|| variable(LISTEN_VARIABLE))
+        .unwrap_or_else(|| DEFAULT_ADDRESS.to_owned());
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .build()?
-        .block_on(serve(app, &arguments.listen))
+        .build()?;
+    match command {
+        Command::Dev(folder) => runtime.block_on(dev(App::from_folder(&folder)?, &address)),
+        Command::Serve => runtime.block_on(serve(&address)),
+    }
+}
+
+/// `None` if it is empty.
+fn variable(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|text| !text.is_empty())
 }
 
 #[derive(Debug, PartialEq)]
 struct Arguments {
     /// Where the server listens, such as `127.0.0.1:8080`.
-    listen: String,
-    folder: PathBuf,
+    listen: Option<String>,
+    command: Command,
+}
+
+#[derive(Debug, PartialEq)]
+enum Command {
+    /// With the folder of an app.
+    Dev(PathBuf),
+    Serve,
 }
 
 impl Arguments {
     fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        if arguments.next().is_none_or(|command| command != "dev") {
-            return Err(USAGE.to_owned());
-        }
+        let command = arguments.next().ok_or(USAGE)?;
         let mut listen = None;
         let mut folder = None;
         while let Some(argument) = arguments.next() {
@@ -89,48 +108,69 @@ impl Arguments {
                 folder = Some(PathBuf::from(argument));
             }
         }
-        Ok(Self {
-            listen: listen
-                .or_else(|| variable(LISTEN_VARIABLE))
-                .unwrap_or_else(|| DEFAULT_ADDRESS.to_owned()),
-            folder: folder.ok_or(USAGE)?,
-        })
+        let command = match (command.to_str(), folder) {
+            (Some("dev"), Some(folder)) => Command::Dev(folder),
+            (Some("serve"), None) => Command::Serve,
+            _ => return Err(USAGE.to_owned()),
+        };
+        Ok(Self { listen, command })
     }
 }
 
-fn variable(name: &str) -> Option<String> {
-    env::var(name).ok().filter(|text| !text.is_empty())
+fn database() -> Result<Option<PgConnectOptions>, String> {
+    let address = variable(DATABASE_VARIABLE).map(|address| address.parse());
+    address
+        .transpose()
+        .map_err(|error| format!("{DATABASE_VARIABLE}: {error}"))
 }
 
-/// The app's own, if the server has a PostgreSQL for apps.
-async fn open_database(app: &Name) -> Outcome<Option<Arc<Pool>>> {
-    let Some(address) = variable(DATABASE_VARIABLE) else {
-        return Ok(None);
-    };
-    let administrator: PgConnectOptions = address
-        .parse()
-        .map_err(|error| format!("{DATABASE_VARIABLE}: {error}"))?;
-    let databases = AppDatabases::new(administrator);
-    let database = databases.open(&app.to_string()).await;
-    let database = database.map_err(|error| format!("{app}: {error}"))?;
-    let pool = Pool::new(database).map_err(|error| format!("{app}: {error}"))?;
-    Ok(Some(Arc::new(pool)))
-}
-
-async fn serve(app: App, address: &str) -> Outcome<Infallible> {
+/// With no apps yet. `database` is for theirs.
+async fn listen(
+    address: &str,
+    database: Option<PgConnectOptions>,
+) -> Outcome<(TcpListener, Arc<Apps>)> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
-    let address = listener.local_addr()?;
     let cores = thread::available_parallelism()?.get();
-    let app = Arc::new(app);
-    let database = open_database(&app.name).await?;
-    let running = RunningApp::start(app.clone(), cores, address.port(), database).await?;
+    let apps = Apps::new(
+        cores,
+        listener.local_addr()?.port(),
+        database.map(AppDatabases::new),
+    );
+    Ok((listener, Arc::new(apps)))
+}
+
+async fn dev(app: App, address: &str) -> Outcome<Infallible> {
+    let (listener, apps) = listen(address, database()?).await?;
     let name = app.name.clone();
+    let running = apps.start(Arc::new(app)).await;
+    let running = running.map_err(|problem| problem.to_string())?;
+    apps.set(name.clone(), running);
+    say_where(&name.to_string(), &listener, &http::path_of(&name))?;
+    http::serve(listener, http::router(apps)).await
+}
+
+/// All apps that are deployed, and the API.
+async fn serve(address: &str) -> Outcome<Infallible> {
+    let not_set = |name| format!("{name} is not set");
+    let database = database()?.ok_or_else(|| not_set(DATABASE_VARIABLE))?;
+    let token = variable(TOKEN_VARIABLE).ok_or_else(|| not_set(TOKEN_VARIABLE))?;
+    let failed = |error| format!("cannot use the database: {error}");
+    let store = Postgres::new(database.clone()).await.map_err(failed)?;
+    let (listener, apps) = listen(address, Some(database)).await?;
+    let deployments = Arc::new(Deployments::new(apps.clone(), store));
+    deployments.restore().await.map_err(failed)?;
+    say_where("NeoCloud", &listener, "/")?;
+    let router = api::router(deployments, token).fallback_service(http::router(apps));
+    http::serve(listener, router).await
+}
+
+fn say_where(what: &str, listener: &TcpListener, path: &str) -> io::Result<()> {
+    let address = listener.local_addr()?;
     // Goes on if nobody can read it.
-    let _ = writeln!(io::stdout(), "{name} is at http://{address}/apps/{name}/");
-    let apps = Arc::new(BTreeMap::from([(name, running)]));
-    http::serve(listener, apps).await
+    let _ = writeln!(io::stdout(), "{what} is at http://{address}{path}");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -144,8 +184,8 @@ mod tests {
     #[test]
     fn a_folder_and_an_address_are_enough() {
         let expected = Arguments {
-            listen: "[::1]:80".into(),
-            folder: "shop".into(),
+            listen: Some("[::1]:80".into()),
+            command: Command::Dev("shop".into()),
         };
         assert_eq!(parse("dev shop --listen [::1]:80"), Ok(expected));
     }
@@ -159,6 +199,7 @@ mod tests {
             "dev a b",
             "dev --port 1 a",
             "dev a --listen",
+            "serve a",
         ] {
             assert_eq!(parse(arguments), Err(USAGE.to_owned()), "{arguments}");
         }
