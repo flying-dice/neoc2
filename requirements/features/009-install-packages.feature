@@ -700,6 +700,14 @@ Feature: Install packages
       Then `@rust` has the types of `@rust/std`
       And stderr is empty
 
+    Scenario: A package is not the types only because its repository is called `rust`
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return {} |
+      When I run `neoc install example/rust`
+      Then it exits with status 1
+      And stderr contains "`rust` cannot be the name of a package"
+      And my project is as it was
+
     Scenario: Only my project chooses the types
       Given `example/rust` has released `v1.0.0` with the files:
         | std.luau | return {} |
