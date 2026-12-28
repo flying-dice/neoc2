@@ -98,11 +98,11 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
 fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
     let other = "return { work = function() while true do end end, take = function() end }";
     let main = "task.spawn(other.work)
-        local bytes = buffer.create(8 * 1024 * 1024)
-        for _ = 1, 80 do coroutine.close(task.spawn(other.take, bytes)) end
-        local tables = {}
+        local bytes, tables = buffer.create(8 * 1024 * 1024), {}
         for place = 1, 5000 do tables[place] = { place } end
-        for _ = 1, 20 do coroutine.close(task.spawn(other.take, tables)) end";
+        local function call(value) coroutine.close(task.spawn(other.take, value)) end
+        for _ = 1, 80 do pcall(call, bytes) end
+        for _ = 1, 20 do pcall(call, tables) end";
     let errors = errors_without_memory(other, main);
     assert!(
         errors.contains("Failed to copy arguments between VMs"),
@@ -114,16 +114,18 @@ fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
-    let other = "local count = 0
+    let other = "local open = require('@lute/fs').open
+        local count = 0
         return {
             fail = function()
                 count += 1
-                if count == 80 then require('@lute/fs').open('done', 'w') end
+                if count == 80 then open('done', 'w') end
                 error(string.rep('x', 8 * 1024 * 1024), 0)
             end,
         }";
-    let main = "for _ = 1, 80 do task.spawn(pcall, other.fail) end
-        while not require('@lute/fs').exists('done') do end";
+    let main = "local exists = require('@lute/fs').exists
+        for _ = 1, 80 do task.spawn(pcall, other.fail) end
+        while not exists('done') do end";
     let errors = errors_without_memory(other, main);
     assert_eq!(errors, "");
 }
@@ -153,10 +155,11 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("other.luau"), other).unwrap();
     let main = format!(
-        "local task = require('@lute/task')
+        // How little is left at the end depends on the size of the program. It can be too little for a module.
+        "local task, exit = require('@lute/task'), require('@lute/process').exit
         local other = require('@lute/vm').create('./other')
         {main}
-        require('@lute/process').exit(3)"
+        exit(3)"
     );
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let mut shell = Command::new("bash");
