@@ -1,6 +1,9 @@
 include:
   # Claude and Codex review what passed every other job, with the results of those jobs. BARRICADE.md has our rules for them.
   - component: $CI_SERVER_FQDN/flying-dice/barricade2/barricade@main
+  - component: $CI_SERVER_FQDN/flying-dice/github-actions/wait@1.0.0
+    inputs:
+      minutes: 35
 
 # The limits of every job. A process gets 4 GB at most, and cargo runs 4 of them at once. Together, and for the number of processes, only the runner's
 # own settings can limit a job. For the containers that `barricade` starts, .devcontainer/devcontainer.json does.
@@ -20,8 +23,9 @@ barricade:
   timeout: 30m
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: # everything that a build or a test reads, so that a change of only text runs none of them
+      changes: &test_files # everything that a build or a test reads, so that a change of only text runs none of them
         - .cargo/**/*
+        - .github/workflows/ci.yml
         - .gitlab-ci.yml
         - .gitmodules
         - Cargo.*
@@ -52,6 +56,14 @@ barricade:
     - apt-get update && apt-get install --yes --no-install-recommends ccache valgrind
     - export CCACHE_EXTRAFILES="$(c++ -print-prog-name=cc1plus):$(command -v as)" # `c++` only starts these two
     - rustup toolchain install --no-self-update
+
+# Compare with test on the same commit. GitLab remains authoritative during the trial.
+github-actions:wait:
+  allow_failure: true
+  timeout: 40m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "detached" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID'
+      changes: *test_files
 
 test:
   extends: .rust
