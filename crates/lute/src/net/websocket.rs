@@ -25,7 +25,7 @@ use super::{
         Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system,
         url_text,
     },
-    copy, frames, runtime,
+    copy, frames, remove_first, runtime,
     transport::{CurlSocket, Sockets, Transport},
 };
 use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
@@ -469,12 +469,15 @@ async fn read_messages(
     const NO_FRAME: &str = "Failure when receiving data from the peer";
 
     let mut message = None;
+    // The last one that came without room for an answer, for example behind a long message of the script. It gets its answer later.
+    let mut ping = None;
     loop {
         while let Some((is_last, kind, content)) = take_frame(&mut input).map_err(|()| NO_FRAME)? {
             match kind {
-                frames::PING => connection
+                frames::PING if transport.has_room() => connection
                     .write_frame(frames::PONG, &content)
                     .map_err(|_| NO_FRAME)?,
+                frames::PING => ping = Some(content),
                 frames::PONG => {}
                 frames::CLOSE => {
                     let closed = frames::read_close(&content);
@@ -506,6 +509,12 @@ async fn read_messages(
                 }
             }
         }
+        if transport.has_room()
+            && let Some(content) = ping.take()
+        {
+            let answer = connection.write_frame(frames::PONG, &content);
+            answer.map_err(|_| NO_FRAME)?;
+        }
         match transport.read(&mut input).await {
             Ok(Some(0)) => return Err("Server returned nothing (no headers, no data)"),
             Ok(_) => {}
@@ -535,6 +544,6 @@ fn take_frame(input: &mut Vec<u8>) -> Result<Option<(bool, u8, Vec<u8>)>, ()> {
         return Ok(None);
     };
     let content = copy(content).map_err(|_| ())?;
-    input.drain(..end);
+    remove_first(input, end);
     Ok(Some((head.is_last, head.kind, content)))
 }

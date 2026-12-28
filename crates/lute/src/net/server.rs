@@ -25,7 +25,7 @@ use tokio::{
 use super::{
     add, copy, frames,
     http::{Head, Parser, Part, Refusal},
-    pairs, query, runtime, tls,
+    pairs, query, remove_first, runtime, tls,
     transport::Transport,
     until_zero,
 };
@@ -45,8 +45,6 @@ const LONGEST_MESSAGE: usize = 16 << 20;
 /// A socket that is silent for so long gets a ping, and then has the other time to answer.
 const SILENCE: Duration = Duration::from_secs(88);
 const ANSWER_TO_PING: Duration = Duration::from_secs(32);
-/// A script cannot send more while so many bytes wait.
-const LONGEST_OUTPUT: usize = 64 << 10;
 /// So much of the answers waits until all that came at once is read, as in uWebSockets.
 const LONGEST_HELD: usize = 16 << 10;
 /// Of the reason why a socket is closed.
@@ -359,7 +357,7 @@ pub fn send(connection: usize, message: &[u8], is_text: bool) -> i32 {
         return 0;
     };
     let is_closing = connection.is_closing.load(Ordering::Relaxed);
-    if is_closing || connection.transport.waiting() > LONGEST_OUTPUT {
+    if is_closing || !connection.transport.has_room() {
         return 0;
     }
     let kind = if is_text {
@@ -786,7 +784,9 @@ impl Client {
                 match messages.next(&mut input) {
                     Ok(None) => break,
                     Ok(Some((frames::PING, content))) => {
-                        let _ = connection.write_frame(frames::PONG, &content);
+                        if transport.has_room() {
+                            let _ = connection.write_frame(frames::PONG, &content);
+                        }
                     }
                     Ok(Some((frames::TEXT, content))) => self.tell("text", content, 0).await,
                     Ok(Some((frames::BINARY, content))) => self.tell("bytes", content, 0).await,
@@ -903,7 +903,7 @@ impl Messages {
             };
             let mask = input[head.size_of_head..].first_chunk().copied();
             frames::apply_mask(&mut content, mask.unwrap_or_default());
-            input.drain(..end);
+            remove_first(input, end);
             if is_control {
                 return Ok(Some((head.kind, content)));
             }

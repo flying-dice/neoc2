@@ -185,16 +185,15 @@ fn read_head(input: &[u8]) -> Result<Option<(Head, usize)>, Refusal> {
             head.headers.push((name, value.to_vec()));
         }
         place += 2;
-        if at(place) == Some(b'\r') {
-            return match at(place + 1) {
-                Some(b'\n') => {
-                    let size = place + 2;
-                    check(&head, size)?;
-                    Ok(Some((head, size)))
-                }
-                None => Ok(None),
-                Some(_) => Err(Refusal::BadRequest),
-            };
+        match (at(place), at(place + 1)) {
+            (Some(b'\r'), Some(b'\n')) => {
+                let size = place + 2;
+                check(&head, size)?;
+                return Ok(Some((head, size)));
+            }
+            (None, _) | (Some(b'\r'), None) => return Ok(None),
+            (Some(b'\r'), Some(_)) => return Err(Refusal::BadRequest),
+            _ => {}
         }
     }
     Err(Refusal::HeadTooLarge)
@@ -252,6 +251,8 @@ fn is_in_name(byte: u8) -> bool {
 struct Chunks {
     /// The size of the chunk that is being read, or as much of it as has come.
     size: u64,
+    /// The rest of its line does not count.
+    has_all_digits: bool,
     is_size_known: bool,
 }
 
@@ -291,7 +292,9 @@ impl Chunks {
         const LONG: u64 = 0xf << 56;
 
         let mut used = 0;
-        while let Some(&digit @ 33..) = input.get(used) {
+        while !self.has_all_digits
+            && let Some(&digit @ 33..) = input.get(used)
+        {
             let value = match digit {
                 b'a'.. => digit - b'a' + 10,
                 b'A'.. => digit - b'A' + 10,
@@ -304,6 +307,7 @@ impl Chunks {
             self.size = self.size * 16 + u64::from(value);
             used += 1;
         }
+        self.has_all_digits |= used < input.len();
         let Some(end) = input[used..].iter().position(|&byte| byte == b'\n') else {
             return Ok(input.len());
         };

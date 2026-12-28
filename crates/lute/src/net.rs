@@ -28,19 +28,33 @@ fn add(all: &mut Vec<u8>, more: &[u8]) -> Result<(), TryReserveError> {
     Ok(())
 }
 
+/// Removes the first bytes. A connection can stay for long after its largest message, so the memory for that does not.
+fn remove_first(bytes: &mut Vec<u8>, count: usize) {
+    const MOST_KEPT: usize = 64 << 10;
+
+    bytes.drain(..count);
+    if bytes.len() <= MOST_KEPT {
+        bytes.shrink_to(MOST_KEPT);
+    }
+}
+
 fn copy(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
     let mut copy = Vec::new();
     add(&mut copy, bytes)?;
     Ok(copy)
 }
 
+/// So many requests go on at once, each on a thread that waits in libcurl. The others wait for one of these. If all of these wait for a server of
+/// the same program that asks others itself, nothing goes on any more. In Lute that needs four. Any number has this end, also without threads,
+/// because a program can only have so many files and sockets open: often 1,024, and here each request takes a few of them.
+const MOST_REQUESTS: usize = 64;
+
 fn runtime() -> Result<&'static Runtime, Error> {
     static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
         let mut builder = Builder::new_multi_thread();
         builder
             .worker_threads(1)
-            // For what libcurl does. As in Lute, where libuv has four: the others wait. Without a limit, 500 requests at once are 500 threads.
-            .max_blocking_threads(4)
+            .max_blocking_threads(MOST_REQUESTS)
             .thread_name("network")
             .enable_io()
             .enable_time()

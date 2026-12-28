@@ -84,7 +84,99 @@ fn run(allowed: &str, script: &str) -> Vec<String> {
     let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
     neoc.args(["--allow", allowed, "main.luau"]);
     neoc.env_remove("NEOC_ALLOW").current_dir(dir.path());
+    without_proxy(&mut neoc);
     finish(piped(neoc))
+}
+
+/// Lute hangs at four.
+#[test]
+fn a_server_can_ask_itself_many_times_at_once() {
+    let lines = run(
+        "@lute/net,@lute/task",
+        "local net, task = require('@lute/net'), require('@lute/task')
+        local server = net.server.serve({ port = PORT, handler = function(request)
+            if request.path == '/pears' then return 'pears' end
+            return net.client.request('http://127.0.0.1:PORT/pears').body
+        end })
+        local count = 0
+        for _ = 1, 30 do
+            task.spawn(function()
+                assert(net.client.request('http://127.0.0.1:PORT/').body == 'pears')
+                count += 1
+                if count == 30 then server.close() print(count) end
+            end)
+        end",
+    );
+    assert_eq!(lines, ["30"]);
+}
+
+/// Its pings are not answered while it does not read, or the answers would fill the memory.
+#[test]
+fn who_only_sends_pings_gets_few_answers() {
+    const PINGS: usize = 200_000;
+
+    let script = "local net = require('@lute/net')
+        local server
+        server = net.server.serve({ port = PORT, websocket = { close = function() server.close() end } })";
+    let port = free_port();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("main.luau"),
+        script.replace("PORT", &port.to_string()),
+    )
+    .unwrap();
+    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
+    neoc.args(["-A", "main.luau"]).current_dir(dir.path());
+    let neoc = piped(neoc);
+
+    let mut socket = connected(port);
+    send(&mut socket, "<socket />").unwrap();
+    assert!(socket.read(&mut [0; 1024]).unwrap() > 0);
+    // Each has 125 bytes, and zeros as its mask.
+    let mut ping = vec![0x89, 0x80 | 125];
+    ping.resize(2 + 4 + 125, 0);
+    let pings = ping.repeat(1000);
+    for _ in 0..PINGS / 1000 {
+        socket.write_all(&pings).unwrap();
+    }
+    socket.shutdown(Shutdown::Write).unwrap();
+    let mut answers = Vec::new();
+    let _ = socket.read_to_end(&mut answers);
+    // The system has some more in its own memory.
+    assert!(answers.len() < PINGS * 125 / 2, "{}", answers.len());
+    finish(neoc);
+}
+
+/// Servers can end a connection without that answer.
+#[test]
+fn a_ping_gets_its_answer_behind_a_long_message() {
+    const SIZE: usize = 16 << 20;
+
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let answers = thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        assert!(socket.read(&mut [0; 1024]).unwrap() > 0);
+        send(&mut socket, "<socket>").unwrap();
+        // The message has begun, and its rest waits.
+        socket.read_exact(&mut [0; 1]).unwrap();
+        thread::sleep(PAUSE);
+        socket.write_all(b"\x89\x01p").unwrap();
+        thread::sleep(PAUSE);
+        // The heads of the message and of the answer, each with its mask, and the content.
+        let mut rest = vec![0; 9 + 4 + SIZE + 2 + 4 + 1];
+        socket.set_read_timeout(Some(TOO_LONG)).unwrap();
+        socket.read_exact(&mut rest).unwrap();
+        socket.write_all(b"\x88\x02\x03\xe8").unwrap();
+        rest[9 + 4 + SIZE..][..2].to_vec()
+    });
+    let script = format!(
+        "local socket
+        socket = require('@lute/net').client.websocket('ws://127.0.0.1:{port}/', {{}})
+        socket:send(string.rep('a', {SIZE}))"
+    );
+    assert_eq!(run("@lute/net", &script), [""; 0]);
+    assert_eq!(answers.join().unwrap(), [0x8a, 0x81]);
 }
 
 /// The callbacks belong to the socket. Lute prints the same.
@@ -206,16 +298,12 @@ fn program(script: &str, port: u16) -> Command {
     };
     command.args([format!("{script}.luau"), port.to_string()]);
     command.current_dir(DIR).stdin(Stdio::null());
-    for proxy in [
-        "http_proxy",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ] {
-        command.env_remove(proxy);
-    }
+    without_proxy(&mut command);
     command
+}
+
+fn without_proxy(command: &mut Command) {
+    command.env("no_proxy", "*").env_remove("NO_PROXY");
 }
 
 fn piped(mut command: Command) -> Child {
@@ -316,17 +404,22 @@ fn for_each_case(
     results.into_values().flatten().collect()
 }
 
-/// What a server answers, and whether the connection is `open` after that.
-fn ask(port: u16, parts: &[String]) -> (Vec<u8>, &'static str) {
+/// Waits until a server is there.
+fn connected(port: u16) -> TcpStream {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let start = Instant::now();
-    let mut stream = loop {
+    loop {
         match TcpStream::connect(address) {
-            Ok(stream) => break stream,
+            Ok(stream) => return stream,
             Err(error) => assert!(start.elapsed() < TOO_LONG, "{error}"),
         }
         thread::sleep(Duration::from_millis(10));
-    };
+    }
+}
+
+/// What a server answers, and whether the connection is `open` after that.
+fn ask(port: u16, parts: &[String]) -> (Vec<u8>, &'static str) {
+    let mut stream = connected(port);
     let mut answer = Vec::new();
     for part in parts {
         // It may have closed the connection already.
