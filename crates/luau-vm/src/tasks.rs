@@ -206,9 +206,11 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             if with_tasks(main, |tasks| tasks.schedule.is_empty()) {
                 return Ok(());
             }
+            check_not_stopped_by_host(main)?;
             let ready = with_tasks(main, |tasks| {
-                let end = tasks.limiter.deadline();
-                tasks.schedule.take_ended_waits(end)
+                let limiter = &tasks.limiter;
+                let stop = limiter.stop().map(|stop| &**stop);
+                (tasks.schedule).take_ended_waits(limiter.deadline(), stop)
             })
             .map_err(|error| cannot_wait(&error))?;
             let has_open_timer = ready
@@ -224,6 +226,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
                     return Err(error);
                 }
             }
+            check_not_stopped_by_host(main)?;
             // Only one, because in Lute whatever has finished waiting gets its turn, and its values, before each.
             if let Some(turn) = with_tasks(main, |tasks| tasks.schedule.next()) {
                 run_turn(main, turn)?;
@@ -233,6 +236,18 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
             }
         }
     }
+}
+
+/// For before each turn, because one that is only a Rust function does not begin with a place where Luau stops. Fails if there is to be none. The limiter tells the reason.
+///
+/// # Safety
+/// As for [`with_tasks`].
+unsafe fn check_not_stopped_by_host(l: *mut lua_State) -> Result<(), Error> {
+    // SAFETY: as above.
+    if unsafe { with_tasks(l, |tasks| tasks.limiter.is_stopped_by_host()) } {
+        return Err("the script was stopped between two turns".into());
+    }
+    Ok(())
 }
 
 /// Fails if a limit has stopped the script. The limiter tells the reason.

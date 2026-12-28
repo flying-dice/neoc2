@@ -5,13 +5,14 @@ use std::{
     future::pending,
     io,
     path::{Path, PathBuf},
+    thread,
     time::{Duration, Instant},
 };
 
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Object, Vm, hash_functions,
+    Coded, Error, Everything, Files, Module, Object, StopHandle, Vm, hash_functions,
     limits::Limits,
     task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
@@ -22,6 +23,7 @@ thread_local! {
     static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RUNNING: Cell<usize> = const { Cell::new(0) };
     static MAY_END: Cell<bool> = const { Cell::new(false) };
+    static HANDLE: Cell<Option<StopHandle>> = const { Cell::new(None) };
 }
 
 /// Counts the calls that are running, or were not dropped.
@@ -1149,6 +1151,121 @@ fn a_call_that_is_stopped_drops_its_future_before_its_texts() {
         result.unwrap_err(),
         "main.luau:6: the script needs more memory than its limit of 4 MiB"
     );
+}
+
+/// From another thread, whatever the script does then.
+#[test]
+fn a_host_can_stop_a_script() {
+    for (source, place) in [
+        ("task.wait(60)", ""),
+        ("never()", ""),
+        ("task.spawn(never) task.wait(60)", ""),
+        ("while true do pcall(error) end", "main.luau:1: "),
+        ("while true do task.wait() end", ""),
+        ("while true do task.wait(0.001) end", ""),
+        (
+            "task.spawn(function() while true do pcall(task.wait, 1) end end)",
+            "",
+        ),
+        (
+            "coroutine.finally(coroutine.running(), function() note('never') end) while true do end",
+            "main.luau:1: ",
+        ),
+    ] {
+        let mut vm = vm();
+        let handle = vm.stop_handle();
+        let start = Instant::now();
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            handle.stop();
+        });
+        let (notes, result) = run_in(&mut vm, source);
+        stopper.join().unwrap();
+        let error = result.unwrap_err();
+        assert!(
+            error.ends_with("the host has stopped the script"),
+            "{source}: {error}"
+        );
+        assert!(error.starts_with(place), "{source}: {error}");
+        assert_eq!(notes, "", "{source}");
+        assert!(start.elapsed() < Duration::from_secs(20), "{source}");
+        // For good.
+        let (notes, result) = run_in(&mut vm, "note('never')");
+        assert_eq!(notes, "");
+        assert!(
+            result
+                .unwrap_err()
+                .ends_with("the host has stopped the script")
+        );
+    }
+}
+
+/// Such functions start without a turn of a loop, a call or a return in Luau.
+#[test]
+fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
+    for source in [
+        "task.defer(stop) task.defer(mark) task.delay(0, mark)",
+        "coroutine.finally(coroutine.running(), mark) stop() while true do end",
+        "local inner = coroutine.create(function() stop() while true do end end)
+        coroutine.finally(inner, mark) coroutine.resume(inner)",
+        "local inner = coroutine.create(stop) coroutine.finally(inner, mark) task.defer(inner)",
+        "local inner = coroutine.create(stop) coroutine.finally(inner, mark) coroutine.resume(inner)",
+        "task.spawn(stop_and_go_on) task.spawn(stop_and_go_on)",
+    ] {
+        let mut vm = vm();
+        let handle = vm.stop_handle();
+        HANDLE.set(Some(handle));
+        vm.offer(c"stop", || HANDLE.take().unwrap().stop()).unwrap();
+        vm.offer(c"mark", || {
+            NOTES.with_borrow_mut(|notes| notes.push("never".into()))
+        })
+        .unwrap();
+        // Both go on in the same round, and the first of them stops the script.
+        vm.offer_async(c"stop_and_go_on", async || {
+            sleep(Duration::from_millis(1)).await;
+            match HANDLE.take() {
+                Some(handle) => handle.stop(),
+                None => NOTES.with_borrow_mut(|notes| notes.push("never".into())),
+            }
+        })
+        .unwrap();
+        let (notes, result) = run_in(&mut vm, source);
+        assert!(
+            result
+                .unwrap_err()
+                .ends_with("the host has stopped the script")
+        );
+        assert_eq!(notes, "", "{source}");
+    }
+}
+
+/// Before the script, after it, and once the VM is gone.
+#[test]
+fn a_host_can_stop_a_script_at_any_time() {
+    let mut vm = vm();
+    let handle = vm.stop_handle();
+    assert_eq!(run_in(&mut vm, "note('on')"), ("on".into(), Ok(())));
+    handle.clone().stop();
+    let error = "the host has stopped the script";
+    let (notes, result) = run_in(&mut vm, "note('never')");
+    assert_eq!(notes, "");
+    assert!(result.unwrap_err().ends_with(error));
+    drop(vm);
+    handle.stop();
+
+    // Close to the end of a script, and to that of its VM.
+    for time in 0..200 {
+        let mut vm = with_functions(Vm::new().unwrap());
+        let handle = vm.stop_handle();
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_micros(time * 10));
+            handle.stop();
+        });
+        let (_, result) = run_in(&mut vm, "for _ = 1, 100 do task.deferSelf() end");
+        drop(vm);
+        stopper.join().unwrap();
+        assert!(result.is_ok() || result.unwrap_err().ends_with(error));
+    }
 }
 
 #[test]

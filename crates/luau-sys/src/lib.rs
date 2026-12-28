@@ -38,6 +38,10 @@ pub struct lua_Callbacks {
     pub interrupt: Option<unsafe extern "C-unwind" fn(*mut lua_State, c_int)>,
     pub panic: Option<unsafe extern "C-unwind" fn(*mut lua_State, c_int)>,
     pub userthread: Option<unsafe extern "C-unwind" fn(*mut lua_State, *mut lua_State)>,
+    /// `useratom`, `userfinalizer`, four for debuggers, and `onallocate`.
+    unused: [Option<unsafe extern "C-unwind" fn()>; 7],
+    pub preresume: Option<unsafe extern "C-unwind" fn(*mut lua_State)>,
+    pub postresume: Option<unsafe extern "C-unwind" fn(*mut lua_State)>,
 }
 
 pub const LUA_IDSIZE: usize = 256;
@@ -137,6 +141,11 @@ unsafe extern "C-unwind" {
     /// # Safety
     /// `l` must be running a call, with room for two values. `from` must have ended, with its results on its stack, or its error on top. `to` must be new. Both must be of the same VM as `l`.
     pub fn move_finalizers(l: *mut lua_State, from: *mut lua_State, to: *mut lua_State) -> c_int;
+    /// From `finalizers.cpp`: forgets what a coroutine has left for its end.
+    ///
+    /// # Safety
+    /// It must be alive.
+    pub fn drop_finalizers(l: *mut lua_State);
     /// From `stacks.cpp`: gives `other` room for as many more values, even if it has as many as a script may have. Raises an error on `l` if there is no memory for that.
     ///
     /// # Safety
