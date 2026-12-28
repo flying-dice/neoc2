@@ -84,11 +84,10 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
       | std/luau.test.luau           |
 
-    @next
     Examples: `@lute/net`
-      | file                |
-      | lute/net.test.luau  |
-      | std/net.test.luau   |
+      | file               |
+      | lute/net.test.luau |
+      | std/net.test.luau  |
 
   Scenario: A script writes, reads and lists files
     Given a file `main.luau` containing:
