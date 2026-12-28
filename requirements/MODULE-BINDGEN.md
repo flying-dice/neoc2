@@ -29,7 +29,8 @@ It links rustc's own libraries, as Clippy and Miri do. So names, types and docum
 1. **Names:** rustc has already resolved which public names lead to which item.
 2. **Calls:** rustc knows whether the traits of `luau-vm` take and give the types of a function. Where Rust lets the caller choose a type, the bindgen
    only tries `f64` and `&str`, so a function that needs `bool` or `&[u8]` there is not offered. What is [in a
-   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`.
+   container](#values-that-scripts-hold) can be a number, a text, a boolean, a `u64` or an `i64`. A function that can do nothing with a value but take
+   it, such as `std::mem::drop`, takes any.
 3. **Build:** rustc builds the bindings together, each as `vm.offer(c"..", BINDING)`, down to machine code. Only what it accepts is offered. If two
    cannot be in one program, the first one is.
 
