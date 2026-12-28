@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/net`.
 local client = require("@self/client")
 local server = require("@self/server")

@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/net/server`.
 local server = require("@rust/lute").net.server
 local handles = require("@neoc/handles")

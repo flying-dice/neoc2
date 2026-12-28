@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- For the files in `luau/lute/net`: what the client and the server have in common.
 local arguments = require("@internal/arguments")
 local is_text, refuse_type = arguments.is_text, arguments.refuse_type

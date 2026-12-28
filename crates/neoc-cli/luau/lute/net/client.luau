@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/net/client`. libcurl does the work, as in Lute.
 local client = require("@rust/lute").net.client
 local websocket_functions = require("@rust/lute").net.websocket
