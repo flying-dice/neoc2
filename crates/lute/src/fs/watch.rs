@@ -16,8 +16,14 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use tokio::task::JoinHandle;
+
 use super::path_of;
-use crate::{error::Error, handles::next_number};
+use crate::{
+    error::Error,
+    handles::next_number,
+    order::{Kind, let_others_first},
+};
 
 /// While a script is busy, changes wait for it. More than these are lost, or they would take ever more memory. Linux keeps as many for Lute, and loses
 /// the others too.
@@ -46,10 +52,18 @@ struct Queue(Mutex<Waiting>);
 struct Waiting {
     open: BTreeSet<usize>,
     happened: Vec<Happened>,
+    /// So many of `happened` were there when the runtime last ran, before the turn of the script that runs now. [`take_changes`] gives only these.
+    /// The others are for the next time, as in libuv.
+    told: usize,
+    /// `told` has become more since [`has_changes`] last ended. It has to say so even if [`take_changes`] was faster, as before the end of a watcher.
+    is_untold: bool,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
     /// Who waits in [`has_changes`].
     waker: Option<Waker>,
+    /// Runs [`Queue::follow`].
+    follower: Option<JoinHandle<()>>,
+    waker_of_follower: Option<Waker>,
 }
 
 struct Happened {
@@ -99,6 +113,10 @@ impl Drop for WatchGroup {
     fn drop(&mut self) {
         // The thread can be about to end.
         let _ = QUEUES.try_with(|queues| queues.borrow_mut().remove(&self.number));
+        let follower = self.queue.lock().follower.take();
+        if let Some(follower) = follower {
+            follower.abort();
+        }
     }
 }
 
@@ -149,11 +167,18 @@ impl Drop for Watcher {
 /// group.
 pub async fn has_changes(group: usize) -> Result<bool, Error> {
     let queue = queue_of(group)?;
+    queue.clone().start_to_follow();
     let found = poll_fn(|context| queue.poll(context)).await;
+    let_others_first(Kind::File).await;
+    let mut waiting = queue.lock();
+    waiting.told = waiting.happened.len();
+    waiting.is_untold = false;
     found.map_err(Error::File)
 }
 
-/// All that has happened, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed after that still hears of it.
+/// All that had happened when the script's turn began, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed in this
+/// turn still hears of it, so take these before closing one. [`has_changes`] says when there are some, also if they were taken meanwhile. Whoever never waits in it gets
+/// none.
 ///
 /// Many watchers of a path would make this long, so it has each list of them only once. The results are these lists, each with the numbers of its
 /// watchers and a space between them, then for each change the place of its list, which counts from 1, then the names, and then what happened:
@@ -163,7 +188,10 @@ pub fn take_changes(
     group: usize,
 ) -> Result<((Vec<String>, Vec<String>), (Vec<Vec<u8>>, Vec<String>)), Error> {
     let queue = queue_of(group)?;
-    let happened = mem::take(&mut queue.lock().happened);
+    let mut waiting = queue.lock();
+    let told = mem::take(&mut waiting.told);
+    let happened: Vec<_> = waiting.happened.drain(..told).collect();
+    drop(waiting);
 
     let mut lists = Vec::new();
     let mut places_of_lists = BTreeMap::new();
@@ -212,12 +240,38 @@ impl Queue {
         waiting.wake();
     }
 
+    /// A task of its own, because a script that is told of some changes can have other turns before it waits in [`has_changes`] again. More can change
+    /// in each of these.
+    fn start_to_follow(self: Arc<Self>) {
+        let mut waiting = self.lock();
+        let runs = |follower: &JoinHandle<()>| !follower.is_finished();
+        if !waiting.follower.as_ref().is_some_and(runs) {
+            let queue = self.clone();
+            waiting.follower = Some(tokio::spawn(poll_fn(move |context| queue.follow(context))));
+        }
+    }
+
+    /// For as long as the group is there. Between two watchers there can be none, and nothing else would start this again before the second one closes.
+    fn follow(&self, context: &mut Context<'_>) -> Poll<()> {
+        let mut waiting = self.lock();
+        if waiting.told < waiting.happened.len() {
+            waiting.told = waiting.happened.len();
+            waiting.is_untold = true;
+            // It can wait already, although the changes are taken before it looks again.
+            if let Some(waker) = waiting.waker.take() {
+                waker.wake();
+            }
+        }
+        waiting.waker_of_follower = Some(context.waker().clone());
+        Poll::Pending
+    }
+
     fn poll(&self, context: &mut Context<'_>) -> Poll<io::Result<bool>> {
         let mut waiting = self.lock();
         if let Some(problem) = waiting.problem.take() {
             return Poll::Ready(Err(problem));
         }
-        if !waiting.happened.is_empty() {
+        if waiting.is_untold || !waiting.happened.is_empty() {
             return Poll::Ready(Ok(true));
         }
         if waiting.open.is_empty() {
@@ -230,8 +284,10 @@ impl Queue {
 
 impl Waiting {
     fn wake(&mut self) {
-        if let Some(waker) = self.waker.take() {
-            waker.wake();
+        for waker in [&mut self.waker, &mut self.waker_of_follower] {
+            if let Some(waker) = waker.take() {
+                waker.wake();
+            }
         }
     }
 }

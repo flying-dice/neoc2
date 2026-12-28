@@ -1,0 +1,37 @@
+# a time, a program and a file
+file
+program
+time
+waited
+# programs that end in another order than they start
+file
+first
+second
+third
+time
+# another VM
+vm
+file
+time
+# reading takes one turn more
+file
+time
+# a program whose coroutine is closed holds up nobody
+read
+program
+time
+# a change in a folder
+change	a
+file
+time
+# a watcher that is closed after a change still tells of it
+later	a
+closed
+change	b
+# it also tells of what has changed before the turn that closes it, and of nothing after that
+later	b
+change	c
+change	d
+# so does one that replaces the last one
+closed
+change	f

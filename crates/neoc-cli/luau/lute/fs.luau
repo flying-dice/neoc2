@@ -187,6 +187,32 @@ local callbacks: { [any]: (string, WatchEvent) -> () } = setmetatable({}, { __mo
 local handles_by_number: { [string]: any } = setmetatable({}, { __mode = "v" }) :: any
 -- From the first one, because the metatable of a handle does not have it.
 local close_in_rust: ((any) -> ())?
+-- All watchers here, and none of a script that uses the crate itself. From the first one.
+local group: typeof(fs.new_watch_group())?
+
+-- What `tell` has to call, in this order.
+local changes_to_tell: { { listeners: { (string, WatchEvent) -> () }, name: string, kind: string } } = {}
+
+-- As in Lute, who is open now hears of all of this, also if it is closed meanwhile.
+local function take_changes(group_number: number)
+	local lists, places, names, kinds = fs.take_changes(group_number)
+	local listeners = {}
+	for _, list in lists do
+		local of_list = {}
+		for _, watcher in string.split(list, " ") do
+			local handle = handles_by_number[watcher]
+			local callback = if handle then callbacks[handle] else nil
+			if callback then
+				table.insert(of_list, callback)
+			end
+		end
+		table.insert(listeners, of_list)
+	end
+	for index, name in names do
+		local change = { listeners = listeners[tonumber(places[index]) :: number], name = name, kind = kinds[index] }
+		table.insert(changes_to_tell, change)
+	end
+end
 
 local function close_watcher(name: string, ...: any)
 	if select("#", ...) == 0 then
@@ -196,9 +222,11 @@ local function close_watcher(name: string, ...: any)
 	if type(handle) ~= "userdata" then
 		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
 	end
-	if not watch_handles[handle] or not close_in_rust then
+	if not watch_handles[handle] or not close_in_rust or not group then
 		error("Invalid fs event handle", 3)
 	end
+	-- It still hears of a change whose turn has come before this, although `tell` has not run yet.
+	take_changes(group:number())
 	close_in_rust(handle)
 	-- What only this one has can be collected at once, such as another handle.
 	callbacks[handle] = nil
@@ -222,8 +250,6 @@ local watch_metatable = {
 	end,
 }
 
--- All watchers here, and none of a script that uses the crate itself. From the first one.
-local group: typeof(fs.new_watch_group())?
 local is_telling = false
 -- There is a watcher that `tell` may not have waited for.
 local has_new = false
@@ -233,37 +259,24 @@ local has_new = false
 local MOST_AT_ONCE = 16384
 
 local function tell_changes(group_number: number)
-	local lists, places, names, kinds = fs.take_changes(group_number)
-	-- As in Lute, who is open now hears of all of this, also if it is closed meanwhile.
-	local listeners = {}
-	for _, list in lists do
-		local of_list = {}
-		for _, watcher in string.split(list, " ") do
-			local handle = handles_by_number[watcher]
-			local callback = if handle then callbacks[handle] else nil
-			if callback then
-				table.insert(of_list, callback)
-			end
-		end
-		table.insert(listeners, of_list)
-	end
+	take_changes(group_number)
+	local changes = changes_to_tell
+	changes_to_tell = {}
 	local count = 0
-	for index, name in names do
-		local kind = kinds[index]
-		for _, callback in listeners[tonumber(places[index]) :: number] do
+	for _, change in changes do
+		for _, callback in change.listeners do
 			local event = {
-				change = string.find(kind, "change") ~= nil,
-				rename = string.find(kind, "rename") ~= nil,
+				change = string.find(change.kind, "change") ~= nil,
+				rename = string.find(change.kind, "rename") ~= nil,
 			}
-			task.defer(callback, name, event)
+			-- Not `defer`: that would be another turn, and what else has finished would come before it.
+			task.spawn(callback, change.name, event)
 			count += 1
 			if count % MOST_AT_ONCE == 0 then
 				task.deferSelf()
 			end
 		end
 	end
-	-- These go first, as there can be more already.
-	task.deferSelf()
 end
 
 -- Until all watchers are closed, this keeps the program running. It is one for all of them, so that they hear of each change in the order of the system.

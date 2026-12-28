@@ -10,6 +10,10 @@ Feature: Do several things at once
   as soon as the coroutine waits. If something else resumes that then, the wait returns early with what it was given. When the time is up, the
   coroutine is resumed once more, wherever it waits by then. To cancel a coroutine does not end its wait: the script still goes on until the time is up.
 
+  While a script is busy, what it has asked of the system goes on. It then gets the results in the order of Lute: first of other VMs, then of files, of stdin and of programs. Times that have
+  run out meanwhile come last. Changes that `fs.watch` tells of come with the files. If the last thing before the script was busy was the result of a file, Linux gives Lute files before changes,
+  and neoc gives what was ready first.
+
   The main part of a script is a task as any other. An error that nothing catches is told at once. neoc exits with status 1 only if nothing else was left to do then, as in Lute. A time
   that has just run out counts as something left, so a script that fails right after `task.wait` exits with status 0.
 

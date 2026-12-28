@@ -1,28 +1,33 @@
 //! Which coroutine runs next. The loop in `tasks.rs` owns this, on the thread that runs the script, and nothing here
-//! calls Luau. A finished call of an async Rust function reaches it only through a channel.
+//! calls Luau.
 //!
 //! As in Lute, this is a plain list: a coroutine can be in it any number of times, and nothing takes it out before its turn. Whoever gets a turn looks what
 //! has become of the coroutine since.
+//!
+//! What has finished waiting comes in the order of Lute and libuv, which shows when a script was busy meanwhile. A call goes on until it waits as soon as a script makes it, so what it has given to
+//! other threads finishes while the script is busy. Calls then go on in the order in which they were woken, and times come last. That is why the calls are no tasks of tokio, which has an order of its own.
 
 use std::{
     any::Any,
-    cell::RefCell,
     cmp::{Ordering, Reverse},
     collections::{BinaryHeap, HashMap, TryReserveError, VecDeque, binary_heap::PeekMut},
     ffi::c_int,
     future::poll_fn,
     io,
     pin::Pin,
-    rc::Rc,
-    task::Poll,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering::AcqRel},
+    },
+    task::{Context, Poll, Wake},
+    thread::{self, ThreadId},
     time::Instant,
 };
 
 use luau_sys::lua_State;
 use tokio::{
     runtime::{Builder, Handle, LocalOptions, LocalRuntime},
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
-    task::AbortHandle,
+    sync::Notify,
     time::timeout_at,
 };
 
@@ -85,45 +90,93 @@ impl EndedWait {
 struct WaitingCall {
     coroutine: Coroutine,
     reference: c_int,
-    /// Nothing until the call starts.
-    started: Option<StartedCall>,
+    call: Call,
+    /// If the call has finished before anybody asked for its result.
+    finish: Option<Finish>,
+    waker: Arc<CallWaker>,
+    /// How often it went on in this round of [`Schedule::take_finished`].
+    polls: (usize, u8),
 }
 
-/// The task of the runtime and the schedule share the call. The runtime drops what is aborted only when the script waits, but at the end of a script the schedule can take
-/// the call out and drop it at once. It has to: a call can borrow texts of Luau, so it must be gone before anything releases them.
-struct StartedCall {
-    call: Rc<RefCell<Option<Call>>>,
-    task: AbortHandle,
+/// More only happens in a call that wakes itself again and again. Others and the script have their turn then.
+const MOST_POLLS: u8 = 16;
+
+/// The calls that can go on.
+#[derive(Default)]
+struct Woken {
+    ids: Mutex<WokenIds>,
+    is_there_one: Notify,
 }
 
-impl StartedCall {
-    fn start(call: Call, id: usize, background: &Background) -> Self {
-        let call = Rc::new(RefCell::new(Some(call)));
-        let sender = background.sender.clone();
-        let running = call.clone();
-        let task = background.runtime.spawn_local(async move {
-            let finish = poll_fn(|context| match &mut *running.borrow_mut() {
-                Some(call) => call.as_mut().poll(context),
-                // Only until the runtime looks whether this was aborted.
-                None => Poll::Pending,
-            })
-            .await;
-            running.take();
-            // It fails only when the script is over.
-            let _ = sender.send((id, finish));
-        });
-        Self {
-            call,
-            task: task.abort_handle(),
+#[derive(Default)]
+struct WokenIds {
+    /// In the order in which they were woken.
+    now: VecDeque<usize>,
+    /// Those that go on in the next [`Schedule::take_ended_waits`].
+    next_time: VecDeque<usize>,
+    /// The thread that is in [`Schedule::take_finished`]. What others finish meanwhile is for the next time, as in libuv. Otherwise it would be chance whether a call that asks another thread
+    /// twice is before a time that has come.
+    taken_by: Option<ThreadId>,
+}
+
+impl Woken {
+    fn add(&self, id: usize) {
+        let mut ids = self.ids();
+        match ids.taken_by {
+            Some(thread) if thread != thread::current().id() => ids.next_time.push_back(id),
+            _ => ids.now.push_back(id),
+        }
+        drop(ids);
+        self.is_there_one.notify_one();
+    }
+
+    fn ids(&self) -> MutexGuard<'_, WokenIds> {
+        self.ids.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+struct CallWaker {
+    id: usize,
+    /// Whether it is in `woken`.
+    is_woken: AtomicBool,
+    woken: Arc<Woken>,
+}
+
+impl Wake for CallWaker {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if !self.is_woken.swap(true, AcqRel) {
+            self.woken.add(self.id);
+        }
+    }
+}
+
+impl WaitingCall {
+    /// Nothing if it still waits.
+    fn go_on(&mut self, runtime: &LocalRuntime) -> Option<Finish> {
+        if let Some(finish) = self.finish.take() {
+            return Some(finish);
+        }
+        // From now on it can be woken again. Whatever others did before they woke it, also while it was in `woken` already, is there for the call.
+        self.waker.is_woken.swap(false, AcqRel);
+        let waker = self.waker.clone().into();
+        // Each time, tokio lets it do as much as a task before the others have their turn.
+        let polled = runtime.block_on(poll_fn(|_| {
+            Poll::Ready(self.call.as_mut().poll(&mut Context::from_waker(&waker)))
+        }));
+        match polled {
+            Poll::Ready(finish) => Some(finish),
+            Poll::Pending => None,
         }
     }
 
-    /// `background` is there whenever a call has started, and nothing ends it earlier.
-    fn cancel(self, background: Option<&Background>) {
-        self.task.abort();
-        // What the call holds may need the runtime to be dropped.
-        let _entered = background.map(|background| background.runtime.enter());
-        drop_quietly(self.call.take());
+    /// What the call holds may need the runtime to be dropped, which is there whenever a call has started. It can borrow texts of Luau, so it must be gone before anything releases them.
+    fn drop_call(self, runtime: Option<&LocalRuntime>) {
+        let _entered = runtime.map(LocalRuntime::enter);
+        drop_quietly((self.call, self.finish));
     }
 }
 
@@ -169,19 +222,12 @@ pub(crate) struct Schedule {
     turns: VecDeque<Turn>,
     timers: BinaryHeap<Timer>,
     calls: HashMap<usize, WaitingCall>,
-    /// Those of `calls` that have not started.
-    new_calls: Vec<(usize, Call)>,
+    woken: Arc<Woken>,
     /// The last number that a timer or call got in this schedule.
     last_number: usize,
-    /// Made when a script first needs it, and gone at its end.
-    background: Option<Background>,
-}
-
-/// What waits beside the script: for times, and for the calls that have started. Those that have finished come out of the channel.
-struct Background {
-    runtime: LocalRuntime,
-    sender: UnboundedSender<(usize, Finish)>,
-    receiver: UnboundedReceiver<(usize, Finish)>,
+    last_round: usize,
+    /// What times and calls wait with. Made when a script first needs it, and gone at its end.
+    runtime: Option<LocalRuntime>,
 }
 
 impl Default for Schedule {
@@ -191,9 +237,10 @@ impl Default for Schedule {
             turns: VecDeque::new(),
             timers: BinaryHeap::new(),
             calls: HashMap::new(),
-            new_calls: Vec::new(),
+            woken: Arc::default(),
             last_number: 0,
-            background: None,
+            last_round: 0,
+            runtime: None,
         }
     }
 }
@@ -219,8 +266,7 @@ impl Schedule {
 
     /// Before each [`Self::add_after`].
     pub fn reserve_call(&mut self) -> Result<(), TryReserveError> {
-        self.calls.try_reserve(1)?;
-        self.new_calls.try_reserve(1)
+        self.calls.try_reserve(1)
     }
 
     /// Resumes it after those that already have their turn.
@@ -234,16 +280,31 @@ impl Schedule {
         self.timers.push(Timer { moment, waited });
     }
 
-    /// Resumes it once the call has finished. The call starts in the next [`Self::take_ended_waits`].
+    /// Resumes it once the call has finished. The call starts now, but nobody gets its result before the next [`Self::take_ended_waits`].
     pub fn add_after(&mut self, call: Call, coroutine: Coroutine, reference: c_int) {
         let id = self.next_number();
-        self.new_calls.push((id, call));
-        let waiting = WaitingCall {
+        let waker = Arc::new(CallWaker {
+            id,
+            is_woken: AtomicBool::new(false),
+            woken: self.woken.clone(),
+        });
+        let waiting = self.calls.entry(id).insert_entry(WaitingCall {
             coroutine,
             reference,
-            started: None,
-        };
-        self.calls.insert(id, waiting);
+            call,
+            finish: None,
+            waker: waker.clone(),
+            polls: (0, 0),
+        });
+        // If there is no runtime, `take_ended_waits` tells why.
+        let is_waiting = runtime_or_start(&mut self.runtime).is_ok_and(|runtime| {
+            let waiting = waiting.into_mut();
+            waiting.finish = waiting.go_on(runtime);
+            waiting.finish.is_none()
+        });
+        if !is_waiting {
+            waker.wake();
+        }
     }
 
     fn next_number(&mut self) -> usize {
@@ -251,73 +312,95 @@ impl Schedule {
         self.last_number
     }
 
-    fn start_new_calls(&mut self) -> io::Result<()> {
-        if self.new_calls.is_empty() {
-            return Ok(());
-        }
-        let background = background_or_start(&mut self.background)?;
-        for (id, call) in self.new_calls.drain(..) {
-            let started = StartedCall::start(call, id, background);
-            let waiting = self.calls.get_mut(&id);
-            waiting.expect("each new call waits").started = Some(started);
-        }
-        Ok(())
-    }
-
     pub fn next(&mut self) -> Option<Turn> {
         self.turns.pop_front()
     }
 
-    /// Starts new calls, lets all go on, and returns those whose time has come or whose call has finished. If nothing has its turn, this waits for
+    /// Lets all calls go on, and returns those that have finished, and then those whose time has come. If nothing has its turn, this waits for
     /// the next of them, but not after `end`. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
     pub fn take_ended_waits(&mut self, end: Option<Instant>) -> io::Result<Vec<EndedWait>> {
-        self.now = Instant::now();
-        self.start_new_calls()?;
         let mut ready = Vec::new();
-        self.take_due(&mut ready)?;
-        if !self.turns.is_empty() || !ready.is_empty() {
-            if let Some(background) = &mut self.background
-                && background.runtime.metrics().num_alive_tasks() > 0
-            {
-                background.runtime.block_on(tokio::task::yield_now());
+        loop {
+            self.take_finished(&mut ready)?;
+            self.now = Instant::now();
+            self.take_due(&mut ready)?;
+            let is_over = end.is_some_and(|end| end <= self.now);
+            if is_over || !ready.is_empty() || !self.turns.is_empty() || self.is_empty() {
+                return Ok(ready);
             }
-        } else if !self.is_empty() {
-            // For the one that ends this wait.
-            ready.try_reserve(1)?;
             let next_time = self.timers.peek().map(Timer::time);
             let deadline = next_time.into_iter().chain(end).min().map(Into::into);
-            let Background {
-                runtime, receiver, ..
-            } = background_or_start(&mut self.background)?;
-            let finished = runtime.block_on(async {
+            let runtime = runtime_or_start(&mut self.runtime)?;
+            runtime.block_on(async {
+                let woken = self.woken.is_there_one.notified();
                 match deadline {
-                    Some(deadline) => timeout_at(deadline, receiver.recv()).await.ok()?,
-                    None => receiver.recv().await,
+                    Some(deadline) => drop(timeout_at(deadline, woken).await),
+                    None => woken.await,
                 }
             });
-            self.now = Instant::now();
-            match finished {
-                Some(finished) => ready.push(self.accept(finished)),
-                None => self.take_due(&mut ready)?,
-            }
         }
-        while let Some(background) = &mut self.background
-            && ready.try_reserve(1).is_ok()
-            && let Ok(finished) = background.receiver.try_recv()
-        {
-            ready.push(self.accept(finished));
-        }
-        Ok(ready)
     }
 
-    fn accept(&mut self, (id, finish): (usize, Finish)) -> EndedWait {
-        let waiting = self.calls.remove(&id);
-        let waiting = waiting.expect("each call waits until it has finished");
-        EndedWait {
-            coroutine: waiting.coroutine,
-            reference: waiting.reference,
-            result: WaitResult::ResultOf(finish),
+    /// Lets the calls go on until all of them wait for what has not happened yet.
+    fn take_finished(&mut self, finished: &mut Vec<EndedWait>) -> io::Result<()> {
+        // An async function can have started tasks of tokio, which go on after it.
+        let has_tasks =
+            (self.runtime.as_ref()).is_some_and(|runtime| runtime.metrics().num_alive_tasks() > 0);
+        if self.calls.is_empty() && !has_tasks {
+            return Ok(());
         }
+        let runtime = runtime_or_start(&mut self.runtime)?;
+        self.last_round += 1;
+        self.woken.ids().taken_by = Some(thread::current().id());
+        let mut result = Ok(());
+        'all: loop {
+            loop {
+                if let Err(error) = finished.try_reserve(1) {
+                    if finished.is_empty() {
+                        result = Err(error.into());
+                    }
+                    break 'all;
+                }
+                let next = self.woken.ids().now.pop_front();
+                let Some(id) = next else { break };
+                // It can have finished since something woke it.
+                let Some(waiting) = self.calls.get_mut(&id) else {
+                    continue;
+                };
+                if waiting.polls.0 != self.last_round {
+                    waiting.polls = (self.last_round, 0);
+                }
+                if waiting.polls.1 == MOST_POLLS {
+                    self.woken.ids().next_time.push_back(id);
+                    continue;
+                }
+                waiting.polls.1 += 1;
+                let Some(finish) = waiting.go_on(runtime) else {
+                    continue;
+                };
+                finished.push(EndedWait {
+                    coroutine: waiting.coroutine,
+                    reference: waiting.reference,
+                    result: WaitResult::ResultOf(finish),
+                });
+                if let Some(waiting) = self.calls.remove(&id) {
+                    waiting.drop_call(Some(runtime));
+                }
+            }
+            // This is where tokio asks the system what has happened.
+            runtime.block_on(tokio::task::yield_now());
+            if self.woken.ids().now.is_empty() {
+                break;
+            }
+        }
+        let mut ids = self.woken.ids();
+        ids.taken_by = None;
+        let WokenIds { now, next_time, .. } = &mut *ids;
+        if !next_time.is_empty() {
+            now.append(next_time);
+            self.woken.is_there_one.notify_one();
+        }
+        result
     }
 
     fn take_due(&mut self, due: &mut Vec<EndedWait>) -> io::Result<()> {
@@ -345,24 +428,20 @@ impl Schedule {
         for timer in self.timers {
             release(timer.waited.into_reference());
         }
-        for (_, call) in self.new_calls {
-            drop_quietly(call);
-        }
         for waiting in self.calls.into_values() {
-            if let Some(call) = waiting.started {
-                call.cancel(self.background.as_ref());
-            }
-            release(waiting.reference);
+            let reference = waiting.reference;
+            waiting.drop_call(self.runtime.as_ref());
+            release(reference);
         }
-        if let Some(background) = self.background {
-            background.runtime.shutdown_background();
+        if let Some(runtime) = self.runtime {
+            runtime.shutdown_background();
         }
     }
 }
 
 /// Makes the runtime when it is first needed. That fails on a thread of tokio.
-fn background_or_start(background: &mut Option<Background>) -> io::Result<&mut Background> {
-    if background.is_none() {
+fn runtime_or_start(runtime: &mut Option<LocalRuntime>) -> io::Result<&LocalRuntime> {
+    if runtime.is_none() {
         // Tokio would panic if this thread is already running something of another runtime. `Handle::try_current` only tells whether one is
         // around, so this also refuses the threads of `spawn_blocking`.
         if Handle::try_current().is_ok() {
@@ -370,17 +449,12 @@ fn background_or_start(background: &mut Option<Background>) -> io::Result<&mut B
                 "the program runs this script inside async code; give it a thread of its own",
             ));
         }
-        let runtime = Builder::new_current_thread()
+        let new = Builder::new_current_thread()
             .enable_all()
             .build_local(LocalOptions::default())?;
-        let (sender, receiver) = unbounded_channel();
-        *background = Some(Background {
-            runtime,
-            sender,
-            receiver,
-        });
+        *runtime = Some(new);
     }
-    Ok(background.as_mut().expect("it was just made"))
+    Ok(runtime.as_ref().expect("it was just made"))
 }
 
 #[cfg(test)]

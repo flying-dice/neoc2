@@ -10,6 +10,8 @@ pub mod environment;
 mod error;
 pub mod fs;
 mod handles;
+#[doc(hidden)]
+pub mod order;
 mod os_text;
 pub mod process;
 pub mod system;

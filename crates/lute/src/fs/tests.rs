@@ -85,7 +85,7 @@ fn a_file_with_more_than_a_text_can_have_is_an_error() {
     put(&path, b"content");
     for (size, expected) in [(6, Some(ErrorKind::FileTooLarge)), (7, None)] {
         let file = fs::File::open(path_of(&path).unwrap()).unwrap();
-        let read = read_all_within(&file, size);
+        let read = read_rest_within(&file, Vec::new(), size);
         assert_eq!(read.err().map(|error| error.kind()), expected);
     }
 }

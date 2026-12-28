@@ -24,7 +24,9 @@ use tokio::{
 use crate::{
     MAX_TEXT_SIZE, environment,
     error::{Error, shown},
-    handles, os_text,
+    handles,
+    order::{Kind, let_others_first},
+    os_text,
 };
 
 mod output;
@@ -139,8 +141,59 @@ pub async fn finish(program: usize) -> Result<Finished, Error> {
         let status = started.wait().await.map_err(Error::Waiting)?;
         (status, [Vec::new(), Vec::new()])
     };
+    let_others_first(Kind::Program).await;
+    #[cfg(unix)]
+    let_earlier_programs_first(program).await;
     let [stdout, stderr] = [stdout, stderr].map(with_unix_lines);
     Ok(((status.code(), signal(status)), (stdout, stderr)))
+}
+
+/// libuv looks at all programs together when some have ended, in the order in which they were started. On Windows, the system tells of each when it ends.
+#[cfg(unix)]
+async fn let_earlier_programs_first(program: usize) {
+    use std::{
+        future::poll_fn,
+        task::{Poll, Waker},
+    };
+
+    thread_local! {
+        /// Those that have ended, but whose results nobody has yet.
+        static ENDED: RefCell<BTreeMap<usize, Waker>> = RefCell::default();
+    }
+
+    /// Lets the next one go on, also if nobody waits for this one any more.
+    struct Ended(usize);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            let next = ENDED.with_borrow_mut(|ended| {
+                ended.remove(&self.0);
+                ended.values().next().cloned()
+            });
+            if let Some(next) = next {
+                next.wake();
+            }
+        }
+    }
+
+    ENDED.with_borrow_mut(|ended| ended.insert(program, Waker::noop().clone()));
+    let _ended = Ended(program);
+    // The others that have ended get here too, but can be one behind.
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    poll_fn(|context| {
+        ENDED.with_borrow_mut(|ended| {
+            if ended
+                .first_key_value()
+                .is_some_and(|(&first, _)| first == program)
+            {
+                return Poll::Ready(());
+            }
+            ended.insert(program, context.waker().clone());
+            Poll::Pending
+        })
+    })
+    .await;
 }
 
 /// Whether a program was ever started that has the stdin of this one. It could get what is typed next, also after its end, because others that it has started have

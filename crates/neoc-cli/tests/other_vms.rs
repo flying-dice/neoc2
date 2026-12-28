@@ -98,7 +98,9 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
 #[test]
 fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
     let other = "return { work = function() while true do end end, take = function() end }";
-    let main = "task.spawn(other.work)
+    // The first error starts the thread that writes them, which needs memory too.
+    let main = "task.spawn(error, 'one')
+        task.spawn(other.work)
         local bytes, tables = buffer.create(8 * 1024 * 1024), {}
         for place = 1, 5000 do tables[place] = { place } end
         local function call(value) coroutine.close(task.spawn(other.take, value)) end
@@ -145,7 +147,7 @@ fn a_coroutine_can_get_more_turns_than_there_is_memory_for() {
     }
 }
 
-/// Runs a script that has `task` and the functions of another module in `other`, with 200 MB of memory. It must reach its end.
+/// Runs a script that has `task` and the functions of another module in `other`, with 200 MB of memory. It must reach its end, for which it needs no more memory.
 #[cfg(target_os = "linux")]
 fn errors_without_memory(other: &str, main: &str) -> String {
     use std::sync::{Mutex, PoisonError};
