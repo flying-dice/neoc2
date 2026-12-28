@@ -2,6 +2,9 @@
 
 use std::io;
 
+/// The words for everything that libuv calls `ENOENT`.
+pub(crate) const NOT_FOUND: &str = "no such file or directory";
+
 /// Such as "no such file or directory", without the number.
 pub(crate) fn words(error: &io::Error) -> String {
     match error.raw_os_error() {
@@ -10,10 +13,11 @@ pub(crate) fn words(error: &io::Error) -> String {
             // Rust refuses some things before it asks the system, such as a path with a zero byte.
             io::ErrorKind::ArgumentListTooLong => "argument list too long".into(),
             io::ErrorKind::InvalidInput => "invalid argument".into(),
-            io::ErrorKind::NotFound => "no such file or directory".into(),
+            io::ErrorKind::NotFound => NOT_FOUND.into(),
             io::ErrorKind::FileTooLarge => "file too large".into(),
             io::ErrorKind::IsADirectory => "illegal operation on a directory".into(),
             io::ErrorKind::NotADirectory => "not a directory".into(),
+            io::ErrorKind::UnexpectedEof => "end of file".into(),
             _ => error.to_string(),
         },
     }
@@ -69,16 +73,10 @@ fn code_of(error: &io::Error) -> Option<u32> {
 /// Other systems have a code for each.
 #[cfg(not(windows))]
 mod unambiguous {
-    use std::io;
-
     pub(crate) use super::{words as words_when_reading, words as words_when_writing};
-
-    pub(crate) fn when_opening(error: io::Error) -> io::Error {
-        error
-    }
 }
 #[cfg(not(windows))]
-pub(crate) use unambiguous::{when_opening, words_when_reading, words_when_writing};
+pub(crate) use unambiguous::{words_when_reading, words_when_writing};
 
 /// `UV_ERRNO_MAP` in libuv's `uv.h`, without what only happens when a name is looked up in the network.
 #[cfg(unix)]
@@ -124,7 +122,7 @@ fn words_for_code(code: i32) -> String {
         ENOBUFS => "no buffer space available",
         ENODATA => "no data available",
         ENODEV => "no such device",
-        ENOENT => "no such file or directory",
+        ENOENT => NOT_FOUND,
         ENOEXEC => "exec format error",
         ENOMEM => "not enough memory",
         #[cfg(target_os = "linux")]
@@ -220,7 +218,7 @@ fn words_for_code(code: i32) -> String {
         | ERROR_INVALID_DRIVE
         | ERROR_INVALID_REPARSE_DATA
         | ERROR_MOD_NOT_FOUND
-        | ERROR_PATH_NOT_FOUND => "no such file or directory",
+        | ERROR_PATH_NOT_FOUND => NOT_FOUND,
         ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY => "not enough memory",
         ERROR_CANNOT_MAKE
         | ERROR_DISK_FULL
@@ -255,7 +253,7 @@ fn words_for_code(code: i32) -> String {
             WSAEMSGSIZE => "message too long",
             WSAENETUNREACH => "network is unreachable",
             WSAENOBUFS => "no buffer space available",
-            WSAHOST_NOT_FOUND | WSANO_DATA => "no such file or directory",
+            WSAHOST_NOT_FOUND | WSANO_DATA => NOT_FOUND,
             WSAENOTCONN => "socket is not connected",
             WSAENOTSOCK => "socket operation on non-socket",
             WSAESHUTDOWN => "broken pipe",

@@ -100,6 +100,7 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
             WaitResult::SecondsSince(start) => (give_seconds(main, coroutine, start), reference),
             WaitResult::ResultOf(finish) => give_results(main, coroutine, reference, finish),
         };
+        let kept = with_tasks(main, |tasks| tasks.kept.take());
         match given {
             Err(error) => {
                 lua_unref(main, reference);
@@ -114,6 +115,7 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
                     coroutine,
                     reference,
                     resume_with,
+                    kept,
                 };
                 add_turn(main, turn)
             }

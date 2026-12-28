@@ -19,7 +19,7 @@ tokio = { version = "1.55", default-features = false, features = ["io-util", "ma
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 nix = { version = "0.32", default-features = false, features = ["user"] }
-rustix = { version = "1", default-features = false, features = ["std", "system", "thread", "time"] }
+rustix = { version = "1", default-features = false, features = ["fs", "std", "system", "thread", "time"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
@@ -27,6 +27,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 [target.'cfg(windows)'.dependencies]
 core_affinity = "0.8"
 known-folders = "1.4"
+same-file = "1"
 uptime_lib = "0.3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem"] }
 

@@ -4,7 +4,7 @@ Date: 2026-12-25
 
 ## Status
 
-Proposed
+Accepted by the owner on 2026-12-28: "Yes fine".
 
 ## Context
 
@@ -22,7 +22,7 @@ could hand over objects with methods, such as an open database, and streams that
 Two ways are common. Python and Node.js let a module call the program, through a large set of C functions that can never change. Deno and Bun
 call functions of a C library, and the script says what they take, where a mistake ends the process.
 
-At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modules.md) argued both sides and decided what is here. The owner has not looked at the outcome yet.
+At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modules.md) argued both sides and decided what is here.
 
 ## Decision
 

@@ -1,4 +1,5 @@
 use std::{
+    any::Any,
     borrow::Cow,
     collections::TryReserveError,
     ffi::{CStr, c_int, c_void},
@@ -19,7 +20,7 @@ use crate::{
     object::{self, Owned, Stored},
     place::line_of_caller,
     schedule::{Call, Finish},
-    tasks::{coroutine_of_results, wait_for_call},
+    tasks::{coroutine_of_results, wait_for_call, with_tasks},
     time::{self, Timespec},
 };
 
@@ -306,6 +307,13 @@ impl<'call> State<'call> {
         let name = self.type_name(argument);
         let text = try_text(format_args!("{name}: 0x{address:016x}"));
         Some(text.unwrap_or_else(|| self.raise(NO_MEMORY)))
+    }
+
+    /// For what an async function returns: drops this once the turn is over that the coroutine gets with the result, or at once if it gets none,
+    /// because it was closed. So a script that has not used the result by then never will. The destructor must not panic.
+    pub fn keep_for_turn(&self, value: impl Any) {
+        // SAFETY: the call is running, and this asks Luau for nothing.
+        unsafe { with_tasks(self.0, |tasks| tasks.kept = Some(Box::new(value))) };
     }
 
     #[inline]

@@ -241,13 +241,15 @@ single signature. On the others, the name is an error such as "unix is not avail
 
 ## The Luau types
 
-The Luau types are a file for Luau's checker and for editors, which find it through `require`. Until the package manager puts it into a project, do it
-by hand: save it as `rust/shop.luau`, and have this in `.luaurc`:
+The Luau types are a file for Luau's checker and for editors, which find it through `require`. Those of `@rust/std` come
+[as a package](features/009-install-packages.feature), which `neoc install` puts into a project, once it is published. For a crate of your own, do it
+by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
 
     { "aliases": { "rust": "./rust" } }
 
 The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
-functions from the program that offers them, and nothing from here.
+functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, save the package's `std.luau` from
+`neoc_packages` next to your file, take the package out of `loom.config.luau`, run `neoc install`, and then add this alias.
 
 - They have every function that the report offers, under the same path, and nothing else. The table of a module or a type is
   only in there if it has one inside, or if scripts can loop over the type. The file still exports every type whose values scripts can hold.
