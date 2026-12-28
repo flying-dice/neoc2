@@ -28,4 +28,6 @@ pub mod light {
     pub const THRESHOLD_KEY: c_int = 4;
     /// The key in Luau's registry with the metatables that have methods now.
     pub const METHODS_KEY: c_int = 5;
+    /// The key in Luau's registry with the navigator, and the navigator itself.
+    pub const NAVIGATOR_KEY: c_int = 6;
 }
