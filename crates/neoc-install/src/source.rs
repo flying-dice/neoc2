@@ -71,10 +71,15 @@ impl Source {
             return repository.parse().ok();
         }
         let address = without_query(&git.repository);
-        let rest = address
-            .split_once("://")
-            .map_or(address, |(_scheme, rest)| rest);
-        let (server, path) = rest.split_once([':', '/'])?;
+        let (server, path) = match address.split_once("://") {
+            Some((_scheme, rest)) => {
+                let (server, path) = rest.split_once('/')?;
+                let without_port = server.split_once(':').map(|(server, _port)| server);
+                (without_port.unwrap_or(server), path)
+            }
+            // The short form for `ssh`, which has no port.
+            None => address.split_once(':')?,
+        };
         let server = server.rsplit_once('@').map_or(server, |(_, server)| server);
         let is_github = server.eq_ignore_ascii_case("github.com");
         let repository = is_github.then(|| path.trim_matches('/').parse())?;
@@ -460,6 +465,8 @@ mod tests {
             "github:example/pears",
             "git+https://github.com/Example/pears.git#main",
             "git+ssh://git@github.com/example/pears",
+            "git+https://github.com:443/example/pears.git",
+            "ssh://git@github.com:22/example/pears.git",
             "git@github.com:example/pears.git",
         ] {
             for other in ["example/pears@v1.2.0", "github:example/pears#main"] {
