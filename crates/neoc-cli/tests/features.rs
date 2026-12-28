@@ -453,7 +453,7 @@ fn main() {
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag: &str| tags.clone().any(|other| other == tag);
             // The features of these have tests in their own crates.
-            let of_others = ["module-bindgen", "neoc-install", "neocloud"];
+            let of_others = ["app-databases", "module-bindgen", "neoc-install", "neocloud"];
             let is_of_neoc = !of_others.into_iter().any(has_tag);
             let is_left_out = has_tag("next") || (has_tag("native") && !native);
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);

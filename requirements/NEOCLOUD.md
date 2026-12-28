@@ -4,7 +4,7 @@ Runs apps on a server, on `luau-vm`, the crate that `neoc` uses too. The spec is
 
 ## Now
 
-`neocloud dev FOLDER` [answers requests with one app](features/023-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
+`neocloud dev FOLDER` [answers requests with one app](features/024-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
 An app is a Lute program that calls `serve` of `@lute/net/server`, so the same folder runs with `neoc`:
 
 ```lua
@@ -14,6 +14,8 @@ end)
 ```
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
+
+Built for the server to use: [a private PostgreSQL database for each app](features/023-keep-an-apps-data-private.feature).
 
 ## Next
 
