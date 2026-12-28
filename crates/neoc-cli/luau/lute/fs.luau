@@ -184,7 +184,7 @@ local callbacks: { [string]: (string, WatchEvent) -> () } = {}
 -- The number of the watcher for each handle of `watch`. A handle is the object of Rust itself, which stops watching when it is collected.
 local watch_handles: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
 -- From the first one, because the metatable of a handle does not have it.
-local close_in_rust: ((any) -> boolean)?
+local close_in_rust: ((any) -> ())?
 
 local function close_watcher(name: string, ...: any)
 	if select("#", ...) == 0 then
@@ -198,10 +198,9 @@ local function close_watcher(name: string, ...: any)
 	if not watcher or not close_in_rust then
 		error("Invalid fs event handle", 3)
 	end
-	if not close_in_rust(handle) then
-		-- What only this one has can be collected at once, such as another handle. Otherwise `tell` does that, once it has told of the rest.
-		callbacks[watcher] = nil
-	end
+	close_in_rust(handle)
+	-- What only this one has can be collected at once, such as another handle.
+	callbacks[watcher] = nil
 end
 
 local watch_metatable = {
@@ -226,36 +225,52 @@ local watch_metatable = {
 local group: typeof(fs.new_watch_group())?
 local is_telling = false
 
--- Until all watchers are closed, this keeps the program running. It is one for all of them, so that they hear of each change in the order of the system.
-local function tell(group_number: number)
-	while true do
-		local watchers, names, kinds = fs.next_changes(group_number)
-		if watchers == nil then
-			-- There can be a new one since.
-			if next(callbacks) == nil then
-				is_telling = false
-				return
-			end
-			continue
+-- Until so many calls have run, there are no more. Many changes for many watchers would take much memory otherwise.
+local MOST_AT_ONCE = 4096
+
+local function tell_changes(group_number: number)
+	local lists, places, names, kinds, dropped = fs.take_changes(group_number)
+	for _, watcher in dropped do
+		callbacks[watcher] = nil
+	end
+	-- As in Lute, who is open now hears of all of this, also if it is closed meanwhile.
+	local listeners = {}
+	for _, list in lists do
+		local of_list = {}
+		for _, watcher in string.split(list, " ") do
+			table.insert(of_list, callbacks[watcher])
 		end
-		for place, watcher in watchers do
-			local kind = kinds[place]
-			local callback = callbacks[watcher]
-			if kind == "closed" then
-				callbacks[watcher] = nil
-				continue
-			end
-			if not callback then
-				continue
-			end
+		table.insert(listeners, of_list)
+	end
+	local count = 0
+	for index, name in names do
+		local kind = kinds[index]
+		for _, callback in listeners[tonumber(places[index]) :: number] do
 			local event = {
 				change = string.find(kind, "change") ~= nil,
 				rename = string.find(kind, "rename") ~= nil,
 			}
-			task.defer(callback, names[place], event)
+			task.defer(callback, name, event)
+			count += 1
+			if count % MOST_AT_ONCE == 0 then
+				task.deferSelf()
+			end
 		end
-		-- These go first, as more can be there already, and each of them takes memory until it has run.
-		task.deferSelf()
+	end
+	-- These go first, as there can be more already.
+	task.deferSelf()
+end
+
+-- Until all watchers are closed, this keeps the program running. It is one for all of them, so that they hear of each change in the order of the system.
+local function tell(group_number: number)
+	while true do
+		if fs.has_changes(group_number) then
+			tell_changes(group_number)
+		elseif next(callbacks) == nil then
+			-- Otherwise there is a new one since.
+			is_telling = false
+			return
+		end
 	end
 end
 

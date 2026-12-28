@@ -41,11 +41,12 @@ impl Source {
             }
             _ => (path, Watched::Folder(path.to_owned())),
         };
+        let watchers = Arc::new(vec![watcher]);
         let tell = move |event: notify::Result<Event>| {
             // Lute says nothing of an error.
             let change = event.ok().and_then(|event| change_of(&event, &watched));
             queue.add(change.map(|change| Happened {
-                watchers: Arc::new(vec![watcher]),
+                watchers: watchers.clone(),
                 change,
             }));
         };

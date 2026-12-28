@@ -20,19 +20,26 @@ async fn changes(group: &WatchGroup, watcher: &Watcher, last: &str) -> Vec<Strin
 async fn all_changes(group: &WatchGroup, last: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     while found.last().is_none_or(|(_, change)| change != last) {
-        let next = timeout(Duration::from_secs(20), next_changes(group.number())).await;
-        found.extend(told(next.expect(last)));
+        let next = timeout(Duration::from_secs(20), next_changes(group)).await;
+        found.extend(next.expect(last));
     }
     found
 }
 
-fn told(changes: Result<Option<Found>, Error>) -> Vec<(usize, String)> {
-    let ((watchers, names), kinds) = changes.unwrap().unwrap();
-    let changes = names.into_iter().zip(kinds);
-    let changes =
-        changes.map(|(name, kind)| format!("{} {kind}", String::from_utf8(name).unwrap()));
-    let numbers = watchers.iter().map(|number| number.parse().unwrap());
-    numbers.zip(changes).collect()
+/// For all watchers that are open.
+async fn next_changes(group: &WatchGroup) -> Vec<(usize, String)> {
+    assert!(has_changes(group.number()).await.unwrap());
+    let ((lists, places), ((names, kinds), _)) = take_changes(group.number()).unwrap();
+    let open = group.queue.lock().open.clone();
+    let mut found = Vec::new();
+    for ((place, name), kind) in places.iter().zip(names).zip(kinds) {
+        let change = format!("{} {kind}", String::from_utf8(name).unwrap());
+        let numbers = lists[place.parse::<usize>().unwrap() - 1].split(' ');
+        let numbers = numbers.map(|number| number.parse().unwrap());
+        let open = numbers.filter(|number| open.contains(number));
+        found.extend(open.map(|number| (number, change.clone())));
+    }
+    found
 }
 
 #[tokio::test]
@@ -72,20 +79,18 @@ async fn a_closed_watcher_ends_the_one_who_waits() {
     let folder = tempdir().unwrap();
     let group = new_watch_group().unwrap();
     let path = folder.path().to_str().unwrap().as_bytes();
-    let closed = |watcher: usize| vec![(watcher, " closed".to_owned())];
     let watcher = group.watch(path).unwrap();
-    let (next, hears_more) = tokio::join!(next_changes(group.number()), async { watcher.close() });
-    assert!(!hears_more);
-    assert_eq!(told(next), closed(watcher.number()));
-    assert!(next_changes(group.number()).await.unwrap().is_none());
+    let (has_more, ()) = tokio::join!(has_changes(group.number()), async { watcher.close() });
+    assert!(!has_more.unwrap());
 
+    // Who has lost the watcher hears of that.
     let watcher = group.watch(path).unwrap();
-    // What has happened before does not count either.
-    fs::write(folder.path().join("pears"), "").unwrap();
     let number = watcher.number();
-    drop(watcher);
-    assert_eq!(told(next_changes(group.number()).await), closed(number));
-    assert!(next_changes(group.number()).await.unwrap().is_none());
+    let (has_more, ()) = tokio::join!(has_changes(group.number()), async { drop(watcher) });
+    assert!(has_more.unwrap());
+    let (_, (_, dropped)) = take_changes(group.number()).unwrap();
+    assert_eq!(dropped, [number.to_string()]);
+    assert!(!has_changes(group.number()).await.unwrap());
 }
 
 /// Nobody has to ask for changes before that.
@@ -107,7 +112,7 @@ async fn who_stops_waiting_can_wait_again() {
     let group = new_watch_group().unwrap();
     let folder = folder.path();
     let watcher = group.watch(folder.to_str().unwrap().as_bytes()).unwrap();
-    let nothing = timeout(Duration::from_millis(10), next_changes(group.number())).await;
+    let nothing = timeout(Duration::from_millis(10), has_changes(group.number())).await;
     assert!(nothing.is_err());
     fs::write(folder.join("pears"), "").unwrap();
     assert_eq!(
@@ -138,7 +143,6 @@ async fn many_can_watch_the_same_folder() {
     let watchers: Vec<_> = (0..300).map(|_| watcher()).collect();
     let (first, others) = watchers.split_first().unwrap();
     first.close();
-    told(next_changes(group.number()).await);
     fs::write(folder.join("pears"), "").unwrap();
     let mut missing: BTreeSet<_> = others.iter().map(Watcher::number).collect();
     while !missing.is_empty() {
@@ -177,7 +181,6 @@ async fn groups_do_not_mix() {
     );
 
     first.close();
-    told(next_changes(group.number()).await);
     let again = watcher(&group, &plums);
     fs::write(&pears, "33").unwrap();
     assert_eq!(
@@ -186,7 +189,7 @@ async fn groups_do_not_mix() {
     );
     let number = other.number();
     drop(other);
-    assert!(next_changes(number).await.is_err());
+    assert!(has_changes(number).await.is_err());
 }
 
 /// All groups share what tells of changes, and it can be behind.
@@ -208,7 +211,6 @@ async fn a_new_group_hears_only_of_what_comes_after_it() {
         assert_eq!(changes(&other, &second, &after).await, [after]);
         first.close();
         second.close();
-        told(next_changes(other.number()).await);
     }
 }
 
@@ -242,9 +244,9 @@ async fn no_change_is_lost_when_many_come_at_once() {
     drop(followers);
     let mut names = BTreeSet::new();
     while names.len() < COUNT {
-        let next = timeout(Duration::from_secs(20), next_changes(group.number())).await;
+        let next = timeout(Duration::from_secs(20), next_changes(&group)).await;
         let next = next.unwrap_or_else(|_| panic!("only {} of {COUNT}", names.len()));
-        names.extend(told(next));
+        names.extend(next);
     }
 }
 
@@ -298,39 +300,33 @@ async fn a_file_is_known_in_upper_and_lower_case() {
     assert!(found.iter().all(|change| change.starts_with("pears.TXT ")));
 }
 
-/// A file for each change would take long, so the queue gets them directly.
+/// Also of one that is closed before anybody asks. It is up to the caller to tell it nothing.
+#[cfg(target_os = "linux")]
 #[tokio::test]
-async fn very_many_changes_come_in_parts_also_for_a_watcher_that_is_closed_meanwhile() {
-    const WATCHERS: usize = 300;
-    const CHANGES: usize = 100;
-
+async fn many_changes_for_many_watchers_have_one_list_of_them() {
     let folder = tempdir().unwrap();
     let group = new_watch_group().unwrap();
     let path = folder.path().to_str().unwrap().as_bytes();
-    let watchers: Vec<_> = (0..WATCHERS).map(|_| group.watch(path).unwrap()).collect();
-    let numbers: Vec<_> = watchers.iter().map(Watcher::number).collect();
-    group.queue.add((0..CHANGES).map(|number| Happened {
-        watchers: Arc::new(numbers.clone()),
-        change: Change {
-            name: number.to_string().into_bytes(),
-            is_content: false,
-            is_name: true,
-        },
-    }));
-    let mut all = Vec::new();
-    while all.len() < WATCHERS * CHANGES {
-        let some = told(next_changes(group.number()).await);
-        assert!(some.len() <= MOST_AT_ONCE + WATCHERS, "{}", some.len());
-        all.extend(some);
-        // It hears of the rest all the same, and says so each time.
-        let is_all = all.len() >= WATCHERS * CHANGES;
-        assert_eq!(watchers[0].close(), !is_all);
+    let watchers: Vec<_> = (0..300).map(|_| group.watch(path).unwrap()).collect();
+    let numbers = watchers.iter().map(|watcher| watcher.number().to_string());
+    let numbers = numbers.collect::<Vec<_>>().join(" ");
+    for name in ["pears", "plums", "apples"] {
+        fs::create_dir(folder.path().join(name)).unwrap();
     }
-    // It comes with the last part.
-    assert_eq!(all.pop().unwrap(), (numbers[0], " closed".to_owned()));
-    let expected = (0..CHANGES).flat_map(|change| {
-        let of_one = |&watcher: &usize| (watcher, format!("{change} rename"));
-        numbers.iter().map(of_one).collect::<Vec<_>>()
-    });
-    assert!(all.into_iter().eq(expected));
+    let mut names = Vec::new();
+    while names.len() < 3 {
+        let has_more = timeout(Duration::from_secs(20), has_changes(group.number())).await;
+        assert!(has_more.unwrap().unwrap());
+        watchers[0].close();
+        let ((lists, places), ((more, _), _)) = take_changes(group.number()).unwrap();
+        if names.is_empty() {
+            assert_eq!(lists[0], numbers);
+        }
+        assert!(
+            places
+                .iter()
+                .all(|place| place.parse::<usize>().unwrap() <= lists.len())
+        );
+        names.extend(more);
+    }
 }

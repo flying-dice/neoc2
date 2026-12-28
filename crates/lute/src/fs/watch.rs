@@ -7,7 +7,7 @@ mod platform;
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     future::poll_fn,
     io,
     marker::PhantomData,
@@ -22,8 +22,6 @@ use crate::{error::Error, handles::next_number};
 /// While a script is busy, changes wait for it. More than these are lost, or they would take ever more memory. Linux keeps as many for Lute, and loses
 /// the others too.
 const MAX_WAITING: usize = 16384;
-/// So many calls of a script are told at once, or a few more. Many changes for many watchers would take much memory otherwise.
-const MOST_AT_ONCE: usize = 4096;
 
 /// Watches a path until [`Self::close`] is called, or this is dropped.
 pub struct Watcher {
@@ -33,7 +31,7 @@ pub struct Watcher {
 }
 
 /// Makes watchers whose changes come together, in the order of the system. A script can have several, and must not hear that a file came to one folder
-/// before it went from the other. What another group watches is not mixed in. It stays on its thread, as [`next_changes`] finds it only there.
+/// before it went from the other. What another group watches is not mixed in. It stays on its thread, as [`has_changes`] finds it only there.
 pub struct WatchGroup {
     number: usize,
     queue: Arc<Queue>,
@@ -47,16 +45,12 @@ struct Queue(Mutex<Waiting>);
 #[derive(Default)]
 struct Waiting {
     open: BTreeSet<usize>,
-    /// Those that [`next_changes`] has not told of yet.
-    closed: Vec<usize>,
+    /// Those that were dropped before anybody closed them.
+    dropped: Vec<usize>,
     happened: Vec<Happened>,
-    /// What [`next_changes`] tells of now, in parts. As in Lute, a watcher that is closed meanwhile still hears of all of it.
-    telling: VecDeque<Happened>,
-    /// Those that were open when it began with that.
-    open_then: BTreeSet<usize>,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
-    /// Who waits in [`next_changes`].
+    /// Who waits in [`has_changes`].
     waker: Option<Waker>,
 }
 
@@ -92,7 +86,7 @@ pub fn new_watch_group() -> Result<WatchGroup, Error> {
 }
 
 impl WatchGroup {
-    /// By which [`next_changes`] knows it.
+    /// By which [`has_changes`] knows it.
     pub fn number(&self) -> usize {
         self.number
     }
@@ -128,46 +122,95 @@ fn watch(path: &[u8], queue: Arc<Queue>) -> Result<Watcher, Error> {
 }
 
 impl Watcher {
-    /// By which [`next_changes`] names it.
+    /// By which [`take_changes`] names it.
     pub fn number(&self) -> usize {
         self.number
     }
 
-    /// Nothing is told of it any more, also of what has happened before, but for the rest of what [`next_changes`] is telling in parts. Then this is `true`.
-    pub fn close(&self) -> bool {
+    /// The system tells it of nothing any more. [`take_changes`] still gives what has happened before.
+    pub fn close(&self) {
+        self.end(false);
+    }
+
+    fn end(&self, is_dropped: bool) {
         let source = lock(&self.source).take();
-        let was_open = source.is_some();
+        if source.is_none() {
+            return;
+        }
         // Its end can wait for a thread of the system that is about to add to the queue.
         drop(source);
         let mut waiting = self.queue.lock();
-        if was_open {
-            waiting.open.remove(&self.number);
-            waiting.closed.push(self.number);
-            waiting.wake();
+        waiting.open.remove(&self.number);
+        if is_dropped {
+            waiting.dropped.push(self.number);
         }
-        !waiting.telling.is_empty() && waiting.open_then.contains(&self.number)
+        waiting.wake();
     }
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        self.close();
+        self.end(true);
     }
 }
 
-/// Waits until something has changed for any watcher of the group with this number. Gives the number of the watcher for each change, as a text, then the names, and then what
-/// happened: `change`, `rename`, or `change rename` for both. `closed` is the last one of a watcher, without a name. `None` if no watcher is left. Only
-/// one call can wait at a time for a group. Nothing is lost if it is given up. If very much has happened, the next call gives the rest at once.
-pub async fn next_changes(
-    group: usize,
-) -> Result<Option<((Vec<String>, Vec<Vec<u8>>), Vec<String>)>, Error> {
-    let queue = QUEUES.with_borrow(|queues| queues.get(&group).cloned());
-    let queue = queue.ok_or(Error::Closed)?;
+/// Waits until [`take_changes`] has something for the group with this number. `false` if no watcher is left. Only one call can wait at a time for a
+/// group.
+pub async fn has_changes(group: usize) -> Result<bool, Error> {
+    let queue = queue_of(group)?;
     let found = poll_fn(|context| queue.poll(context)).await;
     found.map_err(Error::File)
 }
 
-type Found = ((Vec<String>, Vec<Vec<u8>>), Vec<String>);
+/// All that has happened, for a caller that at once finds out whom to tell. As in Lute, a watcher that is closed after that still hears of it.
+///
+/// Many watchers of a path would make this long, so it has each list of them only once. The results are these lists, each with the numbers of its
+/// watchers and a space between them, then for each change the place of its list, which counts from 1, then the names, and then what happened:
+/// `change`, `rename`, or `change rename` for both. The last result is the watchers that were dropped before they were closed. They hear of nothing.
+#[expect(clippy::type_complexity, reason = "scripts get these as five results")]
+pub fn take_changes(
+    group: usize,
+) -> Result<
+    (
+        (Vec<String>, Vec<String>),
+        ((Vec<Vec<u8>>, Vec<String>), Vec<String>),
+    ),
+    Error,
+> {
+    let queue = queue_of(group)?;
+    let mut waiting = queue.lock();
+    let dropped = mem::take(&mut waiting.dropped);
+    let happened = mem::take(&mut waiting.happened);
+    drop(waiting);
+    let dropped = dropped.iter().map(usize::to_string).collect();
+
+    let mut lists = Vec::new();
+    let mut places_of_lists = BTreeMap::new();
+    let (mut places, mut names, mut kinds) = (Vec::new(), Vec::new(), Vec::new());
+    for Happened { watchers, change } in &happened {
+        let place = places_of_lists
+            .entry(Arc::as_ptr(watchers))
+            .or_insert_with(|| {
+                let numbers: Vec<_> = watchers.iter().map(usize::to_string).collect();
+                lists.push(numbers.join(" "));
+                lists.len()
+            });
+        places.push(place.to_string());
+        names.push(change.name.clone());
+        let kind = match (change.is_content, change.is_name) {
+            (true, true) => "change rename",
+            (true, false) => "change",
+            (false, _) => "rename",
+        };
+        kinds.push(kind.to_owned());
+    }
+    Ok(((lists, places), ((names, kinds), dropped)))
+}
+
+fn queue_of(group: usize) -> Result<Arc<Queue>, Error> {
+    let queue = QUEUES.with_borrow(|queues| queues.get(&group).cloned());
+    queue.ok_or(Error::Closed)
+}
 
 impl Queue {
     fn lock(&self) -> MutexGuard<'_, Waiting> {
@@ -188,49 +231,16 @@ impl Queue {
         waiting.wake();
     }
 
-    fn poll(&self, context: &mut Context<'_>) -> Poll<io::Result<Option<Found>>> {
+    fn poll(&self, context: &mut Context<'_>) -> Poll<io::Result<bool>> {
         let mut waiting = self.lock();
         if let Some(problem) = waiting.problem.take() {
             return Poll::Ready(Err(problem));
         }
-        let ((mut watchers, mut names), mut kinds) = Found::default();
-        if waiting.telling.is_empty() && !waiting.happened.is_empty() {
-            waiting.telling = mem::take(&mut waiting.happened).into();
-            waiting.open_then = waiting.open.clone();
-        }
-        while watchers.len() < MOST_AT_ONCE
-            && let Some(happened) = waiting.telling.pop_front()
-        {
-            let Happened {
-                watchers: all,
-                change,
-            } = happened;
-            let kind = match (change.is_content, change.is_name) {
-                (true, true) => "change rename",
-                (true, false) => "change",
-                (false, _) => "rename",
-            };
-            for &watcher in all.iter() {
-                if waiting.open_then.contains(&watcher) {
-                    watchers.push(watcher.to_string());
-                    names.push(change.name.clone());
-                    kinds.push(kind.to_owned());
-                }
-            }
-        }
-        // Behind the last change, as there is only room if all are told.
-        let room = MOST_AT_ONCE.saturating_sub(watchers.len());
-        let count = room.min(waiting.closed.len());
-        for watcher in waiting.closed.drain(..count) {
-            watchers.push(watcher.to_string());
-            names.push(Vec::new());
-            kinds.push("closed".to_owned());
-        }
-        if !watchers.is_empty() {
-            return Poll::Ready(Ok(Some(((watchers, names), kinds))));
+        if !waiting.happened.is_empty() || !waiting.dropped.is_empty() {
+            return Poll::Ready(Ok(true));
         }
         if waiting.open.is_empty() {
-            return Poll::Ready(Ok(None));
+            return Poll::Ready(Ok(false));
         }
         waiting.waker = Some(context.waker().clone());
         Poll::Pending

@@ -20,11 +20,12 @@ impl Source {
     pub fn of(path: &Path, watcher: usize, queue: Arc<Queue>) -> io::Result<Self> {
         // Otherwise the error for a path with nothing there depends on the system.
         path.metadata()?;
+        let watchers = Arc::new(vec![watcher]);
         let tell = move |event: notify::Result<Event>| {
             // Lute says nothing of an error.
             let changes = event.iter().flat_map(changes_of);
             queue.add(changes.map(|change| Happened {
-                watchers: Arc::new(vec![watcher]),
+                watchers: watchers.clone(),
                 change,
             }));
         };
