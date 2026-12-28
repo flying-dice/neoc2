@@ -35,6 +35,8 @@ use crate::{
 };
 
 const APPS: &str = "/apps/";
+/// In bytes, as Lute has it for a whole head. Reading a query can copy a value once for each time that its name comes, before the limit of a VM counts it.
+const LONGEST_URL: usize = 4 << 10;
 const LARGEST_BODY: usize = 8 << 20;
 /// Of all requests that no VM has taken yet, for the whole server.
 static ROOM_FOR_BODIES: Semaphore = Semaphore::const_new(256 << 20);
@@ -93,7 +95,12 @@ async fn answer(State(apps): State<Arc<Apps>>, request: Request) -> Response {
 async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refusal> {
     let not_found = |problem| (StatusCode::NOT_FOUND, problem);
     let (parts, body) = request.into_parts();
+    let query = parts.uri.query();
     let path = parts.uri.path();
+    if path.len() + query.map_or(0, str::len) > LONGEST_URL {
+        let problem = format!("the URL has more than {} KiB", LONGEST_URL >> 10);
+        return Err((StatusCode::URI_TOO_LONG, problem));
+    }
     let Some(path) = path.strip_prefix(APPS) else {
         return Err(not_found(format!("apps are at `{APPS}NAME/`")));
     };
@@ -107,7 +114,6 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         (StatusCode::SERVICE_UNAVAILABLE, problem)
     })?;
     let app = app.ok_or_else(no_app)?;
-    let query = parts.uri.query();
     let query = query.map_or_else(String::new, |query| format!("?{query}"));
     if path.is_empty() {
         // Otherwise the relative links of its page would lead out of the app.

@@ -239,6 +239,12 @@ fn refuses_body(world: &mut World, path: String, size: usize, status: u16) {
     world.check("POST", &path, &head, "", status);
 }
 
+#[then(regex = "^`GET (.+)` with a query of ([0-9]+) KiB answers ([0-9]+)$")]
+fn refuses_query(world: &mut World, path: String, size: usize, status: u16) {
+    let path = format!("{path}?{}", "a".repeat(size << 10));
+    world.check("GET", &path, "", "", status);
+}
+
 #[then(regex = "^that answer has the header `(.+)`$")]
 fn has_header(world: &mut World, header: String) {
     let head = &world.last_response.as_ref().unwrap().head;
