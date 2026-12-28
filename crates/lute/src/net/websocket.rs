@@ -472,10 +472,10 @@ async fn read_messages(
     loop {
         while let Some((is_last, kind, content)) = take_frame(&mut input).map_err(|()| NO_FRAME)? {
             match kind {
-                frames::PING => connection
+                frames::PING if transport.has_room() => connection
                     .write_frame(frames::PONG, &content)
                     .map_err(|_| NO_FRAME)?,
-                frames::PONG => {}
+                frames::PING | frames::PONG => {}
                 frames::CLOSE => {
                     let closed = frames::read_close(&content);
                     let (code, reason) = closed.unwrap_or((NO_CODE, b""));

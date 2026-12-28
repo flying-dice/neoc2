@@ -16,6 +16,9 @@ use tokio::{io::Interest, net::TcpStream, sync::Notify};
 
 use super::{add, client::IsUnwanted};
 
+/// If more bytes wait to be sent, there is no room.
+const LONGEST_OUTPUT: usize = 64 << 10;
+
 pub struct Transport {
     socket: Arc<TcpStream>,
     state: Mutex<State>,
@@ -256,6 +259,12 @@ impl Transport {
     /// How many bytes wait to be sent.
     pub fn waiting(&self) -> usize {
         self.state().output.len()
+    }
+
+    /// Whether so little waits that more can be added. Ask before an answer that the other side alone causes, such as one to a ping: otherwise
+    /// who never reads could fill the memory.
+    pub fn has_room(&self) -> bool {
+        self.waiting() <= LONGEST_OUTPUT
     }
 
     /// Sends it now, or as soon as the other side takes more. Gives how much waits then.

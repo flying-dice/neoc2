@@ -102,7 +102,7 @@ pub(super) fn owned(headers: &[&[u8]]) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// Whether nobody waits any more for what libcurl does.
 pub(super) type IsUnwanted = Arc<AtomicBool>;
 
-/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as only a few can run at once.
+/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as only [some](super::MOST_REQUESTS) can run at once.
 pub(super) async fn in_background<R: Send + 'static>(
     action: impl FnOnce(IsUnwanted) -> R + Send + 'static,
 ) -> Result<R, Error> {

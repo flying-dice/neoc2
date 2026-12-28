@@ -17,7 +17,9 @@ use openssl::{
 };
 
 use super::{
+    MOST_REQUESTS,
     client::{self, Heads},
+    http::{Parser, Part, Refusal},
     runtime, tls,
     transport::Transport,
     websocket::{self, end_of_head},
@@ -61,10 +63,10 @@ fn nobody_waits_for_what_an_ended_script_has_asked() {
     let endless = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", endless.local_addr().unwrap());
     let script = thread::spawn(move || {
-        for _ in 0..4 {
+        for _ in 0..MOST_REQUESTS {
             websocket::connect(address.as_bytes(), Vec::new()).unwrap();
         }
-        let accepted = (0..4).map(|_| endless.accept().unwrap().0);
+        let accepted = (0..MOST_REQUESTS).map(|_| endless.accept().unwrap().0);
         accepted.collect::<Vec<_>>()
     });
     let _connections = script.join().unwrap();
@@ -100,6 +102,45 @@ fn the_reason_of_a_failure_waits_until_somebody_asks() {
             "websocket connect failed: Could not connect to server"
         );
     });
+}
+
+/// Where the network divides them does not count.
+#[test]
+fn requests_are_the_same_byte_by_byte() {
+    let with_headers = |count: usize| {
+        let headers = (1..count).map(|number| format!("H{number}: {number}\r\n"));
+        let headers = headers.collect::<String>();
+        format!("GET / HTTP/1.1\r\nHost: a\r\n{headers}\r\n")
+    };
+    let chunks = |chunks: &str| {
+        format!("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n{chunks}")
+    };
+    for (request, expected) in [
+        (with_headers(98), Ok(Vec::new())),
+        (with_headers(99), Err(Refusal::HeadTooLarge)),
+        (
+            chunks("3 ;x=y\r\nabc\r\n2 \r\nde\r\n0 a\r\n\r\n"),
+            Ok(b"abcde".to_vec()),
+        ),
+        (chunks("3;x\r\nabc\r\n"), Err(Refusal::BadRequest)),
+    ] {
+        for size in [1, request.len()] {
+            let mut parser = Parser::default();
+            let mut result = None;
+            for part in request.as_bytes().chunks(size) {
+                parser.input.extend(part);
+                while result.is_none() {
+                    match parser.next() {
+                        Ok(None) => break,
+                        Ok(Some(Part::Head(_))) => {}
+                        Ok(Some(Part::Body(body))) => result = Some(Ok(body)),
+                        Err(refusal) => result = Some(Err(refusal)),
+                    }
+                }
+            }
+            assert_eq!(result.as_ref(), Some(&expected), "{size}: {request}");
+        }
+    }
 }
 
 #[test]
