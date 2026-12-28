@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- `@lute/system`.
 local system = require("@rust/lute").system
 local with_text_errors = require("@internal/errors").with_text_errors

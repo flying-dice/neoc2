@@ -38,12 +38,19 @@ barricade:
     GIT_CLEAN_FLAGS: -ffdx --exclude=/target/ --exclude=/.toolchain/
     CARGO_HOME: $CI_PROJECT_DIR/.toolchain/cargo
     RUSTUP_HOME: $CI_PROJECT_DIR/.toolchain/rustup
+    # When our glue to Luau changes, cargo has all C++ of Luau compiled again, for each kind of build. This compiles only the files that come out
+    # differently: it compares their contents with all headers, the flags and the compiler.
+    CXX: ccache c++
+    CCACHE_DIR: $CI_PROJECT_DIR/.toolchain/ccache
+    CCACHE_MAXSIZE: 1G
+    CCACHE_COMPILERCHECK: content
     CARGO_PROFILE_DEV_DEBUG: line-tables-only # enough for the lines in a backtrace and in Valgrind, and much smaller
   before_script:
     - *limits
     # Cargo never removes what it no longer uses.
     - if [ -d target ] && [ "$(du --summarize --block-size=1G target | cut -f 1)" -gt 25 ]; then rm -rf target; fi
-    - apt-get update && apt-get install --yes --no-install-recommends valgrind
+    - apt-get update && apt-get install --yes --no-install-recommends ccache valgrind
+    - export CCACHE_EXTRAFILES="$(c++ -print-prog-name=cc1plus):$(command -v as)" # `c++` only starts these two
     - rustup toolchain install --no-self-update
 
 test:
@@ -59,15 +66,17 @@ test:
   script:
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
-    # Valgrind runs while the other tests do, and tells what it found after them.
+    # Valgrind and the tests of the bindgen run while the other tests do, and tell what they found after them.
     - |
       check() { cargo test --package luau-vm --lib --test collecting --config "target.'cfg(unix)'.runner = '$VALGRIND'" -- --test-threads=1 "$@"; }
       check child:: native:: > target/valgrind-1.txt 2>&1 & first=$!
       check --skip child:: --skip native:: > target/valgrind-2.txt 2>&1 & second=$!
-      cargo test --workspace || failed=$?
+      cargo test --package module-bindgen > target/bindgen.txt 2>&1 & bindgen=$!
+      cargo test --workspace --exclude module-bindgen || failed=$?
+      wait $bindgen || failed=$?
       wait $first || failed=$?
       wait $second || failed=$?
-      cat target/valgrind-1.txt target/valgrind-2.txt
+      cat target/bindgen.txt target/valgrind-1.txt target/valgrind-2.txt
       exit ${failed:-0}
 
 # Tells whether a change made neoc slower. Someone starts it when a change may have: AGENTS.md says when. Nothing waits for it.

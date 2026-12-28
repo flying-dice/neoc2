@@ -15,7 +15,7 @@ use crate::{
     limits::{Limiter, Limits},
     object::{self, forget_methods},
     permissions::Permissions,
-    require::{Files, Module, Navigator, push_require},
+    require::{Files, Module, Navigator, keep_navigator, push_require},
     state::{
         NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, async_c_function, c_function,
         set_function, text_at, try_copy_text,
@@ -325,7 +325,10 @@ impl Vm {
         // SAFETY: `l` is running a protected call. The navigator is dropped after the VM is closed.
         unsafe {
             self.change_globals(|l| {
+                keep_navigator(l, navigator);
                 push_require(l, navigator);
+                // Last, because scripts would see it after an error. Without it they get no module, and so none of the
+                // functions that use what `keep_navigator` has added.
                 lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
             })
         }
@@ -349,7 +352,7 @@ impl Vm {
     /// ```
     /// let mut vm = luau_vm::Vm::new()?;
     /// vm.show_stack();
-    /// let error = vm.run(c"=example", b"local function buy() error('no pears') end buy()").unwrap_err();
+    /// let error = vm.run(c"=example", b"function buy() error('no pears') end buy()").unwrap_err();
     /// assert_eq!(error, "example:1: no pears\nstacktrace:\n[C] function error\nexample:1 function buy\nexample:1\n");
     /// # Ok::<(), luau_vm::Error>(())
     /// ```
@@ -739,12 +742,20 @@ impl Bytecode {
     /// Must be in a protected call: the compiler throws when it is out of memory.
     unsafe fn compile(source: &[u8]) -> Option<Self> {
         let mut size = 0;
-        // SAFETY: the pointers are valid, and null means the default options.
+        // As in Lute. So a function can be put where it is called, and is not in the lines of an error then.
+        let mut options = lua_CompileOptions {
+            optimization_level: 2,
+            debug_level: 2,
+            type_info_level: 1,
+            coverage_level: 0,
+            others: [ptr::null(); 10],
+        };
+        // SAFETY: the pointers are valid.
         let data = unsafe {
             luau_compile(
                 source.as_ptr().cast(),
                 source.len(),
-                ptr::null_mut(),
+                &mut options,
                 &mut size,
             )
         };
