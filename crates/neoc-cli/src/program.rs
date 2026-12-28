@@ -2,12 +2,13 @@
 //! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
 
 use std::{
-    ffi::{CStr, c_int},
+    ffi::c_int,
     io::{self, Write},
     sync::mpsc::Receiver,
 };
 
 use luau_vm::{Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, flush_output};
+use lute_library::nothing_in;
 
 use crate::{arguments::Arguments, errors};
 
@@ -31,7 +32,7 @@ pub const MODULE: Module = Module {
 const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
 /// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
 /// of ours sees it.
-pub fn as_lute_says<T>(result: Result<T, ::lute::Error>) -> Result<T, TextError> {
+pub fn as_lute_says<T>(result: Result<T, lute::Error>) -> Result<T, TextError> {
     result.map_err(|error| TextError(error.to_string()))
 }
 
@@ -40,7 +41,7 @@ type ProcessResult = Named<(((bool, i32), Option<String>), (Vec<u8>, Vec<u8>))>;
 
 /// Waits for a program that `@rust/lute` has started, and gives Lute's `ProcessResult`.
 async fn finish(program: usize) -> Result<ProcessResult, TextError> {
-    let ((status, signal), output) = as_lute_says(::lute::process::finish(program).await)?;
+    let ((status, signal), output) = as_lute_says(lute::process::finish(program).await)?;
     // For a program that a signal has ended, Lute has 0 here.
     let exit_code = status.unwrap_or(0);
     let signal = signal.map(|signal| signal.to_string());
@@ -143,16 +144,6 @@ fn changes_in_mpsc() -> Vec<Module> {
         },
         ..nothing_in(c"Receiver")
     }]
-}
-
-pub const fn nothing_in(name: &'static CStr) -> Module {
-    Module {
-        name,
-        functions: Vec::new,
-        methods_of: None,
-        modules: Vec::new,
-        refused: Vec::new,
-    }
 }
 
 fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {

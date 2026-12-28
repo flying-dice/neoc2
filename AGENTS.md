@@ -15,7 +15,7 @@
 | Only text: `*.md`, `decisions/`, `docs/`, `.journal/` | nothing |
 | `crates/luau-vm`, `crates/luau-sys` | `cargo test -p luau-vm --lib MODULE`, and the scenarios of what changed |
 | The same, in `unsafe` code or in what owns memory | also the Valgrind command of the job `test`, once and with `MODULE` at its end |
-| `crates/lute` | `cargo test -p lute`, and `cargo test -p neoc-cli --test NAME` for the test that uses it |
+| `crates/lute`, `crates/lute-library` | `cargo test -p` that crate, and `cargo test -p neoc-cli --test NAME` for the test that uses it |
 | What `crates/lute` or `crates/luau-vm` offers to bindings | also `cargo test -p module-bindgen --test committed` |
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
 | `crates/module-bindgen` | `cargo test -p module-bindgen --test reports`, and `--test committed`, and the scenarios of what changed |
