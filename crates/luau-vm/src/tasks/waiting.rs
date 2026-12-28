@@ -95,6 +95,15 @@ pub(super) unsafe fn give_turn(main: *mut lua_State, waited: EndedWait) -> Resul
     // SAFETY: as for `run`. The reference keeps the coroutine alive.
     unsafe {
         let was_closed = lua_isthreadreset(coroutine) != 0;
+        if was_closed {
+            // Not later: with what it gets below, it looks as if it could go on.
+            let closed = with_tasks(main, |tasks| {
+                tasks.limiter.requests.take_closed_root(coroutine)
+            });
+            if let Some(reference) = closed {
+                lua_unref(main, reference);
+            }
+        }
         let (given, reference) = match result {
             WaitResult::Values(count) => (Ok(ResumeWith::Values(count)), reference),
             WaitResult::SecondsSince(start) => (give_seconds(main, coroutine, start), reference),

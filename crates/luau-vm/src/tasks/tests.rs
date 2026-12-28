@@ -14,7 +14,7 @@ use tokio::time::sleep;
 use crate::{
     Coded, Error, Everything, Files, Module, Object, StopHandle, Vm, hash_functions,
     limits::Limits,
-    task_functions,
+    request_functions, task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
     time_functions,
 };
@@ -89,10 +89,15 @@ const CRYPTO: Module = Module {
     functions: hash_functions,
     ..TASK
 };
-const MODULES: &[Module] = &[TASK, TIME, CRYPTO];
+const REQUESTS: Module = Module {
+    name: c"@neoc/requests",
+    functions: request_functions,
+    ..TASK
+};
+const MODULES: &[Module] = &[TASK, TIME, CRYPTO, REQUESTS];
 
 /// Files that wait or yield, and what is in them. One of them is resumed several times after that.
-const WAITING_FILES: [(&str, &str); 3] = [
+const WAITING_FILES: [(&str, &str); 4] = [
     ("/shop/waits.luau", "task.wait()"),
     (
         "/shop/escapes.luau",
@@ -107,6 +112,7 @@ const WAITING_FILES: [(&str, &str); 3] = [
         "/shop/yields.luau",
         "task.defer(coroutine.resume, coroutine.running()) coroutine.yield()",
     ),
+    ("/shop/delays.luau", "task.delay(0.3, note, 'too late')"),
 ];
 
 struct WaitingFiles;
@@ -144,7 +150,7 @@ impl Files for WaitingFiles {
     }
 }
 
-fn vm() -> Vm {
+pub(crate) fn vm() -> Vm {
     with_functions(Vm::new().unwrap())
 }
 
@@ -177,7 +183,7 @@ fn with_functions(mut vm: Vm) -> Vm {
 }
 
 /// The notes of the script, with the errors of its tasks behind a `!`, one after the other, and how it ended.
-fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
+pub(crate) fn run_in(vm: &mut Vm, source: &str) -> (String, Result<(), Error>) {
     NOTES.take();
     let source = format!("local task = require('@neoc/task') {source}");
     let result = vm.run(c"@main.luau", source.as_bytes());
@@ -568,8 +574,8 @@ fn a_result_over_the_limit_ends_the_script_at_once() {
     vm.offer_async(c"large", async || "x".repeat(8 << 20))
         .unwrap();
     vm.limit(Limits {
-        time: None,
         memory: Some(4 << 20),
+        ..Limits::default()
     });
     let source = "\ntask.spawn(function() large() end)";
     let error = run_in(&mut vm, source).1.unwrap_err();
@@ -807,8 +813,8 @@ fn odd_times_are_no_time_or_a_very_long_one() {
     // Only a limit ends a script that still waits.
     let mut vm = vm();
     vm.limit(Limits {
-        time: None,
         memory: Some(4 << 20),
+        ..Limits::default()
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "suspended");
@@ -1142,8 +1148,8 @@ fn a_call_that_is_stopped_drops_its_future_before_its_texts() {
         string.rep('x', 5e6)";
     // Only a limit ends a script while a call of it still waits.
     vm.limit(Limits {
-        time: None,
         memory: Some(4 << 20),
+        ..Limits::default()
     });
     let (notes, result) = run_in(&mut vm, source);
     assert_eq!(notes, "then closed");
@@ -1212,31 +1218,47 @@ fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
         "local inner = coroutine.create(stop) coroutine.finally(inner, mark) coroutine.resume(inner)",
         "task.spawn(stop_and_go_on) task.spawn(stop_and_go_on)",
     ] {
-        let mut vm = vm();
-        let handle = vm.stop_handle();
-        HANDLE.set(Some(handle));
-        vm.offer(c"stop", || HANDLE.take().unwrap().stop()).unwrap();
-        vm.offer(c"mark", || {
-            NOTES.with_borrow_mut(|notes| notes.push("never".into()))
-        })
-        .unwrap();
-        // Both go on in the same round, and the first of them stops the script.
-        vm.offer_async(c"stop_and_go_on", async || {
-            sleep(Duration::from_millis(1)).await;
-            match HANDLE.take() {
-                Some(handle) => handle.stop(),
-                None => NOTES.with_borrow_mut(|notes| notes.push("never".into())),
-            }
-        })
-        .unwrap();
-        let (notes, result) = run_in(&mut vm, source);
-        assert!(
-            result
-                .unwrap_err()
-                .ends_with("the host has stopped the script")
-        );
-        assert_eq!(notes, "", "{source}");
+        // A limit for requests needs the same callback of Luau.
+        for limits in [&[][..], &[Some(HOUR)], &[Some(HOUR), None]] {
+            no_rust_function_starts_after_a_stop(source, limits);
+        }
     }
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The limits for requests are set one after another.
+fn no_rust_function_starts_after_a_stop(source: &str, limits: &[Option<Duration>]) {
+    let mut vm = vm();
+    let handle = vm.stop_handle();
+    HANDLE.set(Some(handle));
+    for &request in limits {
+        vm.limit(Limits {
+            request,
+            ..Limits::default()
+        });
+    }
+    vm.offer(c"stop", || HANDLE.take().unwrap().stop()).unwrap();
+    vm.offer(c"mark", || {
+        NOTES.with_borrow_mut(|notes| notes.push("never".into()))
+    })
+    .unwrap();
+    // Both go on in the same round, and the first of them stops the script.
+    vm.offer_async(c"stop_and_go_on", async || {
+        sleep(Duration::from_millis(1)).await;
+        match HANDLE.take() {
+            Some(handle) => handle.stop(),
+            None => NOTES.with_borrow_mut(|notes| notes.push("never".into())),
+        }
+    })
+    .unwrap();
+    let (notes, result) = run_in(&mut vm, source);
+    assert!(
+        result
+            .unwrap_err()
+            .ends_with("the host has stopped the script")
+    );
+    assert_eq!(notes, "", "{source}");
 }
 
 /// Before the script, after it, and once the VM is gone.
@@ -1292,7 +1314,7 @@ fn the_limit_of_the_time_ends_what_waits_and_what_runs() {
     ] {
         vm.limit(Limits {
             time: Some(Duration::from_millis(50)),
-            memory: None,
+            ..Limits::default()
         });
         let (notes, result) = run_in(&mut vm, source);
         vm.limit(Limits::default());
@@ -1315,8 +1337,8 @@ fn the_limit_of_the_time_ends_what_waits_and_what_runs() {
 fn the_limit_of_the_memory_names_the_line_of_the_task() {
     let mut vm = vm();
     vm.limit(Limits {
-        time: None,
         memory: Some(4 << 20),
+        ..Limits::default()
     });
     let source = "
         task.delay(0, function()

@@ -112,6 +112,7 @@ impl Vm {
     /// vm.limit(luau_vm::Limits {
     ///     time: Some(Duration::from_millis(20)),
     ///     memory: Some(64 << 20),
+    ///     ..luau_vm::Limits::default()
     /// });
     /// let error = vm.run(c"=example", b"while true do pcall(error) end").unwrap_err();
     /// assert_eq!(error, "example:1: the script takes longer than its limit of 20ms");

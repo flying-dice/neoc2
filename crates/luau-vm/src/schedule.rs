@@ -318,7 +318,7 @@ impl Schedule {
     }
 
     /// Lets all calls go on, and returns those that have finished, and then those whose time has come. If nothing has its turn, this waits for
-    /// the next of them, but not after `end`, nor once a host has stopped the script. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
+    /// the next of them, but not after `end`, nor once a host has stopped the script. If there is none, it waits for that. Where there is no memory to return all, the rest stays for the next time. It is an error only if there is none for a single one.
     pub fn take_ended_waits(
         &mut self,
         end: Option<Instant>,
@@ -331,7 +331,8 @@ impl Schedule {
             self.take_due(&mut ready)?;
             let is_over =
                 end.is_some_and(|end| end <= self.now) || stop.is_some_and(Stop::is_stopped);
-            if is_over || !ready.is_empty() || !self.turns.is_empty() || self.is_empty() {
+            let is_for_ever = self.is_empty() && end.is_none();
+            if is_over || !ready.is_empty() || !self.turns.is_empty() || is_for_ever {
                 return Ok(ready);
             }
             let next_time = self.timers.peek().map(Timer::time);
@@ -446,6 +447,34 @@ impl Schedule {
             }
         }
         Ok(())
+    }
+
+    /// Drops all turns and waits of these coroutines, and gives each reference to `release`. As for [`Self::end`], what a call has given to another thread goes on.
+    pub fn drop_waits(
+        &mut self,
+        is_dropped: impl Fn(Coroutine) -> bool,
+        mut release: impl FnMut(c_int),
+    ) {
+        self.turns.retain(|turn| {
+            let stays = !is_dropped(turn.coroutine);
+            if !stays {
+                release(turn.reference);
+            }
+            stays
+        });
+        self.timers.retain(|timer| {
+            let stays = !is_dropped(timer.waited.coroutine);
+            if !stays {
+                release(timer.waited.reference);
+            }
+            stays
+        });
+        let dropped_calls = (self.calls).extract_if(|_, waiting| is_dropped(waiting.coroutine));
+        for (_, waiting) in dropped_calls {
+            let reference = waiting.reference;
+            waiting.drop_call(self.runtime.as_ref());
+            release(reference);
+        }
     }
 
     /// Drops everything, and gives each reference to `release`. Work that a call has given to another thread goes on there, because

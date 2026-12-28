@@ -32,17 +32,16 @@ warns not to rely "too heavily on in-memory data objects for things like session
 
 ## Consequences
 
-- `luau-vm` needs no change. `Vm::run` goes on for as long as `serve` waits for the next request.
+- `Vm::run` goes on for as long as `serve` waits for the next request.
 - A variable of an app belongs to one VM. Whoever counts in one gets as many counts as there are cores.
 - A VM that goes over its memory loses all of its requests, and starts again, at most once a second.
 - What waits outside of the VMs has limits of its own: 1,024 requests for an app, and for the server 256 MiB of bodies and as much of answers that clients have not read. It
   refuses more, because waiting for room could last forever.
 - `@lute/crypto` hashes passwords as in `neoc`, with 1 GiB for each call that the limit of a VM does not count. Apps get an error from it until there is a better way.
-- [`Vm::limit`](2026-12-25-stop-a-script-at-its-limits.md) counts the time of a whole run, which has no end here. So nothing stops a request that calculates for ever. The client gets an answer after 10 seconds, but the VM
-  is lost until the server starts again. Other apps go on.
+- The client gets a 504 after 10 seconds, and the VM [stops the request](2026-12-28-stop-a-request-and-not-its-app.md), also one that calculates for ever. The others of the VM wait until then.
 
 ## Left open
 
-- To stop a request that calculates for too long, and to share the memory and threads of one server between many apps: [#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13).
+- To share the memory and threads of one server between many apps: [#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13).
 - To change a running app: [#12](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/12). VMs end when nothing is left to do, so an app with an endless task needs something else.
 - WebSockets, more modules for apps, and files that are not Luau.
