@@ -458,7 +458,7 @@ impl OwnArguments {
                     collect(l);
                     Self::read_if_room(state, function)
                 })
-                .unwrap_or_else(|NoRoom| state.raise(&no_room_for_call(l)))
+                .unwrap_or_else(|NoRoom| state.raise(no_room_for_call(l)))
         }
     }
 
@@ -536,7 +536,7 @@ unsafe fn give_or_raise<'call>(
                 let (code, message) = (text_field(fields, "code"), text_field(fields, "message"));
                 state.raise_with_fields(code, message, |l| data::add_fields(l, fields))
             }
-            kind::PANIC => state.raise(&format!(
+            kind::PANIC => state.raise(format_args!(
                 "{}: {}",
                 state.function_name(),
                 utf8(&payload.text)
@@ -544,7 +544,7 @@ unsafe fn give_or_raise<'call>(
             kind if kind == function.result => give(state, kind, payload),
             _ => {
                 let name = state.function_name();
-                state.raise(&format!("'{name}' did not return what its module says"))
+                state.raise(format_args!("'{name}' did not return what its module says"))
             }
         }
     }

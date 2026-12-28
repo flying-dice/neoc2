@@ -2,13 +2,18 @@
 //! for it: `decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md`.
 
 use std::{
+    borrow::Cow,
     error::Error,
     fmt::{self, Debug, Display},
 };
 
 use heck::ToSnakeCase;
 
-use crate::ErrorCode;
+use crate::{
+    ErrorCode,
+    room::has_room_for_parts,
+    state::{NO_MEMORY, try_copy_text, try_text},
+};
 
 /// An error of another crate, with a code. Your crate cannot implement [`ErrorCode`] for its type,
 /// so a function around it wraps the error, written by hand or generated:
@@ -26,16 +31,28 @@ use crate::ErrorCode;
 /// ```
 #[derive(Debug)]
 pub struct Coded {
-    code: String,
-    message: String,
+    code: Cow<'static, str>,
+    message: Cow<'static, str>,
+}
+
+/// The code of `io::ErrorKind::OutOfMemory`.
+const NO_MEMORY_CODE: &str = "out_of_memory";
+
+/// Copies of both, or what tells of the lack of memory if there is too little for one of them.
+pub(crate) fn code_and_message(
+    code: &str,
+    message: impl Display,
+) -> (Cow<'static, str>, Cow<'static, str>) {
+    match (try_copy_text(code), try_text(message)) {
+        (Some(code), Some(message)) => (code.into(), message.into()),
+        _ => (NO_MEMORY_CODE.into(), NO_MEMORY.into()),
+    }
 }
 
 impl Coded {
     pub fn new(error: &dyn Error, code: &str) -> Self {
-        Self {
-            code: code.to_owned(),
-            message: error.to_string(),
-        }
+        let (code, message) = code_and_message(code, error);
+        Self { code, message }
     }
 
     /// The code is the name that `{:?}` prints for what the error's method `kind()` returns:
@@ -55,6 +72,12 @@ impl Coded {
     /// assert_eq!(error.code(), "fruit_error");
     /// ```
     pub fn of_kind(message: String, kind: &dyn Debug, otherwise: &str) -> Self {
+        if !has_room_for_parts() {
+            return Self {
+                code: NO_MEMORY_CODE.into(),
+                message: NO_MEMORY.into(),
+            };
+        }
         let kind = format!("{kind:?}");
         let kind = kind.trim_matches('"');
         let end = kind.find(['(', '{']).unwrap_or(kind.len());
@@ -71,7 +94,10 @@ impl Coded {
         } else {
             otherwise.to_owned()
         };
-        Self { code, message }
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
     }
 }
 
