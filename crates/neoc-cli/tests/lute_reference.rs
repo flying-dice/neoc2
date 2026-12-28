@@ -96,9 +96,8 @@ fn compare(name: &str) {
         .current_dir(&scripts);
     let temporary = TempDir::new().unwrap();
     // The folder of a package, because no configuration above one counts.
-    let folder = temporary
-        .path()
-        .join(neoc_packages::folder_of("lute/reference@v1.0.0"));
+    let package = neoc_packages::path_of_release("lute/reference@v1.0.0");
+    let folder = temporary.path().join(neoc_packages::from_project(&package));
     fs::create_dir_all(&folder).unwrap();
     assert!(
         cfg!(windows) || !folder.to_string_lossy().contains('\\'),

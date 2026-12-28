@@ -1,52 +1,38 @@
-use std::{env, ffi::OsString, time::Duration};
+use std::{env, ffi::OsString};
 
-use rustls::crypto::aws_lc_rs;
 use semver::Version;
-use ureq::{
-    Agent, Body, ResponseExt,
-    http::Response,
-    tls::{RootCerts, TlsConfig},
-};
+use ureq::{Body, ResponseExt, http::Response};
 
 use crate::{
     Error,
     release::{Release, Repository, parse_version},
+    web::Web,
 };
 
 pub const GITHUB: &str = "https://github.com";
 /// Where packages come from instead of that, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
-/// In bytes, for one download.
-const LARGEST_DOWNLOAD: u64 = 1 << 28;
 
 /// The public pages of GitHub. Unlike its API, they need no account and have no low limit for each hour.
-pub struct GitHub {
-    agent: Agent,
+pub struct GitHub<'a> {
+    web: &'a Web,
     url: String,
 }
 
-impl GitHub {
-    pub fn new() -> Result<Self, Error> {
-        // Fails if one is chosen already, which serves as well.
-        let _ = aws_lc_rs::default_provider().install_default();
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
-        let config = Agent::config_builder()
-            .tls_config(tls)
-            .http_status_as_error(false)
-            .user_agent("neoc")
-            .timeout_connect(Some(Duration::from_secs(30)))
-            .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_global(Some(Duration::from_secs(600)));
+impl<'a> GitHub<'a> {
+    pub fn new(web: &'a Web) -> Result<Self, Error> {
         let mirror = env::var_os(MIRROR).filter(|url| !url.is_empty());
         let mirror = mirror.map(OsString::into_string).transpose();
         let mirror = mirror.map_err(|_| format!("{MIRROR} is not a text in UTF-8"))?;
         let url = mirror.unwrap_or_else(|| GITHUB.to_owned());
         Ok(Self {
-            agent: config.build().into(),
+            web,
             url: url.trim_end_matches('/').to_owned(),
         })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
     }
 
     /// The release that its author has marked as the latest. An author who takes a bad one back marks another.
@@ -98,26 +84,21 @@ impl GitHub {
     }
 
     fn download(&self, path: &str) -> Result<Option<Vec<u8>>, Error> {
-        let Some(response) = self.get(path)? else {
-            return Ok(None);
-        };
-        let mut body = response.into_body();
-        let content = body.with_config().limit(LARGEST_DOWNLOAD).read_to_vec();
-        content.map(Some).map_err(|error| self.failed(path, &error))
+        let content = self.web.download(&self.address(path));
+        content.map_err(|error| self.failed(path, &error))
     }
 
     /// `None` if nothing is there.
     fn get(&self, path: &str) -> Result<Option<Response<Body>>, Error> {
-        let response = self.agent.get(format!("{}/{path}", self.url)).call();
-        let response = response.map_err(|error| self.failed(path, &error))?;
-        match response.status().as_u16() {
-            200 => Ok(Some(response)),
-            404 => Ok(None),
-            status => Err(self.failed(path, &format!("status {status}"))),
-        }
+        let response = self.web.get(&self.address(path));
+        response.map_err(|error| self.failed(path, &error))
     }
 
-    fn failed(&self, path: &str, reason: &dyn std::fmt::Display) -> Error {
+    fn address(&self, path: &str) -> String {
+        format!("{}/{path}", self.url)
+    }
+
+    fn failed(&self, path: &str, reason: &str) -> Error {
         format!("cannot get {path} from {}: {reason}", self.server())
     }
 

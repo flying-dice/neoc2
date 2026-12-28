@@ -9,15 +9,24 @@ pub const PACKAGES: &str = "neoc_packages";
 pub const DEPTH: usize = 3;
 
 const HOST: &str = "github.com";
+/// In the place of the host, for packages from anywhere else.
+const OTHER: &str = "other";
+/// Of what tells a package from others with its name, in hexadecimal digits.
+pub const ID_LENGTH: usize = 16;
 
-/// The path to the folder for a release such as `example/pears@v1.2.0`, from the project.
-pub fn folder_of(release: &str) -> PathBuf {
-    Path::new(PACKAGES).join(path_from_packages(release))
+/// The path to the folder for a release such as `example/pears@v1.2.0` from [`PACKAGES`], with `/` on every system.
+pub fn path_of_release(release: &str) -> String {
+    format!("{HOST}/{release}")
 }
 
-/// The same from [`PACKAGES`], with `/` on every system.
-pub fn path_from_packages(release: &str) -> String {
-    format!("{HOST}/{release}")
+/// The same for a package that is no release on GitHub. `id` has [`ID_LENGTH`] hexadecimal digits in lower case.
+pub fn path_of_other(name: &str, id: &str) -> String {
+    format!("{OTHER}/{name}/{name}@{id}")
+}
+
+/// From the project, for a path from [`PACKAGES`].
+pub fn from_project(path: &str) -> PathBuf {
+    Path::new(PACKAGES).join(path)
 }
 
 /// The same path for each version of a package, from the path of its folder. It only tells packages from each other: neoc never makes a folder
@@ -26,7 +35,7 @@ pub fn path_without_version(folder: &Path) -> Option<PathBuf> {
     package_name(folder).map(|name| folder.with_file_name(name))
 }
 
-/// Whether this path is one of [`folder_of`], as `neoc_packages/github.com/example/pears@v1.2.0`. In upper and lower case, because some
+/// Whether this path is the one of a package, as `neoc_packages/github.com/example/pears@v1.2.0`. In upper and lower case, because some
 /// systems find it by both.
 ///
 /// Limit: nothing on the disk is looked at. A folder that somebody has made by hand counts too if it looks like one, also with a name
@@ -42,14 +51,20 @@ fn package_name(folder: &Path) -> Option<&str> {
     else {
         return None;
     };
-    let is_in_packages = packages.eq_ignore_ascii_case(PACKAGES) && host.eq_ignore_ascii_case(HOST);
-    let (name, tag) = package.to_str()?.split_once('@')?;
-    (is_in_packages && can_be_package(name) && is_tag(tag)).then_some(name)
+    let (name, version) = package.to_str()?.split_once('@')?;
+    let is_version = (host.eq_ignore_ascii_case(HOST) && is_tag(version))
+        || (host.eq_ignore_ascii_case(OTHER) && is_id(version));
+    let is_in_packages = packages.eq_ignore_ascii_case(PACKAGES);
+    (is_in_packages && can_be_package(name) && is_version).then_some(name)
 }
 
 /// Whether a repository with this name can be a package. neoc has files of its own next to the folder, which begin with a dot.
 pub fn can_be_package(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.')
+}
+
+fn is_id(text: &str) -> bool {
+    text.len() == ID_LENGTH && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// Whether this is a version such as `v1.2.0` or `v1.2.0-rc.1`. What is behind the `-` can be anything.
@@ -70,6 +85,22 @@ fn is_tag(tag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder_of(release: &str) -> PathBuf {
+        from_project(&path_of_release(release))
+    }
+
+    #[test]
+    fn a_package_from_elsewhere_is_known_too() {
+        let folder = from_project(&path_of_other("pears", "0123456789abcdef"));
+        assert_eq!(folder.iter().count(), DEPTH + 1);
+        assert!(is_package(&folder));
+        for version in ["v1.2.0", "0123456789abcde", "0123456789abcdeg"] {
+            assert!(!is_package(
+                &folder.with_file_name(format!("pears@{version}"))
+            ));
+        }
+    }
 
     #[test]
     fn a_package_is_known_by_its_folder() {

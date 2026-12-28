@@ -1,8 +1,6 @@
 //! The Luau types of `@rust/std`. `neoc` has the module itself, so the package has only the types, for Luau's checker and
 //! editors. Each version of it is for the `neoc` of the same version.
 
-use semver::Version;
-
 use crate::lock::Lock;
 
 /// What this package calls itself. The alias leads to its `std.luau`.
@@ -17,13 +15,21 @@ pub fn is_named(name: &str) -> bool {
 pub fn warning_for_version(lock: &Lock) -> Option<String> {
     let mut dependencies = lock.dependencies.iter();
     let (_, wanted) = dependencies.find(|(name, _)| is_named(name))?;
-    let types = &lock.packages[&wanted.release_line()].release;
+    let types = &lock.packages[&wanted.line()];
     let neoc = env!("CARGO_PKG_VERSION");
-    if types.version == Version::parse(neoc).expect("cargo has checked it") {
-        return None;
-    }
-    Some(format!(
-        "warning: the types of `@rust/std` are for neoc {}, and this is neoc {neoc}. Run `neoc install {}@v{neoc}`",
-        types.version, types.repository
-    ))
+    let (version, advice) = match types.source.release() {
+        Some(release) => (
+            release.version.to_string(),
+            format!("Run `neoc install {}@v{neoc}`", release.repository),
+        ),
+        None => (
+            types.version.clone().unwrap_or_else(|| "?".to_owned()),
+            "Install the types for this one".to_owned(),
+        ),
+    };
+    (version != neoc).then(|| {
+        format!(
+            "warning: the types of `@rust/std` are for neoc {version}, and this is neoc {neoc}. {advice}"
+        )
+    })
 }
