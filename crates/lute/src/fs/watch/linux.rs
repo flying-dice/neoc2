@@ -33,12 +33,15 @@ pub(super) struct Followers {
     has_failed: bool,
 }
 
-#[derive(Default)]
-struct Followed {
-    /// By the number of the watcher, so the first one comes first, as in libuv.
-    watchers: BTreeMap<usize, Arc<Queue>>,
-    /// What each group calls the path itself, from its first watcher. Links can give a file several names.
-    own_names: Vec<(Arc<Queue>, Vec<u8>)>,
+/// The groups that watch a path, of which there are few.
+type Followed = Vec<Group>;
+
+struct Group {
+    queue: Arc<Queue>,
+    /// What it calls the path itself, from its first watcher. Links can give a file several names.
+    own_name: Vec<u8>,
+    /// The first one comes first, as in libuv. All that happens until this changes shares it.
+    watchers: Arc<Vec<usize>>,
 }
 
 pub struct Source {
@@ -62,20 +65,26 @@ impl Source {
         // The thread waits for this too, so it knows the path before it tells of its first change.
         let mut followers = lock(&shared.followers);
         let place = inotify::add_watch(&shared.events, path, changes)?;
-        let is_new = |path: &Followed| path.own_name(&queue).is_none();
+        let is_of_queue = |group: &Group| Arc::ptr_eq(&group.queue, &queue);
+        let is_new = |path: &Followed| !path.iter().any(is_of_queue);
         if followers.paths.get(&place).is_some_and(is_new) {
             // Others watch it already, and what is waiting to be read has happened before this group does.
             // The thread finds the same error.
             let _ = read_all(&shared.events, &followers, MAX_WAITING);
         }
         let followed = followers.paths.entry(place).or_default();
-        if followed.own_name(&queue).is_none() {
-            let path = path.as_os_str().as_encoded_bytes();
-            let own_name = path.rsplit(|&byte| byte == b'/').next();
-            let own_name = own_name.unwrap_or_default().to_owned();
-            followed.own_names.push((queue.clone(), own_name));
+        match followed.iter_mut().find(|group| is_of_queue(group)) {
+            Some(group) => Arc::make_mut(&mut group.watchers).push(watcher),
+            None => {
+                let path = path.as_os_str().as_encoded_bytes();
+                let own_name = path.rsplit(|&byte| byte == b'/').next();
+                followed.push(Group {
+                    own_name: own_name.unwrap_or_default().to_owned(),
+                    watchers: Arc::new(vec![watcher]),
+                    queue,
+                });
+            }
         }
-        followed.watchers.insert(watcher, queue);
         drop(followers);
         Ok(Self {
             shared,
@@ -91,26 +100,16 @@ impl Drop for Source {
         let Some(followed) = followers.paths.get_mut(&self.path) else {
             return;
         };
-        if let Some(queue) = followed.watchers.remove(&self.watcher) {
-            let mut others = followed.watchers.values();
-            if !others.any(|other| Arc::ptr_eq(other, &queue)) {
-                let is_other = |(other, _): &(Arc<Queue>, _)| !Arc::ptr_eq(other, &queue);
-                followed.own_names.retain(is_other);
-            }
+        let mut groups = followed.iter_mut();
+        if let Some(group) = groups.find(|group| group.watchers.contains(&self.watcher)) {
+            Arc::make_mut(&mut group.watchers).retain(|&watcher| watcher != self.watcher);
         }
-        if followed.watchers.is_empty() {
+        followed.retain(|group| !group.watchers.is_empty());
+        if followed.is_empty() {
             followers.paths.remove(&self.path);
             // An error if the system has stopped by itself, because the path is gone.
             let _ = inotify::remove_watch(&self.shared.events, self.path);
         }
-    }
-}
-
-impl Followed {
-    fn own_name(&self, queue: &Arc<Queue>) -> Option<&Vec<u8>> {
-        let mut names = self.own_names.iter();
-        let (_, name) = names.find(|(other, _)| Arc::ptr_eq(other, queue))?;
-        Some(name)
     }
 }
 
@@ -146,8 +145,8 @@ fn tell_all(events: &OwnedFd, followers: &Mutex<Followers>) {
     };
     let mut followers = lock(followers);
     followers.has_failed = true;
-    for queue in (followers.paths.values()).flat_map(|path| path.watchers.values()) {
-        queue.fail(error.into());
+    for group in followers.paths.values().flatten() {
+        group.queue.fail(error.into());
     }
     followers.paths.clear();
 }
@@ -190,17 +189,12 @@ fn read_all(events: &OwnedFd, followers: &Followers, most: usize) -> Result<(), 
         let Some(followed) = followers.paths.get(&path) else {
             continue;
         };
-        let mut threads: Vec<(&Arc<Queue>, Vec<usize>)> = Vec::new();
-        for (&watcher, queue) in &followed.watchers {
-            of_queue(&mut threads, queue).push(watcher);
-        }
         let content = ReadFlags::ATTRIB | ReadFlags::MODIFY;
-        for (queue, watchers) in threads {
-            let name = name.as_ref().or_else(|| followed.own_name(queue));
-            of_queue(&mut told, queue).push(Happened {
-                watchers,
+        for group in followed {
+            of_queue(&mut told, &group.queue).push(Happened {
+                watchers: group.watchers.clone(),
                 change: Change {
-                    name: name.cloned().unwrap_or_default(),
+                    name: name.as_ref().unwrap_or(&group.own_name).clone(),
                     is_content: happened.intersects(content),
                     // Anything else, as in libuv. So a folder in it that gets other permissions counts as renamed too, because the system also
                     // says that it is a folder.
@@ -216,10 +210,10 @@ fn read_all(events: &OwnedFd, followers: &Followers, most: usize) -> Result<(), 
 }
 
 /// There are only as many as groups that watch something.
-fn of_queue<'all, 'queue, T>(
-    all: &'all mut Vec<(&'queue Arc<Queue>, Vec<T>)>,
+fn of_queue<'all, 'queue>(
+    all: &'all mut Vec<(&'queue Arc<Queue>, Vec<Happened>)>,
     queue: &'queue Arc<Queue>,
-) -> &'all mut Vec<T> {
+) -> &'all mut Vec<Happened> {
     let place = all.iter().position(|(other, _)| Arc::ptr_eq(other, queue));
     let place = place.unwrap_or_else(|| {
         all.push((queue, Vec::new()));
