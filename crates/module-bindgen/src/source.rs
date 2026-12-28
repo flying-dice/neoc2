@@ -26,6 +26,7 @@ pub struct Fitting<'a> {
     pub code: Option<String>,
     /// Whether its caller chooses types.
     pub is_generic: bool,
+    pub is_async: bool,
 }
 
 /// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
@@ -34,20 +35,25 @@ pub enum Room {
     Parts,
     /// For one more value in the container that is the first argument.
     One,
-    /// For what is in the container at this place of the arguments.
-    AllOf(usize),
-    /// For its values in another place.
-    Copy,
+    /// For what is in the container at this place of the arguments, too.
+    Append(usize),
+    /// For a new container with its values, or with those from the place on that this argument has.
+    Split(Option<usize>),
+    /// For the same values in less memory: as much as this argument says, or as they need.
+    Shrink(Option<usize>),
 }
 
 impl Room {
     /// The statement in front of the call.
     fn check(&self) -> String {
-        match self {
+        let number =
+            |place: Option<usize>| place.map_or("0".to_owned(), |place| format!("a{place}"));
+        match *self {
             Self::Parts => "::luau_vm::room_for_parts();".to_owned(),
             Self::One => "::luau_vm::room_for_one(a0);".to_owned(),
-            Self::AllOf(place) => format!("::luau_vm::room_for_all_of(a0, a{place});"),
-            Self::Copy => "::luau_vm::room_for_copy(a0);".to_owned(),
+            Self::Append(place) => format!("::luau_vm::room_to_append(a0, a{place});"),
+            Self::Split(at) => format!("::luau_vm::room_to_split(a0, {});", number(at)),
+            Self::Shrink(to) => format!("::luau_vm::room_to_shrink(a0, {});", number(to)),
         }
     }
 }
@@ -244,23 +250,28 @@ impl Fitting<'_> {
             .unzip();
         let typed = typed.join(", ");
         let mut call = format!("::{}({})", self.path, passed.join(", "));
+        let mut parameters = format!("|{typed}|");
+        if self.is_async {
+            call += ".await";
+            parameters.insert_str(0, "async ");
+        }
         if let Some(room) = &self.room {
             call = format!("{{ {} {call} }}", room.check());
         }
         match &self.code {
-            Some(code) => self.for_fallible_result(&typed, &call, code),
-            None => self.for_plain_result(&typed, &call),
+            Some(code) => self.for_fallible_result(&parameters, &call, code),
+            None => self.for_plain_result(&parameters, &call),
         }
     }
 
-    fn for_plain_result(&self, typed: &str, call: &str) -> Alternatives {
+    fn for_plain_result(&self, parameters: &str, call: &str) -> Alternatives {
         let returns = &self.result_in_source;
         let closure = if let Some(result) = returns.as_it_is() {
-            format!("|{typed}| -> {result} {{ {call} }}")
+            format!("{parameters} -> {result} {{ {call} }}")
         } else if let Returns::Never = returns {
-            format!("|{typed}| -> () {{ {call} }}")
+            format!("{parameters} -> () {{ {call} }}")
         } else {
-            format!("|{typed}| {}", returns.converted(call))
+            format!("{parameters} {}", returns.converted(call))
         };
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
@@ -284,7 +295,7 @@ impl Fitting<'_> {
 
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
-    fn for_fallible_result(&self, typed: &str, call: &str, code: &str) -> Alternatives {
+    fn for_fallible_result(&self, parameters: &str, call: &str, code: &str) -> Alternatives {
         let returns = &self.result_in_source;
         let call = if returns.is_as_it_is() {
             call.to_owned()
@@ -300,7 +311,7 @@ impl Fitting<'_> {
             ),
             format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
         ]
-        .map(|coded| format!("|{typed}| ::std::result::Result::map_err({call}, {coded})"));
+        .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"));
         let kind = CodeSource::Kind {
             otherwise: code.to_owned(),
         };
@@ -314,6 +325,7 @@ impl Fitting<'_> {
             parameters: parameters.cloned().collect(),
             result: self.result.clone(),
             error,
+            is_async: self.is_async,
             source,
         }
     }

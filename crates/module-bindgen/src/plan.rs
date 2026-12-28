@@ -85,7 +85,9 @@ pub struct Binding {
     pub parameters: Vec<Parameter>,
     pub result: Type,
     pub error: Option<CodeSource>,
-    /// The Rust expression that `Vm::offer` takes, as rustc has built it: the function itself, or a
+    /// Whether other tasks of the script run while this one waits for it.
+    pub is_async: bool,
+    /// The Rust expression that `Vm::offer` takes, or `Vm::offer_async`, as rustc has built it: the function itself, or a
     /// closure around the call. It works wherever the crate, `luau_vm` and `std` have these names.
     ///
     /// Nobody corrects what is generated, and it can have warnings, such as about a function that Rust no

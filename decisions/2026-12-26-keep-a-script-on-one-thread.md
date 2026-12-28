@@ -31,6 +31,6 @@ And on `thread::spawn`:
 - The threads of a crate cannot call a Luau function. A filter written in Luau has to run on the script's thread.
 - A function that is not `async` holds up all tasks of its script until it returns, whatever it does on other threads. So does an `async` one that blocks instead of awaiting, as with `join()` or `thread::scope`, because it runs on the script's thread.
 - We tried an `async` function that knows nothing of `neoc` or tokio, and counts primes on four threads of its own for a second. Another task had its turn every 5 ms meanwhile, and never waited over 8 ms.
-- Today only a program that hosts the VM can offer such a function, with `Vm::offer_async`. Scripts that `neoc` runs cannot call one yet: bindgen refuses `async fn`, and each call of a native module of a package holds up the script.
-  Functions of native modules that do not hold it up follow before 0.0.1. Whether bindgen takes `async fn` by then is open.
+- A program that hosts the VM offers such a function with `Vm::offer_async`. Bindgen offers the public `async fn`s of a crate in the same way, and those of the crate `lute` are what `process.run` and `io.read` wait with. The standard library has none.
+  Each call of a native module of a package still holds up the script. Functions of native modules that do not hold it up follow before 0.0.1.
 - We add nothing to what scripts see, so there is nothing of ours that `thread::spawn` would have to fit in with later.

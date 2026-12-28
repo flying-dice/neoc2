@@ -210,6 +210,9 @@ impl<'tcx> Calls<'tcx> {
                 "only code with the same `#[target_feature]` can call it safely".to_owned(),
             );
         }
+        if tcx.asyncness(id).is_async() && tcx.generics_of(id).requires_monomorphization(tcx) {
+            return Some("it is async, and its caller chooses types".to_owned());
+        }
         if signature.c_variadic() {
             return Some("it takes any number of arguments, as in C".to_owned());
         }
@@ -437,8 +440,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
         let signature = self.signature(arguments, chosen)?;
         let written = self.written_with_choices(arguments);
-        let (value, error) = self.calls.value_and_error(signature.output());
-        let (written_value, written_error) = self.calls.value_and_error(written.output());
+        let is_async = self.tcx.asyncness(self.id).is_async();
+        let outputs = if is_async {
+            // Nothing in it is left to infer.
+            let output = self.output_of_future(signature.output())?;
+            [output, output]
+        } else {
+            [signature.output(), written.output()]
+        };
+        let [(value, error), (written_value, written_error)] =
+            outputs.map(|output| self.calls.value_and_error(output));
         let parameters = self.parameters(signature, written, arguments)?;
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
@@ -458,6 +469,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .tcx
                 .generics_of(self.id)
                 .requires_monomorphization(self.tcx),
+            is_async,
         };
         let is_in_a_block = self.tcx.is_foreign_item(self.id);
         self.check_whole(arguments)?;
@@ -491,6 +503,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         self.choose_for_containers(signature);
         self.choose(signature, chosen)?;
         Ok(self.infcx.deeply_resolve_ignoring_regions(signature))
+    }
+
+    /// What an `async fn` gives in the end. To rustc it returns some future.
+    fn output_of_future(&self, future: Ty<'tcx>) -> Result<Ty<'tcx>, Stop<'tcx>> {
+        let output = self.tcx.require_lang_item(LangItem::FutureOutput, DUMMY_SP);
+        let output = Ty::new_projection(self.tcx, ty::IsRigid::No, output, [future]);
+        let output = self
+            .ocx
+            .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(output));
+        self.check_no_errors(self.ocx.try_evaluate_obligations())?;
+        Ok(self.infcx.deeply_resolve_ignoring_regions(output))
     }
 
     /// The type that the function is in, or that it makes as a variant, is the one of the alias.
@@ -716,6 +739,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Some(Ok(Alternatives {
             function: None,
             best: Binding {
+                is_async: false,
                 parameters: Vec::new(),
                 result: self.in_both_languages(entry, written, luau),
                 error: None,
@@ -751,15 +775,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         written: FnSig<'tcx>,
         arguments: GenericArgsRef<'tcx>,
     ) -> Result<Vec<(Parameter, Passed)>, Stop<'tcx>> {
-        let inputs = signature.inputs().iter().zip(written.inputs());
+        // A default such as the one of `S = Option<T>` hides in `written` that the function has bounds for `S`.
+        let own = self.calls.written(self.id).inputs();
+        let inputs = signature.inputs().iter().zip(written.inputs()).zip(own);
         // `zip` stops at the shorter one, so that each input needs a name or `None`.
         let names = self.parameter_names().iter().copied();
         inputs
             .zip(names.chain(iter::repeat(None)))
-            .map(|((&input, &written), name)| {
+            .map(|(((&input, &written), &own), name)| {
                 // rustc checks later whether the function is content with a text that lives so long.
                 let during_call = self.during_call(input);
-                let passed = self.passed(input, written, arguments);
+                let passed = self.passed(input, own, arguments);
                 if let Some(passed) = passed
                     && let Some(luau) = self.luau_type(input)
                     && self
@@ -806,14 +832,30 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                     }
                 )
             };
-            let only_chosen = self.inside_option(value).unwrap_or(value);
-            let is_made = self.has_choice(value) && !value.is_ref() && !self.is_choice(only_chosen);
-            (is_made || parameters.iter().any(is_kept)).then_some(Room::Parts)
+            (self.may_be_new(value) || parameters.iter().any(is_kept)).then_some(Room::Parts)
         })
     }
 
-    /// The same for a function that changes one of Rust's containers, which can say how much it needs.
+    /// Whether the function may have made a value of Rust with what a script chooses in it. What it only takes out of a container is not
+    /// new, such as the key and the value that `BTreeMap::pop_first` gives.
+    fn may_be_new(&self, result: Ty<'tcx>) -> bool {
+        match *result.kind() {
+            _ if self.is_choice(result) => false,
+            ty::Ref(..) => false,
+            ty::Tuple(parts) => parts.iter().any(|part| self.may_be_new(part)),
+            _ => match self.inside_option(result) {
+                Some(inside) => self.may_be_new(inside),
+                None => self.has_choice(result),
+            },
+        }
+    }
+
+    /// The same for a function of Rust itself that changes one of its containers, which can say how much it needs. What a function of
+    /// another crate does is not known, and more room in the container could change that.
     fn room_in_container(&self, inputs: &[Ty<'tcx>], value: Ty<'tcx>) -> Option<Room> {
+        if !self.comes_with_rustc(self.id.krate) {
+            return None;
+        }
         let (&first, others) = inputs.split_first()?;
         let ty::Ref(_, container, Mutability::Mut) = *first.kind() else {
             return None;
@@ -822,14 +864,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         {
             return None;
         }
-        let is_same = |other: &Ty<'tcx>| other.is_ref() && other.peel_refs() == container;
+        let is_same = |other: &Ty<'tcx>| matches!(*other.kind(), ty::Ref(_, to, Mutability::Mut) if to == container);
+        let is_number = |other: &Ty<'tcx>| *other == self.tcx.types.usize;
+        let number = others.iter().position(is_number).map(|place| place + 1);
         let name = self.tcx.opt_item_name(self.id);
+        let is_named = |start| name.is_some_and(|name| name.as_str().starts_with(start));
         if let Some(other) = others.iter().position(is_same) {
-            Some(Room::AllOf(other + 1))
-        } else if value == container
-            || name.is_some_and(|name| name.as_str().starts_with("shrink_to"))
-        {
-            Some(Room::Copy)
+            Some(Room::Append(other + 1))
+        } else if value == container {
+            // What the number means is only known of this one.
+            Some(Room::Split(number.filter(|_| is_named("split_off"))))
+        } else if is_named("shrink_to") {
+            Some(Room::Shrink(number))
         } else {
             others.contains(&self.calls.item).then_some(Room::One)
         }
@@ -851,14 +897,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn passed(
         &self,
         input: Ty<'tcx>,
-        written: Ty<'tcx>,
+        own: Ty<'tcx>,
         arguments: GenericArgsRef<'tcx>,
     ) -> Option<Passed> {
         let optional = self.inside_option(input);
         let choice = optional.unwrap_or(input);
         if self.is_choice(choice) {
             return Some(Passed::Chosen {
-                needs_key: self.orders_or_hashes(written, arguments),
+                needs_key: self.orders_or_hashes(own, arguments),
                 is_borrowed: choice.is_ref(),
                 is_optional: optional.is_some(),
             });
@@ -892,12 +938,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// Whether the function orders or hashes what this argument has of a type parameter. To find out, this asks rustc whether the
     /// function could also be called with a type there that has neither.
-    fn orders_or_hashes(&self, written: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
+    fn orders_or_hashes(&self, own: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
         // As in `<Map<K, V> as Entry>::Value`, which can be `V`.
         let env = TypingEnv::non_body_analysis(self.tcx, self.id);
-        let resolved = ty::Unnormalized::new_wip(written);
+        let resolved = ty::Unnormalized::new_wip(own);
         let resolved = self.tcx.try_normalize_erasing_regions(env, resolved);
-        let mut parts = resolved.unwrap_or(written).walk();
+        let mut parts = resolved.unwrap_or(own).walk();
         parts.any(|part| match part.as_type().map(Ty::kind) {
             Some(ty::Param(parameter)) => self.needs_order_or_hash(parameter.index, arguments),
             _ => false,

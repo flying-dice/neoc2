@@ -465,6 +465,31 @@ impl<'call> State<'call> {
         Returned(count + second(self).0, PhantomData)
     }
 
+    /// A table with what `give` returns, each under the name at its place. What has no name is an error.
+    pub(crate) fn return_named(
+        self,
+        names: &[&CStr],
+        give: impl FnOnce(Self) -> Returned<'call>,
+    ) -> Returned<'call> {
+        let count = give(Self(self.0, PhantomData)).0;
+        if usize::try_from(count) != Ok(names.len()) {
+            self.raise(&format!("{count} results for {} names", names.len()))
+        }
+        // SAFETY: the call is running, and this makes room for the table and a copy of each result. The results are on top of the stack.
+        unsafe {
+            luaL_checkstack(self.0, 2, c"results".as_ptr());
+            lua_createtable(self.0, 0, count);
+            for (place, name) in names.iter().enumerate() {
+                lua_pushvalue(self.0, place as c_int - count - 1);
+                lua_setfield(self.0, -2, name.as_ptr());
+            }
+            // In place of the results. Other values of the same call can be below them.
+            lua_insert(self.0, -count - 1);
+            lua_settop(self.0, -count - 1);
+        }
+        Returned(1, PhantomData)
+    }
+
     /// Lets `call` borrow from what is held for the time of the call.
     #[inline]
     pub(crate) fn call_with<Held>(
@@ -480,6 +505,12 @@ impl<'call> State<'call> {
     pub fn raise(&self, message: &str) -> ! {
         // SAFETY: the call is running, and has room for these two values.
         unsafe { raise(self.0, message) }
+    }
+
+    /// Raises just this text, without the line of the call.
+    pub(crate) fn raise_as_it_is(&self, message: &str) -> ! {
+        // SAFETY: the call is running, and has room for this one value.
+        unsafe { raise_text(self.0, message.as_bytes()) }
     }
 
     /// Raises an error that says which argument is wrong, in the words of Luau's own.
