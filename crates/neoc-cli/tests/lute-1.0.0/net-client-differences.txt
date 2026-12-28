@@ -1,0 +1,26 @@
+# Two lines each: Lute's, then neoc's.
+
+# Since Lute's version libcurl refuses two different lengths. Taking one lets a proxy and a client see different answers.
+GET /lengthtwo => 2 true 200 true "ab" {"Content-Length"="1, 2"} body headers ok status false false false
+GET /lengthtwo => 2 false string "network request failed: Invalid Content-Length: value"
+# Since Lute's version libcurl refuses an encoding that was not asked for, instead of giving the encoded bytes.
+GET /teencoding => 2 true 200 true "abc" {"Transfer-Encoding"="foo"} body headers ok status false false false
+GET /teencoding => 2 false string "network request failed: Unsolicited Transfer-Encoding (foo) found"
+GET /tegzip => 2 true 200 true "�\000vd0k��\000\000�܌\000\000\000" {"Transfer-Encoding"="gzip"} body headers ok status false false false
+GET /tegzip => 2 false string "network request failed: Unsolicited Transfer-Encoding (gzip) found"
+# Since Lute's version libcurl takes 5,000 headers at most.
+GET /manyheaders => 2 true 200 true "" {6001} body headers ok status false false false
+GET /manyheaders => 2 false string "network request failed: Too many response headers, 5000 is max"
+# The same headers, in another order.
+header "Connection: close" => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nConnection: close\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nxyz" {"Content-Length"="152"} body headers ok status false false false
+header "Connection: close" => 2 true 200 true "#1 POST /echo HTTP/1.1\r\nHost: 127.0.0.1:PORT\r\nAccept: */*\r\nContent-Length: 3\r\nContent-Type: application/x-www-form-urlencoded\r\nConnection: close\r\n\r\nxyz" {"Content-Length"="152"} body headers ok status false false false
+# Rust's build of libcurl is without these.
+url "gopher://127.0.0.1:1/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 1 after N ms: Could not connect to server"
+url "gopher://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"gopher\" disabled"
+url "dict://127.0.0.1:1/" => 2 false string "network request failed: Failed to connect to 127.0.0.1 port 1 after N ms: Could not connect to server"
+url "dict://127.0.0.1:1/" => 2 false string "network request failed: Protocol \"dict\" disabled"
+# Lute writes `./` before the name of a script.
+call 1 =>	false	./net-client.luau:121: missing argument #1 to 'request' (string expected)
+call 1 =>	false	net-client.luau:121: missing argument #1 to 'request' (string expected)
+call 2 =>	false	./net-client.luau:124: invalid argument #1 to 'request' (string expected, got table)
+call 2 =>	false	net-client.luau:124: invalid argument #1 to 'request' (string expected, got table)
