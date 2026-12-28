@@ -63,6 +63,7 @@ pub const CHANGES_IN_STD: Module = Module {
             },
             Module {
                 modules: changes_in_mem,
+                refused: || refuse("forget", NOTHING_FREES_IT),
                 ..nothing_in(c"mem")
             },
             Module {
