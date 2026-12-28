@@ -306,8 +306,10 @@ mod tests {
         let here = StartDirectory::of_process();
         assert_eq!(here.read(Path::new("/dev/zero")).unwrap(), b"");
         assert!(here.read(Path::new("/tmp")).is_err());
-        // Its size is that of all addresses.
-        assert!(here.read(Path::new("/proc/kcore")).is_err());
+        // It has no contents, and takes no room.
+        let large = tempfile::NamedTempFile::new().unwrap();
+        large.as_file().set_len(MAX_SOURCE_SIZE + 1).unwrap();
+        assert!(here.read(large.path()).is_err());
         let (pipe, _writer) = io::pipe().unwrap();
         let path = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&pipe));
         assert!(here.read(Path::new(&path)).is_err());
