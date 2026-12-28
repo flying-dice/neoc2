@@ -140,7 +140,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bench"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cc",
  "luau-sys",
@@ -1135,21 +1135,21 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luau-analyze"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "luau-sys"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "luau-vm"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "heck",
  "luau-sys",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "lute"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "argon2",
  "base64ct",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "module-bindgen"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cucumber",
  "futures",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "neoc-cli"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cucumber",
  "futures",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "neoc-install"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cucumber",
  "flate2",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "neoc-module"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "globset",
  "ignore",
@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "neoc-packages"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "nix"
@@ -1622,7 +1622,7 @@ dependencies = [
 
 [[package]]
 name = "rust-std"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "luau-vm",
 ]
