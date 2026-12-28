@@ -708,6 +708,41 @@ Feature: Run my Lute project
       fruit	true	false
       """
 
+  Scenario: All watchers hear of a change before the next one
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      local task = require("@lute/task")
+      fs.mkdir("shop")
+      local first = fs.watch("shop", function(name) print("first", name) end)
+      local second = fs.watch("shop", function(name) print("second", name) end)
+      fs.mkdir("shop/pears")
+      fs.mkdir("shop/plums")
+      task.wait(0.2)
+      first:close()
+      second:close()
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is:
+      """
+      first	pears
+      second	pears
+      first	plums
+      second	plums
+      """
+
+  Scenario: A script ends once nobody has the handle of what it watches
+    Given a file `main.luau` containing:
+      """
+      local fs = require("@lute/fs")
+      fs.watch(".", print)
+      -- Until Luau collects.
+      for _ = 1, 100 do buffer.create(1024 * 1024) end
+      print("done")
+      """
+    When I run `neoc --allow @lute/fs main.luau`
+    Then stdout is "done"
+
   Scenario: A script that only watches goes on
     Given a file `main.luau` containing:
       """

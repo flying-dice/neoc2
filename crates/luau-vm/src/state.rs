@@ -251,6 +251,13 @@ impl<'call> State<'call> {
         unsafe { object::content(self.0, argument) }
     }
 
+    /// Of any type.
+    pub(crate) fn is_object(&self, argument: c_int) -> bool {
+        check_index(argument);
+        // SAFETY: as above.
+        unsafe { object::stored(self.0, argument) }.is_some()
+    }
+
     /// Nothing if it is something else.
     pub(crate) fn timespec(&self, kind: time::Kind, argument: c_int) -> Option<Timespec> {
         check_index(argument);
@@ -353,13 +360,17 @@ impl<'call> State<'call> {
         Returned(1, PhantomData)
     }
 
-    /// A new userdata without content. The argument is its metatable, which must be a table.
-    pub(crate) fn return_empty_userdata(self, metatable: c_int) -> Returned<'call> {
-        assert!(self.is_table(metatable));
-        // SAFETY: the call is running, and has room for these two values. No tag has 0, so nothing here takes this one for
-        // something else.
+    /// Gives an object another metatable. The arguments must be one, and a table.
+    pub(crate) fn return_object_with_metatable(
+        self,
+        object: c_int,
+        metatable: c_int,
+    ) -> Returned<'call> {
+        assert!(self.is_object(object) && self.is_table(metatable));
+        // SAFETY: the call is running, and has room for these two values. What is in an object is found by its tag and its own `id`, never by its
+        // metatable.
         unsafe {
-            lua_newuserdatatagged(self.0, 0, 0);
+            lua_pushvalue(self.0, object);
             lua_pushvalue(self.0, metatable);
             lua_setmetatable(self.0, -2);
         }

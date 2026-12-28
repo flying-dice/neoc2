@@ -175,8 +175,10 @@ function library.rmdir(...: any)
 	checked(`Error removing directory {path}: `, "", pcall(fs.remove_directory, path))
 end
 
--- What each handle of `watch` belongs to in Rust. That stops watching when nobody has the handle any more, because then it is collected too.
-local watchers: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+-- The handles of `watch`. Each is the object of Rust itself, which stops watching when it is collected.
+local watch_handles: { [any]: true } = setmetatable({}, { __mode = "k" }) :: any
+-- From the first one, because the metatable of a handle does not have it.
+local close_in_rust: ((any) -> ())?
 
 local function close_watcher(name: string, ...: any)
 	if select("#", ...) == 0 then
@@ -186,11 +188,10 @@ local function close_watcher(name: string, ...: any)
 	if type(handle) ~= "userdata" then
 		error(`invalid argument #1 to '{name}' (userdata expected, got {typeof(handle)})`, 3)
 	end
-	local watcher = watchers[handle]
-	if watcher == nil then
+	if not watch_handles[handle] or not close_in_rust then
 		error("Invalid fs event handle", 3)
 	end
-	watcher:close()
+	close_in_rust(handle)
 end
 
 local watch_metatable = {
@@ -211,20 +212,33 @@ local watch_metatable = {
 	end,
 }
 
--- Until the watcher is closed, this keeps the program running. It does not know the handle, which could not be collected otherwise.
-local function tell(number: number, callback: (string, WatchEvent) -> ())
+-- For the number of each watcher, as a text, which Rust gives in a list. As in Lute, a callback that has its handle keeps it from being collected.
+local callbacks: { [string]: (string, WatchEvent) -> () } = {}
+local is_telling = false
+
+-- Until all watchers are closed, this keeps the program running. It is one for all of them, so that they hear of each change in the order of the system.
+local function tell()
 	while true do
-		local names, kinds = fs.next_changes(number)
-		if names == nil then
-			return
+		local watchers, names, kinds = fs.next_changes()
+		if watchers == nil then
+			-- There can be a new one since.
+			if next(callbacks) == nil then
+				is_telling = false
+				return
+			end
+			continue
 		end
-		for place, name in names do
+		for place, watcher in watchers do
 			local kind = kinds[place]
+			if kind == "closed" then
+				callbacks[watcher] = nil
+				continue
+			end
 			local event = {
 				change = string.find(kind, "change") ~= nil,
 				rename = string.find(kind, "rename") ~= nil,
 			}
-			task.defer(callback, name, event)
+			task.defer(callbacks[watcher], names[place], event)
 		end
 	end
 end
@@ -242,9 +256,14 @@ function library.watch(...: any): WatchHandle
 	if not is_right then
 		error(if type(watcher) == "table" then watcher.message else watcher, 2)
 	end
-	local handle = handles.with_metatable(watch_metatable) :: any
-	watchers[handle] = watcher
-	task.spawn(tell, watcher:number(), callback)
+	callbacks[tostring(watcher:number())] = callback
+	close_in_rust = close_in_rust or watcher.close
+	local handle = handles.with_metatable(watcher, watch_metatable) :: any
+	watch_handles[handle] = true
+	if not is_telling then
+		is_telling = true
+		task.spawn(tell)
+	end
 	return handle
 end
 
