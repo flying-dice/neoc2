@@ -47,7 +47,7 @@ fn is_device(name: &str) -> bool {
 /// case.
 ///
 /// A name can be [taken](is_taken), because packages for Lute do that. Then the package gets no alias, and `@lute` stays the
-/// one of neoc.
+/// one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
 pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Release), Error>>,
 ) -> Result<Dependencies, Error> {
