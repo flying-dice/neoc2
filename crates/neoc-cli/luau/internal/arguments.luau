@@ -1,4 +1,5 @@
 --!strict
+--!optimize 1
 -- For the files in `luau/lute`: checks what a script passes, with the errors that `luaL_check...` has in Lute. `caller` is the name
 -- of the function that the script called. That function calls `text_at` itself, so that the error is at the line of the script.
 
