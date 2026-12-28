@@ -1161,9 +1161,14 @@ pub mod circles {
         }
     }
 
-    /// It leads nowhere, so all others know what is in it. The parameter has another name than theirs.
+    /// Its methods lead nowhere, so all others know what is in it. The parameter has another name than theirs.
     pub struct Queue<Item>(Vec<Item>);
     impl<Item> Queue<Item> {
+        /// This is no method, so it leads nowhere either.
+        pub fn of(chain: Chain<Item>) -> Self {
+            Self(chain.0)
+        }
+
         pub fn next(&mut self) -> Option<Item> {
             self.0.pop()
         }

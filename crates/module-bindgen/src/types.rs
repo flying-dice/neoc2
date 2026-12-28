@@ -61,7 +61,11 @@ impl Plan {
         let direct = held_types.iter().map(|(of, held_on)| {
             let mut held = BTreeSet::new();
             if let Some(functions) = self.functions_of(of, held_on, root) {
-                functions.add_held_types(&mut held);
+                // Its declaration has no other functions of the table then.
+                let has_only_methods = !of.parameters.is_empty();
+                functions.add_held_types(&mut held, &|binding| {
+                    !has_only_methods || choices_of_method(of, binding).is_some()
+                });
             }
             (*of, held)
         });
@@ -610,16 +614,21 @@ fn luau_type_name(path: &str, crate_name: &str) -> String {
 }
 
 impl<'a> Entry<'a> {
-    /// Those in all functions and loops of the table.
-    fn add_held_types(&self, all: &mut BTreeSet<&'a HeldType>) {
+    /// Those in the loops of the table, and in its functions for which `is_there` holds.
+    fn add_held_types(
+        &self,
+        all: &mut BTreeSet<&'a HeldType>,
+        is_there: &impl Fn(&Binding) -> bool,
+    ) {
         for (_, entries) in &self.loops {
             all.extend(entries.types().flat_map(|of| of.luau.held()));
         }
         for entry in self.members.values() {
-            for binding in entry.functions.iter().flat_map(|(_, bindings)| *bindings) {
+            let bindings = entry.functions.iter().flat_map(|(_, bindings)| *bindings);
+            for binding in bindings.filter(|binding| is_there(binding)) {
                 all.extend(binding.types().flat_map(|of| of.luau.held()));
             }
-            entry.add_held_types(all);
+            entry.add_held_types(all, is_there);
         }
     }
 }
