@@ -685,9 +685,12 @@ impl Navigator {
         self.configuration.as_deref()
     }
 
-    /// For when the library has it.
-    pub(super) fn drop_configuration(&mut self) {
-        self.configuration = None;
+    pub(super) fn take_configuration(&mut self) -> Option<Vec<u8>> {
+        self.configuration.take()
+    }
+
+    pub(super) fn keep_configuration(&mut self, configuration: Vec<u8>) {
+        self.configuration = Some(configuration);
     }
 }
 

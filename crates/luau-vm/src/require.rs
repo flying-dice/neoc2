@@ -480,7 +480,8 @@ unsafe extern "C-unwind" fn get_config_status(
     unsafe { find_configuration(l, context, Navigator::read_configuration) }
 }
 
-/// The library compiles what is found, and would overflow the stack with syntax that is nested too deeply.
+/// The library compiles what is found, and would overflow the stack with syntax that is nested too deeply. It also loads the result before
+/// anything holds the VM of the configuration to a limit.
 ///
 /// # Safety
 /// As for [`with_navigator`], and `l` must be running a protected call.
@@ -492,14 +493,19 @@ unsafe fn find_configuration(
     // SAFETY: as above. The text stays as it is during the call.
     unsafe {
         let status = with_navigator(context, read);
-        let is_too_deep = status == CONFIG_PRESENT_LUAU
-            && with_navigator(context, |navigator| {
-                let source = navigator.configuration().unwrap_or_default();
-                lute_is_nested_too_deeply(source.as_ptr().cast(), source.len())
-            });
-        if is_too_deep {
-            raise(l, "the syntax of a `.config.luau` is nested too deeply");
+        if status != CONFIG_PRESENT_LUAU {
+            return status;
         }
+        // It only goes back if it can run. So nothing keeps it after an error, also after one of C++ without memory.
+        let Some(source) = with_navigator(context, Navigator::take_configuration) else {
+            return status;
+        };
+        let problem = lute_configuration_problem(source.as_ptr().cast(), source.len());
+        if !problem.is_null() {
+            drop(source);
+            raise(l, CStr::from_ptr(problem).to_str().unwrap_or_default());
+        }
+        with_navigator(context, |navigator| navigator.keep_configuration(source));
         status
     }
 }
@@ -516,7 +522,7 @@ unsafe extern "C-unwind" fn get_config(
         with_navigator(context, |navigator| {
             let result = write(navigator.configuration(), buffer, buffer_size, size);
             if result == WRITE_SUCCESS {
-                navigator.drop_configuration();
+                navigator.take_configuration();
             }
             result
         })
