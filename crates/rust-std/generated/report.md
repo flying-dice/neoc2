@@ -2,9 +2,9 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 2585 | 29025 |
+| all | 2591 | 29019 |
 | associated constant | 0 | 350 |
-| associated function | 172 | 2476 |
+| associated function | 173 | 2475 |
 | associated type | 0 | 74 |
 | attribute macro | 0 | 16 |
 | constant | 0 | 557 |
@@ -15,7 +15,7 @@
 | foreign type | 0 | 1 |
 | function | 90 | 16645 |
 | macro | 0 | 80 |
-| method | 1612 | 7344 |
+| method | 1617 | 7339 |
 | module | 115 | 35 |
 | primitive type | 17 | 0 |
 | struct | 502 | 181 |
@@ -17446,7 +17446,7 @@
 - method `std::borrow::ToOwned::to_owned`: not available: it belongs to a trait
 - module `std::boxed`: a table
 - struct `std::boxed::Box`: a table
-- associated function `std::boxed::Box::allocator`: not available: it gives `&std::alloc::Global`
+- associated function `std::boxed::Box::allocator`: offered as `(&Box<T>) -> &std::alloc::Global`
 - associated function `std::boxed::Box::as_mut_ptr`: not available: it gives `*mut T`
 - associated function `std::boxed::Box::as_non_null`: not available: it is not in stable Rust (`box_as_non_null`)
 - associated function `std::boxed::Box::as_ptr`: not available: it gives `*const T`
@@ -17695,7 +17695,7 @@
 - function `std::cmp::minmax_by_key`: not available: it is not in stable Rust (`cmp_minmax`)
 - function `std::cmp::smallest`: not available: it is not in stable Rust (`cmp_splat`)
 - module `std::collections`: a table
-- struct `std::collections::BTreeMap`: a table
+- struct `std::collections::BTreeMap`: a table, and a loop over a value gives `(&K, &V)`
 - method `std::collections::BTreeMap::append`: offered as `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`
 - method `std::collections::BTreeMap::clear`: offered as `(&mut BTreeMap<K, V>) -> ()`
 - method `std::collections::BTreeMap::contains_key`: offered as `(&BTreeMap<K, V>, &Q) -> bool`
@@ -17734,7 +17734,7 @@
 - method `std::collections::BTreeMap::upper_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeMap::values`: not available: it gives `std::collections::btree_map::Values<'_, K, V>`
 - method `std::collections::BTreeMap::values_mut`: not available: it gives `std::collections::btree_map::ValuesMut<'_, K, V>`
-- struct `std::collections::BTreeSet`: a table
+- struct `std::collections::BTreeSet`: a table, and a loop over a value gives `&T`
 - method `std::collections::BTreeSet::append`: offered as `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`
 - method `std::collections::BTreeSet::clear`: offered as `(&mut BTreeSet<T>) -> ()`
 - method `std::collections::BTreeSet::contains`: offered as `(&BTreeSet<T>, &Q) -> bool`
@@ -17770,7 +17770,7 @@
 - method `std::collections::BTreeSet::union`: not available: it gives `std::collections::btree_set::Union<'a, T>`
 - method `std::collections::BTreeSet::upper_bound`: not available: it is not in stable Rust (`btree_cursors`)
 - method `std::collections::BTreeSet::upper_bound_mut`: not available: it is not in stable Rust (`btree_cursors`)
-- struct `std::collections::BinaryHeap`: a table
+- struct `std::collections::BinaryHeap`: a table, and a loop over a value gives `&T`
 - method `std::collections::BinaryHeap::allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::collections::BinaryHeap::append`: offered as `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`
 - method `std::collections::BinaryHeap::as_mut_slice`: not available: it is not in stable Rust (`binary_heap_as_mut_slice`)
@@ -17802,7 +17802,7 @@
 - method `std::collections::BinaryHeap::try_reserve_exact`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
 - associated function `std::collections::BinaryHeap::with_capacity`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - associated function `std::collections::BinaryHeap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
-- struct `std::collections::HashMap`: a table
+- struct `std::collections::HashMap`: a table, and a loop over a value gives `(&K, &V)`
 - method `std::collections::HashMap::capacity`: offered as `(&HashMap<K, V>) -> usize`
 - method `std::collections::HashMap::clear`: offered as `(&mut HashMap<K, V>) -> ()`
 - method `std::collections::HashMap::contains_key`: offered as `(&HashMap<K, V>, &Q) -> bool`
@@ -17841,7 +17841,7 @@
 - associated function `std::collections::HashMap::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashMap::with_hasher`: offered as `(RandomState) -> HashMap<K, V>`
 - associated function `std::collections::HashMap::with_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
-- struct `std::collections::HashSet`: a table
+- struct `std::collections::HashSet`: a table, and a loop over a value gives `&T`
 - method `std::collections::HashSet::capacity`: offered as `(&HashSet<T>) -> usize`
 - method `std::collections::HashSet::clear`: offered as `(&mut HashSet<T>) -> ()`
 - method `std::collections::HashSet::contains`: offered as `(&HashSet<T>, &Q) -> bool`
@@ -17879,7 +17879,7 @@
 - associated function `std::collections::HashSet::with_capacity_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::collections::HashSet::with_hasher`: offered as `(RandomState) -> HashSet<T>`
 - associated function `std::collections::HashSet::with_hasher_in`: not available: it is not in stable Rust (`allocator_ext`)
-- struct `std::collections::LinkedList`: a table
+- struct `std::collections::LinkedList`: a table, and a loop over a value gives `&T`
 - method `std::collections::LinkedList::append`: offered as `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`
 - method `std::collections::LinkedList::back`: offered as `(&LinkedList<T>) -> Option<&T>`
 - method `std::collections::LinkedList::back_mut`: not available: it gives `Option<&mut T>`
@@ -17913,7 +17913,7 @@
 - variant `std::collections::TryReserveErrorKind::AllocError`: not available: it is not in stable Rust (`try_reserve_kind`)
 - field `std::collections::TryReserveErrorKind::AllocError::layout`: not available: it is not in stable Rust (`try_reserve_kind`)
 - variant `std::collections::TryReserveErrorKind::CapacityOverflow`: not available: it is not in stable Rust (`try_reserve_kind`)
-- struct `std::collections::VecDeque`: a table
+- struct `std::collections::VecDeque`: a table, and a loop over a value gives `&T`
 - method `std::collections::VecDeque::allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - method `std::collections::VecDeque::append`: offered as `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`
 - method `std::collections::VecDeque::as_mut_slices`: not available: it gives `(&mut [T], &mut [T])`
@@ -20095,7 +20095,7 @@
 - method `std::net::SocketAddr::set_port`: offered as `(&mut std::net::SocketAddr, u16) -> ()`
 - associated function `std::net::SocketAddr::unspecified_from`: not available: it is not in stable Rust (`addr_unspecified_from`)
 - struct `std::net::SocketAddrV4`: a table
-- method `std::net::SocketAddrV4::ip`: not available: it gives `&Ipv4Addr`
+- method `std::net::SocketAddrV4::ip`: offered as `(&SocketAddrV4) -> &Ipv4Addr`
 - associated function `std::net::SocketAddrV4::new`: offered as `(Ipv4Addr, u16) -> SocketAddrV4`
 - associated function `std::net::SocketAddrV4::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
 - method `std::net::SocketAddrV4::port`: offered as `(&SocketAddrV4) -> u16`
@@ -20103,7 +20103,7 @@
 - method `std::net::SocketAddrV4::set_port`: offered as `(&mut SocketAddrV4, u16) -> ()`
 - struct `std::net::SocketAddrV6`: a table
 - method `std::net::SocketAddrV6::flowinfo`: offered as `(&SocketAddrV6) -> u32`
-- method `std::net::SocketAddrV6::ip`: not available: it gives `&Ipv6Addr`
+- method `std::net::SocketAddrV6::ip`: offered as `(&SocketAddrV6) -> &Ipv6Addr`
 - associated function `std::net::SocketAddrV6::new`: offered as `(Ipv6Addr, u16, u32, u32) -> SocketAddrV6`
 - associated function `std::net::SocketAddrV6::parse_ascii`: not available: it is not in stable Rust (`addr_parse_ascii`)
 - method `std::net::SocketAddrV6::port`: offered as `(&SocketAddrV6) -> u16`
@@ -21206,7 +21206,7 @@
 - method `std::num::NonZeroUsize::unchecked_mul`: not available: it is not in stable Rust (`nonzero_ops`)
 - struct `std::num::ParseFloatError`: a table
 - struct `std::num::ParseIntError`: a table
-- method `std::num::ParseIntError::kind`: not available: it gives `&IntErrorKind`
+- method `std::num::ParseIntError::kind`: offered as `(&ParseIntError) -> &IntErrorKind`
 - struct `std::num::Saturating`: a table
 - field `std::num::Saturating::0`: not available: scripts only get functions
 - associated constant `std::num::Saturating::BITS`: not available: scripts only get functions
@@ -22221,7 +22221,7 @@
 - method `std::os::unix::net::UnixDatagram::try_clone`: offered as `(&UnixDatagram) -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixDatagram::unbound`: offered as `() -> UnixDatagram, or an error by its kind, else 'error'` (only on linux and macos)
 - method `std::os::unix::net::UnixDatagram::write_timeout`: offered as `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'` (only on linux and macos)
-- struct `std::os::unix::net::UnixListener`: a table (only on linux and macos)
+- struct `std::os::unix::net::UnixListener`: a table, without loops over a value: each entry would be `Result<UnixStream, std::io::Error>`, which a script cannot have (only on linux and macos)
 - method `std::os::unix::net::UnixListener::accept`: offered as `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind`: offered as `(&str) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
 - associated function `std::os::unix::net::UnixListener::bind_addr`: offered as `(&std::os::unix::net::SocketAddr) -> UnixListener, or an error by its kind, else 'error'` (only on linux and macos)
@@ -22524,7 +22524,7 @@
 - method `std::path::Path::with_extension`: not available: it takes `&Path`
 - method `std::path::Path::with_file_name`: not available: it takes `&Path`
 - method `std::path::Path::with_trailing_sep`: not available: it is not in stable Rust (`path_trailing_sep`)
-- struct `std::path::PathBuf`: a table
+- struct `std::path::PathBuf`: a table, without loops over a value: each entry would be `&OsStr`, which a script cannot have
 - method `std::path::PathBuf::add_extension`: offered as `(&mut PathBuf, &str) -> bool`
 - method `std::path::PathBuf::as_mut_os_string`: not available: it gives `&mut OsString`
 - method `std::path::PathBuf::as_path`: not available: it gives `&Path`
@@ -31225,7 +31225,7 @@
 - module `std::sync::mpsc`: a table
 - struct `std::sync::mpsc::IntoIter`: a table
 - struct `std::sync::mpsc::Iter`: a table
-- struct `std::sync::mpsc::Receiver`: a table
+- struct `std::sync::mpsc::Receiver`: a table, and a loop over a value gives `T`
 - method `std::sync::mpsc::Receiver::is_disconnected`: not available: it is not in stable Rust (`mpsc_is_disconnected`)
 - method `std::sync::mpsc::Receiver::iter`: not available: it gives `std::sync::mpsc::Iter<'_, T>`
 - method `std::sync::mpsc::Receiver::recv`: offered as `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`
@@ -31379,7 +31379,7 @@
 - associated function `std::task::Waker::from_raw`: not available: it is unsafe
 - associated function `std::task::Waker::new`: not available: it is unsafe
 - associated function `std::task::Waker::noop`: not available: it gives `&Waker`
-- method `std::task::Waker::vtable`: not available: it gives `&RawWakerVTable`
+- method `std::task::Waker::vtable`: offered as `(&Waker) -> &RawWakerVTable`
 - method `std::task::Waker::wake`: offered as `(Waker) -> ()`
 - method `std::task::Waker::wake_by_ref`: offered as `(&Waker) -> ()`
 - method `std::task::Waker::will_wake`: offered as `(&Waker, &Waker) -> bool`
@@ -31563,8 +31563,8 @@
 - struct `std::vec::PeekMut`: not available: it is not in stable Rust (`vec_peek_mut`)
 - associated function `std::vec::PeekMut::pop`: not available: it is not in stable Rust (`vec_peek_mut`)
 - struct `std::vec::Splice`: a table
-- struct `std::vec::Vec`: a table
-- method `std::vec::Vec::allocator`: not available: it gives `&std::alloc::Global`
+- struct `std::vec::Vec`: a table, and a loop over a value gives `&T`
+- method `std::vec::Vec::allocator`: offered as `(&Vec<T>) -> &std::alloc::Global`
 - method `std::vec::Vec::append`: offered as `(&mut Vec<T>, &mut Vec<T>) -> ()`
 - method `std::vec::Vec::as_mut_ptr`: not available: it gives `*mut T`
 - method `std::vec::Vec::as_mut_slice`: not available: it gives `&mut [T]`

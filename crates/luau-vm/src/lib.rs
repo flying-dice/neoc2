@@ -19,6 +19,7 @@ mod integer;
 mod item;
 mod limits;
 mod loaded;
+mod loops;
 mod luau;
 mod memory;
 mod native;
