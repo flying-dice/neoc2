@@ -546,6 +546,19 @@ fn a_result_comes_to_what_the_coroutine_does_by_then() {
     assert_eq!(notes(source), "nil result");
 }
 
+/// Also if no coroutine waits for an async function.
+#[test]
+fn what_an_async_function_has_spawned_goes_on() {
+    let mut vm = vm();
+    vm.offer_async(c"spawn_one", async || {
+        drop(tokio::task::spawn_local(async { MAY_END.set(true) }));
+    })
+    .unwrap();
+    vm.offer(c"has_ended", || MAY_END.get()).unwrap();
+    let source = "spawn_one() for _ = 1, 100 do task.deferSelf() if has_ended() then return end end error('never')";
+    assert_eq!(run_in(&mut vm, source), (String::new(), Ok(())));
+}
+
 /// It names the line that waits. A coroutine that is closed has none.
 #[test]
 fn a_result_over_the_limit_ends_the_script_at_once() {

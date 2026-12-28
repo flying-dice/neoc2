@@ -17,7 +17,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering::AcqRel, Ordering::Release},
+        atomic::{AtomicBool, Ordering::AcqRel},
     },
     task::{Context, Poll, Wake},
     thread::{self, ThreadId},
@@ -160,8 +160,8 @@ impl WaitingCall {
         if let Some(finish) = self.finish.take() {
             return Some(finish);
         }
-        // From now on it can be woken again.
-        self.waker.is_woken.store(false, Release);
+        // From now on it can be woken again. Whatever others did before they woke it, also while it was in `woken` already, is there for the call.
+        self.waker.is_woken.swap(false, AcqRel);
         let waker = self.waker.clone().into();
         // Each time, tokio lets it do as much as a task before the others have their turn.
         let polled = runtime.block_on(poll_fn(|_| {
@@ -343,7 +343,10 @@ impl Schedule {
 
     /// Lets the calls go on until all of them wait for what has not happened yet.
     fn take_finished(&mut self, finished: &mut Vec<EndedWait>) -> io::Result<()> {
-        if self.calls.is_empty() {
+        // An async function can have started tasks of tokio, which go on after it.
+        let has_tasks =
+            (self.runtime.as_ref()).is_some_and(|runtime| runtime.metrics().num_alive_tasks() > 0);
+        if self.calls.is_empty() && !has_tasks {
             return Ok(());
         }
         let runtime = runtime_or_start(&mut self.runtime)?;

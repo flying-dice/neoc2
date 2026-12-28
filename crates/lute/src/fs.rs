@@ -190,10 +190,11 @@ pub fn is_open(handle: usize) -> bool {
 /// Nothing can use the handle afterwards.
 pub async fn close(handle: usize) -> Result<(), Error> {
     let file = handles::remove(handle)?;
-    spawn_blocking(move || drop(file))
-        .await
-        .unwrap_or_else(|error| resume_unwind(error.into_panic()));
-    Ok(())
+    let closed = on_a_thread(move || {
+        drop(file);
+        Ok(())
+    });
+    closed.await.map_err(Error::File)
 }
 
 /// Removes a file or a link, but no folder.
