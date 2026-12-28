@@ -84,12 +84,15 @@ Feature: Run my Lute project
       | file               |
       | std/luau.test.luau |
 
+    Examples: `@lute/net`
+      | file               |
+      | lute/net.test.luau |
+      | std/net.test.luau  |
+
     @next
-    Examples: `@lute/net` and watching files
-      | file                |
-      | lute/net.test.luau  |
-      | std/fs.test.luau    |
-      | std/net.test.luau   |
+    Examples: watching files
+      | file             |
+      | std/fs.test.luau |
 
   Scenario: A script writes, reads and lists files
     Given a file `main.luau` containing:
