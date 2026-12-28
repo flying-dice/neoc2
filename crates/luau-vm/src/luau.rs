@@ -573,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn a_configuration_that_the_script_has_no_memory_for_is_an_error() {
+    fn a_configuration_that_the_script_has_no_memory_for_ends_it() {
         static LONG: LazyLock<String> = LazyLock::new(|| {
             let lines = "local pears = { 3 }\n".repeat(20_000);
             format!("do {lines} end return {{ luau = {{ aliases = {{ a = '.' }} }} }}")
@@ -591,10 +591,9 @@ mod tests {
         vm.add_require(Listed(&*FILES), &[LUAU], Everything)
             .unwrap();
         vm.limit(memory_limit(6 << 20));
-        let script =
-            b"local ok, message = pcall(require('@test/luau').typeofModule, '/market/pears.luau')
-            assert(not ok and message == 'not enough memory', message)";
-        vm.run(c"@/shop/main.luau", script).unwrap();
+        let script = b"require('@test/luau').typeofModule('/market/pears.luau')";
+        let problem = vm.run(c"@/shop/main.luau", script).unwrap_err();
+        assert!(problem.ends_with("its limit of 6 MiB"), "{problem}");
     }
 
     /// As in Lute, for the types and for the aliases.
