@@ -90,6 +90,7 @@ test:
       valgrind --fair-sched=yes --error-exitcode=1 --leak-check=full --errors-for-leak-kinds=definite,indirect
       --soname-synonyms=somalloc=nouserintercepts
   script:
+    - apt-get install --yes --no-install-recommends postgresql # the tests of `app-databases` start servers of their own
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     # Valgrind and the tests of the bindgen run while the other tests do, and tell what they found after them.

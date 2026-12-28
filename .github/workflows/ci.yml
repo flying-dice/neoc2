@@ -52,6 +52,9 @@ jobs:
       - name: Install Valgrind
         if: startsWith(matrix.check, 'valgrind-')
         run: apt-get install --yes --no-install-recommends valgrind
+      - name: Install PostgreSQL
+        if: matrix.check == 'workspace'
+        run: apt-get install --yes --no-install-recommends postgresql
       - name: Run check
         shell: bash
         env:

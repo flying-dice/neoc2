@@ -3,7 +3,7 @@ FROM rust:1.100.0-bookworm
 
 # The container's capability PERFMON reaches a user other than root only through a program file that carries it too, so perf gets it.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends heaptrack libcap2-bin linux-perf strace time valgrind \
+    && apt-get install --yes --no-install-recommends heaptrack libcap2-bin linux-perf postgresql strace time valgrind \
     && setcap cap_perfmon=ep /usr/bin/perf \
     && rm -rf /var/lib/apt/lists/*
 
