@@ -25,7 +25,12 @@ use super::{
     transport::Transport,
     websocket::{self, end_of_head},
 };
-use crate::os_text;
+use crate::{environment, os_text};
+
+/// Only the network of this computer.
+fn use_no_proxy() {
+    environment::set(b"no_proxy", Some(b"*")).unwrap();
+}
 
 fn values_of(lines: &str) -> Vec<String> {
     let mut heads = Heads::default();
@@ -61,6 +66,7 @@ fn the_headers_are_not_those_of_a_proxy() {
 /// These requests take all the usual places and have no end, but their script ends.
 #[test]
 fn nobody_waits_for_what_an_ended_script_has_asked() {
+    use_no_proxy();
     let endless = TcpListener::bind("127.0.0.1:0").unwrap();
     endless.set_nonblocking(true).unwrap();
     let address = format!("http://{}", endless.local_addr().unwrap());
@@ -99,6 +105,7 @@ fn nobody_waits_for_what_an_ended_script_has_asked() {
 /// The script can hear of the end of a socket before it asks whether it is connected.
 #[test]
 fn the_reason_of_a_failure_waits_until_somebody_asks() {
+    use_no_proxy();
     let free = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("ws://{}", free.local_addr().unwrap());
     drop(free);

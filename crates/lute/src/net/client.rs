@@ -9,12 +9,13 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    thread,
 };
 
 use curl::easy::{Easy2, Handler, InfoType, List, SslOpt, WriteError};
-use tokio::task::spawn_blocking;
+use tokio::{sync::oneshot, task::AbortHandle};
 
-use super::{add, address::Address, copy, pairs, room_for_request, runtime, until_zero};
+use super::{add, address::Address, copy, pairs, proxy, room_for_request, runtime, until_zero};
 use crate::{MAX_TEXT_SIZE, error::Error};
 
 /// What to ask for.
@@ -81,8 +82,8 @@ pub(crate) async fn request_any(
     headers: &[&[u8]],
 ) -> Result<Answer, Error> {
     let request = Request {
-        url: url.to_vec(),
-        method: until_zero(method).to_vec(),
+        url: start_of(url).to_vec(),
+        method: start_of(until_zero(method)).to_vec(),
         body: copy(body).map_err(|_| Error::NotEnoughMemory)?,
         headers: owned(headers),
     };
@@ -93,36 +94,68 @@ pub(crate) async fn request_any(
     Ok(((response.body, response.status), headers.collect()))
 }
 
+/// Only what can matter, as many headers can have the same long text.
 pub(super) fn owned(headers: &[&[u8]]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    /// libcurl leaves out what is longer, with the space in front of a value.
+    const LONGEST: usize = 300 << 10;
+    /// libcurl sends no request that is much shorter already.
+    const ENOUGH: usize = 4 << 20;
+
+    let mut size = 0;
     let headers = pairs(headers);
     headers
+        .filter(|(name, value)| name.len() <= LONGEST && value.len() < LONGEST)
+        .take_while(|(name, value)| {
+            let is_needed = size <= ENOUGH;
+            size += name.len() + value.len();
+            is_needed
+        })
         .map(|(name, value)| (name.to_vec(), value.to_vec()))
         .collect()
+}
+
+/// libcurl refuses a longer address or method, so more of one does not matter.
+pub(super) fn start_of(text: &[u8]) -> &[u8] {
+    const LONGEST: usize = 8_000_000;
+
+    &text[..text.len().min(LONGEST + 1)]
 }
 
 /// Whether nobody waits any more for what libcurl does.
 pub(super) type IsUnwanted = Arc<AtomicBool>;
 
-/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as others wait for its place.
+/// Lets libcurl work on a thread of its own, as soon as there is [room](room_for_request). If this future is dropped, the action hears of that
+/// and has to end, and one that has not begun never does.
 pub(super) async fn in_background<R: Send + 'static>(
     action: impl FnOnce(IsUnwanted) -> R + Send + 'static,
 ) -> Result<R, Error> {
-    struct Waiting(IsUnwanted);
+    struct Waiting(IsUnwanted, AbortHandle);
 
     impl Drop for Waiting {
         fn drop(&mut self) {
             self.0.store(true, Ordering::Relaxed);
+            self.1.abort();
         }
     }
 
     let is_unwanted = IsUnwanted::default();
-    let _waiting = Waiting(is_unwanted.clone());
-    let working = runtime()?.spawn(async {
-        let _room = room_for_request().await;
-        spawn_blocking(|| action(is_unwanted)).await
-    });
-    let result = working.await.flatten();
-    result.map_err(|error| Error::Network(error.to_string()))
+    // The caller may be on a runtime without a clock.
+    let getting_room = runtime()?.spawn(room_for_request());
+    let _waiting = Waiting(is_unwanted.clone(), getting_room.abort_handle());
+    let room = getting_room.await;
+    let room = room.map_err(|error| Error::Network(error.to_string()))?;
+    let (tell, result) = oneshot::channel();
+    // Not one of tokio's threads: if the system has no more of them, tokio would let this wait for others, maybe for ever.
+    let started = thread::Builder::new()
+        .name("request".into())
+        .spawn(move || {
+            let _room = room;
+            let _ = tell.send(action(is_unwanted));
+        });
+    started.map_err(|error| Error::Network(error.to_string()))?;
+    result
+        .await
+        .map_err(|error| Error::Network(error.to_string()))
 }
 
 /// As in Lute, where a text ends before its first zero byte.
@@ -248,6 +281,7 @@ pub(super) fn prepare<H>(easy: &mut Easy2<H>, request: &Request) -> Result<(), P
     easy.url(&url_text(&request.url))?;
     easy.progress(true)?;
     trust_system(easy)?;
+    proxy::follow_changes(easy, &request.url)?;
     if request.method != b"GET" {
         easy.custom_request(str::from_utf8(&request.method)?)?;
     }
@@ -275,9 +309,6 @@ pub(super) fn trust_system<H>(easy: &mut Easy2<H>) -> Result<(), curl::Error> {
     const FOLDER: &str = "/etc/ssl/certs";
 
     easy.ssl_options(SslOpt::new().native_ca(true))?;
-    // Only the network of this computer.
-    #[cfg(test)]
-    easy.noproxy("*")?;
     if cfg!(unix) && Path::new(FILE).exists() {
         easy.cainfo(FILE)?;
         if Path::new(FOLDER).exists() {

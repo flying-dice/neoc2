@@ -8,6 +8,7 @@ mod buffer;
 pub mod client;
 mod frames;
 mod http;
+mod proxy;
 mod query;
 pub mod server;
 #[cfg(test)]
@@ -42,13 +43,14 @@ fn copy(bytes: &[u8]) -> Result<Vec<u8>, TryReserveError> {
 /// So many requests go on at once, each on a thread that waits in libcurl. The others wait for one of these, in their order.
 const USUAL_REQUESTS: usize = 64;
 
-/// The next request waits no longer than this. All that go on may wait for a server of the same program that asks others itself, which is among those
-/// that wait. In Lute, where only four go on at once, that hangs.
+/// If no request ends in this time, the next one goes on too. All that go on may wait for a server of the same program that asks others itself,
+/// and these are among those that wait. In Lute, where only four go on at once, that hangs.
+///
+/// Only one at a time, as a program has only so many open files. If a script asks for more than that at once, those that wait still get their
+/// answers, as in Lute.
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
 
-/// Waits until one more request may go on. It counts until the result is dropped, if it is one of the usual ones.
-///
-/// So the number of requests has no limit but the files that the program can have open. Without one, a request fails.
+/// Waits until one more request may go on. If it is one of the usual ones, it counts until the result is dropped.
 async fn room_for_request() -> Option<SemaphorePermit<'static>> {
     static ROOM: Semaphore = Semaphore::const_new(USUAL_REQUESTS);
     static IS_NEXT: Mutex<()> = Mutex::const_new(());
@@ -62,8 +64,6 @@ fn runtime() -> Result<&'static Runtime, Error> {
         let mut builder = Builder::new_multi_thread();
         builder
             .worker_threads(1)
-            // `room_for_request` says how many are used.
-            .max_blocking_threads(usize::MAX >> 4)
             .thread_name("network")
             .enable_io()
             .enable_time()

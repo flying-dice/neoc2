@@ -23,10 +23,10 @@ use super::{
     address::Address,
     buffer::Buffer,
     client::{
-        Problem, Request, header_line, in_background, owned, prepare, refuse_file, trust_system,
-        url_text,
+        Problem, Request, header_line, in_background, owned, prepare, refuse_file, start_of,
+        trust_system, url_text,
     },
-    copy, frames, runtime,
+    copy, frames, proxy, runtime,
     transport::{CurlSocket, Sockets, Transport},
 };
 use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
@@ -75,7 +75,7 @@ pub fn connect(url: &[u8], headers: Vec<&[u8]>) -> Result<usize, Error> {
 
 pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error> {
     let runtime = runtime()?;
-    let (url, headers) = (url.to_vec(), owned(headers));
+    let (url, headers) = (start_of(url).to_vec(), owned(headers));
     let number = next_number()?;
     let (sender, events) = mpsc::channel(WAITING_EVENTS);
     let (tell, is_connected) = oneshot::channel();
@@ -246,6 +246,9 @@ enum Opened {
 }
 
 async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, Error> {
+    /// libcurl's limit.
+    const LONGEST_REQUEST: usize = 1 << 20;
+
     let address = Address::new(&url);
     let (scheme, usual_port) = if address.has_scheme("ws") {
         ("ws", 80)
@@ -262,6 +265,7 @@ async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, 
         easy.progress(true)?;
         easy.url(&(http.to_owned() + &rest))?;
         trust_system(&mut easy)?;
+        proxy::set(&mut easy, scheme)?;
         easy.connect_only(true)?;
         easy.http_proxy_tunnel(true)?;
         easy.perform()?;
@@ -272,6 +276,9 @@ async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, 
         .map_err(|error: curl::Error| refused(error.description()))?;
     let socket = CurlSocket::new(easy).ok_or_else(no_socket)?;
     let transport = Transport::of_curl(socket);
+    if handshake.len() >= LONGEST_REQUEST {
+        return Err(refused("A value or data field grew larger than allowed"));
+    }
     transport.write(&handshake).map_err(no_memory)?;
     let input = read_answer(&transport).await?;
     Ok(input.map_or(Opened::Other(None), |input| {

@@ -88,6 +88,54 @@ fn run(allowed: &str, script: &str) -> Vec<String> {
     finish(piped(neoc))
 }
 
+/// Lute gives the same.
+#[test]
+fn scripts_can_choose_a_proxy() {
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    thread::spawn(move || {
+        for socket in proxy.incoming() {
+            let mut socket = socket.unwrap();
+            let _ = socket.read(&mut [0; 1024]);
+            let answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nproxy";
+            send(&mut socket, answer).unwrap();
+        }
+    });
+    // Nobody but the proxy knows this address.
+    let script = "local net, env = require('@lute/net'), require('@lute/process').env
+        for _, name in { 'http_proxy', 'WS_PROXY', 'all_proxy', 'ALL_PROXY', 'NO_PROXY' } do env[name] = nil end
+        local function asks_proxy(ask, url)
+            local ok, problem = pcall(ask, url)
+            return ok or not string.find(problem, 'Could not resolve')
+        end
+        for _, name in { 'http_proxy', 'HTTP_PROXY', 'ALL_PROXY', 'ws_proxy', 'WS_PROXY' } do
+            env[name] = 'ADDRESS'
+            for _, exceptions in { 'other', '*' } do
+                env.no_proxy = exceptions
+                local http = asks_proxy(net.client.request, 'http://pears.invalid/')
+                print(name, exceptions, http, asks_proxy(net.client.websocket, 'ws://pears.invalid/'))
+            end
+            env[name] = nil
+        end";
+    let lines = run(
+        "@lute/net,@lute/process",
+        &script.replace("ADDRESS", &address),
+    );
+    let expected = [
+        "http_proxy\tother\ttrue\ttrue",
+        "http_proxy\t*\tfalse\tfalse",
+        "HTTP_PROXY\tother\tfalse\tfalse",
+        "HTTP_PROXY\t*\tfalse\tfalse",
+        "ALL_PROXY\tother\ttrue\ttrue",
+        "ALL_PROXY\t*\tfalse\tfalse",
+        "ws_proxy\tother\tfalse\tfalse",
+        "ws_proxy\t*\tfalse\tfalse",
+        "WS_PROXY\tother\tfalse\ttrue",
+        "WS_PROXY\t*\tfalse\tfalse",
+    ];
+    assert_eq!(lines, expected);
+}
+
 /// These are one more than usually go on at once, and each needs another one. Lute hangs at four.
 #[test]
 fn a_server_can_ask_itself_many_times_at_once() {
