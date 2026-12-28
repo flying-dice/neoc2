@@ -98,6 +98,8 @@ impl Files {
         Self::checked(files)
     }
 
+    /// Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/` on every system: a `\` is
+    /// part of a name, and refused.
     fn checked(files: BTreeMap<String, Vec<u8>>) -> Result<Self, Error> {
         let is_refused =
             |path: &&String| path.len() > LONGEST_PATH || !path.split('/').all(names::is_portable);
@@ -193,8 +195,6 @@ fn broken(error: io::Error) -> Error {
     format!("the archive is broken: {error}")
 }
 
-/// Leaves out the first folder. Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/`
-/// on every system: a `\` is part of a name, and refused.
 /// Without a `./` in front, which `tar` keeps if its user has written it.
 fn path_in_archive(path: &[u8]) -> Result<String, Error> {
     let path = str::from_utf8(path).map_err(|_| refused(&String::from_utf8_lossy(path)))?;
@@ -264,6 +264,25 @@ mod tests {
         Files::unpack(&*archive(files, Compression::fast()))
     }
 
+    /// A package with one empty file.
+    fn only(path: String) -> Result<Files, Error> {
+        Files::checked(BTreeMap::from([(path, Vec::new())]))
+    }
+
+    #[test]
+    fn the_folder_around_all_files_is_left_out() {
+        for paths in [
+            ["p/init.luau", "p/src/a.luau"],
+            ["./p/init.luau", "./p/src/a.luau"],
+            ["./init.luau", "./src/a.luau"],
+            ["init.luau", "src/a.luau"],
+        ] {
+            let files = unpack(&paths.map(|path| (path, ""))).unwrap();
+            let found: Vec<_> = files.0.keys().collect();
+            assert_eq!(found, ["init.luau", "src/a.luau"], "{paths:?}");
+        }
+    }
+
     #[test]
     fn a_name_that_windows_takes_for_a_device_is_refused() {
         for name in [
@@ -305,7 +324,6 @@ mod tests {
         for path in [
             "p/../../x",
             "p/..",
-            "p",
             "p/",
             "p//x",
             "p/a\\x",
@@ -326,8 +344,6 @@ mod tests {
             let error = unpack(&[("p/Pears", ""), (other, "")]).err().unwrap();
             assert!(error.contains("upper and lower case"), "{other}: {error}");
         }
-        // Without the first folder, these are one.
-        assert!(unpack(&[("p/pears", "1"), ("q/pears", "2")]).is_err());
         // There, these two folders are one.
         assert!(unpack(&[("p/Pears/a", ""), ("p/pears/b", "")]).is_err());
         assert!(unpack(&[("p/pears/a", ""), ("p/pears/b", "")]).is_ok());
@@ -345,16 +361,15 @@ mod tests {
 
     #[test]
     fn a_name_that_not_every_drive_takes_is_refused() {
-        let path = |name: String| path_in_package(format!("p/{name}").as_bytes());
-        assert!(path("水".repeat(85)).is_ok());
-        assert!(path("水".repeat(85) + "a").is_err());
+        assert!(only("水".repeat(85)).is_ok());
+        assert!(only("水".repeat(85) + "a").is_err());
     }
 
     #[test]
     fn a_long_path_is_refused() {
-        let path = |length| format!("p/{}a", "a/".repeat(length / 2)).into_bytes();
-        assert!(path_in_package(&path(LONGEST_PATH - 10)).is_ok());
-        assert!(path_in_package(&path(LONGEST_PATH + 10)).is_err());
+        let path = |length| format!("{}a", "a/".repeat(length / 2));
+        assert!(only(path(LONGEST_PATH - 10)).is_ok());
+        assert!(only(path(LONGEST_PATH + 10)).is_err());
     }
 
     #[test]
