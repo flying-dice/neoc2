@@ -103,6 +103,17 @@ impl FilesAndLibrary {
             Some(around.join(rest))
         })
     }
+
+    /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.
+    fn as_written(&self, path: &Path) -> Option<PathBuf> {
+        if path.is_absolute() {
+            return Some(path.to_owned());
+        }
+        // Joined with nothing, a folder would only get a `/` behind it.
+        let is_path = !path.as_os_str().is_empty();
+        let folder = is_path.then(|| self.current_directory())??;
+        Some(self.locate(&folder)?.join(path))
+    }
 }
 
 impl Files for FilesAndLibrary {
@@ -210,6 +221,15 @@ impl Files for FilesAndLibrary {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         module_of_lute(file.to_str()?)
+    }
+
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.read(&self.as_written(path).ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.as_written(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
     }
 
     fn module_for_input(&self) -> Option<&'static str> {

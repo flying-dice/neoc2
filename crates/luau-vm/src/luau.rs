@@ -224,7 +224,10 @@ mod tests {
             file.into()
         }
         fn real_path(&self, file: &Path) -> Option<PathBuf> {
-            self.read(file).is_ok().then(|| file.into())
+            // As a system that takes `PEARS.luau` for `pears.luau`.
+            let is_it = |path: &&str| file.as_os_str().eq_ignore_ascii_case(path);
+            let found = self.0.iter().map(|(path, _)| *path).find(is_it);
+            found.map(PathBuf::from)
         }
         fn is_directory(&self, path: &Path) -> bool {
             self.0.iter().any(|(file, _)| {
@@ -270,6 +273,7 @@ mod tests {
             &[("/shop/pears.luau", "not even valid")],
             "assert(luau.typeofModule('/shop/plums.luau') == nil)
             assert(luau.typeofModule('/shop') == nil)
+            assert(type(luau.typeofModule('/shop/PEARS.luau')) == 'table')
             assert(luau.typeofModule('/shop/pears.luau').tag == 'typepack')",
         );
     }

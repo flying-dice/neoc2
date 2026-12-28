@@ -208,26 +208,13 @@ impl Navigator {
             .map(Cow::from)
     }
 
-    /// The file with this path from a script, which can be of anything. Unlike [`Self::locate`], this knows no home folder and no library, and leaves
-    /// each `..` to the system.
+    /// The file with this path from a script, which can be of anything.
     pub(super) fn read_as_written(&self, path: &Path) -> Option<Vec<u8>> {
-        self.files.read(&self.as_written(path)?).ok()
+        self.files.read_as_written(path).ok()
     }
 
-    /// A link is none.
     pub(super) fn is_file_as_written(&self, path: &Path) -> bool {
-        self.as_written(path)
-            .is_some_and(|path| self.files.real_path(&path).is_some() && !self.files.is_link(&path))
-    }
-
-    fn as_written(&self, path: &Path) -> Option<PathBuf> {
-        if path.is_absolute() {
-            return Some(path.to_owned());
-        }
-        // Joined with nothing, a folder would only get a `/` behind it.
-        let is_path = !path.as_os_str().is_empty();
-        let folder = is_path.then(|| self.files.current_directory())??;
-        Some(self.files.locate(&folder)?.join(path))
+        self.files.is_file_as_written(path)
     }
 
     /// Goes to the path of an alias in a configuration, as [`Self::go_to_configured`] does for `require`. Lute takes a `\` for a `/` on every system.

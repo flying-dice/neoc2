@@ -123,6 +123,19 @@ pub trait Files {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// The source at a path that a script gives `typeofModule` in [`luau_functions`](crate::luau_functions), or that this finds from there. Scripts can choose
+    /// any path. The default goes the same way as for a module.
+    fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
+        let file = self.locate(path).and_then(|path| self.real_path(&path));
+        self.read(&file.ok_or(io::ErrorKind::NotFound)?)
+    }
+
+    /// Whether [`Self::read_as_written`] would find a file there, and no link.
+    fn is_file_as_written(&self, path: &Path) -> bool {
+        self.locate(path)
+            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
+    }
+
     /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
     /// [`luau_functions`](crate::luau_functions). A module that is not written in Luau has a source with its types.
     fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {

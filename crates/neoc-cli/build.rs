@@ -34,14 +34,15 @@ fn main() {
 
 /// Writes a list of modules and their sources, which `src/files.rs` includes.
 fn write_list(name: &str, folders: &[(&str, &str)]) {
+    let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let mut files = Vec::new();
     for (alias, place) in folders {
         println!("cargo::rerun-if-changed={place}");
-        let folder = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join(place);
+        let folder = here.join(place);
         add_files(alias, &folder, &mut files);
     }
     for (name, path) in &files {
-        let is_ours = name.starts_with("@lute/") || name.starts_with("@internal/");
+        let is_ours = path.starts_with(here.join("luau"));
         let source = fs::read_to_string(path).unwrap();
         assert!(
             !is_ours || source.starts_with("--!strict\n--!optimize 1\n"),
