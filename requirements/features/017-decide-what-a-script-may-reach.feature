@@ -10,7 +10,8 @@ Feature: Decide what a script may reach
 
   | module          | what a script can do with it                                                                                      |
   | `@lute/fs`      | read, change and delete every file that you can                                                                   |
-  | `@lute/process` | see the arguments and some folders, and end the program. Not built yet: start any other program                   |
+  | `@lute/process` | start any other program, read and change the environment variables, which often hold passwords, and end this one  |
+  | `@lute/io`      | read what comes in on standard input, and write to the standard output                                            |
   | `@lute/luau`    | parse, compile and run source that it has                                                                         |
   | `@lute/system`  | see the name, system, processors, memory and uptime of the computer, and the folder for temporary files           |
   | `@rust/std/fs`  | read, change and delete every file that you can                                                                   |
@@ -108,6 +109,8 @@ Feature: Decide what a script may reach
         | script                                                               | module        |
         | print(require("@rust/lute").fs)                                      | @lute/fs      |
         | print(require("@neoc/program"))                                      | @lute/process |
+        | print(require("@rust/lute").environment)                             | @lute/process |
+        | print(require("@neoc/stdio"))                                        | @lute/io      |
         | print(require("@neoc/luau"))                                         | @lute/luau    |
         | print(require("@std/tableext").map({ "@rust/lute" }, require)[1].fs) | @lute/fs      |
         | require("@std/tableext").map({ "@lute/fs" }, require)                | @lute/fs      |

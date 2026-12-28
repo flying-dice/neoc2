@@ -1,7 +1,4 @@
-use std::{
-    fmt, io,
-    path::{Path, PathBuf},
-};
+use std::{fmt, io, path::PathBuf};
 
 use crate::system_error::{words, words_when_reading, words_when_writing};
 
@@ -16,6 +13,7 @@ pub enum Error {
     CannotSealBox,
     Closed,
     CurrentDirectory(io::Error),
+    EndOfInput,
     ExecutablePath(io::Error),
     HandlesExhausted,
     HostName(io::Error),
@@ -26,7 +24,8 @@ pub enum Error {
     },
     NoHomeDirectory,
     NotEnoughMemory,
-    NotUtf8(PathBuf),
+    /// Windows cannot have it in a path.
+    NotUtf8(String),
     /// What failed, at which path, and why.
     Path {
         action: &'static str,
@@ -40,12 +39,28 @@ pub enum Error {
         other: PathBuf,
         error: io::Error,
     },
+    /// What a program wrote cannot be read, or is longer than a text can be.
+    ProgramOutput(io::Error),
     Random(getrandom::Error),
     Reading(io::Error),
+    Spawning(io::Error),
+    Stdin(io::Error),
+    Stdout(io::Error),
     /// About the computer, such as when it was started.
     SystemInformation(io::Error),
+    /// The path of the folder for temporary files.
+    TemporaryDirectory(io::Error),
+    /// The variables that a script has changed would take too much memory.
+    VariablesTooLarge,
     UnknownHash(String),
     UnknownMode(String),
+    UnknownStdio(String),
+    /// None can have this name.
+    UnknownVariable(String),
+    VariableName(String),
+    VariableValue(String),
+    VariableWithoutValue(String),
+    Waiting(io::Error),
     Writing(io::Error),
     /// What has another length than so many bytes.
     WrongLength {
@@ -60,22 +75,34 @@ impl Error {
         match self {
             Self::CurrentDirectory(error)
             | Self::ExecutablePath(error)
+            | Self::Stdin(error)
+            | Self::Stdout(error)
             | Self::Listing { error, .. }
             | Self::Path { error, .. }
             | Self::Paths { error, .. }
             | Self::Reading(error)
             | Self::HostName(error)
             | Self::SystemInformation(error)
+            | Self::ProgramOutput(error)
+            | Self::Spawning(error)
+            | Self::TemporaryDirectory(error)
+            | Self::Waiting(error)
             | Self::Writing(error) => error.kind(),
             Self::CannotOpenBox => io::ErrorKind::InvalidData,
             Self::CannotSealBox | Self::Random(_) => io::ErrorKind::Other,
-            Self::HandlesExhausted => io::ErrorKind::QuotaExceeded,
+            Self::EndOfInput => io::ErrorKind::UnexpectedEof,
+            Self::HandlesExhausted | Self::VariablesTooLarge => io::ErrorKind::QuotaExceeded,
             Self::NoHomeDirectory => io::ErrorKind::NotFound,
             Self::CannotHashPassword | Self::NotEnoughMemory => io::ErrorKind::OutOfMemory,
             Self::NotUtf8(_) => io::ErrorKind::InvalidFilename,
             Self::Closed
             | Self::UnknownHash(_)
             | Self::UnknownMode(_)
+            | Self::UnknownStdio(_)
+            | Self::UnknownVariable(_)
+            | Self::VariableName(_)
+            | Self::VariableValue(_)
+            | Self::VariableWithoutValue(_)
             | Self::WrongLength { .. } => io::ErrorKind::InvalidInput,
         }
     }
@@ -96,6 +123,7 @@ impl fmt::Display for Error {
                     words(error)
                 )
             }
+            Self::EndOfInput => f.write_str("end of file"),
             Self::ExecutablePath(error) => {
                 write!(f, "Failed to get executable path: {}", words(error))
             }
@@ -112,7 +140,7 @@ impl fmt::Display for Error {
                 f.write_str("failed to get home directory: no such file or directory")
             }
             Self::NotEnoughMemory => f.write_str("not enough memory"),
-            Self::NotUtf8(path) => write!(f, "not UTF-8: {}", path.display()),
+            Self::NotUtf8(path) => write!(f, "not UTF-8: {path}"),
             Self::Path {
                 action,
                 path,
@@ -130,13 +158,40 @@ impl fmt::Display for Error {
                 other.display(),
                 words(error)
             ),
+            Self::ProgramOutput(error) => {
+                write!(f, "Failed to read what the process wrote: {error}")
+            }
             Self::Random(error) => write!(f, "the system has no random bytes: {error}"),
             Self::Reading(error) => write!(f, "Error reading file: {}", words_when_reading(error)),
             Self::HostName(error) => write!(f, "failed to get hostname: {}", words(error)),
             Self::SystemInformation(error) => write!(f, "libuv error: {}", words(error)),
+            Self::Spawning(error) => {
+                write!(f, "Failed to spawn process: {}", words(error))
+            }
+            Self::Stdin(error) | Self::Stdout(error) => f.write_str(&words(error)),
+            Self::TemporaryDirectory(error) => {
+                write!(f, "failed to get temporary directory: {}", words(error))
+            }
+            Self::VariablesTooLarge => {
+                f.write_str("Failed to set environment variable: not enough memory")
+            }
             Self::UnknownHash(name) => write!(f, "unknown hash function: {name}"),
             // Lute's text ends with a line break.
             Self::UnknownMode(mode) => writeln!(f, "Error decoding mode: {mode}"),
+            Self::UnknownStdio(kind) => write!(f, "Invalid stdio kind: {kind}"),
+            Self::UnknownVariable(_) => {
+                f.write_str("Failed to get environment variable: invalid argument")
+            }
+            Self::VariableName(_) => {
+                f.write_str("Failed to set environment variable: invalid argument")
+            }
+            Self::VariableValue(name) => {
+                write!(f, "the environment variable {name} cannot hold a zero byte")
+            }
+            Self::VariableWithoutValue(name) => {
+                write!(f, "the environment variable {name} has no value")
+            }
+            Self::Waiting(error) => write!(f, "Failed to wait for the process: {error}"),
             Self::Writing(error) => write!(f, "Error writing file: {}", words_when_writing(error)),
             Self::WrongLength { what, expected } => {
                 write!(f, "the {what} does not have {expected} bytes")
@@ -147,17 +202,7 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Refuses any other path, because one with other characters in it could lead to another file.
-pub(crate) fn utf8_path(path: &Path) -> Result<String, Error> {
-    let text = path.to_str().ok_or_else(|| Error::NotUtf8(path.into()))?;
-    Ok(text.to_owned())
-}
-
-/// What a script has passed, for an error: only the start if it is long, so that the error takes no memory to speak of.
+/// What a script has passed, for an error.
 pub(crate) fn shown(text: &[u8]) -> String {
-    const MAX_SIZE: usize = 256;
-
-    let start = &text[..text.len().min(MAX_SIZE)];
-    let dots = if start.len() < text.len() { "..." } else { "" };
-    String::from_utf8_lossy(start).into_owned() + dots
+    String::from_utf8_lossy(text).into_owned()
 }
