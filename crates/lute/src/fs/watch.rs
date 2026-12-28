@@ -49,7 +49,11 @@ struct Waiting {
     open: BTreeSet<usize>,
     /// Those that [`next_changes`] has not told of yet.
     closed: Vec<usize>,
-    happened: VecDeque<Happened>,
+    happened: Vec<Happened>,
+    /// What [`next_changes`] tells of now, in parts. As in Lute, a watcher that is closed meanwhile still hears of all of it.
+    telling: VecDeque<Happened>,
+    /// Those that were open when it began with that.
+    open_then: BTreeSet<usize>,
     /// The system tells of nothing any more.
     problem: Option<io::Error>,
     /// Who waits in [`next_changes`].
@@ -189,8 +193,12 @@ impl Queue {
             return Poll::Ready(Err(problem));
         }
         let ((mut watchers, mut names), mut kinds) = Found::default();
+        if waiting.telling.is_empty() && !waiting.happened.is_empty() {
+            waiting.telling = mem::take(&mut waiting.happened).into();
+            waiting.open_then = waiting.open.clone();
+        }
         while watchers.len() < MOST_AT_ONCE
-            && let Some(happened) = waiting.happened.pop_front()
+            && let Some(happened) = waiting.telling.pop_front()
         {
             let Happened {
                 watchers: all,
@@ -202,14 +210,17 @@ impl Queue {
                 (false, _) => "rename",
             };
             for watcher in all {
-                if waiting.open.contains(&watcher) {
+                if waiting.open_then.contains(&watcher) {
                     watchers.push(watcher.to_string());
                     names.push(change.name.clone());
                     kinds.push(kind.to_owned());
                 }
             }
         }
-        for watcher in mem::take(&mut waiting.closed) {
+        // Behind the last change, as there is only room if all are told.
+        let room = MOST_AT_ONCE.saturating_sub(watchers.len());
+        let count = room.min(waiting.closed.len());
+        for watcher in waiting.closed.drain(..count) {
             watchers.push(watcher.to_string());
             names.push(Vec::new());
             kinds.push("closed".to_owned());

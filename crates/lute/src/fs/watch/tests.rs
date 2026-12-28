@@ -299,7 +299,7 @@ async fn a_file_is_known_in_upper_and_lower_case() {
 
 /// A file for each change would take long, so the queue gets them directly.
 #[tokio::test]
-async fn very_many_changes_come_in_parts() {
+async fn very_many_changes_come_in_parts_also_for_a_watcher_that_is_closed_meanwhile() {
     const WATCHERS: usize = 300;
     const CHANGES: usize = 100;
 
@@ -321,7 +321,10 @@ async fn very_many_changes_come_in_parts() {
         let some = told(next_changes(group.number()).await);
         assert!(some.len() < MOST_AT_ONCE + WATCHERS, "{}", some.len());
         all.extend(some);
+        watchers[0].close();
     }
+    let closed = told(next_changes(group.number()).await);
+    assert_eq!(closed, [(numbers[0], " closed".to_owned())]);
     let expected = (0..CHANGES).flat_map(|change| {
         let of_one = |&watcher: &usize| (watcher, format!("{change} rename"));
         numbers.iter().map(of_one).collect::<Vec<_>>()
