@@ -2,7 +2,7 @@
 
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, TryReserveError},
     convert::Infallible,
     io, mem,
     net::{SocketAddr, TcpListener, ToSocketAddrs},
@@ -278,32 +278,40 @@ pub fn answer_later(connection: usize) {
 pub fn respond(connection: usize, status: &[u8], headers: Vec<&[u8]>, body: &[u8]) {
     let taken = CONNECTIONS.with_borrow_mut(|connections| connections.remove(&connection));
     let Some(connection) = taken else { return };
-    let mut response = [b"HTTP/1.1 ", status, b"\r\n"].concat();
-    for (name, value) in pairs(&headers) {
-        write_header(&mut response, until_zero(name), until_zero(value));
+    match head_of_answer(status, &headers, body.len()) {
+        Ok(head) => connection.write_answer(&[&head, body]),
+        Err(_) => connection.transport.close(),
     }
-    write_marks(&mut response);
-    write_header(
-        &mut response,
-        b"Content-Length",
-        body.len().to_string().as_bytes(),
-    );
-    response.extend(b"\r\n");
-    response.extend(body);
-    connection.write_answer(&response);
     connection.tell(Command::Answered);
 }
 
-fn write_header(response: &mut Vec<u8>, name: &[u8], value: &[u8]) {
-    for part in [name, b": ", value, b"\r\n"] {
-        response.extend(part);
+fn head_of_answer(
+    status: &[u8],
+    headers: &[&[u8]],
+    size: usize,
+) -> Result<Vec<u8>, TryReserveError> {
+    let mut head = Vec::new();
+    for part in [b"HTTP/1.1 ", status, b"\r\n"] {
+        add(&mut head, part)?;
     }
+    for (name, value) in pairs(headers) {
+        write_header(&mut head, until_zero(name), until_zero(value))?;
+    }
+    write_marks(&mut head)?;
+    write_header(&mut head, b"Content-Length", size.to_string().as_bytes())?;
+    add(&mut head, b"\r\n")?;
+    Ok(head)
 }
 
-fn write_marks(response: &mut Vec<u8>) {
+fn write_header(head: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<(), TryReserveError> {
+    let mut parts = [name, b": ", value, b"\r\n"].into_iter();
+    parts.try_for_each(|part| add(head, part))
+}
+
+fn write_marks(head: &mut Vec<u8>) -> Result<(), TryReserveError> {
     let now = httpdate::fmt_http_date(SystemTime::now());
-    write_header(response, b"Date", now.as_bytes());
-    write_header(response, b"uWebSockets", b"20");
+    write_header(head, b"Date", now.as_bytes())?;
+    write_header(head, b"uWebSockets", b"20")
 }
 
 /// Makes a WebSocket of a request, which has no answer then. `false` if it cannot become one, or has.
@@ -318,7 +326,7 @@ pub fn upgrade(connection: usize) -> bool {
     can_upgrade
 }
 
-fn write_upgrade(connection: &Connection, head: &Head) {
+fn answer_to_upgrade(head: &Head) -> Result<Vec<u8>, TryReserveError> {
     let key = [
         head.header("sec-websocket-key"),
         b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
@@ -327,21 +335,20 @@ fn write_upgrade(connection: &Connection, head: &Head) {
     let mut response =
         b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             .to_vec();
-    write_header(&mut response, b"Sec-WebSocket-Accept", accept.as_bytes());
+    write_header(&mut response, b"Sec-WebSocket-Accept", accept.as_bytes())?;
     let protocols = head.header("sec-websocket-protocol");
     if !protocols.is_empty() {
         let mut protocols = protocols.split(|&byte| byte == b',');
         let first = protocols.next().unwrap_or_default();
-        write_header(&mut response, b"Sec-WebSocket-Protocol", first);
+        write_header(&mut response, b"Sec-WebSocket-Protocol", first)?;
     }
-    write_marks(&mut response);
-    response.extend(b"\r\n");
-    connection.release();
-    connection.transport.write(&response);
+    write_marks(&mut response)?;
+    add(&mut response, b"\r\n")?;
+    Ok(response)
 }
 
 /// Sends a message. Gives its size, or 1 if that is 0. It is -1 if some of it has to wait, and 0 if it is not sent, because the socket is
-/// closed or too much waits already.
+/// closed, too much waits already or there is no memory for it.
 pub fn send(connection: usize, message: &[u8], is_text: bool) -> i32 {
     let Some(connection) = find(connection) else {
         return 0;
@@ -355,10 +362,11 @@ pub fn send(connection: usize, message: &[u8], is_text: bool) -> i32 {
     } else {
         frames::BINARY
     };
-    if connection.write_frame(kind, message) > 0 {
-        return -1;
+    match connection.write_frame(kind, message) {
+        Ok(0) => i32::try_from(message.len()).unwrap_or(i32::MAX).max(1),
+        Ok(_) => -1,
+        Err(_) => 0,
     }
-    i32::try_from(message.len()).unwrap_or(i32::MAX).max(1)
 }
 
 /// Whether nothing can be sent to it any more.
@@ -372,7 +380,7 @@ pub fn close_socket(connection: usize, code: u16, reason: &[u8]) {
     if let Some(connection) = find(connection)
         && connection.start_to_close(code, reason)
     {
-        connection.tell(Command::Close(code, reason.to_vec()));
+        connection.tell(Command::Close(code, copy(reason).unwrap_or_default()));
     }
 }
 
@@ -381,18 +389,23 @@ impl Connection {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn write_answer(&self, answer: &[u8]) {
+    /// Without memory for it, the connection is closed.
+    fn write_answer(&self, parts: &[&[u8]]) {
         let mut held = self.held();
-        held.extend(answer);
+        if parts.iter().any(|part| add(&mut held, part).is_err()) {
+            *held = Vec::new();
+            self.transport.close();
+            return;
+        }
         if !self.holds.load(Ordering::Relaxed) || held.len() > LONGEST_HELD {
-            self.transport.write(&mem::take(&mut *held));
+            let _ = self.transport.write(&mem::take(&mut *held));
         }
     }
 
     fn release(&self) {
         let held = mem::take(&mut *self.held());
         if !held.is_empty() {
-            self.transport.write(&held);
+            let _ = self.transport.write(&held);
         }
     }
 
@@ -401,10 +414,9 @@ impl Connection {
         let _ = self.commands.send(command);
     }
 
-    fn write_frame(&self, kind: u8, content: &[u8]) -> usize {
-        let mut frame = Vec::with_capacity(content.len() + 10);
-        frames::write(&mut frame, kind, content, None);
-        self.transport.write(&frame)
+    /// How much waits then. Without memory for it, the connection is closed or gets nothing.
+    fn write_frame(&self, kind: u8, content: &[u8]) -> Result<usize, TryReserveError> {
+        self.transport.write(&frames::whole(kind, content, None)?)
     }
 
     /// `false` if somebody else has started.
@@ -416,7 +428,7 @@ impl Connection {
                 content.extend(code.to_be_bytes());
                 content.extend(&reason[..reason.len().min(LONGEST_REASON)]);
             }
-            self.write_frame(frames::CLOSE, &content);
+            let _ = self.write_frame(frames::CLOSE, &content);
             self.transport.end();
         }
         is_first
@@ -477,6 +489,7 @@ async fn serve(stream: TcpStream, mut settings: Settings) {
         parser: Parser::default(),
         is_socket: false,
         end: None,
+        has_told_open: false,
         has_told_end: false,
         waits_for_answer: false,
         ends: false,
@@ -489,6 +502,10 @@ async fn serve(stream: TcpStream, mut settings: Settings) {
     let was_closing = connection.is_closing.swap(true, Ordering::Relaxed);
     connection.transport.close();
     if client.is_socket {
+        // Also a socket that is over by now is a new one for the script, as in Lute.
+        if !client.has_told_open {
+            client.tell_open().await;
+        }
         client.tell_end(was_closing).await;
     } else if client.waits_for_answer {
         client.tell(GONE, Vec::new(), 0).await;
@@ -506,6 +523,7 @@ struct Client {
     is_socket: bool,
     /// The code and the reason with which the socket has ended.
     end: Option<(u16, Vec<u8>)>,
+    has_told_open: bool,
     has_told_end: bool,
     /// The script has the request and has not answered.
     waits_for_answer: bool,
@@ -553,11 +571,20 @@ impl Client {
         self.has_told_end = true;
     }
 
+    async fn tell_open(&mut self) {
+        self.tell("open", Vec::new(), 0).await;
+        self.has_told_open = true;
+    }
+
     async fn run(&mut self) {
         while let Ok(head) = self.answer_one().await {
             if let Some(head) = head {
-                write_upgrade(&self.connection, &head);
-                self.tell("open", Vec::new(), 0).await;
+                self.connection.release();
+                match answer_to_upgrade(&head) {
+                    Ok(answer) => _ = self.connection.transport.write(&answer),
+                    Err(_) => self.connection.transport.close(),
+                }
+                self.tell_open().await;
                 self.run_socket().await;
                 return;
             }
@@ -575,7 +602,7 @@ impl Client {
         let is_last = head.header("connection").len() == 5;
         if head.header("expect") == b"100-continue" {
             self.connection
-                .write_answer(b"HTTP/1.1 100 Continue\r\n\r\n");
+                .write_answer(&[b"HTTP/1.1 100 Continue\r\n\r\n"]);
         }
         let has_key = head.header("sec-websocket-key").len() == 24;
         let is_upgrade = self.accepts_sockets && head.method == b"GET" && has_key;
@@ -634,7 +661,7 @@ impl Client {
     async fn refuse(&self, refusal: &Refusal) -> Over {
         self.connection.held().clear();
         let transport = &self.connection.transport;
-        transport.write(refusal.response().as_bytes());
+        let _ = transport.write(refusal.response().as_bytes());
         let _ = self.flush().await;
         Over
     }
@@ -754,7 +781,7 @@ impl Client {
                 match messages.next(&mut input) {
                     Ok(None) => break,
                     Ok(Some((frames::PING, content))) => {
-                        connection.write_frame(frames::PONG, &content);
+                        let _ = connection.write_frame(frames::PONG, &content);
                     }
                     Ok(Some((frames::TEXT, content))) => self.tell("text", content, 0).await,
                     Ok(Some((frames::BINARY, content))) => self.tell("bytes", content, 0).await,
@@ -793,7 +820,7 @@ impl Client {
                     }
                     has_pinged = true;
                     deadline = Instant::now() + ANSWER_TO_PING;
-                    connection.write_frame(frames::PING, &[]);
+                    let _ = connection.write_frame(frames::PING, &[]);
                 }
             }
         }

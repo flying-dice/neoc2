@@ -1,6 +1,8 @@
 //! The frames of a WebSocket (RFC 6455), without a network. What is a mistake differs between Lute's client and its server, so that is
 //! left to them.
 
+use std::collections::TryReserveError;
+
 pub const CONTINUATION: u8 = 0;
 pub const TEXT: u8 = 1;
 pub const BINARY: u8 = 2;
@@ -41,8 +43,12 @@ pub fn read_head(bytes: &[u8]) -> Option<Head> {
     })
 }
 
-/// Adds a frame that is a whole message.
-pub fn write(output: &mut Vec<u8>, kind: u8, content: &[u8], mask: Option<[u8; 4]>) {
+/// A frame that is a whole message. There may be no memory for it, as the content is of any size.
+pub fn whole(kind: u8, content: &[u8], mask: Option<[u8; 4]>) -> Result<Vec<u8>, TryReserveError> {
+    const LONGEST_HEAD: usize = 14;
+
+    let mut output = Vec::new();
+    output.try_reserve_exact(LONGEST_HEAD + content.len())?;
     let is_masked = if mask.is_some() { 0x80 } else { 0 };
     output.push(0x80 | kind);
     match content.len() {
@@ -60,6 +66,7 @@ pub fn write(output: &mut Vec<u8>, kind: u8, content: &[u8], mask: Option<[u8; 4
     let start = output.len();
     output.extend(content);
     apply_mask(&mut output[start..], mask.unwrap_or_default());
+    Ok(output)
 }
 
 pub fn apply_mask(content: &mut [u8], mask: [u8; 4]) {

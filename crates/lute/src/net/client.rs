@@ -1,10 +1,19 @@
 //! Asks others, with libcurl as Lute does.
 
-use std::{fmt::Write, mem, path::Path, str::Utf8Error};
+use std::{
+    fmt::Write,
+    mem,
+    path::Path,
+    str::Utf8Error,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-use curl::easy::{Easy2, Handler, List, SslOpt, WriteError};
+use curl::easy::{Easy2, Handler, InfoType, List, SslOpt, WriteError};
 
-use super::{add, address::Address, pairs, runtime, until_zero};
+use super::{add, address::Address, copy, pairs, runtime, until_zero};
 use crate::{MAX_TEXT_SIZE, error::Error};
 
 /// What to ask for.
@@ -73,10 +82,10 @@ pub(crate) async fn request_any(
     let request = Request {
         url: url.to_vec(),
         method: until_zero(method).to_vec(),
-        body: body.to_vec(),
+        body: copy(body).map_err(|_| Error::NotEnoughMemory)?,
         headers: owned(headers),
     };
-    let answer = in_background(move || perform(&request)).await?;
+    let answer = in_background(move |is_unwanted| perform(&request, is_unwanted)).await?;
     let response = answer.map_err(|problem| Error::Network(problem.detailed()))?;
     let headers = response.headers.into_iter();
     let headers = headers.flat_map(|(name, value)| [name, value]);
@@ -90,10 +99,24 @@ pub(super) fn owned(headers: &[&[u8]]) -> Vec<(Vec<u8>, Vec<u8>)> {
         .collect()
 }
 
+/// Whether nobody waits any more for what libcurl does.
+pub(super) type IsUnwanted = Arc<AtomicBool>;
+
+/// Lets libcurl work. If this future is dropped, the action hears of that and has to end, as only a few can run at once.
 pub(super) async fn in_background<R: Send + 'static>(
-    action: impl FnOnce() -> R + Send + 'static,
+    action: impl FnOnce(IsUnwanted) -> R + Send + 'static,
 ) -> Result<R, Error> {
-    let result = runtime()?.spawn_blocking(action).await;
+    struct Waiting(IsUnwanted);
+
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    let is_unwanted = IsUnwanted::default();
+    let _waiting = Waiting(is_unwanted.clone());
+    let result = runtime()?.spawn_blocking(|| action(is_unwanted)).await;
     result.map_err(|error| Error::Network(error.to_string()))
 }
 
@@ -185,13 +208,19 @@ fn as_in_lute(text: &str) -> String {
 }
 
 /// Waits until all has come.
-fn perform(request: &Request) -> Result<Response, Problem> {
-    let mut easy = Easy2::new(Incoming::default());
+fn perform(request: &Request, is_unwanted: IsUnwanted) -> Result<Response, Problem> {
+    let mut easy = Easy2::new(Incoming {
+        heads: Heads::default(),
+        body: Vec::new(),
+        is_too_long: false,
+        is_unwanted,
+    });
     prepare(&mut easy, request)?;
     easy.follow_location(true)?;
+    // Only so that `Incoming` sees what is asked.
+    easy.verbose(true)?;
     let result = easy.perform();
     let status = easy.response_code()?;
-    let used_proxy = easy.http_connectcode()? != 0;
     let incoming = easy.get_mut();
     if incoming.is_too_long {
         return Err(Problem::TooLong);
@@ -201,7 +230,7 @@ fn perform(request: &Request) -> Result<Response, Problem> {
     let headers = if is_file(&request.url) {
         Vec::new()
     } else {
-        mem::take(&mut incoming.heads).of_first_answer(used_proxy)
+        mem::take(&mut incoming.heads).of_first_answer()
     };
     Ok(Response {
         body: mem::take(&mut incoming.body),
@@ -212,6 +241,7 @@ fn perform(request: &Request) -> Result<Response, Problem> {
 
 pub(super) fn prepare<H>(easy: &mut Easy2<H>, request: &Request) -> Result<(), Problem> {
     easy.url(&url_text(&request.url))?;
+    easy.progress(true)?;
     trust_system(easy)?;
     if request.method != b"GET" {
         easy.custom_request(str::from_utf8(&request.method)?)?;
@@ -249,11 +279,11 @@ pub(super) fn trust_system<H>(easy: &mut Easy2<H>) -> Result<(), curl::Error> {
     Ok(())
 }
 
-#[derive(Default)]
 struct Incoming {
     heads: Heads,
     body: Vec<u8>,
     is_too_long: bool,
+    is_unwanted: IsUnwanted,
 }
 
 impl Handler for Incoming {
@@ -266,6 +296,16 @@ impl Handler for Incoming {
     fn header(&mut self, line: &[u8]) -> bool {
         self.heads.add(line);
         true
+    }
+
+    fn debug(&mut self, kind: InfoType, data: &[u8]) {
+        if matches!(kind, InfoType::HeaderOut) {
+            self.heads.ask(data);
+        }
+    }
+
+    fn progress(&mut self, _: f64, _: f64, _: f64, _: f64) -> bool {
+        !self.is_unwanted.load(Ordering::Relaxed)
     }
 }
 
@@ -287,26 +327,33 @@ pub(super) fn url_text(url: &[u8]) -> String {
 pub(super) struct Heads {
     all: Vec<Head>,
     is_inside: bool,
+    /// The next one is of a proxy that was asked for a connection.
+    asks_proxy: bool,
 }
 
 #[derive(Default)]
 struct Head {
-    /// The first digit of its status.
-    kind: u8,
+    /// It leads to another answer to the same request, or it is not of whom the request is for.
+    is_before_answer: bool,
     headers: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 impl Heads {
+    /// Takes what is sent, in front of its answer.
+    pub fn ask(&mut self, request: &[u8]) {
+        self.asks_proxy |= request.starts_with(b"CONNECT ");
+    }
+
     pub fn add(&mut self, line: &[u8]) {
         let text = line.trim_ascii_end();
         if !self.is_inside {
             // Behind a body in chunks there can be more headers, which do not count.
             if line.starts_with(b"HTTP/") {
                 let status = text.split(|&byte| byte == b' ').nth(1);
-                let kind = status.and_then(|status| status.first());
+                let says_to_wait = status.is_some_and(|status| status.starts_with(b"1"));
                 self.is_inside = true;
                 self.all.push(Head {
-                    kind: kind.copied().unwrap_or_default(),
+                    is_before_answer: mem::take(&mut self.asks_proxy) || says_to_wait,
                     headers: Vec::new(),
                 });
             }
@@ -328,14 +375,9 @@ impl Heads {
         }
     }
 
-    /// Lute has these, even if that leads to another one. A proxy answers before, up to the first time that it agrees to connect.
-    pub fn of_first_answer(self, used_proxy: bool) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let mut heads = self.all.into_iter();
-        if used_proxy {
-            heads.by_ref().find(|head| head.kind == b'2');
-        }
-        // One that starts with 1 only says that another one comes.
-        let first = heads.find(|head| head.kind != b'1');
+    /// Lute has these, even if that answer leads to another address.
+    pub fn of_first_answer(self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let first = self.all.into_iter().find(|head| !head.is_before_answer);
         joined(first.unwrap_or_default().headers)
     }
 }

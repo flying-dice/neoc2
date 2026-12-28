@@ -1,17 +1,20 @@
 //! A connection that both the thread of a script and the one of the network write to.
 
 use std::{
+    collections::TryReserveError,
     ffi::c_int,
     io::{self, Read, Write},
     mem,
     net::Shutdown,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
 };
 
 use curl::easy::{Easy2, Handler, WriteError};
 use openssl::ssl::{Ssl, SslContext, SslStream};
 use socket2::{SockRef, Socket as RawSocket};
 use tokio::{io::Interest, net::TcpStream, sync::Notify};
+
+use super::{add, client::IsUnwanted};
 
 pub struct Transport {
     socket: Arc<TcpStream>,
@@ -49,14 +52,25 @@ pub struct CurlSocket {
 }
 
 /// All that libcurl has opened for a connection. It can try several addresses.
-#[derive(Default)]
-pub struct Sockets(Vec<RawSocket>);
+pub struct Sockets {
+    opened: Vec<RawSocket>,
+    is_unwanted: IsUnwanted,
+}
+
+impl Sockets {
+    pub fn new(is_unwanted: IsUnwanted) -> Self {
+        Self {
+            opened: Vec::new(),
+            is_unwanted,
+        }
+    }
+}
 
 impl CurlSocket {
     /// Finds the socket that libcurl uses, among those that it has opened.
     pub fn new(mut easy: Easy2<Sockets>) -> Option<Self> {
         let port = easy.local_port().ok()?;
-        let mut sockets = mem::take(&mut easy.get_mut().0).into_iter().rev();
+        let mut sockets = mem::take(&mut easy.get_mut().opened).into_iter().rev();
         let socket = sockets.find(|socket| {
             let address = socket
                 .local_addr()
@@ -82,6 +96,10 @@ impl Handler for Sockets {
         Ok(if printed.is_ok() { bytes.len() } else { 0 })
     }
 
+    fn progress(&mut self, _: f64, _: f64, _: f64, _: f64) -> bool {
+        !self.is_unwanted.load(Ordering::Relaxed)
+    }
+
     fn open_socket(
         &mut self,
         family: c_int,
@@ -89,7 +107,7 @@ impl Handler for Sockets {
         protocol: c_int,
     ) -> Option<curl_sys::curl_socket_t> {
         let socket = RawSocket::new(family.into(), kind.into(), Some(protocol.into())).ok()?;
-        self.0.push(socket.try_clone().ok()?);
+        self.opened.push(socket.try_clone().ok()?);
         #[cfg(unix)]
         return Some(std::os::fd::IntoRawFd::into_raw_fd(socket));
         #[cfg(windows)]
@@ -235,10 +253,18 @@ impl Transport {
     }
 
     /// Sends it now, or as soon as the other side takes more. Gives how much waits then.
-    pub fn write(&self, bytes: &[u8]) -> usize {
+    ///
+    /// # Errors
+    ///
+    /// Without memory for it, the connection is closed, as the other side would miss something.
+    pub fn write(&self, bytes: &[u8]) -> Result<usize, TryReserveError> {
         let mut state = self.state();
         let had_to_wait = !state.output.is_empty();
-        state.output.extend(bytes);
+        if let Err(error) = add(&mut state.output, bytes) {
+            drop(state);
+            self.close();
+            return Err(error);
+        }
         // `run` meets an error again.
         if !had_to_wait && !state.output.is_empty() {
             let _ = state.flush();
@@ -248,7 +274,7 @@ impl Transport {
         if waiting > 0 {
             self.has_changed.notify_one();
         }
-        waiting
+        Ok(waiting)
     }
 
     /// Nothing is sent behind what was written before.
@@ -296,7 +322,7 @@ impl Transport {
                 loop {
                     match state.stream.as_dyn().read(&mut buffer) {
                         Ok(size) => {
-                            super::add(input, &buffer[..size])?;
+                            add(input, &buffer[..size])?;
                             let come = input.len() - start;
                             if size == 0 || come >= MOST_AT_ONCE {
                                 return Ok(Some(come));

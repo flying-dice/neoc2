@@ -3,7 +3,7 @@
 
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, TryReserveError},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -41,8 +41,6 @@ const FAILED: &str = "failed";
 struct Socket {
     /// Once there is one.
     connection: Arc<OnceLock<Arc<Connection>>>,
-    /// Whether there is one, until somebody asks.
-    is_connected: Option<oneshot::Receiver<Result<(), Error>>>,
     /// Nothing while a script waits for the next one.
     events: Option<mpsc::Receiver<Happened>>,
 }
@@ -56,10 +54,13 @@ struct Connection {
     cannot_send: Notify,
 }
 
+type Attempt = oneshot::Receiver<Result<(), Error>>;
 type Happened = (&'static str, (Vec<u8>, u16));
 
 thread_local! {
     static SOCKETS: RefCell<BTreeMap<usize, Socket>> = RefCell::default();
+    /// Whether each is connected, until somebody asks. By then it can have ended.
+    static ATTEMPTS: RefCell<BTreeMap<usize, Attempt>> = RefCell::default();
 }
 
 /// Starts to connect, and gives the number of the socket. `headers` has each name with its value behind it. [`wait_for_connection`] says how that ends, but as
@@ -80,10 +81,10 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
     let connection = Arc::<OnceLock<_>>::default();
     let socket = Socket {
         connection: connection.clone(),
-        is_connected: Some(is_connected),
         events: Some(events),
     };
     SOCKETS.with_borrow_mut(|sockets| sockets.insert(number, socket));
+    ATTEMPTS.with_borrow_mut(|attempts| attempts.insert(number, is_connected));
     runtime.spawn(async move {
         let opened = tokio::select! {
             opened = timeout(CONNECT_TIMEOUT, open(url, headers)) => opened,
@@ -122,9 +123,11 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
 ///
 /// This fails if there is no connection or the server refuses.
 pub async fn wait_for_connection(socket: usize) -> Result<(), Error> {
-    let take = |sockets: &mut BTreeMap<_, Socket>| sockets.get_mut(&socket)?.is_connected.take();
-    let is_connected = SOCKETS.with_borrow_mut(take).ok_or(Error::Closed)?;
-    is_connected.await.unwrap_or(Err(Error::Closed))
+    let attempt = ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&socket));
+    attempt
+        .ok_or(Error::Closed)?
+        .await
+        .unwrap_or(Err(Error::Closed))
 }
 
 fn refused(reason: &str) -> Error {
@@ -212,11 +215,10 @@ impl Connection {
     fn write_frame(&self, kind: u8, content: &[u8]) -> Result<(), Error> {
         let mut mask = [0; 4];
         getrandom::fill(&mut mask).map_err(Error::Random)?;
-        let mut frame = Vec::with_capacity(content.len() + 14);
-        frames::write(&mut frame, kind, content, Some(mask));
+        let frame = frames::whole(kind, content, Some(mask)).map_err(no_memory)?;
         match &self.transport {
             Some(transport) => {
-                transport.write(&frame);
+                transport.write(&frame).map_err(no_memory)?;
             }
             None if kind != frames::CLOSE => self.cannot_send.notify_one(),
             None => {}
@@ -229,6 +231,10 @@ impl Connection {
             transport.close();
         }
     }
+}
+
+fn no_memory(_: TryReserveError) -> Error {
+    Error::NotEnoughMemory
 }
 
 enum Opened {
@@ -250,8 +256,9 @@ async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, 
     let handshake = handshake(&address, usual_port, &headers)?;
     let rest = url_text(&url).split_off(scheme.len());
     let http = if scheme == "ws" { "http" } else { "https" };
-    let connecting = in_background(move || {
-        let mut easy = Easy2::new(Sockets::default());
+    let connecting = in_background(move |is_unwanted| {
+        let mut easy = Easy2::new(Sockets::new(is_unwanted));
+        easy.progress(true)?;
         easy.url(&(http.to_owned() + &rest))?;
         trust_system(&mut easy)?;
         easy.connect_only(true)?;
@@ -264,7 +271,7 @@ async fn open(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Opened, 
         .map_err(|error: curl::Error| refused(error.description()))?;
     let socket = CurlSocket::new(easy).ok_or_else(no_socket)?;
     let transport = Transport::of_curl(socket);
-    transport.write(&handshake);
+    transport.write(&handshake).map_err(no_memory)?;
     let input = read_answer(&transport).await?;
     Ok(input.map_or(Opened::Other(None), |input| {
         Opened::WebSocket(transport, input)
@@ -279,8 +286,8 @@ async fn ask_anyway(url: Vec<u8>, headers: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Cu
         body: Vec::new(),
         headers,
     };
-    let asking = in_background(move || {
-        let mut easy = Easy2::new(Sockets::default());
+    let asking = in_background(move |is_unwanted| {
+        let mut easy = Easy2::new(Sockets::new(is_unwanted));
         prepare(&mut easy, &request)?;
         easy.perform()?;
         Ok(easy)

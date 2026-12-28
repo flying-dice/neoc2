@@ -123,6 +123,37 @@ fn a_socket_hears_of_its_end_once_also_when_the_server_ends() {
     assert_eq!(lines, ["4000\tbye"; 20]);
 }
 
+/// More sockets than events that can wait, and a script that is busy. Lute prints the same.
+#[test]
+fn each_socket_opens_before_it_closes_also_when_the_server_ends() {
+    let lines = run(
+        "@lute/net,@lute/task",
+        "local net, task = require('@lute/net'), require('@lute/task')
+        for _ = 1, 5 do
+            local server
+            local opened, closed = 0, 0
+            server = net.server.serve({ port = PORT, websocket = {
+                open = function(socket)
+                    assert(socket)
+                    opened += 1
+                    if opened == 20 then
+                        local start = os.clock()
+                        while os.clock() - start < 0.05 do end
+                        server.close()
+                    end
+                end,
+                close = function(socket) assert(socket) closed += 1 end,
+            } })
+            for _ = 1, 200 do
+                task.spawn(pcall, net.client.websocket, 'ws://127.0.0.1:PORT/', {})
+            end
+            task.wait(0.4)
+            print(opened >= 20, opened == closed)
+        end",
+    );
+    assert_eq!(lines, ["true\ttrue"; 5]);
+}
+
 /// Lute crashes.
 #[test]
 fn an_answer_that_cannot_be_read_is_an_error_for_the_client() {
