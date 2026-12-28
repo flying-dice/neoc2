@@ -31,18 +31,19 @@ Today's NeoCloud and the module `sqlx_postgres` of the old neoc both use `sqlx`,
 - PostgreSQL says which type each parameter has, and the module makes that from the script's value. In Rust, the type of the value says it, but a script has only one type for all numbers.
 - A whole number that would lose digits is an error, in both directions, [as everywhere](2026-12-23-calculate-with-integers-exactly-or-not-at-all.md). A fraction such as `0.1` becomes the nearest `float4`,
   as in PostgreSQL.
-- A transaction that a call leaves open is undone when its connection goes back to the pool. In Rust it would stay open for whoever gets the connection next.
+- A transaction that a call leaves open is undone when its connection goes back to the pool. So is everything else that `DISCARD ALL` undoes, such as
+  settings, temporary tables and prepared statements. In Rust all of these would stay for whoever gets the connection next.
+- `fetch_one` and `fetch_optional` wait for the end of the statement, unlike in Rust, because PostgreSQL can refuse what it has written until then.
 - Other types go through a cast to `text` in the SQL, as in the old neoc's module.
 
 ## Consequences
 
-- A query that waits holds one of the [512 threads](../crates/luau-vm/src/native.rs) that all native modules share. So many slow queries of one app can make another one wait. The server
-  needs a way to start a call and hear when it is done, before it hosts many apps.
+- A query that waits holds one of the [512 threads](../crates/luau-vm/src/native.rs) that all native modules share. A program can [let some VMs share a few of them](2026-12-28-lead-connect-to-the-apps-database.md), so that others go on.
 - There are no transactions over several calls yet. If the script stops in the middle of one, its connection has to come back, and a native module cannot have objects that notice this. Until then,
   `raw_sql` runs several statements in one transaction, without parameters.
-- A connection remembers for each SQL text which types the parameters have, for 30 minutes at most. After a column has got another type of number, `float8` instead of `float4` for example, a connection
-  can still send the old type, and PostgreSQL then converts the value as for any assignment. Asking anew for each query would make a small one take twice as long (0.5 instead of 0.2 ms). A value that
-  does not fit the remembered type makes the module ask anew.
+- PostgreSQL prepares each query anew, so a small one takes about twice as long as with the statements that sqlx can keep (0.5 instead of 0.2 ms). We had them first. But they fill memory that no limit of a script
+  counts, a script can remove them behind the back of sqlx, and they know the types of columns from before a table has changed. Whoever adds them again has to solve all three.
+- An error that the module makes from the rows, for a type that it does not know or for too many bytes, comes after the statement has ended. So what the statement has written stays.
 - A pool stays until the process ends. Two calls of `connect` with one address give the same.
 - As in Rust, `connect` tries again for 30 seconds if nothing listens at the address, and then says only that the pool timed out.
 - The module cannot use TLS, so it is for a PostgreSQL on the same machine or in a network that you trust. It connects without TLS if the server allows that.

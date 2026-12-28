@@ -13,6 +13,7 @@ use crate::{
     child::{self, EndingVms, Parent},
     integer::add_types,
     limits::{Limiter, Limits},
+    native::SharedThreads,
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, keep_navigator, push_require},
@@ -130,6 +131,13 @@ impl Vm {
     pub fn limit(&mut self, limits: Limits) {
         // SAFETY: the VM is open, and its main state is attached.
         unsafe { self.limiter.set_limits(limits) };
+    }
+
+    /// Native functions that this VM calls on other threads take only these, together with those of all VMs that share them. Calls that
+    /// find none free wait without one. The VMs of `vm.create` do not share them.
+    pub fn share_threads(&mut self, threads: SharedThreads) {
+        // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
+        unsafe { (*self.tasks).shared_threads = Some(threads) };
     }
 
     /// Gives every script that runs from now on an ordinary Rust function as a global.

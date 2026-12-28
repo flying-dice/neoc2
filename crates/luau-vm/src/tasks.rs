@@ -22,6 +22,7 @@ use luau_sys::*;
 use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
+    native::SharedThreads,
     place::{running_c_function, stack_lines},
     schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
     state::{NO_MEMORY, NativeFunction, abort_on_panic, raise, raise_text, text_of_error},
@@ -57,6 +58,8 @@ pub(crate) struct Tasks {
     pub parent: Option<Rc<Parent>>,
     /// What [`State::keep_for_turn`](crate::State::keep_for_turn) got, until the turn is there that it is for.
     pub kept: Option<Box<dyn Any>>,
+    /// All of the process, if there is none.
+    pub shared_threads: Option<SharedThreads>,
     /// Luau's own `coroutine.resume`.
     coroutine_resume: Option<lua_CFunction>,
 }
@@ -76,6 +79,7 @@ impl Tasks {
             children: Children::default(),
             parent: None,
             kept: None,
+            shared_threads: None,
             coroutine_resume: None,
         }
     }

@@ -5,7 +5,7 @@ use std::{
 };
 
 use sqlx::{
-    Executor, PgPool,
+    Connection, Executor, PgPool,
     postgres::{PgConnectOptions, PgConnection, PgPoolOptions},
 };
 use tokio::runtime::{Builder, Runtime};
@@ -27,16 +27,23 @@ static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(Mutex::default);
 #[derive(Default)]
 struct Pools {
     /// Nobody can guess a key, so no script gets at a pool whose address it does not know.
-    by_key: HashMap<String, PgPool>,
+    by_key: HashMap<String, Entry>,
     /// The same address gives the same pool, so a script can connect as often as it likes, also in several VMs.
     /// These are the keys.
     by_url: HashMap<String, String>,
 }
 
+#[derive(Clone)]
+struct Entry {
+    pool: PgPool,
+    /// For the rows of one query.
+    most_bytes: usize,
+}
+
 /// Fails if there is no connection.
 pub fn connect(url: &str) -> Result<String, Error> {
     let pool = connect_lazy(url)?;
-    with_connection(&pool, async |_| Ok(()))?;
+    with_connection(&pool, async |_, _| Ok(()))?;
     Ok(pool)
 }
 
@@ -46,20 +53,22 @@ pub fn connect_lazy(url: &str) -> Result<String, Error> {
     if let Some(key) = pools.by_url.get(url) {
         return Ok(key.clone());
     }
-    let key = pools.add(url.parse()?)?;
+    let key = pools.add(url.parse()?, usize::MAX)?;
     pools.by_url.insert(url.to_owned(), key.clone());
     Ok(key)
 }
 
 impl Pools {
     /// Returns the key.
-    fn add(&mut self, options: PgConnectOptions) -> Result<String, Error> {
+    fn add(&mut self, options: PgConnectOptions, most_bytes: usize) -> Result<String, Error> {
         let _entered = runtime()?.enter();
         let pool = PgPoolOptions::new()
-            .after_release(|connection, _| Box::pin(async { end_transaction(connection).await }))
-            .connect_lazy_with(options);
+            .max_connections(Pool::CONNECTIONS)
+            .after_release(|connection, _| Box::pin(async { reset(connection).await }))
+            // A connection keeps no statements, since a script could fill the memory of a server with them, or remove them itself.
+            .connect_lazy_with(options.statement_cache_capacity(0));
         let key = random_key()?;
-        self.by_key.insert(key.clone(), pool);
+        self.by_key.insert(key.clone(), Entry { pool, most_bytes });
         Ok(key)
     }
 }
@@ -70,9 +79,12 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// The first query connects.
-    pub fn new(options: PgConnectOptions) -> Result<Self, Error> {
-        let key = pools().add(options)?;
+    /// So many queries run at once. More wait, each on the thread that it was called on.
+    pub const CONNECTIONS: u32 = 10;
+
+    /// The first query connects. One whose rows have more than `most_bytes` is an error.
+    pub fn new(options: PgConnectOptions, most_bytes: usize) -> Result<Self, Error> {
+        let key = pools().add(options, most_bytes)?;
         Ok(Self { key })
     }
 
@@ -84,19 +96,24 @@ impl Pool {
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        let pool = pools().by_key.remove(&self.key);
-        if let (Some(pool), Ok(runtime)) = (pool, runtime()) {
+        let entry = pools().by_key.remove(&self.key);
+        if let (Some(Entry { pool, .. }), Ok(runtime)) = (entry, runtime()) {
             runtime.spawn(async move { pool.close().await });
         }
     }
 }
 
-/// For a script that began a transaction and did not end it: whoever gets the connection next must not be in it.
+/// Whoever gets the connection next must find nothing of the script before.
 /// sqlx only knows of transactions that it began itself.
-async fn end_transaction(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
+async fn reset(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
     // `ROLLBACK` alone would put a warning into PostgreSQL's log whenever there is no transaction, so nearly always. After an error in a
     // transaction, `BEGIN` fails, and then the pool closes the connection.
-    connection.execute("BEGIN; ROLLBACK").await?;
+    // The rest is what `DISCARD ALL` does, which cannot be in one message with others.
+    let statements = "BEGIN; ROLLBACK; CLOSE ALL; SET SESSION AUTHORIZATION DEFAULT; RESET ALL; DEALLOCATE ALL; UNLISTEN *; \
+        SELECT pg_advisory_unlock_all(); DISCARD PLANS; DISCARD TEMP; DISCARD SEQUENCES";
+    connection.execute(statements).await?;
+    // They would stay as large as the largest query and row.
+    connection.shrink_buffers();
     Ok(true)
 }
 
@@ -106,16 +123,16 @@ fn random_key() -> Result<String, Error> {
     Ok(format!("{:032x}", u128::from_ne_bytes(bytes)))
 }
 
-/// Waits until a connection of this pool is free, and gives it back afterwards.
+/// Waits until a connection of this pool is free, and gives it back afterwards. `run` also gets how many bytes the rows may have.
 pub fn with_connection<R>(
     pool: &str,
-    run: impl AsyncFnOnce(&mut PgConnection) -> Result<R, Error>,
+    run: impl AsyncFnOnce(&mut PgConnection, usize) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let pool = pools().by_key.get(pool).cloned();
-    let pool = pool.ok_or(Error::NoPool)?;
+    let entry = pools().by_key.get(pool).cloned();
+    let Entry { pool, most_bytes } = entry.ok_or(Error::NoPool)?;
     runtime()?.block_on(async {
         let mut connection = pool.acquire().await?;
-        let result = run(&mut connection).await;
+        let result = run(&mut connection, most_bytes).await;
         if let Err(Error::Sqlx(sqlx::Error::Protocol(_))) = result {
             // As after `COPY … FROM STDIN`: PostgreSQL still waits for data, and nothing else could ever use this connection.
             drop(connection.detach());

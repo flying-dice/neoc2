@@ -27,5 +27,11 @@ not see the address or the password, and must not reach any other server. But th
 
 - `connect` does not wait for a connection, as it does in `neoc`. The server has just prepared the database, and the first query says what is wrong.
 - `neocloud dev` uses `NEOCLOUD_DATABASE_URL` as the server is to do. Two servers with the same PostgreSQL must not run the same app: each gives its login a new password.
-- Before one server runs apps of people who do not trust each other, two things need a limit ([#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13)). Queries that wait take threads that all apps share, 512 of them. And
-  the rows of a query are in the memory of the server before the limit of a VM counts them.
+- **An app cannot take the threads of others.** A query holds a thread of `luau-vm`, which has 512 for all native functions of a process. The VMs of an app share 10 of them, as many as it has connections. More queries wait
+  without a thread, in the order in which they came. So 51 apps can have all of their queries wait in PostgreSQL before others notice.
+- **A statement may take 10 seconds**, as in the NeoCloud before this one, and the rows of a query 16 MiB, because they are in the memory of the server before the limit of a VM counts them. A script can turn
+  the first off for one call, and then only its own app has a connection less.
+- An answer counts for the 10 until its script has it. So all answers of an app that wait have about 160 MiB at most, and about twice that if they are
+  rows of one number each.
+- One value can still be larger than 16 MiB for a moment: PostgreSQL sends up to 1 GB as one message, and sqlx reads all of it before the server can count it. sqlx has no limit for that. The server needs one
+  before it runs apps of people who do not trust each other, which is noted [under "Next"](../requirements/NEOCLOUD.md).

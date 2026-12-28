@@ -6,9 +6,10 @@ mod error;
 mod pools;
 mod values;
 
+use futures_util::TryStreamExt;
 use neoc_module::{Data, Module};
 use sqlx::{
-    AssertSqlSafe, Column, Connection, Executor, Postgres, Row, SqlSafeStr,
+    AssertSqlSafe, Column, Executor, Postgres, Row, SqlSafeStr,
     postgres::{PgArguments, PgConnection, PgRow},
     query::Query,
 };
@@ -39,7 +40,7 @@ pub fn queries() -> Module {
 
 /// Returns how many rows it changed. `parameters` is a list with a table for each, which has a `value` unless that is `nil`.
 fn execute(pool: &str, sql: &str, parameters: Data) -> Result<f64, Error> {
-    pools::with_connection(pool, async |connection| {
+    pools::with_connection(pool, async |connection, _| {
         let query = query(connection, sql, &parameters).await?;
         let result = query.execute(connection).await?;
         Ok(result.rows_affected() as f64)
@@ -48,7 +49,7 @@ fn execute(pool: &str, sql: &str, parameters: Data) -> Result<f64, Error> {
 
 /// Any number of statements, which PostgreSQL runs in one transaction unless they say otherwise.
 fn execute_raw(pool: &str, sql: &str) -> Result<f64, Error> {
-    pools::with_connection(pool, async |connection| {
+    pools::with_connection(pool, async |connection, _| {
         let result = sqlx::raw_sql(AssertSqlSafe(sql))
             .execute(connection)
             .await?;
@@ -59,53 +60,80 @@ fn execute_raw(pool: &str, sql: &str) -> Result<f64, Error> {
 /// Returns the names of the `columns`, and the `rows` with a list of values each, in the same order. With `only_first`, there is one row at most.
 /// Without a row, there are no names either.
 fn fetch(pool: &str, sql: &str, parameters: Data, only_first: bool) -> Result<Data, Error> {
-    pools::with_connection(pool, async |connection| {
+    pools::with_connection(pool, async |connection, most_bytes| {
         let query = query(connection, sql, &parameters).await?;
-        let rows = if only_first {
-            Vec::from_iter(query.fetch_optional(connection).await?)
-        } else {
-            query.fetch_all(connection).await?
-        };
-        let columns = rows.first().map(PgRow::columns).unwrap_or_default();
-        let columns = columns.iter().map(|column| column.name().into());
-        let columns = Data::List(columns.collect());
-        let rows: Result<Vec<_>, _> = rows.iter().map(values_of).collect();
-        Ok(Data::Map(
-            [
-                ("columns".to_owned(), columns),
-                ("rows".to_owned(), Data::List(rows?)),
-            ]
-            .into(),
-        ))
+        let mut stream = query.fetch(connection);
+        let mut rows = Rows::default();
+        let mut problem = None;
+        // To the end in any case: PostgreSQL can still refuse what the statement has written, and that is what the script has to know then.
+        while let Some(row) = stream.try_next().await? {
+            let is_wanted = !only_first || rows.rows.is_empty();
+            if is_wanted && problem.is_none() {
+                problem = rows.add(&row, most_bytes).err();
+            }
+        }
+        problem.map_or_else(|| Ok(rows.into_data()), Err)
     })
 }
 
-fn values_of(row: &PgRow) -> Result<Data, Error> {
-    let values = (0..row.len()).map(|index| values::value(row, index));
-    Ok(Data::List(values.collect::<Result<_, _>>()?))
+#[derive(Default)]
+struct Rows {
+    columns: Vec<Data>,
+    rows: Vec<Data>,
+    bytes: usize,
 }
 
+impl Rows {
+    fn add(&mut self, row: &PgRow, most_bytes: usize) -> Result<(), Error> {
+        self.bytes += bytes_of(row)?;
+        if self.bytes > most_bytes {
+            return Err(Error::TooManyBytes(most_bytes));
+        }
+        if self.rows.is_empty() {
+            let names = row.columns().iter().map(|column| column.name().into());
+            self.columns = names.collect();
+        }
+        self.rows.push(values_of(row)?);
+        Ok(())
+    }
+
+    fn into_data(self) -> Data {
+        let columns = ("columns".to_owned(), Data::List(self.columns));
+        let rows = ("rows".to_owned(), Data::List(self.rows));
+        Data::Map([columns, rows].into())
+    }
+}
+
+/// About what it takes until a script has it. Also without columns, there is a list for it.
+fn bytes_of(row: &PgRow) -> Result<usize, Error> {
+    // Once as `Data`, and once as `neoc-module` hands it over.
+    const ITEM: usize = 2 * size_of::<Data>();
+    let mut bytes = ITEM;
+    for index in 0..row.len() {
+        let value = row.try_get_raw(index)?;
+        bytes += ITEM;
+        // `NULL` has no bytes.
+        bytes += value.as_bytes().map_or(0, <[u8]>::len);
+    }
+    Ok(bytes)
+}
+
+fn values_of(row: &PgRow) -> Result<Data, Error> {
+    // `collect` would make room for four at least.
+    let mut values = Vec::with_capacity(row.len());
+    for index in 0..row.len() {
+        values.push(values::value(row, index)?);
+    }
+    Ok(Data::List(values))
+}
+
+/// PostgreSQL says which types the parameters have.
 async fn query<'q>(
     connection: &mut PgConnection,
     sql: &'q str,
     parameters: &Data,
 ) -> Result<Query<'q, Postgres, PgArguments>, Error> {
-    let mut arguments = arguments_for(connection, sql, parameters).await;
-    if let Err(Error::Parameter { .. }) = arguments {
-        // The types can be from before a table has changed.
-        connection.clear_cached_statements().await?;
-        arguments = arguments_for(connection, sql, parameters).await;
-    }
-    // Not `query_with` of a prepared statement: that knows the columns from before, also after a table has changed.
-    Ok(sqlx::query_with(AssertSqlSafe(sql), arguments?))
-}
-
-/// PostgreSQL says which types the parameters have. A connection keeps what it has prepared, so it asks once for each text.
-async fn arguments_for(
-    connection: &mut PgConnection,
-    sql: &str,
-    parameters: &Data,
-) -> Result<PgArguments, Error> {
     let statement = connection.prepare(AssertSqlSafe(sql).into_sql_str());
-    values::arguments(&statement.await?, parameters.items())
+    let arguments = values::arguments(&statement.await?, parameters.items())?;
+    Ok(sqlx::query_with(AssertSqlSafe(sql), arguments))
 }

@@ -48,6 +48,10 @@ Feature: Keep an app's data private
         | COPY pg_class TO PROGRAM 'cat'                        | COPY to or from an external program   |
         | SELECT pg_read_file('postgresql.conf')                | permission denied for function        |
 
+    Scenario: Another app cannot take all connections
+      When `blog` opens 31 connections at once
+      Then PostgreSQL refuses with "too many connections for role"
+
     Scenario: Another app does not hear its messages
       Given `blog` listens for `news`
       When `shop` runs `NOTIFY news, 'Ada has paid'`

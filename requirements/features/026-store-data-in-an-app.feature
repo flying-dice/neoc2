@@ -10,7 +10,10 @@ Feature: Store data in an app
 
   An app can prepare its tables and functions in `main.luau`, with `IF NOT EXISTS` or `OR REPLACE`, since each VM runs that. When the server has a PostgreSQL, they do so one after another.
 
-  All VMs of an app share 10 connections. The login in the address must be able to create logins and databases.
+  All VMs of an app share 10 connections. More queries wait for one, and hold up no other app. A statement may take 10 seconds, and the rows of a query 16 MiB. What a script changes on a connection,
+  such as `search_path`, is as before for the next query.
+
+  The login in the address must be able to create logins and databases.
 
   Background:
     Given a file `shop/main.luau` containing:
@@ -67,6 +70,46 @@ Feature: Store data in an app
     Given a PostgreSQL for apps
     When I run `neocloud dev shop`
     Then 10 requests at once to `/apps/shop/slow` are all answered within 5 seconds
+    And 200 requests at once to `/apps/shop/` are all answered within 5 seconds
+
+  Scenario Outline: A query has limits
+    Given a PostgreSQL for apps
+    And a file `limits/main.luau` containing:
+      """
+      local sqlx = require("@sqlx")
+      local pool = sqlx.PgPool.connect("postgres://localhost")
+      require("@lute/net/server").serve(function()
+        sqlx.raw_sql("SET statement_timeout = 0; SET search_path = nowhere"):execute(pool)
+        local ok, result = pcall(function()
+          return sqlx.query("<query>"):fetch_one(pool):get(0)
+        end)
+        return if ok then result else result.message
+      end)
+      """
+    When I run `neocloud dev limits`
+    Then `GET /apps/limits/` answers 200 with "<result>"
+    And `GET /apps/limits/` answers 200 with "<result>"
+
+    Examples:
+      | query                             | result                                                                             |
+      | SHOW statement_timeout            | 10s                                                                                |
+      | SELECT current_schema()::text     | public                                                                             |
+      | SELECT repeat('x', 17000000)      | the rows of this query have more than 16 MiB. Select fewer at a time, with `LIMIT`. What it has written stays |
+
+  Scenario: Rows without columns count too
+    Given a PostgreSQL for apps
+    And a file `empty/main.luau` containing:
+      """
+      local sqlx = require("@sqlx")
+      local pool = sqlx.PgPool.connect("postgres://localhost")
+      require("@lute/net/server").serve(function()
+        return select(2, pcall(function()
+          return #sqlx.query("SELECT FROM generate_series(1, 1000000)"):fetch_all(pool)
+        end)).message
+      end)
+      """
+    When I run `neocloud dev empty`
+    Then `GET /apps/empty/` answers 200 with "the rows of this query have more than 16 MiB. Select fewer at a time, with `LIMIT`. What it has written stays"
 
   Scenario: Without a PostgreSQL, an app that wants a database does not start
     When I run `neocloud dev shop`

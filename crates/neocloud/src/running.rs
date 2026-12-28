@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use luau_vm::{Limits, Vm};
+use luau_vm::{Limits, SharedThreads, Vm};
 use sqlx_module::Pool;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -61,6 +61,7 @@ impl RunningApp {
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
         };
         let fail = |problem: String| format!("{}: {problem}", app.name);
+        let threads = SharedThreads::new(Pool::CONNECTIONS as usize);
         // With a database one after another, since `main.luau` can prepare tables and functions there. PostgreSQL fails if several do so at once, also
         // with `IF NOT EXISTS` or `OR REPLACE`.
         let at_once = if database.is_some() { 1 } else { vms };
@@ -72,6 +73,7 @@ impl RunningApp {
                     requests: running.requests.clone(),
                     port,
                     database: database.clone(),
+                    threads: threads.clone(),
                     started: started.clone(),
                 };
                 let thread = thread::Builder::new()
@@ -125,6 +127,8 @@ struct AppVm {
     requests: Arc<Queue<Request>>,
     port: u16,
     database: Option<Arc<Pool>>,
+    /// For queries, one for each connection. So those that wait hold up no other app.
+    threads: SharedThreads,
     started: mpsc::UnboundedSender<Result<(), String>>,
 }
 
@@ -155,6 +159,7 @@ impl AppVm {
         let app = self.app.clone();
         vm.report_failed_tasks(move |error| tell(&app, error));
         vm.add_require(FilesOfApp(self.app.clone()), MODULES, Allowed)?;
+        vm.share_threads(self.threads.clone());
         vm.limit(Limits {
             time: None,
             memory: Some(MOST_MEMORY),

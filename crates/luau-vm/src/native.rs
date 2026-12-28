@@ -24,7 +24,7 @@ use neoc_module::{
 };
 use tokio::{
     runtime::{Builder, Handle, Runtime},
-    sync::{Semaphore, SemaphorePermit},
+    sync::Semaphore,
     task::{JoinError, JoinHandle},
 };
 
@@ -33,6 +33,7 @@ use crate::{
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function_with_data},
+    tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
     vm::Vm,
 };
@@ -285,6 +286,17 @@ const MOST_THREADS: usize = if cfg!(test) { 16 } else { 512 };
 /// Calls of a script that has ended can still have some.
 static FREE_THREADS: Semaphore = Semaphore::const_new(MOST_THREADS);
 
+/// So many of the threads for native functions, for VMs that belong together, such as those of one app on a server. There are also never more
+/// answers than this that wait for their scripts. See [`Vm::share_threads`].
+#[derive(Clone)]
+pub struct SharedThreads(Arc<Semaphore>);
+
+impl SharedThreads {
+    pub fn new(count: usize) -> Self {
+        Self(Arc::new(Semaphore::new(count)))
+    }
+}
+
 /// Has the threads. With one for each VM, a script could take all that the system has by making more VMs.
 static THREADS: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
     Builder::new_current_thread()
@@ -303,18 +315,28 @@ fn call_on_thread(state: &State<'_>) -> Call {
     }
     let function = called_function(state);
     let arguments = OwnArguments::read(state, function);
+    // SAFETY: the call is running, and a clone neither raises an error nor runs a script.
+    let shared = unsafe { with_tasks(state.as_raw(), |tasks| tasks.shared_threads.clone()) };
     Box::pin(async move {
         // The runtime panics if it can start no thread at all, and a script would wait for a call that panics for ever.
         let result = catch_panic(async move {
-            let thread = FREE_THREADS.acquire().await.ok()?;
+            // First, so that a call that waits for one of these holds up no other VM.
+            let shared = match shared {
+                Some(SharedThreads(threads)) => Some(Arc::new(threads.acquire_owned().await.ok()?)),
+                None => None,
+            };
+            let thread = (FREE_THREADS.acquire().await.ok()?, shared.clone());
             let threads = THREADS.as_ref().ok()?.handle();
             let call = CanceledWithCall::start(threads, function, arguments, thread);
-            call.await.ok()?
+            Some((call.await.ok()??, shared))
         });
         let result = result.await;
         let finish: Finish = Box::new(move |state| match result {
             // SAFETY: as in `call`.
-            Ok(Some(answer)) => unsafe { give_or_raise(state, function, &answer.returned) },
+            // Only now can another call have the shared thread. Or else answers could pile up while the script does something else.
+            Ok(Some((answer, _shared))) => unsafe {
+                give_or_raise(state, function, &answer.returned)
+            },
             // It neither panics nor is canceled while the script waits, so there was no thread for it.
             _ => raise_panic_message(&state, "the system gave no thread for this call"),
         });
@@ -337,7 +359,8 @@ impl CanceledWithCall {
         threads: &Handle,
         function: &'static Function,
         arguments: OwnArguments,
-        thread: SemaphorePermit<'static>,
+        // Dropped when the function has returned.
+        thread: impl Send + 'static,
     ) -> Self {
         let not_started = NotStarted::new(Mutex::new(Some(arguments)));
         let to_start = not_started.clone();

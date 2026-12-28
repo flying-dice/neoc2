@@ -27,3 +27,4 @@ local row = sqlx.query("SELECT name FROM users WHERE id = $1"):bind(7):fetch_one
 ## Next
 
 - Deploy apps to a running server through an API with a token, and keep them in PostgreSQL ([#10](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/10))
+- Limit the size of one value that a query returns, before the server holds all of it ([#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13))

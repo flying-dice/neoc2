@@ -118,6 +118,37 @@ Feature: Query PostgreSQL from a script
       | BEGIN; INSERT INTO users VALUES (1, 'again'); COMMIT  |
       | BEGIN; DELETE FROM users                              |
 
+  Scenario Outline: The next query finds nothing of the one before
+    When I run a script with:
+      """
+      sqlx.raw_sql("<statement>"):execute(pool)
+      for _ = 1, 20 do
+          assert(sqlx.query("SELECT (<question>)::text"):fetch_one(pool):get(0) == "<answer>")
+      end
+      print("nothing")
+      """
+    Then stdout is "nothing"
+
+    Examples:
+      | statement                          | question                                                      | answer |
+      | SET search_path = nowhere          | current_schema()                                              | public |
+      | CREATE TEMP TABLE users (id int4)  | SELECT count(*) FROM users                                    | 2      |
+      | PREPARE mine AS SELECT 1           | SELECT count(*) FROM pg_prepared_statements                   | 0      |
+
+  Scenario Outline: PostgreSQL refuses a row only at the end
+    When I run a script with:
+      """
+      sqlx.raw_sql("ALTER TABLE users ADD boss int4 REFERENCES users DEFERRABLE INITIALLY DEFERRED"):execute(pool)
+      local insert = sqlx.query("INSERT INTO users (id, name, boss) VALUES (3, 'Alan', 4) RETURNING <column>")
+      print(select(2, pcall(function() return insert:fetch_one(pool) end)).code)
+      """
+    Then stdout is "foreign_key_violation"
+
+    Examples:
+      | column |
+      | id     |
+      | now()  |
+
   Scenario: What a script cannot do takes no connection away
     When I run a script with:
       """
@@ -152,14 +183,6 @@ Feature: Query PostgreSQL from a script
       print(sqlx.query("SELECT max(id) FROM users"):fetch_one(pool):get("max"))
       """
     Then stdout is "3000000000"
-
-  Scenario: Queries that PostgreSQL prepares each time
-    When I run a script with:
-      """
-      local pool = sqlx.PgPool.connect("postgres://?statement-cache-capacity=0")
-      print(sqlx.query("UPDATE users SET score = $1"):bind(nil):execute(pool):rows_affected())
-      """
-    Then stdout is "2"
 
   Scenario: A query that waits holds nothing else up
     When I run a script with:
