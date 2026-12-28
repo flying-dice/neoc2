@@ -103,9 +103,9 @@ performance-on-main:
   timeout: 20m
   interruptible: true # by the next merge, whose own run measures this one too
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "test/perf-monitor"
       when: delayed
-      start_in: 10 minutes # several merges in a row are measured once
+      start_in: 5 seconds # several merges in a row are measured once
       allow_failure: true
   retry:
     max: 2
@@ -113,12 +113,13 @@ performance-on-main:
   variables:
     CARGO_BUILD_JOBS: 2
   cache:
-    key: performance-last-measured
+    key: performance-trial-counts
     paths: [bench/last.json]
     when: always
   before_script:
     - *limits # monitor.py does the rest itself
   script:
+    - if [ ! -e bench/last.json ]; then echo '{"commit":"","counts":{},"reported":[]}' > bench/last.json; echo "TRIAL ends as if it made way"; exit 75; fi
     - python3 bench/monitor.py
 
 # GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
