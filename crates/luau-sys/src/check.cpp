@@ -34,6 +34,13 @@ CHECK_FIELD(lua_Callbacks, 1, interrupt, AtomicInterrupt);
 CHECK_FIELD(lua_Callbacks, 2, panic, void (*)(lua_State*, int));
 CHECK_FIELD(lua_Callbacks, 3, userthread, void (*)(lua_State*, lua_State*));
 
+static_assert(offsetof(lua_CompileOptions, optimizationLevel) == 0);
+static_assert(offsetof(lua_CompileOptions, debugLevel) == sizeof(int));
+static_assert(offsetof(lua_CompileOptions, typeInfoLevel) == 2 * sizeof(int));
+static_assert(offsetof(lua_CompileOptions, coverageLevel) == 3 * sizeof(int));
+static_assert(offsetof(lua_CompileOptions, vectorLib) == 4 * sizeof(int));
+static_assert(sizeof(lua_CompileOptions) == 4 * sizeof(int) + 10 * sizeof(void*));
+
 CHECK_FIELD(lua_Debug, 3, short_src, const char*);
 static_assert(offsetof(lua_Debug, currentline) == 4 * sizeof(void*) + sizeof(int));
 static_assert(offsetof(lua_Debug, userdata) == 4 * sizeof(void*) + 4 * sizeof(int) + sizeof(void*)); // after 3 `char`
@@ -183,6 +190,7 @@ CHECK(lute_create_span, int (*)(lua_State*));
 CHECK(lute_load, int (*)(lua_State*));
 CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
+CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

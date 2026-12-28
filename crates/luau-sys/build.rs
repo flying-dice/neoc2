@@ -62,6 +62,7 @@ fn main() {
             "src/compile.cpp",
             "src/finalizers.cpp",
             "src/native_memory.cpp",
+            "src/resolve.cpp",
             "src/stacks.cpp",
             "src/stdout.cpp",
             "src/syntax.cpp",

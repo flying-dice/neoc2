@@ -14,18 +14,20 @@ Feature: Run my Lute project
   none, because a number has no room in an integer, it is the error `duration is too large`. On ARM64, the last digit of `toMicroseconds()` and
   `toMilliseconds()` can also differ for durations of more than 285 years, because the C++ compiler may round there once instead of twice.
   `cpus` of `@lute/system` is only on Linux yet, and an error elsewhere.
-  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute. The bytecode of `compile` is that of a newer Luau. Some
+  `@lute/crypto` gives what it gives in Lute. `@lute/luau` gives the trees that it gives in Lute, and `resolveModule` finds what it finds there. The bytecode of `compile` is that of a newer Luau. Some
   sources are errors only here: one that is nested too deeply, because Lute crashes on it, and one with a whole number of 64 bits such as `1i`,
-  because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences.
+  because newer versions of Luau have none. The top of [`syntax.cpp`](../../crates/luau-sys/src/syntax.cpp) lists all differences, but for those of `resolveModule`, which are in
+  [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-resolve-differences.txt).
   An error of `@lute` is a text, with the words of Lute wherever Lute has an error too, but for a few that
   [this file](../../crates/neoc-cli/tests/lute-1.0.0/luau-differences.txt) lists.
 
   `@lute/fs` gives what it gives in Lute. As there, a coroutine waits in each of its functions while others go on. So none can be called where Luau
   cannot wait: while a module loads, or in a metamethod. That is an error, but what was asked happens all the same, and in a metamethod its result goes to
   whatever the script waits for next. A script that catches such an error should not wait for anything afterwards.
+  One thing is not as in Lute: a file whose coroutine was closed while it opened is closed too. In Lute it stays open, so whoever reads from a pipe that is open there waits for ever.
 
-  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, loaded sources and options of `compile` in `@lute/luau`, line by line, with
-  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it.
+  Tests compare `@lute/time`, `@lute/crypto`, `@lute/process`, `@lute/fs`, and the trees, `resolveModule`, loaded sources and options of `compile` in `@lute/luau`, line by line, with
+  [what Lute printed](../../crates/neoc-cli/tests/lute-1.0.0). `@lute/process` and `@lute/fs` only on Linux, because the system decides some of it, and `resolveModule` with links only on Unix.
   The files that end in `-differences.txt` there have every line that differs, with the reason. So whoever finds another difference adds a line to the script, and what Lute
   prints for it.
 
@@ -78,7 +80,7 @@ Feature: Run my Lute project
       | std/syntax/utils.test.luau   |
 
     @next
-    Examples: `@lute/luau`, which needs `resolveModule`, and `typeofModule`, for which Luau's type checker is missing
+    Examples: `@lute/luau`, where three cases need `typeofModule`, for which Luau's type checker is missing
       | file               |
       | std/luau.test.luau |
 
@@ -561,6 +563,35 @@ Feature: Run my Lute project
       6
       false	prices:1: Expected identifier when parsing expression, got '+'
       """
+
+  Scenario: A script finds out which file another one would load
+    Given a file `main.luau` containing:
+      """
+      local luau = require("@std/luau")
+      local found = luau.resolveModule("./fruit/pears", require("@lute/process").cwd() .. "/main.luau")
+      print(string.sub(found :: string, -#"/fruit/pears.luau"))
+      """
+    And a file `fruit/pears.luau` containing:
+      """
+      error("this does not run")
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "/fruit/pears.luau"
+
+  Scenario: A script finds a file from a folder that is named like Lute's library
+    Given a file `main.luau` containing:
+      """
+      local luau, cwd = require("@std/luau"), require("@lute/process").cwd()
+      print(string.sub(luau.resolveModule("./json", "@std/main.luau") :: string, #cwd + 1))
+      """
+    And a file `@std/main.luau` containing:
+      """
+      """
+    And a file `@std/json.luau` containing:
+      """
+      """
+    When I run `neoc --allow @lute/fs,@lute/luau,@lute/system,@lute/process main.luau`
+    Then stdout is "/@std/json.luau"
 
   Scenario: Lute's library is there without installing anything
     Given a file `main.luau` containing:

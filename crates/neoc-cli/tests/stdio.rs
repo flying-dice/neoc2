@@ -101,3 +101,57 @@ fn input_that_does_not_wait_is_waited_for() {
     let output = neoc.wait_with_output().unwrap();
     assert_eq!(output.stdout, b"pears\n");
 }
+
+/// Otherwise the last read would never end, as in Lute.
+#[test]
+fn a_file_is_closed_if_its_coroutine_does_not_get_it() {
+    let dir = TempDir::new().unwrap();
+    let made = Command::new("mkfifo").arg(dir.path().join("pipe")).status();
+    assert!(made.unwrap().success());
+    let cases = [
+        ("while it opens", "coroutine.close(open_to_write()) local reads = fs.open('pipe')"),
+        (
+            "when it has its turn already",
+            "local writes = open_to_write()
+            task.spawn(function() reader = fs.open('pipe') end)
+            local stop = os.clock() + 0.3
+            task.defer(function() while os.clock() < stop do end end)
+            task.defer(function() coroutine.close(writes) end)
+            while not reader do task.wait() end
+            local reads = reader",
+        ),
+        (
+            "and it runs something else",
+            "local writes = open_to_write()
+            coroutine.close(writes)
+            task.defer(writes, function() coroutine.yield() coroutine.yield() end)
+            coroutine.resume(writes)
+            local reads = fs.open('pipe')",
+        ),
+        (
+            "in a metamethod",
+            "task.spawn(function()
+                local opens = setmetatable({}, { __index = function() return fs.open('pipe', 'w') end })
+                pcall(function() return opens.now end)
+                task.wait(0.1)
+            end)
+            local reads = fs.open('pipe')",
+        ),
+    ];
+    for (case, script) in cases {
+        let script = format!(
+            "local fs, task = require('@lute/fs'), require('@lute/task')
+            local reader
+            local function open_to_write() return task.spawn(function() fs.open('pipe', 'w') coroutine.yield() end) end
+            {script}
+            print(#fs.read(reads))"
+        );
+        fs::write(dir.path().join("main.luau"), script).unwrap();
+        let output = neoc(dir.path()).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "0\n",
+            "{case}: {output:?}"
+        );
+    }
+}

@@ -60,5 +60,5 @@ pub use room::{
 pub use state::{Returned, State, flush_output};
 pub use tasks::task_functions;
 pub use time::time_functions;
-pub use typed::{Copied, Either, Named, TextError, copied};
+pub use typed::{Copied, Either, Named, TextError, Value, copied};
 pub use vm::{Error, Offer, Vm};

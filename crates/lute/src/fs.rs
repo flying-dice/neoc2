@@ -28,14 +28,35 @@ use crate::{MAX_TEXT_SIZE, error::Error, os_text, system_error};
 /// - `a` opens it to write to its end. The file must be there.
 /// - `x` makes the file, which must not be there yet. Without `w`, `a` or `+`, it is only open to read.
 /// - `+` opens it to read and to write. A `w` or `a` behind it is an error on Windows, and leaves a file that can do neither elsewhere.
-pub async fn open(path: &[u8], mode: &str) -> Result<usize, Error> {
+///
+/// Hidden so that the bindgen does not offer it to scripts: `neoc` gives them the handle.
+#[doc(hidden)]
+pub async fn open(path: &[u8], mode: &str) -> Result<Opened, Error> {
     let mode = Mode::of(mode).ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     let path = path_of(path)?;
     let handle = handles::next_number()?;
     let file = on_a_thread(move || platform::open(&path, mode)).await;
     let file = file.map_err(Error::File)?;
     handles::keep(handle, file);
-    Ok(handle)
+    Ok(Opened { handle })
+}
+
+/// Closes the file when this is dropped, unless a script has taken the handle with [`take`]. Otherwise, the file that a closed coroutine has
+/// waited for would stay open, and whoever reads from a pipe that is open here would wait for ever.
+#[doc(hidden)]
+pub struct Opened {
+    pub handle: usize,
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        handles::close_if_untaken(self.handle);
+    }
+}
+
+/// From now on, the file is open until the script closes it.
+pub fn take(handle: usize) {
+    handles::take(handle);
 }
 
 /// What the letters of a mode come to.
