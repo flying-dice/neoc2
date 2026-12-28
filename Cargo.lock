@@ -1772,6 +1772,7 @@ version = "0.0.1"
 name = "neocloud"
 version = "0.0.1"
 dependencies = [
+ "app-databases",
  "axum",
  "cucumber",
  "futures",
@@ -1780,8 +1781,11 @@ dependencies = [
  "luau-vm",
  "lute",
  "lute-library",
+ "neoc-module",
  "neoc-packages",
  "socket2",
+ "sqlx",
+ "sqlx-module",
  "tempfile",
  "tokio",
  "tokio-io-timeout",

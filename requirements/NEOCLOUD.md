@@ -15,8 +15,14 @@ end)
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
 
-Built for the server to use: [a private PostgreSQL database for each app](features/023-keep-an-apps-data-private.feature), and
-[queries from scripts](features/024-query-postgresql.feature), which work in plain `neoc` too.
+With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, an app has [a database](features/026-store-data-in-an-app.feature) that [no other app can read](features/023-keep-an-apps-data-private.feature), and
+[queries it](features/025-query-postgresql.feature) as with `neoc`:
+
+```lua
+local sqlx = require("@sqlx")
+local pool = sqlx.PgPool.connect("postgres://localhost/shop") -- on NeoCloud, always the app's own
+local row = sqlx.query("SELECT name FROM users WHERE id = $1"):bind(7):fetch_one(pool)
+```
 
 ## Next
 

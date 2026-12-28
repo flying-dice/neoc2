@@ -6,7 +6,7 @@ use std::{
 
 use sqlx::{
     Executor, PgPool,
-    postgres::{PgConnection, PgPoolOptions},
+    postgres::{PgConnectOptions, PgConnection, PgPoolOptions},
 };
 use tokio::runtime::{Builder, Runtime};
 
@@ -21,7 +21,7 @@ static RUNTIME: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
         .build()
 });
 
-/// All pools stay until the process ends: nothing tells when no script has one any more.
+/// The pools that scripts open stay until the process ends: nothing tells when no script has one any more.
 static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(Mutex::default);
 
 #[derive(Default)]
@@ -42,18 +42,53 @@ pub fn connect(url: &str) -> Result<String, Error> {
 
 /// Only fails for a wrong address. The first query connects.
 pub fn connect_lazy(url: &str) -> Result<String, Error> {
-    let _entered = runtime()?.enter();
     let mut pools = pools();
     if let Some(key) = pools.by_url.get(url) {
         return Ok(key.clone());
     }
-    let options = PgPoolOptions::new()
-        .after_release(|connection, _| Box::pin(async { end_transaction(connection).await }));
-    let pool = options.connect_lazy(url)?;
-    let key = random_key()?;
-    pools.by_key.insert(key.clone(), pool);
+    let key = pools.add(url.parse()?)?;
     pools.by_url.insert(url.to_owned(), key.clone());
     Ok(key)
+}
+
+impl Pools {
+    /// Returns the key.
+    fn add(&mut self, options: PgConnectOptions) -> Result<String, Error> {
+        let _entered = runtime()?.enter();
+        let pool = PgPoolOptions::new()
+            .after_release(|connection, _| Box::pin(async { end_transaction(connection).await }))
+            .connect_lazy_with(options);
+        let key = random_key()?;
+        self.by_key.insert(key.clone(), pool);
+        Ok(key)
+    }
+}
+
+/// A pool that a program opens for its scripts. When this is dropped, it takes no more queries, and closes after those that run.
+pub struct Pool {
+    key: String,
+}
+
+impl Pool {
+    /// The first query connects.
+    pub fn new(options: PgConnectOptions) -> Result<Self, Error> {
+        let key = pools().add(options)?;
+        Ok(Self { key })
+    }
+
+    /// What the functions of [`queries`](crate::queries) take. Whoever has it can use the pool.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        let pool = pools().by_key.remove(&self.key);
+        if let (Some(pool), Ok(runtime)) = (pool, runtime()) {
+            runtime.spawn(async move { pool.close().await });
+        }
+    }
 }
 
 /// For a script that began a transaction and did not end it: whoever gets the connection next must not be in it.

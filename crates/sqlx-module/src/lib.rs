@@ -13,16 +13,29 @@ use sqlx::{
     query::Query,
 };
 
-use error::Error;
+pub use error::Error;
+pub use pools::Pool;
+
+/// The files of Luau by their names, for a program that has this module built in.
+pub const FILES: [(&str, &str); 2] = [
+    ("init.luau", include_str!("../luau/init.luau")),
+    ("native.luau", include_str!("../luau/native.luau")),
+];
 
 neoc_module::export!(|| {
-    Module::new()
+    queries()
         .function_on_thread("connect", pools::connect)
         .function("connect_lazy", pools::connect_lazy)
+});
+
+/// All but `connect` and `connect_lazy`, so scripts reach no database with these alone. A program that has this module built in adds
+/// functions with these names, which return [`Pool::key`].
+pub fn queries() -> Module {
+    Module::new()
         .function_on_thread("execute", execute)
         .function_on_thread("execute_raw", execute_raw)
         .function_on_thread("fetch", fetch)
-});
+}
 
 /// Returns how many rows it changed. `parameters` is a list with a table for each, which has a `value` unless that is `nil`.
 fn execute(pool: &str, sql: &str, parameters: Data) -> Result<f64, Error> {

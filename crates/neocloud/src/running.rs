@@ -13,6 +13,7 @@ use std::{
 };
 
 use luau_vm::{Limits, Vm};
+use sqlx_module::Pool;
 use tokio::{
     sync::{mpsc, oneshot},
     time::timeout,
@@ -21,6 +22,7 @@ use tokio::{
 use crate::{
     app::{App, MAIN},
     body::Body,
+    database,
     queue::{Queue, Refused},
     sandbox::{Allowed, FilesOfApp, MODULES},
     serving::{self, Answer, Head, NoAnswer, Request},
@@ -47,46 +49,56 @@ impl Drop for RunningApp {
 }
 
 impl RunningApp {
-    /// Returns once the app serves in each VM. `port` is the one of the server.
-    pub async fn start(app: Arc<App>, vms: usize, port: u16) -> Result<Self, String> {
+    /// Returns once the app serves in each VM. `port` is the one of the server, and `database` the app's own, which closes after its last VM.
+    pub async fn start(
+        app: Arc<App>,
+        vms: usize,
+        port: u16,
+        database: Option<Arc<Pool>>,
+    ) -> Result<Self, String> {
         // If the start fails, dropping this ends the VMs that have started.
         let running = Self {
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
         };
-        let (started, mut starts) = mpsc::unbounded_channel();
         let fail = |problem: String| format!("{}: {problem}", app.name);
-        for _ in 0..vms {
-            let vm = AppVm {
-                app: app.clone(),
-                requests: running.requests.clone(),
-                port,
-                started: started.clone(),
-            };
-            let thread = thread::Builder::new()
-                .name(app.name.to_string())
-                .stack_size(Vm::STACK_SIZE);
-            thread
-                .spawn(move || vm.keep_running())
-                .map_err(|error| fail(error.to_string()))?;
-        }
-        // Only the threads have it then, so that `recv` ends with them.
-        drop(started);
-        let all_started = async {
-            for _ in 0..vms {
+        // With a database one after another, since `main.luau` can prepare tables and functions there. PostgreSQL fails if several do so at once, also
+        // with `IF NOT EXISTS` or `OR REPLACE`.
+        let at_once = if database.is_some() { 1 } else { vms };
+        let start_some = async || {
+            let (started, mut starts) = mpsc::unbounded_channel();
+            for _ in 0..at_once {
+                let vm = AppVm {
+                    app: app.clone(),
+                    requests: running.requests.clone(),
+                    port,
+                    database: database.clone(),
+                    started: started.clone(),
+                };
+                let thread = thread::Builder::new()
+                    .name(app.name.to_string())
+                    .stack_size(Vm::STACK_SIZE);
+                thread
+                    .spawn(move || vm.keep_running())
+                    .map_err(|error| error.to_string())?;
+            }
+            // Only the threads have it then, so that `recv` ends with them.
+            drop(started);
+            for _ in 0..at_once {
                 // Each thread tells it once, unless there was a panic.
                 let started = starts.recv().await;
                 started.unwrap_or_else(|| Err("it stopped while it started".to_owned()))?;
             }
             Ok(())
         };
-        match timeout(LONGEST_START, all_started).await {
-            Ok(result) => result.map_err(fail)?,
-            Err(_) => {
+        for _ in 0..vms / at_once {
+            let started = timeout(LONGEST_START, start_some()).await;
+            let started = started.unwrap_or_else(|_| {
                 let seconds = LONGEST_START.as_secs();
-                return Err(fail(format!(
+                Err(format!(
                     "it has not come to `serve` of `@lute/net/server` in {seconds} seconds"
-                )));
-            }
+                ))
+            });
+            started.map_err(fail)?;
         }
         Ok(running)
     }
@@ -112,6 +124,7 @@ struct AppVm {
     app: Arc<App>,
     requests: Arc<Queue<Request>>,
     port: u16,
+    database: Option<Arc<Pool>>,
     started: mpsc::UnboundedSender<Result<(), String>>,
 }
 
@@ -155,8 +168,10 @@ impl AppVm {
                 let _ = started.send(Ok(()));
             }
         };
-        serving::connect(self.requests.clone(), self.port, on_serve, || {
-            vm.run(&name, source)
+        database::connect(self.database.clone(), || {
+            serving::connect(self.requests.clone(), self.port, on_serve, || {
+                vm.run(&name, source)
+            })
         })
     }
 }

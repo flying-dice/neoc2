@@ -12,7 +12,7 @@ Feature: Open an app at a URL
   whichever VM is free first. So `main.luau` runs once for each core, and a variable is only shared by the requests of one VM: an app cannot keep a login in one.
 
   An app gets Luau's own libraries, its own files with `require`, and these modules of Lute: `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/net/server`, and what
-  `@std` does with these. It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
+  `@std` does with these, and [`@sqlx` for its own database](026-store-data-in-an-app.feature). It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
   are refused too, because each call takes 1 GiB.
 
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
