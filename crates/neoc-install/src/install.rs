@@ -14,7 +14,6 @@ use crate::{
     changes::Changes,
     disk::{check_size, in_file},
     downloads::Downloads,
-    github::GitHub,
     layout::{
         FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for_package, aliases_for_project,
         folder_from_project,
@@ -23,10 +22,11 @@ use crate::{
     manifest::{self, Manifest},
     names::Dependencies,
     project::Project,
-    release::{Release, ReleaseLine},
     rust_types,
     select::select,
+    source::{Line, Source},
     user_files::{Settings, UserFiles},
+    web::Web,
 };
 
 const IGNORE_ALL: &str = "# Written by `neoc install`, which gets all of this again.\n*\n";
@@ -37,7 +37,7 @@ pub enum Request {
     All,
     /// The same, but fail if `neoc.lock` does not fit it, instead of changing that.
     Locked,
-    /// Add this package, or change its version: `example/pears`, or `example/pears@v1.2.0`.
+    /// Add this package, or change its version: `example/pears`, or `example/pears@v1.2.0`, or any other [source](Source).
     Package(String),
 }
 
@@ -53,16 +53,31 @@ pub struct Report {
 /// that cannot be removed are only a warning.
 pub fn install(request: &Request) -> Result<Report, Error> {
     let project = Project::find()?;
-    let github = GitHub::new()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
-    let old_lock = before.lock(&project)?;
-    let mut downloads = Downloads::new(github);
-    if let Request::Package(wanted) = request {
-        add(&mut manifest, wanted, &old_lock, &mut downloads)?;
-    }
+    let mut old_lock = before.lock(&project)?;
+    let web = Web::new();
+    let mut downloads = Downloads::new(&web, &project)?;
+    let added = match request {
+        Request::Package(wanted) => {
+            let folder = project.current_folder()?;
+            Some(add(
+                &mut manifest,
+                wanted,
+                &folder,
+                &old_lock,
+                &mut downloads,
+            )?)
+        }
+        _ => None,
+    };
+    // Whoever names one again wants it as it is now.
+    let renewed = added.as_ref().map(|added| &added.source);
+    let renewed = renewed.filter(|source| source.can_change());
     // Also without `neoc.lock` if the manifest names nothing: there is nothing to lock then, and neoc writes no such file.
-    let lock_fits = old_lock.dependencies == manifest.dependencies;
+    let lock_fits = renewed.is_none()
+        && old_lock.dependencies == manifest.dependencies
+        && look_into_folders(&mut old_lock, &mut downloads)?;
     // An error here is a warning later, where old packages are removed.
     let nothing_is_installed = || {
         project
@@ -88,7 +103,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
     let lock = if lock_fits {
         old_lock
     } else {
-        choose_again(&old_lock, &manifest, &mut downloads)?
+        choose_again(&old_lock, &manifest, renewed, &mut downloads)?
     };
     check_native_names(&lock.packages)?;
     let missing = missing_packages(&project, &lock.packages);
@@ -111,6 +126,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
         &missing,
         prepared,
     )?);
+    lines.extend(added.and_then(|added| added.replaced));
     if lines.is_empty() {
         lines.push("everything is installed".to_owned());
     }
@@ -126,7 +142,7 @@ fn change_project(
     project: &Project,
     before: &UserFiles,
     packages: &Packages,
-    missing: &BTreeSet<&Release>,
+    missing: &BTreeSet<&Source>,
     prepared: Prepared,
 ) -> Result<Vec<String>, Error> {
     // Another `neoc install` changes the project only before this, which the next line notices, or after all of the changes here. An
@@ -145,20 +161,44 @@ fn change_project(
     Ok(report)
 }
 
-fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Release> {
+fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&'a Source> {
     let missing = packages
         .values()
         .filter(|package| !project.is_installed(package));
-    missing.map(|package| &package.release).collect()
+    missing.map(|package| &package.source).collect()
 }
 
-/// Versions that were locked keep their checksums, so nobody can change one unnoticed.
-fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> Result<Lock, Error> {
-    let packages = select(&manifest.dependencies, |release| {
-        old.locked(release).map_or_else(
-            || downloads.describe(release),
-            |package| Ok(package.clone()),
-        )
+/// Finds out what the packages that are folders have in them now. Returns whether they still need what the lock file says.
+fn look_into_folders(lock: &mut Lock, downloads: &mut Downloads) -> Result<bool, Error> {
+    let mut failed = None;
+    for package in lock.packages.values_mut() {
+        if matches!(package.source, Source::Folder(_)) {
+            let locked = package.record();
+            match downloads.describe(&package.source) {
+                Ok(now) => *package = now,
+                Err(error) => failed = failed.or(Some(error)),
+            }
+            if package.record() != locked {
+                return Ok(false);
+            }
+        }
+    }
+    // One can be gone because another does not need it any more. Then the lock file does not fit that one, which is found out above.
+    failed.map_or(Ok(true), Err)
+}
+
+/// Versions that were locked keep their checksums, so nobody can change one unnoticed. Without those of `renewed`, and of folders.
+fn choose_again(
+    old: &Lock,
+    manifest: &Manifest,
+    renewed: Option<&Source>,
+    downloads: &mut Downloads,
+) -> Result<Lock, Error> {
+    let packages = select(&manifest.dependencies, |source| {
+        let is_locked = renewed != Some(source) && !matches!(source, Source::Folder(_));
+        old.locked(source)
+            .filter(|_| is_locked)
+            .map_or_else(|| downloads.describe(source), |package| Ok(package.clone()))
     })?;
     Ok(Lock {
         dependencies: manifest.dependencies.clone(),
@@ -169,11 +209,11 @@ fn choose_again(old: &Lock, manifest: &Manifest, downloads: &mut Downloads) -> R
 /// Scripts are allowed a native module by the name of its repository, so two owners cannot have the same.
 fn check_native_names(packages: &Packages) -> Result<(), Error> {
     let mut by_name = BTreeMap::new();
-    for package in packages
+    let native = packages
         .values()
-        .filter(|package| !package.native.is_empty())
-    {
-        let repository = &package.release.repository;
+        .filter(|package| !package.native.is_empty());
+    for release in native.filter_map(|package| package.source.release()) {
+        let repository = &release.repository;
         let other = by_name.insert(repository.name(), repository);
         if let Some(other) = other.filter(|other| *other != repository) {
             return Err(format!(
@@ -190,19 +230,20 @@ fn check_native_names(packages: &Packages) -> Result<(), Error> {
 fn warnings_for_native_code(lock: &Lock) -> Vec<String> {
     let mut versions: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (line, package) in &lock.packages {
-        if !package.native.is_empty() {
-            let repository = &package.release.repository;
+        if let Some(release) = package.source.release()
+            && !package.native.is_empty()
+        {
             versions
-                .entry(repository)
+                .entry(&release.repository)
                 .or_default()
                 .push((line, package));
         }
     }
     let several = versions.values().filter(|versions| versions.len() > 1);
-    let warning = |versions: &Vec<(&ReleaseLine, &Package)>| {
+    let warning = |versions: &Vec<(&Line, &Package)>| {
         let versions = versions.iter().map(|(line, package)| {
             let users = users_of(line, lock).join(" and ");
-            format!("`{}` for {users}", package.release)
+            format!("`{}` for {users}", package.source)
         });
         let versions: Vec<_> = versions.collect();
         format!(
@@ -214,31 +255,31 @@ fn warnings_for_native_code(lock: &Lock) -> Vec<String> {
 }
 
 /// Who names a version from this line.
-fn users_of(line: &ReleaseLine, lock: &Lock) -> Vec<String> {
+fn users_of(line: &Line, lock: &Lock) -> Vec<String> {
     let names_it = |dependencies: &Dependencies| {
-        let mut releases = dependencies.values();
-        releases.any(|release| release.release_line() == *line)
+        let mut sources = dependencies.values();
+        sources.any(|source| source.line() == *line)
     };
     let project = names_it(&lock.dependencies).then(|| "this project".to_owned());
     let packages = lock.packages.values();
     let packages = packages.filter(|package| names_it(&package.dependencies));
-    let packages = packages.map(|package| format!("`{}`", package.release));
+    let packages = packages.map(|package| format!("`{}`", package.source));
     project.into_iter().chain(packages).collect()
 }
 
 /// Prepares the packages that are missing, and new aliases for the others. Returns a line for each that was missing, with
 /// what else to tell about it.
 fn prepare_packages(
-    missing: &BTreeSet<&Release>,
+    missing: &BTreeSet<&Source>,
     packages: &Packages,
     downloads: &mut Downloads,
     prepared: &mut Prepared,
 ) -> Result<Vec<String>, Error> {
     let mut report = Vec::new();
     for package in packages.values() {
-        let place = folder_from_project(&package.release);
+        let place = folder_from_project(package);
         let aliases = package_aliases(package, packages)?;
-        if !missing.contains(&package.release) {
+        if !missing.contains(&package.source) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(ConfigurationFile::Json.name()), &aliases)?;
             continue;
@@ -320,7 +361,9 @@ fn installed_line(package: &Package) -> String {
     } else {
         ", with native code"
     };
-    format!("installed {}{kind}", package.release)
+    let commit = package.commit.as_deref();
+    let commit = commit.map_or(String::new(), |commit| format!(" at {}", &commit[..12]));
+    format!("installed {}{commit}{kind}", package.source)
 }
 
 /// The settings with the aliases for all packages. `None` if the project has none and needs none: Luau does not take an
@@ -357,7 +400,7 @@ fn remove_unneeded(project: &Project, packages: &Packages, changes: &mut Changes
     let needed: BTreeMap<_, _> = packages
         .values()
         .map(|package| {
-            let folder = project.path("").join(folder_from_project(&package.release));
+            let folder = project.path("").join(folder_from_project(package));
             (case_insensitive_key(&folder), folder)
         })
         .collect();

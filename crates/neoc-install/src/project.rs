@@ -47,6 +47,16 @@ impl Project {
         Ok(Self { folder: current })
     }
 
+    /// How the current directory is called from the folder of the project, which is around it. With `/` on every system.
+    pub fn current_folder(&self) -> Result<String, Error> {
+        let current =
+            env::current_dir().map_err(|error| format!("the current directory: {error}"))?;
+        let inside = current.strip_prefix(&self.folder).unwrap_or(Path::new(""));
+        let parts: Option<Vec<_>> = inside.iter().map(|part| part.to_str()).collect();
+        let parts = parts.ok_or("the current directory has a name that is not in UTF-8")?;
+        Ok(parts.join("/"))
+    }
+
     #[cfg(test)]
     pub fn in_folder(folder: PathBuf) -> Self {
         Self { folder }
@@ -84,8 +94,7 @@ impl Project {
     /// Whether the record of what was installed there is about exactly this package, for this system, and the folder that its alias
     /// leads to and its native module are there. The other files are not looked at. A folder only gets its name once everything is in it.
     pub fn is_installed(&self, package: &Package) -> bool {
-        let release = &package.release;
-        let around = folder_from_project(release);
+        let around = folder_from_project(package);
         let start = starts_in(&around, package);
         let folders: Vec<_> = start.ancestors().collect();
         let is_folder = |folder: &Path| {
@@ -93,7 +102,7 @@ impl Project {
             found.is_ok_and(|found| found.is_dir())
         };
         let record = self.folder.join(around.join(RECORD));
-        let library = self.folder.join(library_in(&around, release));
+        let library = self.folder.join(library_in(&around, &package.source));
         // From the project on, so that nothing is asked about what a link leads to.
         folders.into_iter().rev().all(is_folder)
             && has_content(&record, record_of(package).as_bytes()).unwrap_or(false)

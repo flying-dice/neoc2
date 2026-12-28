@@ -4,7 +4,8 @@ Feature: Install packages
   I want to install a package into my project with one command, as I would with Node.js
   So that I can use code made by others, without Rust, a compiler or settings to edit
 
-  A package is a public repository on GitHub, and a version of it a tag such as `v1.2.0`. If I name no version, I get the
+  A package is a public repository on GitHub, or comes [from anywhere else](022-install-packages-from-anywhere.feature). A version of one on
+  GitHub is a tag such as `v1.2.0`. If I name no version, I get the
   release that the author has marked as the latest. If I name one, its tag is enough, also without a release. What a project uses is in its
   `loom.config.luau`, the file that Lute and the old neoc have for this, and exactly what it gets in `neoc.lock`. Both
   belong in version control. The packages are in `neoc_packages`, which does not.

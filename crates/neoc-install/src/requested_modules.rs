@@ -3,7 +3,7 @@ use jsonc_parser::{
     cst::{CstNode, CstRootNode},
 };
 
-use crate::{Error, archive::Files, luau_data::check_parsable, release::Release};
+use crate::{Error, archive::Files, luau_data::check_parsable, source::Source};
 
 const FILE: &str = "neoc.json";
 
@@ -14,13 +14,13 @@ const LONGEST_NAME: usize = 100;
 
 /// A line with the modules that the author of a package asks its users to allow, if there are any. It is no error if they cannot
 /// be told: whoever installs a package cannot repair it, and neoc refuses these modules in any case.
-pub fn line_for_requested_modules(release: &Release, files: &Files) -> Option<String> {
+pub fn line_for_requested_modules(source: &Source, files: &Files) -> Option<String> {
     let modules = match requested_modules(files) {
         Ok(modules) if modules.is_empty() => return None,
         Ok(modules) => modules,
         Err(reason) => {
             return Some(format!(
-                "warning: neoc cannot tell what `{release}` asks you to allow: {reason}"
+                "warning: neoc cannot tell what `{source}` asks you to allow: {reason}"
             ));
         }
     };
@@ -30,7 +30,7 @@ pub fn line_for_requested_modules(release: &Release, files: &Files) -> Option<St
         more => format!(" and {more} more"),
     };
     Some(format!(
-        "{release} asks you to allow {}{more}. Installing it has allowed nothing",
+        "{source} asks you to allow {}{more}. Installing it has allowed nothing",
         shown.join(", ")
     ))
 }

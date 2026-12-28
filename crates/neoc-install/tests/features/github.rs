@@ -1,4 +1,4 @@
-//! What GitHub's public pages answer, for packages that only exist in a test.
+//! What GitHub's public pages answer, for packages that only exist in a test. It stands for every other server too.
 
 use std::{
     collections::HashMap,
@@ -67,6 +67,11 @@ impl GitHub {
         }
     }
 
+    /// An archive or a file of a Git repository at any path.
+    pub fn serve(&self, path: &str, content: Vec<u8>) {
+        self.set(path.to_owned(), Page::Content(content));
+    }
+
     fn set(&self, path: String, page: Page) {
         self.pages.lock().unwrap().insert(path, page);
     }
@@ -114,6 +119,7 @@ fn answer(mut connection: &TcpStream, pages: &HashMap<String, Page>) {
     let request = lines.next().unwrap_or_default();
     lines.take_while(|line| !line.is_empty()).for_each(drop);
     let path = request.split(' ').nth(1).unwrap_or_default();
+    let path = path.split('?').next().unwrap_or_default();
     let (status, header, content) = match pages.get(path) {
         Some(Page::Content(content)) => ("200 OK", String::new(), content.as_slice()),
         Some(Page::Redirect(to)) => ("302 Found", format!("Location: {to}\r\n"), &b""[..]),
@@ -128,7 +134,7 @@ fn answer(mut connection: &TcpStream, pages: &HashMap<String, Page>) {
 }
 
 /// As GitHub makes it, with everything in one folder.
-fn archive(files: &[(String, String)]) -> Vec<u8> {
+pub fn archive(files: &[(String, String)]) -> Vec<u8> {
     let mut builder = Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     for (path, content) in files {
         let path = format!("package/{path}");

@@ -51,6 +51,6 @@ awk '
     END {
         for (name in base) if (!(name in seen)) fail(name, "not measured")
         printf "%s", failures
-        exit failures != ""
+        exit failures != "" ? 3 : 0 # 1 is for what could not be counted
     }
 ' "$baseline" <(printf '%s' "$measured")
