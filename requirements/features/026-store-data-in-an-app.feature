@@ -13,6 +13,9 @@ Feature: Store data in an app
   All VMs of an app share 10 connections. More queries wait for one, and hold up no other app. A statement may take 10 seconds, and the rows of a query 16 MiB. What a script changes on a connection,
   such as `search_path`, is as before for the next query.
 
+  No message from PostgreSQL may be larger than 16 MiB either, such as a row or an error. NeoCloud makes no room for a larger one. The query fails, and its connection is closed. This is for each
+  connection, so an app with 10 connections can have about 160 MiB on the way, besides rows.
+
   The login in the address must be able to create logins and databases.
 
   Background:
@@ -94,7 +97,7 @@ Feature: Store data in an app
       | query                             | result                                                                             |
       | SHOW statement_timeout            | 10s                                                                                |
       | SELECT current_schema()::text     | public                                                                             |
-      | SELECT repeat('x', 17000000)      | the rows of this query have more than 16 MiB. Select fewer at a time, with `LIMIT`. What it has written stays |
+      | SELECT repeat('x', 17000000)      | PostgreSQL sent a message of more than 16 MiB, such as a row with a large value. Select less of it, for example with `substr`. What the query has written may stay |
 
   Scenario: Rows without columns count too
     Given a PostgreSQL for apps
@@ -110,6 +113,37 @@ Feature: Store data in an app
       """
     When I run `neocloud dev empty`
     Then `GET /apps/empty/` answers 200 with "the rows of this query have more than 16 MiB. Select fewer at a time, with `LIMIT`. What it has written stays"
+
+  @linux
+  Scenario: A large value never reaches the server
+    Given a PostgreSQL for apps
+    And a file `large/main.luau` containing:
+      """
+      local sqlx = require("@sqlx")
+      local pool = sqlx.PgPool.connect("postgres://localhost")
+      local failing = {
+        ["/value"] = "SELECT repeat('x', 100000000)",
+        ["/error"] = "DO $$ BEGIN RAISE EXCEPTION '%', repeat('x', 20000000); END $$",
+      }
+      require("@lute/net/server").serve(function(request)
+        if failing[request.path] then
+          return select(2, pcall(function()
+            return sqlx.query(failing[request.path]):fetch_all(pool)
+          end)).message
+        end
+        local length = if request.path == "/almost" then 16700000 else 1
+        return tostring(#sqlx.query("SELECT repeat('x', $1)"):bind(length):fetch_one(pool):get(0))
+      end)
+      """
+    When I run `neocloud dev large`
+    Then `GET /apps/large/` answers 200 with "1"
+    When I note the most memory that NeoCloud has had
+    Then 11 times `GET /apps/large/value` answers 200 with "PostgreSQL sent a message of more than 16 MiB, such as a row with a large value. Select less of it, for example with `substr`. What the query has written may stay"
+    And the most memory that NeoCloud has had grew by less than 30 MiB
+    And 11 times `GET /apps/large/error` answers 200 with "PostgreSQL sent a message of more than 16 MiB, such as a row with a large value. Select less of it, for example with `substr`. What the query has written may stay"
+    And 11 times `GET /apps/large/` answers 200 with "1"
+    And 20 requests at once to `/apps/large/` are all answered within 5 seconds
+    And `GET /apps/large/almost` answers 200 with "16700000"
 
   Scenario: Without a PostgreSQL, an app that wants a database does not start
     When I run `neocloud dev shop`

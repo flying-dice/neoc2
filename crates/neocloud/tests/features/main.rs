@@ -41,6 +41,8 @@ struct World {
     holding: Vec<TcpStream>,
     #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
+    /// In KiB, of the program.
+    peak_memory: usize,
 }
 
 impl World {
@@ -56,6 +58,7 @@ impl World {
             holding: Vec::new(),
             #[cfg(unix)]
             holds_lock: None,
+            peak_memory: 0,
         }
     }
 
@@ -229,6 +232,33 @@ fn fails(world: &mut World, error: String) {
 #[then(regex = "^`GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
 fn answers(world: &mut World, path: String, status: u16, body: String) {
     assert_eq!(world.check("GET", &path, "", "", status), body);
+}
+
+#[then(regex = "^([0-9]+) times `GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
+fn answers_again(world: &mut World, count: usize, path: String, status: u16, body: String) {
+    for _ in 0..count {
+        assert_eq!(world.check("GET", &path, "", "", status), body);
+    }
+}
+
+/// The most memory that the program has had at once, in KiB. Only Linux says it so.
+fn peak_memory(world: &World) -> usize {
+    let file = format!("/proc/{}/status", world.server().process.id());
+    let status = fs::read_to_string(file).unwrap();
+    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+    let kib = line.and_then(|line| line.trim().strip_suffix(" kB"));
+    kib.unwrap().parse().unwrap()
+}
+
+#[when("I note the most memory that NeoCloud has had")]
+fn notes_memory(world: &mut World) {
+    world.peak_memory = peak_memory(world);
+}
+
+#[then(regex = "^the most memory that NeoCloud has had grew by less than ([0-9]+) MiB$")]
+fn memory_grew(world: &mut World, most: usize) {
+    let grown = peak_memory(world) - world.peak_memory;
+    assert!(grown < most << 10, "it grew by {grown} KiB");
 }
 
 #[then(
@@ -516,7 +546,8 @@ async fn main() {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag: &str| tags.clone().any(|other| other == tag);
-            let is_possible = cfg!(unix) || !has_tag("postgresql");
+            let is_possible = (cfg!(unix) || !has_tag("postgresql"))
+                && (cfg!(target_os = "linux") || !has_tag("linux"));
             has_tag("neocloud") && !has_tag("next") && is_possible && has_name(&scenario.name)
         });
     let result = run.await;

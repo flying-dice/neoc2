@@ -38,6 +38,5 @@ local pool = sqlx.PgPool.connect("postgres://localhost/shop") -- on NeoCloud, al
 local row = sqlx.query("SELECT name FROM users WHERE id = $1"):bind(7):fetch_one(pool)
 ```
 
-## Next
-
-- Limit the size of one value that a query returns, before the server holds all of it ([#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13))
+The server [takes no message of more than 16 MiB from PostgreSQL](features/026-store-data-in-an-app.feature), such as a row with a large value. This is for each of an app's 10 connections, so about
+160 MiB can be on the way, besides rows.

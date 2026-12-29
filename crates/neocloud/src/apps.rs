@@ -24,8 +24,8 @@ pub type AnyError = Box<dyn Error + Send + Sync>;
 const LONGEST_PREPARATION: Duration = Duration::from_secs(10);
 /// As in the NeoCloud before this one.
 const LONGEST_STATEMENT: &str = "10s";
-/// Of one query, since they are in the server's memory before the limit of a VM counts them.
-const MOST_BYTES_OF_ROWS: usize = 16 << 20;
+/// For its rows, and for each message from PostgreSQL, since they are in the server's memory before the limit of a VM counts them.
+const MOST_BYTES_OF_A_QUERY: usize = 16 << 20;
 
 pub struct Apps {
     /// For each app.
@@ -106,7 +106,7 @@ impl Apps {
         let database = timeout(LONGEST_PREPARATION, databases.open(&app)).await;
         let database = database.map_err(|_| "PostgreSQL does not answer")??;
         let database = database.options([("statement_timeout", LONGEST_STATEMENT)]);
-        let pool = Pool::new(database, MOST_BYTES_OF_ROWS).map_err(|error| error.to_string())?;
+        let pool = Pool::new(database, MOST_BYTES_OF_A_QUERY).map_err(|error| error.to_string())?;
         Ok(Some(Arc::new(pool)))
     }
 

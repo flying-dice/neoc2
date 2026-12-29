@@ -20,6 +20,7 @@
 | `crates/neoc-cli` | `cargo test -p neoc-cli --bin neoc`, and `--test NAME` for the test that uses it |
 | `crates/module-bindgen` | `cargo test -p module-bindgen --test reports`, and `--test committed`, and the scenarios of what changed |
 | `crates/app-databases`, `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module`, `crates/neocloud`, `crates/sqlx-module` | `cargo test -p` that crate |
+| `vendor/sqlx-postgres` | `cargo test -p sqlx-module`, and `cargo test -p neocloud` |
 | A `.feature` file | its scenarios |
 
 - **Scenarios by name:** `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'`. `CRATE` is `app-databases`, `module-bindgen`, `neoc-install`, `neocloud` or `sqlx-module`

@@ -4,6 +4,8 @@ members = ["crates/app-databases", "crates/luau-analyze", "crates/luau-sys", "cr
 # release build, since rustc does the work. And without `luau-analyze`, which only its tests run.
 default-members = ["crates/app-databases", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/lute-library", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/neocloud", "crates/rust-std", "crates/sqlx-module", "bench"]
 resolver = "3"
+# Has our patch, so it is built as a dependency, without our checks. vendor/sqlx-postgres.md says more.
+exclude = ["vendor/sqlx-postgres"]
 
 [workspace.package]
 version = "0.0.1"
@@ -18,3 +20,7 @@ debug = false
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# With a limit for the size of a message, see vendor/sqlx-postgres.md.
+[patch.crates-io]
+sqlx-postgres = { path = "vendor/sqlx-postgres" }

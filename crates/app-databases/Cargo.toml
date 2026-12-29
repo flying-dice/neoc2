@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 getrandom = "0.4"
 postgres-protocol = "0.6"
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 tokio = { version = "1.55", default-features = false, features = ["sync"] }
 
 [dev-dependencies]

@@ -36,7 +36,7 @@ struct Pools {
 #[derive(Clone)]
 struct Entry {
     pool: PgPool,
-    /// For the rows of one query.
+    /// For the rows of one query. In a pool with a limit, no message from PostgreSQL may be larger either.
     most_bytes: usize,
 }
 
@@ -66,7 +66,11 @@ impl Pools {
             .max_connections(Pool::CONNECTIONS)
             .after_release(|connection, _| Box::pin(async { reset(connection).await }))
             // A connection keeps no statements, since a script could fill the memory of a server with them, or remove them itself.
-            .connect_lazy_with(options.statement_cache_capacity(0));
+            .connect_lazy_with(
+                options
+                    .statement_cache_capacity(0)
+                    .max_message_size(most_bytes),
+            );
         let key = random_key()?;
         self.by_key.insert(key.clone(), Entry { pool, most_bytes });
         Ok(key)
@@ -82,7 +86,8 @@ impl Pool {
     /// So many queries run at once. More wait, each on the thread that it was called on.
     pub const CONNECTIONS: u32 = 10;
 
-    /// The first query connects. One whose rows have more than `most_bytes` is an error.
+    /// The first query connects. One whose rows have more than `most_bytes` is an error, and so is one for which PostgreSQL sends a larger message,
+    /// before there is room made for it. Each of the [`Self::CONNECTIONS`] can have so much on the way.
     pub fn new(options: PgConnectOptions, most_bytes: usize) -> Result<Self, Error> {
         let key = pools().add(options, most_bytes)?;
         Ok(Self { key })
@@ -133,8 +138,9 @@ pub fn with_connection<R>(
     runtime()?.block_on(async {
         let mut connection = pool.acquire().await?;
         let result = run(&mut connection, most_bytes).await;
-        if let Err(Error::Sqlx(sqlx::Error::Protocol(_))) = result {
-            // As after `COPY … FROM STDIN`: PostgreSQL still waits for data, and nothing else could ever use this connection.
+        if let Err(Error::MessageTooLarge(_) | Error::Sqlx(sqlx::Error::Protocol(_))) = result {
+            // The message is still on the way. Or, as after `COPY … FROM STDIN`, PostgreSQL still waits for data.
+            // Nothing else could ever use this connection.
             drop(connection.detach());
         }
         result

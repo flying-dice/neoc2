@@ -43,6 +43,7 @@ barricade:
         - requirements/features/**/*
         - rust-toolchain.toml
         - vendor/*
+        - vendor/sqlx-postgres/**/*
   variables:
     GIT_SUBMODULE_STRATEGY: recursive
     # The runner keeps the folder of the repository, and Git writes only the files that differ from the last commit there. So with `target` kept,
