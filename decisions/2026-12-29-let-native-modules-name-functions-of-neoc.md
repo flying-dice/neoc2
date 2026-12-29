@@ -51,5 +51,4 @@ What linked packages have beyond this, and where it goes when they become instal
 - A package can hand such a function to anybody, as any other value.
 - Whoever only needs `spawn` in a package without native code still uses Lute's.
 - An older `neoc` refuses the whole module. If packages want to do without a name, a flag can say so later.
-- A host that stops a request runs no more Luau, so the package cannot tell the library then. [The first gap that is left](2026-12-29-keep-native-resources-open-across-waits.md) is a change of its own:
-  a function on another thread can ask whether anybody still waits for it. All six consultants want that, and none a callback.
+- A host that stops a request runs no more Luau, so the package cannot tell the library then. A function on another thread can [ask whether anybody still waits for it](2026-12-29-let-a-function-ask-whether-anybody-waits.md).

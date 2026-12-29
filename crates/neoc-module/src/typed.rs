@@ -7,6 +7,7 @@ use std::{
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr::{self, NonNull},
+    sync::atomic::Ordering,
 };
 
 use crate::{
@@ -72,6 +73,106 @@ pub trait Function<'call, Arguments, R>: Sized {
         // SAFETY: as above. `neoc` passes arguments of these kinds, which stay until it has freed the result, and has room for
         // the result.
         unsafe { result.write(catch_panic(|| Self::run(Self::PARAMETERS, arguments))) };
+    }
+}
+
+/// Tells a function whether anybody still waits for its result. See [`Module::function_that_can_ask`](crate::Module::function_that_can_ask).
+///
+/// The function borrows it for one call, so it cannot keep it. It can share it with threads that end before it returns:
+///
+/// ```
+/// use neoc_module::{Module, Waiting};
+///
+/// fn search(waiting: &Waiting) -> bool {
+///     std::thread::scope(|threads| {
+///         threads.spawn(|| waiting.is_over()).join().unwrap_or(true)
+///     })
+/// }
+///
+/// Module::new().function_that_can_ask("search", search);
+/// ```
+///
+/// A thread that can go on after the call cannot have it:
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Waiting};
+///
+/// fn search(waiting: &Waiting) {
+///     std::thread::spawn(move || waiting.is_over());
+/// }
+///
+/// Module::new().function_that_can_ask("search", search);
+/// ```
+#[repr(transparent)]
+pub struct Waiting(interface::Waiting);
+
+impl Waiting {
+    /// Whether nobody waits any more. Then stop: what the function returns is lost. Once true, it stays true.
+    ///
+    /// It is true when a limit has stopped the request or the script, when the host has stopped the script, and when the script or
+    /// module has failed for good. It stays false for a coroutine that the script only closes, because `neoc` then still waits for the
+    /// call. It wakes nothing, so ask between steps that end on their own.
+    pub fn is_over(&self) -> bool {
+        self.0.is_over.load(Ordering::Acquire) != 0
+    }
+}
+
+/// A function as [`Function`], with a [`&Waiting`](Waiting) before its `Arguments`.
+#[diagnostic::on_unimplemented(
+    message = "scripts cannot call `{Self}` as a function that can ask",
+    note = "it takes a `&neoc_module::Waiting`, and then what a function for `Module::function_on_thread` takes, and returns \
+            what such a one returns. An `Either` of these is not possible"
+)]
+pub trait FunctionThatCanAsk<'call, Arguments, R>: Sized {
+    #[doc(hidden)]
+    const PARAMETERS: &'static [u32];
+    #[doc(hidden)]
+    const RESULT: u32;
+    #[doc(hidden)]
+    const TYPES: &'static [Option<TypeOf>];
+    #[doc(hidden)]
+    const RESULT_TYPE: Option<TypeOf>;
+
+    /// Reads the arguments, and calls the function. A panic goes on to the caller.
+    ///
+    /// # Safety
+    /// As for [`Function::run`], with arguments of the kinds in [`Self::PARAMETERS`].
+    #[doc(hidden)]
+    unsafe fn run(waiting: &Waiting, arguments: *const Payload) -> Returned;
+
+    /// What `neoc` calls: a [`CallThatCanAsk`](crate::interface::CallThatCanAsk).
+    ///
+    /// # Safety
+    /// As that says, and [`forget_function`] must have been called with the function.
+    #[doc(hidden)]
+    unsafe extern "C" fn call_asking(
+        waiting: *const interface::Waiting,
+        arguments: *const Payload,
+        result: *mut Returned,
+    ) {
+        // SAFETY: as for `Function::call`. `waiting` is there until this returns, and the reference is gone by then. A `Waiting` is an
+        // `interface::Waiting` in all but its type.
+        unsafe {
+            let waiting = &*waiting.cast::<Waiting>();
+            result.write(catch_panic(|| Self::run(waiting, arguments)));
+        }
+    }
+}
+
+impl<'call, F, R> FunctionThatCanAsk<'call, (), R> for F
+where
+    F: Fn(&Waiting) -> R + 'static,
+    R: Outcome<During<'call> = R>,
+{
+    const PARAMETERS: &'static [u32] = &[];
+    const RESULT: u32 = R::KIND;
+    const TYPES: &'static [Option<TypeOf>] = &[];
+    const RESULT_TYPE: Option<TypeOf> = R::TYPE;
+
+    #[inline]
+    unsafe fn run(waiting: &Waiting, _: *const Payload) -> Returned {
+        // SAFETY: as above.
+        unsafe { R::give(forgotten_function::<F>()(waiting)) }
     }
 }
 
@@ -195,6 +296,16 @@ where
     }
 }
 
+/// One argument of a function, or the return of the error for it. Only in an `unsafe` block, as for [`read_place`].
+macro_rules! argument {
+    ($Argument:ident, $kind:expr, $arguments:ident, $index:literal) => {
+        match read_place::<$Argument>($kind, &*$arguments.add($index)) {
+            Ok(argument) => argument,
+            Err(expected) => return refused($index, &expected),
+        }
+    };
+}
+
 macro_rules! function {
     ($($Argument:ident $index:literal)*) => {
         impl<'call, F, R, $($Argument),*> Function<'call, ($($Argument,)*), R> for F
@@ -228,13 +339,34 @@ macro_rules! function {
                 // SAFETY: as above.
                 unsafe {
                     // A refusal drops no object that the function was to take: `TYPES` rules out that there is both.
-                    $(
-                        let $Argument = match read_place::<$Argument>(kinds[$index], &*arguments.add($index)) {
-                            Ok(argument) => argument,
-                            Err(expected) => return refused($index, &expected),
-                        };
-                    )*
+                    $(let $Argument = argument!($Argument, kinds[$index], arguments, $index);)*
                     R::give(forgotten_function::<F>()($($Argument),*))
+                }
+            }
+        }
+
+        impl<'call, F, R, $($Argument),*> FunctionThatCanAsk<'call, ($($Argument,)*), R> for F
+        where
+            // As above.
+            F: Fn(&Waiting, $($Argument),*) -> R
+                + Fn(&Waiting, $($Argument::During<'call>),*) -> R::During<'call>
+                + 'static,
+            $($Argument: Argument,)*
+            R: Outcome,
+        {
+            const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
+            const RESULT: u32 = R::KIND;
+            // `function_that_can_ask` refuses objects.
+            const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
+            const RESULT_TYPE: Option<TypeOf> = R::TYPE;
+
+            #[inline]
+            #[allow(non_snake_case)]
+            unsafe fn run(waiting: &Waiting, arguments: *const Payload) -> Returned {
+                // SAFETY: as above.
+                unsafe {
+                    $(let $Argument = argument!($Argument, $Argument::KIND, arguments, $index);)*
+                    R::give(forgotten_function::<F>()(waiting, $($Argument),*))
                 }
             }
         }

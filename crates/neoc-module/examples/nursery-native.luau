@@ -17,4 +17,8 @@ return (nil :: any) :: {
 	wait: (ticket: string) -> string?,
 	running: () -> number,
 	canceled: () -> number,
+	tend: (milliseconds: number) -> (),
+	tending: () -> number,
+	tended: () -> number,
+	abandoned: () -> number,
 }

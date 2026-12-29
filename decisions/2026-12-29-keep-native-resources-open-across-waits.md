@@ -44,9 +44,10 @@ Packages do it as the example [`oven`](../crates/neoc-module/examples/oven.rs) d
 
 ## What the interface lacks
 
-Nothing of this is added here. In this order, by what authors cannot make themselves:
+This decision adds nothing of it. In this order, by what authors cannot make themselves:
 
 1. **"Nobody waits for this call any more".** `neoc` knows when it drops a call, and the library does not. It must be safe before the call starts and after it is over, and reach a function that waits.
+   Since then, such a function can [ask](2026-12-29-let-a-function-ask-whether-anybody-waits.md).
 2. **A call that is started, with a function to call when it is done.** Then no thread waits, and there are no rounds. It must be called exactly once, from any thread, also after the
    VM has ended. It needs the first one too.
 
