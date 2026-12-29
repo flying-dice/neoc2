@@ -101,7 +101,12 @@ fn always_is_not_asked_about_again() {
     let dir = shop(PROCESS);
     let dir = dir.path();
     let shown = run(dir, &["a\n"]);
-    assert!(shown.contains("  always is for "), "{shown}");
+    let script = dir.canonicalize().unwrap().join("shop/main.luau");
+    let line = format!(
+        "  always is for whatever is at {}, now or later, until neoc --forget\r\n",
+        script.display()
+    );
+    assert!(shown.contains(&line), "{shown}");
     assert!(shown.ends_with("loaded\r\n"), "{shown}");
     let shown = run(dir, &[]);
     assert_eq!(shown, "loaded\r\n");
@@ -125,7 +130,7 @@ fn a_question_about_a_list_shows_all_of_it_and_the_folder() {
     for line in [
         "A script wants to load @lute/process\r\n".to_owned(),
         format!("  {folder}/neoc.json asks for: @lute/process, @lute/system\r\n"),
-        format!("  always is for all of {folder}\r\n"),
+        format!("  always is for whatever is in {folder}, now or later, until neoc --forget\r\n"),
         "Allow these 2? [n]o / allow [o]nce / allow [a]lways > ".to_owned(),
     ] {
         assert!(shown.contains(&line), "{line}: {shown}");

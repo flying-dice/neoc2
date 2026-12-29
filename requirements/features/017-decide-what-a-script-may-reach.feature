@@ -194,9 +194,11 @@ Feature: Decide what a script may reach
     anywhere else needs a new answer once its content has changed. An answer counts without a terminal too, and with `--no-prompt`.
 
     Each answer is a small file in your own configuration: in `neoc/permissions` in the folder `$XDG_CONFIG_HOME` if that is a full path, else in `~/.config`,
-    and on Windows in `%APPDATA%`. Except on Windows, where neoc does not check it, answers do not count if the folder with those of the project belongs to somebody else, or others can write to it.
+    and on Windows in `%APPDATA%`. Answers do not count, and none are kept, if the folder with those of the project belongs to somebody else, if others can write to it, or if neoc
+    cannot tell. On Windows, the system and its administrators are no others.
 
-    An answer is for a path: another project that is put there later has it too, and one that has moved is asked about again.
+    An answer is for a path: another project that is put there later has it too, and one that has moved is asked about again. So before you put another project in the same
+    place, take your answers back with `neoc --forget` and a script of the old one.
 
     @unix
     Scenario: I am not asked again after `always`

@@ -6,6 +6,7 @@ mod install;
 mod native;
 mod opening;
 mod permissions;
+mod private_folder;
 mod program;
 mod project;
 mod question;

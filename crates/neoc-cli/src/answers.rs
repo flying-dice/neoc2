@@ -13,7 +13,9 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-use crate::{files::home_folder, project::Scope, question::visible, warn};
+use crate::{
+    files::home_folder, private_folder::check_only_ours, project::Scope, question::visible, warn,
+};
 
 /// The answers for one scope.
 pub struct Answers {
@@ -28,7 +30,12 @@ pub struct Answers {
 impl Answers {
     /// `None` if nothing counts and nothing can be kept.
     pub fn of(scope: &Scope) -> Option<Self> {
-        let (scope, folder) = folder_of(scope)?;
+        Self::in_store(&store()?, scope)
+    }
+
+    /// The same with the folder for the answers of all scopes.
+    fn in_store(store: &Path, scope: &Scope) -> Option<Self> {
+        let (scope, folder) = folder_of(store, scope);
         let kept = match names_in(&folder) {
             Ok(names) => names,
             Err(error) => {
@@ -133,9 +140,14 @@ fn write_new(path: &Path, line: &str) -> io::Result<()> {
 
 /// Removes all that was kept for this scope. `false` if there was nothing.
 pub fn forget(scope: &Scope) -> Result<bool, String> {
+    let store = store().ok_or("there is no home folder with answers")?;
+    forget_in(&store, scope)
+}
+
+fn forget_in(store: &Path, scope: &Scope) -> Result<bool, String> {
     use io::ErrorKind::{NotADirectory, NotFound};
 
-    let (_, folder) = folder_of(scope).ok_or("there is no home folder with answers")?;
+    let (_, folder) = folder_of(store, scope);
     // Of a link, this removes only the link.
     match fs::remove_dir_all(&folder) {
         Ok(()) => Ok(true),
@@ -144,13 +156,17 @@ pub fn forget(scope: &Scope) -> Result<bool, String> {
     }
 }
 
-/// The hash of the scope, and the folder for its answers. `None` if nothing says where the configuration is.
-fn folder_of(scope: &Scope) -> Option<(String, PathBuf)> {
+/// The folder with those of all scopes. `None` if nothing says where the configuration is.
+fn store() -> Option<PathBuf> {
+    Some(configuration_folder()?.join("neoc/permissions"))
+}
+
+/// The hash of the scope, and the folder for its answers.
+fn folder_of(store: &Path, scope: &Scope) -> (String, PathBuf) {
     let [kind, path, real_path] = scope.identity();
     let scope = hash(&[b"scope", kind, path, real_path]);
-    let folder = configuration_folder()?.join("neoc/permissions");
-    let folder = folder.join(&scope);
-    Some((scope, folder))
+    let folder = store.join(&scope);
+    (scope, folder)
 }
 
 fn configuration_folder() -> Option<PathBuf> {
@@ -177,28 +193,6 @@ fn names_in(folder: &Path) -> io::Result<BTreeSet<OsString>> {
     files.map(|file| Ok(file?.file_name())).collect()
 }
 
-/// Fails if somebody else could have put an answer there. This one check is enough, without one for the folders around it or for
-/// the files: only the owner can have made files in such a folder, and the name of each says which scope it is for. So a
-/// folder or a file that somebody else has moved here answers nothing that its owner has not answered.
-#[cfg(unix)]
-fn check_only_ours(folder: &Path) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-
-    let found = fs::symlink_metadata(folder)?;
-    let us = rustix::process::geteuid().as_raw();
-    if !found.is_dir() || found.uid() != us || found.mode() & 0o022 != 0 {
-        let problem = "it is not a folder of yours that only you can write to";
-        return Err(io::Error::other(problem));
-    }
-    Ok(())
-}
-
-/// Limit: neoc does not look at who can write to it. It is in the profile of the user.
-#[cfg(not(unix))]
-fn check_only_ours(folder: &Path) -> io::Result<()> {
-    fs::metadata(folder).map(drop)
-}
-
 /// Each part with its length in front, so that no two lists of parts give the same bytes.
 fn hash(parts: &[&[u8]]) -> String {
     let mut hash = Sha256::new();
@@ -214,7 +208,109 @@ fn hash(parts: &[&[u8]]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
+    use crate::{project::scope_of, start_directory::StartDirectory};
+
+    /// A script and a folder for the answers, both in a new folder.
+    fn script_and_store() -> (TempDir, Scope, PathBuf) {
+        let dir = TempDir::new().unwrap();
+        let script = dir.path().join("main.luau");
+        fs::write(&script, "").unwrap();
+        let scope = scope_of(&StartDirectory::of_process(), Some(&script)).unwrap();
+        let store = dir.path().join("configuration/neoc/permissions");
+        (dir, scope, store)
+    }
+
+    fn keep_pears(answers: &Answers) -> io::Result<()> {
+        answers.keep(&[ToKeep {
+            module: "pears",
+            source: None,
+            line: "pears".to_owned(),
+        }])
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn what_is_kept_counts_later_until_it_is_forgotten() {
+        let (_dir, scope, store) = script_and_store();
+        let answers = Answers::in_store(&store, &scope).unwrap();
+        keep_pears(&answers).unwrap();
+        // Only what was there at the start counts.
+        assert!(!answers.has("pears", None));
+        let later = Answers::in_store(&store, &scope).unwrap();
+        assert!(later.has("pears", None) && !later.has("plums", None));
+        assert_eq!(forget_in(&store, &scope), Ok(true));
+        assert_eq!(forget_in(&store, &scope), Ok(false));
+        let after = Answers::in_store(&store, &scope).unwrap();
+        assert!(!after.has("pears", None));
+    }
+
+    #[cfg(windows)]
+    fn run(program: &str, arguments: &[&std::ffi::OsStr]) {
+        let output = process::Command::new(program).args(arguments).output();
+        let output = output.unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    /// Whether an answer in the folder still counts and another one can be kept after `icacls` has granted this.
+    #[cfg(windows)]
+    fn counts_with(grant: &str) -> bool {
+        let (_dir, scope, store) = script_and_store();
+        let answers = Answers::in_store(&store, &scope).unwrap();
+        keep_pears(&answers).unwrap();
+        let folder = folder_of(&store, &scope).1;
+        run(
+            "icacls",
+            &[folder.as_os_str(), "/grant".as_ref(), grant.as_ref()],
+        );
+        let later = Answers::in_store(&store, &scope);
+        let counts = later.is_some_and(|later| later.has("pears", None));
+        assert_eq!(keep_pears(&answers).is_ok(), counts, "{grant}");
+        counts
+    }
+
+    /// By their SIDs, because the names depend on the language of the system: Everyone, and Users.
+    #[cfg(windows)]
+    #[test]
+    fn answers_that_others_can_change_do_not_count() {
+        for who in ["*S-1-1-0", "*S-1-5-32-545"] {
+            for rights in ["(OI)(CI)W", "(AD)"] {
+                assert!(!counts_with(&format!("{who}:{rights}")), "{who} {rights}");
+            }
+            assert!(counts_with(&format!("{who}:(OI)(CI)R")), "{who}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_in_the_place_of_the_folder_does_not_count() {
+        let (dir, scope, store) = script_and_store();
+        let answers = Answers::in_store(&store, &scope).unwrap();
+        keep_pears(&answers).unwrap();
+        let folder = folder_of(&store, &scope).1;
+        let moved = dir.path().join("moved");
+        fs::rename(&folder, &moved).unwrap();
+        let [link, target] = [&folder, &moved].map(|path| path.as_os_str());
+        // `cmd` takes a `/` for the start of a flag, and the store was joined with one.
+        let link = link.to_string_lossy().replace('/', r"\");
+        run(
+            "cmd",
+            &[
+                "/c".as_ref(),
+                "mklink".as_ref(),
+                "/J".as_ref(),
+                link.as_ref(),
+                target,
+            ],
+        );
+        assert!(Answers::in_store(&store, &scope).is_none());
+        assert!(keep_pears(&answers).is_err());
+        // Only the junction goes.
+        assert_eq!(forget_in(&store, &scope), Ok(true));
+        assert_eq!(fs::read_dir(&moved).unwrap().count(), 1);
+    }
 
     #[test]
     fn parts_do_not_run_into_each_other() {

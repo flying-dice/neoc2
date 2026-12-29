@@ -20,10 +20,10 @@ impl Scope {
         &self.path
     }
 
-    /// What `always` holds for, for people.
+    /// What `always` holds for, for people. It is for the path, whatever is there.
     pub fn always_for(&self) -> String {
-        let all_of = if self.is_project { "all of " } else { "" };
-        format!("{all_of}{}", self.path.display())
+        let place = if self.is_project { "in" } else { "at" };
+        format!("whatever is {place} {}", self.path.display())
     }
 
     /// The file with the list of the project.

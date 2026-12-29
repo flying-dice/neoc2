@@ -179,7 +179,8 @@ impl Question<'_> {
         }
         if let Some(scope) = &self.always_for {
             // All of it, because it says whose scripts get the module.
-            text += &format!("  always is for {}\n", visible(scope));
+            let scope = visible(scope);
+            text += &format!("  always is for {scope}, now or later, until neoc --forget\n");
         }
         text
     }
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(question.rows_to_see(24), 5);
         question.origin = None;
         assert_eq!(question.rows_to_see(80), 2);
-        question.always_for = Some("all of /shop".to_owned());
+        question.always_for = Some("whatever is in /shop".to_owned());
         assert_eq!(question.rows_to_see(80), 3);
     }
 
@@ -325,9 +326,10 @@ mod tests {
         let mut question = question(&"@lute/fs", "", None);
         question.names = &["@lute/fs", "@lute/io"];
         question.list_file = Some(Path::new("/shop/neoc.json"));
-        question.always_for = Some("all of /shop".to_owned());
+        question.always_for = Some("whatever is in /shop".to_owned());
         let expected = "A script wants to load @lute/fs\n  /shop/neoc.json asks for: @lute/fs, @lute/io\n  \
-            always is for all of /shop\nAllow these 2? [n]o / allow [o]nce / allow [a]lways ";
+            always is for whatever is in /shop, now or later, until neoc --forget\n\
+            Allow these 2? [n]o / allow [o]nce / allow [a]lways ";
         assert_eq!(question.text(), expected);
         // Nothing is said about a list for the module alone.
         question.names = &["@lute/fs"];

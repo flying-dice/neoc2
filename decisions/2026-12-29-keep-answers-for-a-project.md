@@ -20,13 +20,15 @@ permissions themselves: one file for all answers, which was locked, parsed and c
   `--no-prompt`. What was accepted before still counts.
 - **Each answer is one small file**, as [direnv](https://github.com/direnv/direnv/blob/master/internal/cmd/rc.go) does. Its name is a hash of the project, the module and the source. That it is there is the answer, and neoc never reads what is in it. So there are no locks, no
   changes in place, and nothing that can be damaged. The files of a project are in one folder, in the person's own configuration.
-- **On Unix, that folder counts only if it belongs to who runs neoc and nobody else can write to it.** Then nobody else can have made a file in it, whatever is around it.
+- **That folder counts only if it belongs to who runs neoc and nobody else can write to it.** Then nobody else can have made a file in it, whatever is around it. On Unix that is the owner and the mode, and on
+  Windows the owner and the list of who may do what, where the system and its administrators count as the person, because they can do everything anyway. If others can write to it, or if neoc cannot tell, no answer
+  counts and none is kept.
 - **`neoc --forget FILE` takes all answers for the project of that script back.** It is a flag, because a command could be the name of a script.
 - **Answers count without a terminal too**, and with `--no-prompt`. They are of the person who runs neoc, for this project. CI has none.
 
 ## Consequences
 
-- An answer is for a path. Whatever is at that path later has it too: a new version of the project, or another project in its place. A project that is moved is asked about again, and so is one that is
+- An answer is for a path. Whatever is at that path later has it too: a new version of the project, or another project in its place. The question says so. Whoever puts another project there runs `neoc --forget` first. A project that is moved is asked about again, and so is one that is
   reached through another link.
 - A script that works for its author because of an answer can fail in CI. Listing the module in `neoc.json` makes the refusal there say so. To see what a new user sees, run `neoc --forget`.
 - Until now, `NEOC_ALLOW` and flags were all that counted without a terminal. With an answer, less is refused there than before, but never for anybody who has not given one.
@@ -34,4 +36,3 @@ permissions themselves: one file for all answers, which was locked, parsed and c
 - A module that is taken off the list stays allowed for whoever accepted it, until they use `--forget`.
 - `--forget` needs a script that is still there. Answers for a script that was deleted stay in the person's configuration, and count again only if a script is put at the same path.
 - A script with `@lute/fs` or `@lute/process` can write answers itself. This is consent, not a sandbox.
-- On Windows neoc does not check who can change the answers. It relies on the folder for them being private to the person, as it is unless somebody has changed that.

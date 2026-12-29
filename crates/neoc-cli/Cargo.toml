@@ -23,7 +23,13 @@ tokio = { version = "1.55", default-features = false, features = ["rt", "sync"] 
 rustix = { version = "1", default-features = false, features = ["event", "fs", "pipe", "process", "pty", "std", "termios"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 cucumber = "0.23"
