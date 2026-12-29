@@ -32,6 +32,7 @@ pub struct PgConnectOptions {
     pub(crate) log_settings: LogSettings,
     pub(crate) extra_float_digits: Option<Cow<'static, str>>,
     pub(crate) options: Option<String>,
+    pub(crate) max_message_size: usize,
 }
 
 impl Default for PgConnectOptions {
@@ -111,6 +112,7 @@ impl PgConnectOptions {
             extra_float_digits: Some("2".into()),
             log_settings: Default::default(),
             options: var("PGOPTIONS").ok(),
+            max_message_size: usize::MAX,
         }
     }
 
@@ -392,6 +394,14 @@ impl PgConnectOptions {
     /// The default cache capacity is 100 statements.
     pub fn statement_cache_capacity(mut self, capacity: usize) -> Self {
         self.statement_cache_capacity = capacity;
+        self
+    }
+
+    /// Sets the largest message that the server may send, such as one row or one error, in bytes as its header says.
+    ///
+    /// A larger one is [`PgMessageTooLarge`][crate::PgMessageTooLarge], before there is room made for it. There is no limit by default.
+    pub fn max_message_size(mut self, size: usize) -> Self {
+        self.max_message_size = size;
         self
     }
 

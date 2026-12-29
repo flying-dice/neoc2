@@ -53,7 +53,7 @@ pub use column::PgColumn;
 pub use connection::PgConnection;
 pub use copy::{PgCopyIn, PgPoolCopyExt};
 pub use database::Postgres;
-pub use error::{PgDatabaseError, PgErrorPosition};
+pub use error::{PgDatabaseError, PgErrorPosition, PgMessageTooLarge};
 pub use listener::{PgListener, PgNotification};
 pub use message::PgSeverity;
 pub use options::{PgConnectOptions, PgSslMode};

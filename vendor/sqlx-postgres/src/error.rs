@@ -8,6 +8,12 @@ pub(crate) use sqlx_core::error::*;
 
 use crate::message::{BackendMessage, BackendMessageFormat, Notice, PgSeverity};
 
+/// The server sent a message larger than [`PgConnectOptions::max_message_size`][crate::PgConnectOptions::max_message_size], which is in here.
+/// Find it inside [`Error::Io`]. The connection cannot be used again.
+#[derive(Debug, thiserror::Error)]
+#[error("the server sent a message of more than {0} bytes")]
+pub struct PgMessageTooLarge(pub usize);
+
 /// An error returned from the PostgreSQL database.
 pub struct PgDatabaseError(pub(crate) Notice);
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io;
 use std::ops::{ControlFlow, Deref, DerefMut};
 use std::str::FromStr;
 
@@ -9,7 +10,7 @@ use crate::message::{
     ParameterStatus, ReceivedMessage,
 };
 use crate::net::{self, BufferedSocket, Socket};
-use crate::{PgConnectOptions, PgDatabaseError, PgSeverity};
+use crate::{PgConnectOptions, PgDatabaseError, PgMessageTooLarge, PgSeverity};
 use futures_channel::mpsc::UnboundedSender;
 use futures_util::SinkExt;
 use log::Level;
@@ -37,6 +38,8 @@ pub struct PgStream {
     pub(crate) parameter_statuses: BTreeMap<String, String>,
 
     pub(crate) server_version_num: Option<u32>,
+
+    max_message_size: usize,
 }
 
 impl PgStream {
@@ -62,6 +65,7 @@ impl PgStream {
             notifications: None,
             parameter_statuses: BTreeMap::default(),
             server_version_num: None,
+            max_message_size: options.max_message_size,
         })
     }
 
@@ -98,6 +102,12 @@ impl PgStream {
                 let format = BackendMessageFormat::try_from_u8(header.get_u8())?;
 
                 let message_len = header.get_u32() as usize;
+
+                // Before `Continue` below makes room for all of it
+                if message_len > self.max_message_size {
+                    let error = PgMessageTooLarge(self.max_message_size);
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, error).into());
+                }
 
                 let expected_len = message_len
                     .checked_add(1)

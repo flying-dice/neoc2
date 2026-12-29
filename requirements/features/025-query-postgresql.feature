@@ -214,6 +214,13 @@ Feature: Query PostgreSQL from a script
       """
     Then stdout is "5050"
 
+  Scenario: A pool of `neoc` reads a value of any size
+    When I run a script with:
+      """
+      print(#sqlx.query("SELECT repeat('x', 17000000)"):fetch_one(pool):get(0))
+      """
+    Then stdout is "17000000"
+
   Scenario: A module prepares its pool while it loads
     Given a file `store.luau` containing:
       """
