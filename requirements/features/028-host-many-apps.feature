@@ -10,8 +10,9 @@ Feature: Host many apps on one server
   Limits:
   - All apps share one process. A fault in native code would end the whole server, which is why apps cannot load native modules.
   - Processor time is shared by the system, which takes turns between the threads. It is not limited for each app.
-  - Memory is limited for each app, and not for all together. A server needs 64 MiB for each app on each core for the VMs, if they use what they may. The rows of queries
-    come on top, with up to 16 MiB for each of an app's 10 connections, and so does what waits [outside of the VMs](024-open-an-app-at-a-url.feature).
+  - Memory is limited for each app, and not for all together. A server needs 64 MiB for each app on each core for the VMs, if they use what they may. On top
+    come the rows that queries have collected, up to 16 MiB for each of an app's 10 connections, what PostgreSQL [is sending on each](026-store-data-in-an-app.feature) at that moment, and what waits
+    [outside of the VMs](024-open-an-app-at-a-url.feature).
   - PostgreSQL takes 100 connections for all apps, unless its settings say otherwise, and an app uses up to 10. So about 10 apps whose queries all wait could hold up those of others.
     With more connections, the next limit is that all queries of a server share 512 threads, with up to 10 for each app.
   - While an old version of an app still answers, it has its VMs, connections and threads beside those of the new one.
