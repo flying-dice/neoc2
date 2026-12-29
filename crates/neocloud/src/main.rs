@@ -17,7 +17,7 @@ use std::{
     convert::Infallible,
     env,
     error::Error,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
     path::PathBuf,
     process::ExitCode,
@@ -41,8 +41,11 @@ use crate::{
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-const USAGE: &str = "usage: neocloud dev [--listen ADDRESS] FOLDER
-       neocloud serve [--listen ADDRESS]";
+const USAGE: &str = "\
+usage: neocloud dev [--listen ADDRESS] FOLDER
+       neocloud serve [--listen ADDRESS]
+       neocloud -h | --help | -V | --version";
+
 const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 
 /// For what [`Arguments::listen`] is without the flag.
@@ -53,28 +56,72 @@ const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
 /// What every request to the API has to bring.
 const TOKEN_VARIABLE: &str = "NEOCLOUD_API_TOKEN";
 
+/// What `--help` shows.
+fn help() -> String {
+    format!(
+        "\
+Runs apps on a server.
+
+{USAGE}
+
+commands:
+  dev FOLDER  answers requests with the app in FOLDER
+  serve       answers with all apps that are deployed to it, and has the API to deploy them
+
+flags:
+  --listen ADDRESS  where the server listens, by default {DEFAULT_ADDRESS}
+  -h, --help        shows this
+  -V, --version     shows the version
+
+environment:
+  {LISTEN_VARIABLE}        the same as --listen, which wins
+  {DATABASE_VARIABLE}  the address of a PostgreSQL. `serve` needs it, and with it apps have databases.
+  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it."
+    )
+}
+
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
-    let Err(error) = run();
+    let Err(error) = run() else {
+        return ExitCode::SUCCESS;
+    };
     // If nobody can read it, the status still says that there was one.
     let _ = writeln!(io::stderr(), "{error}");
     ExitCode::FAILURE
 }
 
-/// Until something fails.
-fn run() -> Outcome<Infallible> {
-    let Arguments { listen, command } = Arguments::parse(env::args_os().skip(1))?;
-    let address = listen
-        .or_else(|| variable(LISTEN_VARIABLE))
-        .unwrap_or_else(|| DEFAULT_ADDRESS.to_owned());
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
+/// A server runs until something fails.
+fn run() -> Outcome<()> {
+    let Arguments { listen, command } = Arguments::parse(env::args_os().skip(1))
+        .map_err(|problem| format!("{problem}\n{USAGE}"))?;
     match command {
-        Command::Dev(folder) => runtime.block_on(dev(App::from_folder(&folder)?, &address)),
-        Command::Serve => runtime.block_on(serve(&address)),
+        Command::Help => tell(&help()),
+        Command::Version => tell(concat!("neocloud ", env!("CARGO_PKG_VERSION"))),
+        Command::Dev(folder) => {
+            let app = App::from_folder(&folder)?;
+            match runtime()?.block_on(dev(app, &address(listen)))? {}
+        }
+        Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
     }
+    Ok(())
+}
+
+/// Goes on if nobody can read it.
+fn tell(text: &str) {
+    let _ = writeln!(io::stdout(), "{text}");
+}
+
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+}
+
+/// Where the server listens. `flag` is [`Arguments::listen`].
+fn address(flag: Option<String>) -> String {
+    flag.or_else(|| variable(LISTEN_VARIABLE))
+        .unwrap_or_else(|| DEFAULT_ADDRESS.to_owned())
 }
 
 /// `None` if it is empty.
@@ -94,32 +141,77 @@ enum Command {
     /// With the folder of an app.
     Dev(PathBuf),
     Serve,
+    Help,
+    Version,
+}
+
+impl Command {
+    /// The one that this argument asks for, if it is the flag for the help or the version.
+    fn of_flag(argument: &OsStr) -> Option<Self> {
+        match argument.to_str()? {
+            "-h" | "--help" => Some(Self::Help),
+            "-V" | "--version" => Some(Self::Version),
+            _ => None,
+        }
+    }
 }
 
 impl Arguments {
     fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let command = arguments.next().ok_or(USAGE)?;
+        let about = |command| {
+            Ok(Self {
+                listen: None,
+                command,
+            })
+        };
+        let Some(name) = arguments.next() else {
+            return Err("no command is named".into());
+        };
+        if let Some(command) = Command::of_flag(&name) {
+            return about(command);
+        }
+        let takes_folder = match name.to_str() {
+            Some("dev") => true,
+            Some("serve") => false,
+            Some("--listen") => return Err("--listen comes behind `dev` or `serve`".into()),
+            _ if is_flag(&name) => {
+                return Err(format!("there is no option `{}`", name.to_string_lossy()));
+            }
+            _ => return Err(format!("there is no command `{}`", name.to_string_lossy())),
+        };
         let mut listen = None;
         let mut folder = None;
         while let Some(argument) = arguments.next() {
+            if let Some(command) = Command::of_flag(&argument) {
+                return about(command);
+            }
             if argument == "--listen" {
-                let address = arguments
-                    .next()
-                    .and_then(|address| address.into_string().ok());
-                listen = Some(address.ok_or(USAGE)?);
-            } else if folder.is_some() || argument.as_encoded_bytes().starts_with(b"-") {
-                return Err(USAGE.to_owned());
-            } else {
+                let address = arguments.next().filter(|address| !is_flag(address));
+                let Some(address) = address.and_then(|address| address.into_string().ok()) else {
+                    return Err("--listen needs an ADDRESS".into());
+                };
+                listen = Some(address);
+            } else if is_flag(&argument) {
+                let option = argument.to_string_lossy();
+                return Err(format!("there is no option `{option}`"));
+            } else if takes_folder && folder.is_none() {
                 folder = Some(PathBuf::from(argument));
+            } else {
+                let extra = argument.to_string_lossy();
+                return Err(format!("unexpected argument `{extra}`"));
             }
         }
-        let command = match (command.to_str(), folder) {
-            (Some("dev"), Some(folder)) => Command::Dev(folder),
-            (Some("serve"), None) => Command::Serve,
-            _ => return Err(USAGE.to_owned()),
+        let command = match folder {
+            Some(folder) => Command::Dev(folder),
+            None if takes_folder => return Err("`dev` needs a FOLDER".into()),
+            None => Command::Serve,
         };
         Ok(Self { listen, command })
     }
+}
+
+fn is_flag(argument: &OsStr) -> bool {
+    argument.as_encoded_bytes().starts_with(b"-")
 }
 
 fn database() -> Result<Option<PgConnectOptions>, String> {
@@ -196,17 +288,32 @@ mod tests {
     }
 
     #[test]
-    fn anything_else_shows_the_usage() {
-        for arguments in [
-            "",
-            "shop",
-            "dev",
-            "dev a b",
-            "dev --port 1 a",
-            "dev a --listen",
-            "serve a",
+    fn help_and_version_need_nothing_else() {
+        for (line, command) in [
+            ("-h", Command::Help),
+            ("--version", Command::Version),
+            ("dev --help", Command::Help),
+            ("serve --listen a -V", Command::Version),
         ] {
-            assert_eq!(parse(arguments), Err(USAGE.to_owned()), "{arguments}");
+            let parsed = parse(line).map(|parsed| parsed.command);
+            assert_eq!(parsed, Ok(command), "{line}");
+        }
+    }
+
+    #[test]
+    fn anything_else_says_what_is_wrong() {
+        for (line, problem) in [
+            ("", "no command is named"),
+            ("shop", "there is no command `shop`"),
+            ("--port 1", "there is no option `--port`"),
+            ("--listen a", "--listen comes behind `dev` or `serve`"),
+            ("dev", "`dev` needs a FOLDER"),
+            ("dev a b", "unexpected argument `b`"),
+            ("dev --port 1 a", "there is no option `--port`"),
+            ("dev a --listen", "--listen needs an ADDRESS"),
+            ("serve a", "unexpected argument `a`"),
+        ] {
+            assert_eq!(parse(line), Err(problem.to_owned()), "{line}");
         }
     }
 }

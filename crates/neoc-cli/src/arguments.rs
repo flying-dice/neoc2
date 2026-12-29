@@ -7,8 +7,17 @@ use std::{
     sync::OnceLock,
 };
 
+/// What `neoc` says about itself, instead of doing anything.
+#[derive(Debug, PartialEq)]
+pub enum About {
+    Help,
+    Version,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Arguments {
+    /// Set by `--help` and `--version`. What is behind them is not read.
+    pub about: Option<About>,
     /// Whether scripts run as native code, if Luau can make it here.
     pub wants_native_code: bool,
     /// The modules that scripts may load.
@@ -41,6 +50,7 @@ impl Arguments {
     /// behind it is for the script.
     fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let mut result = Self {
+            about: None,
             wants_native_code: true,
             allowed: Vec::new(),
             allows_everything: false,
@@ -51,6 +61,8 @@ impl Arguments {
         let mut arguments = arguments.peekable();
         while let Some(flag) = next_flag(&mut arguments) {
             match flag.as_str() {
+                "-h" | "--help" => return Ok(result.with_about(About::Help)),
+                "-V" | "--version" => return Ok(result.with_about(About::Version)),
                 "--no-native" => result.wants_native_code = false,
                 "-A" | "--allow-all" => result.allows_everything = true,
                 "--no-prompt" => result.can_ask = false,
@@ -67,6 +79,11 @@ impl Arguments {
         }
         result.of_script = arguments.collect();
         Ok(result)
+    }
+
+    fn with_about(mut self, about: About) -> Self {
+        self.about = Some(about);
+        self
     }
 
     fn allow(&mut self, names: &str) -> Result<(), String> {
@@ -119,6 +136,7 @@ mod tests {
         let flags = "--allow @lute/fs,pears --no-native --allow=plums, --no-prompt";
         let arguments = parse(&format!("{flags} main.luau -A"));
         let expected = Arguments {
+            about: None,
             wants_native_code: false,
             allowed: vec!["@lute/fs".into(), "pears".into(), "plums".into()],
             allows_everything: false,
@@ -127,6 +145,19 @@ mod tests {
             of_script: vec!["main.luau".into(), "-A".into()],
         };
         assert_eq!(arguments, Ok(expected));
+    }
+
+    #[test]
+    fn help_and_version_count_only_before_the_script() {
+        for (line, about) in [
+            ("-h", Some(About::Help)),
+            ("--help", Some(About::Help)),
+            ("-V", Some(About::Version)),
+            ("-A --version main.luau --help", Some(About::Version)),
+            ("main.luau -h --help -V --version", None),
+        ] {
+            assert_eq!(parse(line).map(|parsed| parsed.about), Ok(about), "{line}");
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Runs the features about NeoCloud against the real program, from outside.
 
 mod client;
+mod command_line;
 // The servers that NeoCloud runs on are tested on Linux, as in CI.
 #[cfg(unix)]
 mod deploying;
@@ -18,7 +19,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, ErrorKind, Read, Write},
     net::TcpStream,
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Child, Command, ExitStatus, Output, Stdio},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -36,6 +37,8 @@ const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/
 struct World {
     dir: TempDir,
     server: Option<Server>,
+    /// Of a program that ran to its end, and is no server.
+    output: Option<Output>,
     #[cfg(unix)]
     postgresql: Option<postgresql::Server>,
     database_url: String,
@@ -58,6 +61,7 @@ impl World {
         Self {
             dir: TempDir::new().unwrap(),
             server: None,
+            output: None,
             #[cfg(unix)]
             postgresql: None,
             database_url: String::new(),
@@ -72,6 +76,15 @@ impl World {
             holds_lock: None,
             peak_memory: 0,
         }
+    }
+
+    fn command(&self, arguments: &str) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_neocloud"));
+        command
+            .args(arguments.split_whitespace())
+            .env("NEOCLOUD_DATABASE_URL", &self.database_url)
+            .current_dir(self.dir.path());
+        command
     }
 
     fn server(&self) -> &Server {
@@ -105,12 +118,7 @@ struct Server {
 
 impl Server {
     fn start(world: &World, arguments: &str) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_neocloud"));
-        command
-            .args(arguments.split(' '))
-            .env("NEOCLOUD_DATABASE_URL", &world.database_url)
-            .current_dir(world.dir.path());
-        Self::run(command)
+        Self::run(world.command(arguments))
     }
 
     fn run(mut command: Command) -> Self {

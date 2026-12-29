@@ -1,12 +1,7 @@
 //! How a host runs `neoc install`. The installer is a program of its own, next to the one of the host, so that scripts
 //! start without loading it.
 
-use std::{
-    env,
-    ffi::OsString,
-    io,
-    process::{Command, ExitCode},
-};
+use std::{convert::Infallible, env, ffi::OsString, io, process::Command};
 
 const PROGRAM: &str = "neoc-install";
 
@@ -17,23 +12,35 @@ pub const RESERVED_ALIASES: &str = "--reserved-aliases";
 /// The aliases that `neoc` has. `@batteries` is not one: `neoc` has them only for Lute's own library.
 pub const NEOC_ALIASES: &str = "lute,neoc,rust,std";
 
-/// Runs the installer with the arguments of the user, for a host that has these aliases.
+/// Runs the installer with the arguments of the user, for a host that has these aliases, and ends this process with it.
+/// On Unix the installer takes the place of this process, so that there is one program to stop, with one status. On
+/// Windows this process waits for it, and ends with its status. Comes back only if the installer cannot start.
 pub fn run(
     arguments: impl IntoIterator<Item = OsString>,
     reserved_aliases: &str,
-) -> io::Result<ExitCode> {
+) -> io::Result<Infallible> {
     // The program of the host can be a link to where both are.
     let program = env::current_exe()?.canonicalize()?.with_file_name(PROGRAM);
     let program = program.with_extension(env::consts::EXE_EXTENSION);
-    let status = Command::new(&program)
+    let mut command = Command::new(&program);
+    command
         .args([RESERVED_ALIASES, reserved_aliases])
-        .args(arguments)
-        .status();
-    let status = status
-        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", program.display())))?;
-    Ok(if status.success() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+        .args(arguments);
+    let error = hand_over_to(command);
+    let problem = format!("{}: {error}", program.display());
+    Err(io::Error::new(error.kind(), problem))
+}
+
+#[cfg(unix)]
+fn hand_over_to(mut command: Command) -> io::Error {
+    std::os::unix::process::CommandExt::exec(&mut command)
+}
+
+#[cfg(windows)]
+fn hand_over_to(mut command: Command) -> io::Error {
+    match command.status() {
+        // On Windows, a program that has ended always has a code.
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => error,
+    }
 }
