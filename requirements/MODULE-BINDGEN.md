@@ -48,7 +48,8 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 ## Now
 
 The plan, [the report](features/011-see-what-scripts-get-of-a-crate.feature), [the Luau
-types](features/014-check-scripts-against-a-crate.feature) and [the bindings](features/015-offer-a-crate-to-scripts.feature). In a checkout of this
+types](features/014-check-scripts-against-a-crate.feature), [the bindings](features/015-offer-a-crate-to-scripts.feature) and
+[a native module](features/030-make-a-native-module-from-a-crate.feature). In a checkout of this
 repository, this installs it:
 
     cargo install --debug --locked --path crates/module-bindgen
@@ -75,7 +76,13 @@ every function, so it is for scripts that you trust:
 For scripts that are not to get every module, the package passes a value of its own instead of `Everything`. Its type implements the
 trait `luau_vm::Permissions`, which says which modules they get. [Why it is by module](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
 
-All three take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
+For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
+a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
+carries less than bindings do, and the report says why for each item that it does not have:
+
+    module-bindgen --native generated shop
+
+All of them take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
 rename `luau-vm`, and must not call another crate `std`, because the bindings use both names. What it prints is about the system on which you run it.
 

@@ -82,6 +82,8 @@ fn copies(text: &str, count: u8) -> String {
 neoc_module::export!(|| Module::new().function("copies", copies));
 ```
 
+To offer a crate as it is, [generate the module](#generate-one-from-a-crate) instead of writing it.
+
 A function that takes a table, or an argument that can be left out, takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. An
 `Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
@@ -115,3 +117,28 @@ A library for Linux works with the C library it was built with, and with newer o
 
 Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.
+
+### Generate one from a crate
+
+[`module-bindgen`](../requirements/MODULE-BINDGEN.md#now) writes the source and the types for the functions of a crate. The package uses the crate,
+`neoc-module` and `luau-vm`, which the tool needs to plan. In its `Cargo.toml`:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+path = "native.rs"
+```
+
+Put an empty `native.rs` at the top of the repository, next to `Cargo.toml`, and run this there:
+
+```sh
+module-bindgen --native . shop
+```
+
+It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
+crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
+
+The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
+each system that you release. If the functions differ between them, write such a module by hand.
+
+Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.

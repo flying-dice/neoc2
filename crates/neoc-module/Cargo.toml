@@ -18,6 +18,9 @@ crate-type = ["cdylib"]
 name = "glob"
 crate-type = ["cdylib"]
 
+[dependencies]
+heck = "0.5"
+
 [dev-dependencies]
 globset = "0.4"
 ignore = "0.4"

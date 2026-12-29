@@ -1776,6 +1776,7 @@ name = "neoc-module"
 version = "0.0.1"
 dependencies = [
  "globset",
+ "heck",
  "ignore",
 ]
 
@@ -2014,6 +2015,22 @@ dependencies = [
  "openssl-src",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "orchard"
+version = "0.0.1"
+
+[[package]]
+name = "orchard-native"
+version = "0.0.1"
+dependencies = [
+ "libloading",
+ "luau-vm",
+ "neoc-disk",
+ "neoc-module",
+ "orchard",
+ "tempfile",
 ]
 
 [[package]]

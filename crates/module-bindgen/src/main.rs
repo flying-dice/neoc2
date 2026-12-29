@@ -1,5 +1,6 @@
 //! `module-bindgen CRATE` prints the report of a crate that the package in this folder uses,
 //! `module-bindgen --types CRATE` its Luau types, and `module-bindgen --bindings CRATE` its bindings.
+//! `module-bindgen --native FOLDER CRATE` writes a native module of it into the folder.
 //!
 //! The driver does the work. It does not start without rustc's libraries, so this program, which needs
 //! none of them, finds them for it.
@@ -36,9 +37,22 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1).peekable();
-    let format = arguments.next_if(|argument| argument == "--types" || argument == "--bindings");
+    let usage = "usage: module-bindgen [--types | --bindings | --native FOLDER] CRATE";
+    let mut format = Vec::new();
+    if let Some(option) =
+        arguments.next_if(|argument| argument == "--types" || argument == "--bindings")
+    {
+        format.push(option);
+    } else if let Some(option) = arguments.next_if(|argument| argument == "--native") {
+        let folder = arguments.next().ok_or(usage)?;
+        // Found out before cargo builds all the crates.
+        if !Path::new(&folder).is_dir() {
+            return Err(format!("`{}` is not a folder", folder.display()).into());
+        }
+        format.extend([option, folder]);
+    }
     let (Some(crate_name), None) = (arguments.next(), arguments.next()) else {
-        return Err("usage: module-bindgen [--types | --bindings] CRATE".into());
+        return Err(usage.into());
     };
     let folder = Path::new(".");
     refuse_another_rustc(folder)?;
