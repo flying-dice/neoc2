@@ -46,3 +46,6 @@ For an object of another library:
 - Each step is a call into the library.
 - Luau's checker cannot tell the types of two libraries apart if they say the same. The error comes when the script runs.
 - What a script chooses, such as the keys of a `BTreeMap`, has a type of `luau-vm`. So containers stay out until a library has such a type of its own.
+- [Generated modules](2026-12-29-make-native-modules-from-the-plan-of-a-crate.md) loop as the bindings do, where each entry is one value. The orphan rule does
+  not let the library implement `IntoIterator` for a type of another crate, so it does that for a reference to its wrapper, and passes the reference on.
+  A loop that only some systems have is only compiled for those.

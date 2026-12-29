@@ -278,6 +278,18 @@ return (nil :: any) :: {
 }
 ```
 
+For a type that scripts can [loop over](#loops), Luau's checker needs the type of a value with a metatable. Its `__iter` says what a loop gives, with a `?`
+for its end, and the methods are behind `__index`. The checker then knows that `name` in `for name in database do` is a `string`:
+
+```luau
+export type Database = typeof(setmetatable({} :: {}, {} :: {
+    __iter: (Database) -> () -> string?,
+    __index: {
+        count: (self: Database) -> number,
+    },
+}))
+```
+
 To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`. In the same folder, a script `main.luau` with
 `local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
 
@@ -313,7 +325,14 @@ crate, run it again. The diff then shows each function that has come, changed or
 
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
 parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
-`basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
+`basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
+
+Scripts can [loop over](#loops) such a value if Rust can loop over a reference to it, and `native.luau` says what each entry is. The entries are what the
+bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry has to be one value that the library can give:
+`native.md` says why a type has no loop, such as for the pairs of a map. A system can have another loop than the next, or none. A `for` there
+is Luau's own error then.
+
+Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
 the whole module, also its other functions.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
@@ -340,7 +359,7 @@ The command builds no library. What is still yours to do:
   [above](#write-a-native-module).
 - Run the command again with the same `--target`s after an update of the crate.
 
-`native.md` says at its end what a native module cannot carry. Two results and optional 64-bit integers are among it, since
-no `neoc` takes those from a native module yet.
+`native.md` says at its end what a native module cannot carry. Two results, also as the entries of a loop, and optional 64-bit integers are among it,
+since no `neoc` takes those from a native module yet.
 
 Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.
