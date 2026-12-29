@@ -78,7 +78,7 @@ trait `luau_vm::Permissions`, which says which modules they get. [Why it is by m
 
 For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
-carries less than bindings do, and the report says why for each item that it does not have:
+carries less than bindings do, and the report says why for each item and each signature that it does not have:
 
     module-bindgen --native generated shop
 
@@ -112,6 +112,7 @@ A line of the report says one of these:
   such a table or a `Vec` that it holds, which the function takes. Several such lists of one `T` are all tables or all a `Vec`.
   If the result or any other argument is a container with `T` in it, a script can only pass a `Vec` that it holds.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
+  In the report of a native module, a line below it names each signature that only bindings have, and why.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.

@@ -37,6 +37,6 @@ pub use module::{Libraries, make_once};
 #[doc(hidden)]
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
-pub use typed::{Argument, ErrorCode, Function, Outcome, Value};
+pub use typed::{Argument, Either, ErrorCode, Function, Outcome, Value};
 #[doc(hidden)]
 pub use typed::{drop_panic, forget_function, forgotten_function, message_of_panic};

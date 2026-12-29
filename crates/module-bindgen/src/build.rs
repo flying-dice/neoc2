@@ -7,8 +7,8 @@ use std::{collections::BTreeMap, error::Error};
 use rustc_hir::def_id::DefPathHash;
 
 use crate::{
-    bindings::LINT_ATTRIBUTE,
-    plan::Binding,
+    bindings::{LINT_ATTRIBUTE, nest_native},
+    plan::{Answer, Binding, Item, Offer},
     rustc::Rustc,
     source::{Alternatives, native_module_without_calls},
 };
@@ -38,6 +38,62 @@ pub fn build(
     }
     let bindings = calls.into_iter().map(|call| call.map(|call| call.best));
     Ok(bindings.collect())
+}
+
+/// The bindings of a function that a native module can have, with their sources for it.
+pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
+    let with_native = bindings.iter().filter_map(|binding| {
+        let source = binding.native.as_ref()?.as_ref().ok()?;
+        Some(Binding {
+            source: source.clone(),
+            ..binding.clone()
+        })
+    });
+    with_native.collect()
+}
+
+/// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
+/// for each function with several. Where it refuses one, no signature of the function can be in the native module.
+pub fn build_native_functions(
+    rustc: &Rustc<'_>,
+    crates: &str,
+    items: &mut [Item],
+) -> Result<(), Box<dyn Error>> {
+    let builder = Builder {
+        rustc,
+        preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
+        to_build: BindingToBuild::of_native,
+    };
+    let several = items.iter().enumerate().filter_map(|(place, item)| {
+        let Answer::Offered(Offer::Function(bindings)) = &item.answer else {
+            return None;
+        };
+        let bindings = native_bindings(bindings);
+        let [first, _, ..] = &bindings[..] else {
+            return None;
+        };
+        let whole = Alternatives {
+            function: None,
+            best: Binding {
+                source: nest_native(&bindings),
+                ..first.clone()
+            },
+            otherwise: None,
+        };
+        Some((place, Ok(whole)))
+    });
+    let (places, mut functions): (Vec<_>, Vec<_>) = several.unzip();
+    builder.settle(&[], &mut functions)?;
+    for (place, function) in places.into_iter().zip(functions) {
+        if let Err(message) = function
+            && let Answer::Offered(Offer::Function(bindings)) = &mut items[place].answer
+        {
+            for binding in bindings {
+                binding.native = Some(Err(format!("rustc refuses it: {message}")));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What is left to try for a call, or what rustc says against the last binding.

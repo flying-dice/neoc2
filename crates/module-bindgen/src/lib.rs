@@ -116,6 +116,7 @@ fn plan_for(
         kind: item.kind,
         documentation: item.documentation,
         systems: systems.clone(),
+        not_native: Vec::new(),
         answer: match item.found {
             Found::Table(entries) => Answer::Offered(Offer::Table(entries.map(|entries| {
                 match entries.and_then(|()| built.next().expect("each has an answer")) {
@@ -128,6 +129,9 @@ fn plan_for(
         },
     });
     let mut items: Vec<_> = items.collect();
+    if has_native_module {
+        build::build_native_functions(&rustc, &crates, &mut items)?;
+    }
     // Items with the same path stay in the order that the crate gives them.
     items.sort_by(|one, other| one.names().cmp(other.names()));
     let mut plan = Plan {

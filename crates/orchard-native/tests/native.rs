@@ -89,12 +89,18 @@ fn many_large_texts_go_through() {
     "#);
 }
 
-/// Paths of functions, with the parameters and the result of each.
-type Functions<T> = BTreeMap<String, (Vec<T>, T)>;
+/// Paths of functions, with what there is for each.
+type Functions<T> = BTreeMap<String, T>;
+
+/// The kinds of the parameters and of the result.
+type Kinds = (Vec<u32>, u32);
+
+/// The types of the parameters and of the result, for each signature.
+type Signatures = Vec<(Vec<String>, String)>;
 
 /// # Safety
 /// The module must come from [`entry`].
-unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<u32>) {
+unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) {
     // SAFETY: as above, so the lists are there forever.
     unsafe {
         let name = |text: &neoc_module::interface::Text| {
@@ -110,8 +116,9 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<u32>) {
     }
 }
 
-/// Those of the table at the end of `native.luau`, which has one line for each function.
-fn declared() -> Functions<String> {
+/// Those of the table at the end of `native.luau`, which has one line for each function. A function with several signatures
+/// has each in parentheses, with `&` between them.
+fn declared() -> Functions<Signatures> {
     let (_, table) = TYPES.split_once("\nreturn (nil :: any) :: {\n").unwrap();
     let mut all = Functions::new();
     let mut path: Vec<String> = Vec::new();
@@ -129,12 +136,21 @@ fn declared() -> Functions<String> {
         if of == "{" {
             continue;
         }
-        let (parameters, result) = of.trim_end_matches(',').split_once(" -> ").expect(line);
-        let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
-        let parameters = parameters.split(", ").filter(|one| !one.is_empty());
-        let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
-        let types = types.map(str::to_owned).collect();
-        all.insert(path.join("."), (types, result.to_owned()));
+        let of = of.trim_end_matches(',');
+        let signatures: Vec<&str> = if of.starts_with("((") {
+            let of = of.strip_prefix('(').and_then(|of| of.strip_suffix(')'));
+            of.expect(line).split(") & (").collect()
+        } else {
+            vec![of]
+        };
+        let signatures = signatures.iter().map(|signature| {
+            let (parameters, result) = signature.split_once(" -> ").expect(line);
+            let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
+            let parameters = parameters.split(", ").filter(|one| !one.is_empty());
+            let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
+            (types.map(str::to_owned).collect(), result.to_owned())
+        });
+        all.insert(path.join("."), signatures.collect());
         path.pop();
     }
     all
@@ -146,7 +162,8 @@ fn says(luau: &str, of: u32) -> bool {
         "()" => &[kind::NOTHING],
         "boolean" => &[kind::BOOL],
         "string" => &[kind::TEXT, kind::BYTES],
-        "{string}" => &[kind::LIST_OF_TEXT, kind::LIST_OF_BYTES],
+        // A list that a script passes is plain data.
+        "{string}" => &[kind::LIST_OF_TEXT, kind::LIST_OF_BYTES, kind::DATA],
         "number" => &[
             kind::F64,
             kind::U8,
@@ -161,10 +178,22 @@ fn says(luau: &str, of: u32) -> bool {
         // A script can also pass a number for one of 64 bits.
         "u64" | "number | u64" => &[kind::U64],
         "i64" | "number | i64" => &[kind::I64],
-        "string?" => &[kind::DATA],
+        // What can be left out, and can be `nil`.
+        "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
         _ => &[],
     };
     kinds.contains(&of)
+}
+
+/// Whether this kind is that of a place with these types, one for each signature. Where they differ, or one does not have
+/// the place, it is plain data.
+fn says_all(types: &[Option<&String>], of: u32) -> bool {
+    match types {
+        [Some(first), others @ ..] if others.iter().all(|other| *other == Some(*first)) => {
+            says(first, of)
+        }
+        _ => of == kind::DATA,
+    }
 }
 
 #[test]
@@ -178,15 +207,22 @@ fn the_library_has_the_functions_that_native_luau_declares() {
         names(in_library.keys().collect()),
         names(declared.keys().collect())
     );
-    for (name, (parameters, result)) in &declared {
+    assert_eq!(declared["same"].len(), 2);
+    for (name, signatures) in &declared {
         let (kinds, result_kind) = &in_library[name];
-        assert_eq!(parameters.len(), kinds.len(), "{name}");
-        for (parameter, of) in parameters.iter().zip(kinds) {
-            assert!(says(parameter, *of), "{name} takes {parameter}, not {of}");
+        let most = signatures.iter().map(|(parameters, _)| parameters.len());
+        assert_eq!(most.max(), Some(kinds.len()), "{name}");
+        for (place, of) in kinds.iter().enumerate() {
+            let types: Vec<_> = signatures
+                .iter()
+                .map(|(parameters, _)| parameters.get(place))
+                .collect();
+            assert!(says_all(&types, *of), "{name} takes {types:?}, not {of}");
         }
+        let results: Vec<_> = signatures.iter().map(|(_, result)| Some(result)).collect();
         assert!(
-            says(result, *result_kind),
-            "{name} gives {result}, not {result_kind}"
+            says_all(&results, *result_kind),
+            "{name} gives {results:?}, not {result_kind}"
         );
     }
 }

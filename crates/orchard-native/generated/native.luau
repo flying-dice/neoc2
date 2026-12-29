@@ -48,6 +48,7 @@ type item = boolean | number | string | u64 | i64
 --- `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 --- can carry, and for each that it cannot.
 return (nil :: any) :: {
+    back: (offset: number?) -> number?,
     bruise: (fruit: string) -> number,
     cellar: {
         jars: () -> number,
@@ -59,17 +60,29 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     count_trees: (text: string) -> number,
+    days_left: (days: number) -> number?,
     deepest_root: () -> i64,
+    --- The script chooses the type, so there are two signatures.
+    describe: ((value: number) -> string) & ((value: string) -> string),
+    --- Fails with an optional whole number as its result, and takes one.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    digits: (text: string, radix: number?) -> number?,
     double: (number: number) -> number,
     --- Luau has this name as a keyword.
     ["end"]: () -> string,
     --- A part of the argument, so Rust borrows it.
     first_word: (text: string) -> string,
+    further: (position: number?) -> number?,
     greeting: (name: string) -> string,
     head: (bytes: string, count: number) -> string,
     is_ripe: (days: number) -> boolean,
+    joined: (words: {string}) -> string,
+    labels: (names: {string}?, marks: {string}?) -> {string}?,
     --- The larger of two, as `std::cmp::max`.
     larger: (one: string, other: string) -> string,
+    lines: (bytes: string) -> {string}?,
+    lower: (number: number?) -> number?,
     --- More than a number of a script can say exactly.
     most_seeds: () -> u64,
     next_i16: (number: number) -> number,
@@ -82,14 +95,27 @@ return (nil :: any) :: {
     next_u64: (number: number | u64) -> u64,
     next_u8: (number: number) -> number,
     next_usize: (number: number) -> number,
+    packed: (parts: {string}) -> string,
+    --- Two signatures, which both can fail.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    plant: ((seeds: number) -> number) & ((seeds: string) -> number),
+    --- Two signatures that also take what can be left out.
+    priced: ((price: number, unit: string?) -> string) & ((price: string, unit: string?) -> string),
     rest: () -> (),
     reversed: (bytes: string) -> string,
+    --- The script chooses the type, and gets one back.
+    same: ((value: number) -> number) & ((value: string) -> string),
     shed: {
         tools: () -> number,
     },
+    small: (one: number?, two: number?, three: number?, four: number?) -> string,
     --- The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
     smaller: (one: string, other: string) -> string,
+    sorted_by: (weight: number?, descending: boolean?, name: string?, mark: string?) -> string,
+    stamp: (text: string) -> string?,
     stem: (name: string) -> string?,
+    tail: (bytes: string) -> string?,
     variety: (name: string) -> string?,
     --- Fails with an error without a kind.
     ---

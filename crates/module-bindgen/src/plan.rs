@@ -33,6 +33,8 @@ pub struct Item {
     /// Where this is the answer: some or all of those of the plan.
     pub systems: Systems,
     pub answer: Answer,
+    /// In the plan of a native module, the signatures that it does not offer beside others of the function, and why.
+    pub(crate) not_native: Vec<(Binding, String)>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]

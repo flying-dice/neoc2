@@ -26,6 +26,15 @@ Feature: Make a native module from a crate
       pub fn days_left(days: u32) -> Option<u32> { 100_u32.checked_sub(days) }
       pub fn joined(words: Vec<&str>) -> String { words.join(" ") }
       pub async fn ripen(days: u32) -> u32 { days + 1 }
+      pub fn seconds(days: u32) -> Option<u64> { days.checked_add(1).map(u64::from) }
+      pub trait Measure { type Size; fn measure(self) -> Self::Size; }
+      impl Measure for f64 { type Size = u32; fn measure(self) -> u32 { 1 } }
+      impl Measure for &str { type Size = (u32, u32); fn measure(self) -> (u32, u32) { (1, 2) } }
+      pub fn measure<T: Measure>(value: T) -> T::Size { value.measure() }
+      pub trait Weigh { type Weight; fn weigh(self) -> Self::Weight; }
+      impl Weigh for f64 { type Weight = u32; fn weigh(self) -> u32 { 1 } }
+      impl Weigh for &str { type Weight = u64; fn weigh(self) -> u64 { 2 } }
+      pub fn weigh<T: Weigh>(value: T) -> T::Weight { value.weigh() }
       """
 
   Scenario: The command writes the source, the types and the report of a native module
@@ -33,7 +42,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 2, not in it: 7."
+    And it says on stderr "functions of `shop` in the native module: 6, not in it: 8."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -44,11 +53,33 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- struct `shop::Basket`: not available: a native module has no function in it"
     And `out/native.md` has the line "- associated function `shop::Basket::new`: not available: a native module cannot return `Basket`"
     And `out/native.md` has the line "- method `shop::Basket::count`: not available: a native module cannot take `&Basket`"
-    And `out/native.md` has the line "- function `shop::describe`: not available: a native module has one signature for each function"
     And `out/native.md` has the line "- function `shop::halves`: not available: a native module cannot return `(&str, &str)`"
-    And `out/native.md` has the line "- function `shop::days_left`: not available: a native module cannot return `Option<u32>`"
-    And `out/native.md` has the line "- function `shop::joined`: not available: a native module cannot take `Vec<&str>`"
+    And `out/native.md` has the line "- function `shop::seconds`: not available: a native module cannot return `Option<u64>`"
     And `out/native.md` has the line "- function `shop::ripen`: not available: a native module cannot run an `async` function"
+
+  Scenario: What a script chooses, can leave out or passes as a list is in a native module
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::describe`: offered as `(f64) -> String` or `(&str) -> String`"
+    And `out/native.md` has the line "- function `shop::days_left`: offered as `(u32) -> Option<u32>`"
+    And `out/native.md` has the line "- function `shop::joined`: offered as `(Vec<&str>) -> String`"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A function keeps the signatures that a native module can have, and the report names the others
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::measure`: offered as `(f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)`"
+
+  Scenario: A function whose signatures rustc refuses together is not in a native module
+    A native module takes and gives what differs between two signatures as plain data, which has no 64-bit integers.
+
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has a line that begins with "- function `shop::weigh`: not available: rustc refuses it: "
 
   Scenario: Luau's checker finds a mistake before a script runs
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -59,7 +90,9 @@ Feature: Make a native module from a crate
       local shop = require("./package/out/native")
       local label: string = shop.label("pears")
       local count: shop.u64 = shop.sales.count()
-      print(label, count)
+      local described: string = shop.describe(1) .. shop.describe("pears")
+      local left: number? = shop.days_left(1)
+      print(label, count, described, left, shop.joined({ "pears" }))
       """
     And a file `main.luau` containing:
       """

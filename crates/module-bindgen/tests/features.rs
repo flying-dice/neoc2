@@ -244,6 +244,13 @@ fn a_file_has_the_line(world: &mut World, file: String, line: String) {
     assert!(text.lines().any(|other| other == line), "{text}");
 }
 
+/// For a line that ends with what rustc says.
+#[then(regex = "^`(out/.+)` has a line that begins with \"(.+)\"$")]
+fn a_file_has_a_line_that_begins_with(world: &mut World, file: String, start: String) {
+    let text = fs::read_to_string(world.dir.path().join("package").join(file)).unwrap();
+    assert!(text.lines().any(|line| line.starts_with(&start)), "{text}");
+}
+
 #[then(regex = "^the package builds with `(.+)` as its library$")]
 fn the_package_builds(world: &mut World, source: String) {
     let library = format!("[lib]\ncrate-type = ['cdylib']\npath = '{source}'\n");

@@ -46,11 +46,13 @@ impl Module {
 
     /// Adds an ordinary Rust function.
     ///
-    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, and [`Data`](crate::Data) for
-    /// tables and what can be left out. It returns nothing, one of these, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, an
-    /// `Option` of `f64`, `bool`, a text or `Data`, or a `Result` of one of these with an error that implements
-    /// [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A script that passes something else gets an error, as it does for an `Err`, and for a
-    /// panic.
+    /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, [`Data`](crate::Data) for
+    /// any table, and a `Vec` of `&str` or `&[u8]` for a list of texts. A script can leave out an `Option` of one of these but
+    /// `Data` and the 64-bit integers. It returns nothing, one of these but the lists, `String`, `Vec<u8>`, a `Vec` of `String`
+    /// or `Vec<u8>`, an `Option` of one of these but the 64-bit integers, or a `Result` of one of these with an error that
+    /// implements [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A
+    /// script that passes something else gets an error, as it does for an `Err`, and for a panic. For a name with several
+    /// signatures there is [`Either`](crate::Either).
     ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
@@ -305,7 +307,7 @@ fn add_types(types: &mut Vec<DescribedType>, functions: &[Described]) {
     }
 }
 
-const fn has_object(parameters: &[Option<TypeOf>], result: Option<TypeOf>) -> bool {
+pub(crate) const fn has_object(parameters: &[Option<TypeOf>], result: Option<TypeOf>) -> bool {
     let mut place = 0;
     while place < parameters.len() {
         if parameters[place].is_some() {

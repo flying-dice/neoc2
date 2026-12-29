@@ -193,3 +193,78 @@ pub fn joined(words: Vec<&str>) -> String {
 pub async fn ripen(days: u32) -> u32 {
     days + 1
 }
+
+/// The script chooses the type, and gets one back.
+pub fn same<T>(value: T) -> T {
+    value
+}
+
+/// Two signatures, which both can fail.
+pub fn plant(seeds: impl ToString) -> Result<u32, ParseIntError> {
+    seeds.to_string().parse()
+}
+
+/// Two signatures that also take what can be left out.
+pub fn priced(price: impl ToString, unit: Option<&str>) -> String {
+    format!("{} {}", price.to_string(), unit.unwrap_or("each"))
+}
+
+/// Fails with an optional whole number as its result, and takes one.
+pub fn digits(text: &str, radix: Option<u32>) -> Result<Option<u32>, ParseIntError> {
+    let radix = radix.unwrap_or(10).clamp(2, 36);
+    (!text.is_empty())
+        .then(|| u32::from_str_radix(text, radix))
+        .transpose()
+}
+
+pub fn sorted_by(
+    weight: Option<f64>,
+    descending: Option<bool>,
+    name: Option<&str>,
+    mark: Option<&[u8]>,
+) -> String {
+    format!("{weight:?} {descending:?} {name:?} {mark:?}")
+}
+
+pub fn small(one: Option<u8>, two: Option<u16>, three: Option<i8>, four: Option<i16>) -> String {
+    format!("{one:?} {two:?} {three:?} {four:?}")
+}
+
+pub fn lower(number: Option<i32>) -> Option<i32> {
+    number.map(|number| number.saturating_sub(1))
+}
+
+pub fn further(position: Option<usize>) -> Option<usize> {
+    position.map(|position| position.saturating_add(1))
+}
+
+pub fn back(offset: Option<isize>) -> Option<isize> {
+    offset.map(|offset| offset.saturating_sub(1))
+}
+
+pub fn packed(parts: Vec<&[u8]>) -> Vec<u8> {
+    parts.concat()
+}
+
+pub fn labels(names: Option<Vec<&str>>, marks: Option<Vec<&[u8]>>) -> Option<Vec<String>> {
+    let marks = marks.map_or(0, |marks| marks.len());
+    names.map(|names| names.iter().map(|name| format!("{name} {marks}")).collect())
+}
+
+pub fn lines(bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let lines = bytes.split(|&byte| byte == b'\n').map(<[u8]>::to_vec);
+    (!bytes.is_empty()).then(|| lines.collect())
+}
+
+pub fn tail(bytes: &[u8]) -> Option<&[u8]> {
+    bytes.split_first().map(|(_, tail)| tail)
+}
+
+pub fn stamp(text: &str) -> Option<Vec<u8>> {
+    (!text.is_empty()).then(|| text.as_bytes().to_vec())
+}
+
+/// A 64-bit integer that can be missing, which plain data cannot carry.
+pub fn seconds(days: u32) -> Option<u64> {
+    (days > 0).then(|| u64::from(days) * 86_400)
+}

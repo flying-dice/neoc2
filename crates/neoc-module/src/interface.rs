@@ -143,7 +143,8 @@ pub mod kind {
     /// Only what a call returns, for a function that failed: `map`, with the texts `code` and `message`. A script gets a table with
     /// these, and with whatever else is in the map.
     pub const ERROR: u32 = 1;
-    /// Only what a call returns, for a bug in the function: `text`, a message.
+    /// Only what a call returns, for a bug in the function, or for a wrong argument that the module has found itself: `text`, a
+    /// message.
     pub const PANIC: u32 = 2;
     /// `number`
     pub const F64: u32 = 3;

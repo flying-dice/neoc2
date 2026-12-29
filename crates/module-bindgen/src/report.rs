@@ -75,6 +75,9 @@ impl fmt::Display for Item {
         if !self.is_luau_name() {
             write!(f, ", which a script writes as `[\"{}\"]`", self.name())?;
         }
+        for (binding, reason) in &self.not_native {
+            write!(f, "\n  - not `{binding}`: {reason}")?;
+        }
         Ok(())
     }
 }

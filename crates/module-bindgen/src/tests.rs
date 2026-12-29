@@ -33,6 +33,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
         documentation: String::new(),
         systems: systems.clone(),
         answer: Answer::Offered(offer),
+        not_native: Vec::new(),
     });
     Plan {
         crate_name: "shop".to_owned(),
@@ -120,6 +121,7 @@ fn luau_takes_some_names_after_a_dot() {
             documentation: String::new(),
             systems: Systems::new(),
             answer: Answer::Offered(Offer::Table(None)),
+            not_native: Vec::new(),
         };
         item.is_luau_name()
     };
@@ -630,6 +632,7 @@ fn what_a_loop_gives_can_have_another_name_on_another_system() {
             answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Chosen(
                 name.to_owned(),
             ))))),
+            not_native: Vec::new(),
         });
         plan
     };
@@ -664,6 +667,7 @@ fn a_type_can_have_its_loop_on_one_system_only() {
         documentation: String::new(),
         systems: on_linux.systems.clone(),
         answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Number)))),
+        not_native: Vec::new(),
     });
     let on_windows = plan_with_types("windows", &[open]);
     let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();

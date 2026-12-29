@@ -4,6 +4,7 @@
 use std::error::Error;
 
 use crate::{
+    build::native_bindings,
     plan::{Answer, Binding, Item, Loop, Offer, Plan},
     rustc::Rustc,
 };
@@ -27,6 +28,7 @@ impl NativePlan {
         for item in &mut plan.items {
             let is_function = matches!(item.answer, Answer::Offered(Offer::Function(_)))
                 || KINDS_OF_FUNCTIONS.contains(&item.kind);
+            item.not_native = not_native(&item.answer);
             item.answer = native_answer(&item.answer);
             if is_function && matches!(item.answer, Answer::NotAvailable(_)) {
                 left_out_functions += 1;
@@ -79,10 +81,15 @@ fn is_offered_function(item: &Item) -> bool {
 
 fn native_answer(answer: &Answer) -> Answer {
     match answer {
-        Answer::Offered(Offer::Function(bindings)) => match native_binding(bindings) {
-            Ok(binding) => Answer::Offered(Offer::Function(vec![binding])),
-            Err(reason) => Answer::NotAvailable(reason),
-        },
+        Answer::Offered(Offer::Function(bindings)) => {
+            let offered = native_bindings(bindings);
+            if offered.is_empty() {
+                let reason = bindings.iter().find_map(reason_against);
+                Answer::NotAvailable(reason.expect("a function has bindings"))
+            } else {
+                Answer::Offered(Offer::Function(offered))
+            }
+        }
         Answer::Offered(Offer::Table(Some(Loop::Offered(_)))) => {
             let reason = "a native module cannot loop over values".to_owned();
             Answer::Offered(Offer::Table(Some(Loop::NotAvailable(reason))))
@@ -91,17 +98,25 @@ fn native_answer(answer: &Answer) -> Answer {
     }
 }
 
-/// The one binding of a function, with the source for a native module.
-fn native_binding(bindings: &[Binding]) -> Result<Binding, String> {
-    let [binding] = bindings else {
-        return Err("a native module has one signature for each function".to_owned());
+/// Why a native module cannot have this binding, if it cannot.
+fn reason_against(binding: &Binding) -> Option<String> {
+    let source = binding.native.as_ref();
+    let source = source.expect("a native plan is made from one with these sources");
+    source.as_ref().err().cloned()
+}
+
+/// The signatures that a native module does not have of a function that it offers with others.
+fn not_native(answer: &Answer) -> Vec<(Binding, String)> {
+    let Answer::Offered(Offer::Function(bindings)) = answer else {
+        return Vec::new();
     };
-    let source = binding.native.clone();
-    let source = source.expect("a native plan is made from one with these sources")?;
-    Ok(Binding {
-        source,
-        ..binding.clone()
-    })
+    if native_bindings(bindings).is_empty() {
+        return Vec::new();
+    }
+    let missing = bindings
+        .iter()
+        .filter_map(|binding| Some((binding.clone(), reason_against(binding)?)));
+    missing.collect()
 }
 
 /// A table is only in the library if a function is somewhere in it. That of the crate is always there.

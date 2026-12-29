@@ -28,7 +28,7 @@ impl Plan {
     }
 
     /// The library of a native module, which is the root of a package that uses the crate and `neoc-module`. The plan must be one of a
-    /// [`NativePlan`](crate::NativePlan): for one system, with one binding for each function, in a source for `neoc-module`.
+    /// [`NativePlan`](crate::NativePlan): for one system, with the sources for `neoc-module` in its bindings.
     pub(crate) fn native_source(&self) -> String {
         let name = &self.crate_name;
         // Edition 2015, cargo's default, only finds the crates that are declared, and has `std` already. rustfmt wants them sorted.
@@ -55,9 +55,8 @@ fn write_native_module(text: &mut String, indentation: &str, entry: &Entry<'_>) 
     *text += "::neoc_module::Module::new()";
     for (name, function) in entry.offered() {
         for (_, bindings) in &function.functions {
-            for binding in *bindings {
-                *text += &format!("\n{deeper}.function({name:?}, {})", binding.source);
-            }
+            let binding = nest_native(bindings);
+            *text += &format!("\n{deeper}.function({name:?}, {binding})");
         }
     }
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
@@ -79,7 +78,8 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
     *text += &format!("{deeper}functions: || ::std::vec![\n");
     for (name, function) in entry.offered() {
         for (systems, bindings) in &function.functions {
-            let (start, binding) = (line_start(systems), nest_in_either(bindings));
+            let start = line_start(systems);
+            let binding = nest_in_either(bindings, "::luau_vm::Either");
             // Only a function with one binding is async.
             let new = if bindings.iter().any(|binding| binding.is_async) {
                 "new_async"
@@ -145,12 +145,20 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets. There can be 256, and rustc
 /// follows types only 128 deep, so each `Either` has half of them on each side.
-fn nest_in_either(bindings: &[Binding]) -> String {
+fn nest_in_either(bindings: &[Binding], either: &str) -> String {
     // `Calls::of` gives at least one, and if rustc refuses them all, the function is not offered.
     if let [binding] = bindings {
         return binding.source.clone();
     }
     let (first, others) = bindings.split_at(bindings.len() / 2);
-    let (first, others) = (nest_in_either(first), nest_in_either(others));
-    format!("::luau_vm::Either({first}, {others})")
+    let (first, others) = (
+        nest_in_either(first, either),
+        nest_in_either(others, either),
+    );
+    format!("{either}({first}, {others})")
+}
+
+/// The same for bindings whose sources are those for a native module.
+pub(crate) fn nest_native(bindings: &[Binding]) -> String {
+    nest_in_either(bindings, "::neoc_module::Either")
 }

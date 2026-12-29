@@ -11,7 +11,8 @@ use std::{
 
 use crate::{
     data::{Data, KeptData, text_as_data, too_deep},
-    interface::{List, NamedData, Payload, Returned, Text, kind},
+    interface::{self, List, MAX_PARAMETERS, NamedData, Payload, Returned, Text, kind},
+    module::has_object,
     object::TypeOf,
 };
 
@@ -25,12 +26,14 @@ pub trait ErrorCode: Display {
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as `'call`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
-    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, and whole numbers of up to \
-            64 bits. An object is a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that \
-            implements `neoc_module::ScriptObject`",
+    note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, whole numbers of up to \
+            64 bits, a `Vec` of `&str` or `&[u8]`, and an `Option` of one of these but `Data` and the 64-bit integers. An object is \
+            a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that implements \
+            `neoc_module::ScriptObject`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, `String`, `&str` or `neoc_module::Data`, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a `Result` of one of these and an error with a \
-            `neoc_module::ErrorCode`",
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()` and the \
+            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a `Result` of one of these and an \
+            error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
@@ -44,12 +47,43 @@ pub trait Function<'call, Arguments, R>: Sized {
     #[doc(hidden)]
     const RESULT_TYPE: Option<TypeOf>;
 
+    /// How well what the script passed is what the function takes. `kinds` are those of the places that `neoc` fills. An
+    /// [`Either`] can have more of them than one of its functions.
+    ///
+    /// # Safety
+    /// `arguments` must have a payload of each of `kinds`, and a kind must be the one of the parameter at its place, or
+    /// `DATA`. Each place behind the parameters must be `DATA`.
+    #[doc(hidden)]
+    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit;
+
+    /// Reads the arguments, and calls the function. A panic goes on to the caller.
+    ///
+    /// # Safety
+    /// As for [`Self::fit`], and [`forget_function`] must have been called with the function.
+    #[doc(hidden)]
+    unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned;
+
     /// What `neoc` calls: a [`Call`](crate::interface::Call).
     ///
     /// # Safety
     /// As that says, and [`forget_function`] must have been called with the function.
     #[doc(hidden)]
-    unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned);
+    unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: as above. `neoc` passes arguments of these kinds, which stay until it has freed the result, and has room for
+        // the result.
+        unsafe { result.write(catch_panic(|| Self::run(Self::PARAMETERS, arguments))) };
+    }
+}
+
+/// The later, the better.
+#[doc(hidden)]
+#[derive(PartialEq, PartialOrd)]
+pub enum Fit {
+    OtherKinds,
+    /// The kinds are right, and there is something at a place that the function does not take.
+    WithMore,
+    /// The kinds are right, and there is nothing more.
+    Exact,
 }
 
 /// Keeps others from implementing the traits below. `neoc` follows the pointers in what these return.
@@ -66,11 +100,31 @@ pub trait Argument: Sealed {
     #[doc(hidden)]
     const TYPE: Option<TypeOf> = None;
 
+    /// Whether this is the kind of value that the type is for. It does not look at the range.
+    #[doc(hidden)]
+    fn fits_data(data: &interface::Data) -> bool;
+
+    /// Reads it from plain data. The error says what was expected.
+    ///
+    /// # Safety
+    /// The data must come from `neoc` as the interface says, and what it points to must be there for `'call`.
+    #[doc(hidden)]
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String>;
+
+    /// Reads it from a payload of [`Self::KIND`]. A kind of its own has been checked by `neoc`.
+    ///
     /// # Safety
     /// The payload must be of this kind, and what it points to must be there for `'call`.
     #[doc(hidden)]
-    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call>;
+    #[inline]
+    unsafe fn read<'call>(payload: &Payload) -> Result<Self::During<'call>, String> {
+        // SAFETY: as above, so this is the payload of a `DATA`.
+        unsafe { Self::read_data(&*payload.data) }
+    }
 }
+
+/// What a script can leave out, as an `Option`.
+pub trait CanBeLeftOut: Argument {}
 
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
 pub trait Value: Sealed {
@@ -138,9 +192,15 @@ where
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
-    unsafe extern "C" fn call(_: *const Payload, result: *mut Returned) {
-        // SAFETY: as above. `neoc` has room for the result.
-        unsafe { result.write(catch_panic(|| R::give(forgotten_function::<F>()()))) };
+    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
+        // SAFETY: as above.
+        unsafe { fit_of_rest(kinds, arguments, 0) }
+    }
+
+    #[inline]
+    unsafe fn run(_: &[u32], _: *const Payload) -> Returned {
+        // SAFETY: as above.
+        unsafe { R::give(forgotten_function::<F>()()) }
     }
 }
 
@@ -158,17 +218,293 @@ macro_rules! function {
             const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
             const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
-            #[allow(non_snake_case)]
-            unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned) {
-                // SAFETY: as above. `neoc` passes arguments of these kinds, which stay until it has freed the result, and has room for
-                // the result.
+            unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
+                // SAFETY: as above.
                 unsafe {
-                    $(let $Argument = $Argument::read(&*arguments.add($index));)*
-                    result.write(catch_panic(|| R::give(forgotten_function::<F>()($($Argument),*))));
+                    if $(fits_place::<$Argument>(kinds[$index], &*arguments.add($index)))&&* {
+                        fit_of_rest(kinds, arguments, [$($index),*].len())
+                    } else {
+                        Fit::OtherKinds
+                    }
+                }
+            }
+
+            #[inline]
+            #[allow(non_snake_case)]
+            unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned {
+                // SAFETY: as above.
+                unsafe {
+                    // All of them before any is refused: an object that the function takes is its own from here on, so it must be
+                    // dropped also if another argument is wrong.
+                    $(let $Argument = read_place::<$Argument>(kinds[$index], &*arguments.add($index));)*
+                    $(
+                        let $Argument = match $Argument {
+                            Ok(argument) => argument,
+                            Err(expected) => return refused($index, &expected),
+                        };
+                    )*
+                    R::give(forgotten_function::<F>()($($Argument),*))
                 }
             }
         }
     };
+}
+
+/// # Safety
+/// The payload must be of `kind`, which is the one of the type or `DATA`.
+unsafe fn fits_place<T: Argument>(kind: u32, payload: &Payload) -> bool {
+    // A kind of its own has been checked by `neoc`.
+    // SAFETY: otherwise it is a `DATA`.
+    (kind == T::KIND && kind != kind::DATA) || T::fits_data(unsafe { &*payload.data })
+}
+
+/// # Safety
+/// As for [`fits_place`], and what the payload points to must be there for `'call`.
+#[inline]
+unsafe fn read_place<'call, T: Argument>(
+    kind: u32,
+    payload: &Payload,
+) -> Result<T::During<'call>, String> {
+    // SAFETY: as above. A kind that is not the one of the type is `DATA`.
+    unsafe {
+        if kind == T::KIND {
+            T::read(payload)
+        } else {
+            T::read_data(&*payload.data)
+        }
+    }
+}
+
+/// Where all kinds are right. Only an [`Either`] has places behind those of a function, and they are `DATA`.
+///
+/// # Safety
+/// `arguments` must have a payload of each of `kinds`.
+unsafe fn fit_of_rest(kinds: &[u32], arguments: *const Payload, taken: usize) -> Fit {
+    // SAFETY: as above.
+    let is_there = |place| unsafe { (*(*arguments.add(place)).data).kind != kind::NOTHING };
+    if (taken..kinds.len()).any(is_there) {
+        Fit::WithMore
+    } else {
+        Fit::Exact
+    }
+}
+
+/// The error for a wrong argument, at this place from 0 on. `neoc` puts the name of the function in front.
+#[cold]
+fn refused(place: usize, expected: &str) -> Returned {
+    let message = format!("invalid argument #{} ({expected})", place + 1);
+    give_text(kind::PANIC, message)
+}
+
+/// Two functions with one name, as `luau_vm::Either`, for a Rust function whose caller chooses a type. A script gets the one
+/// whose arguments are of the kinds that it passed: numbers, texts, `true` and `false`, or tables. If both are, it gets the
+/// one that takes them all, and otherwise the first. If neither is, the first one gets them, as if it were alone. Only the
+/// kinds count: a number that does not fit into the type of the one it gets is an error, also if the other one could take
+/// it. For more than two, one of them is an `Either` too.
+///
+/// ```
+/// use neoc_module::{Either, Module};
+///
+/// let double = Either(|number: f64| number * 2.0, |text: &str| text.repeat(2));
+/// Module::new().function("double", double);
+/// ```
+///
+/// Where the two differ, the value goes through plain data, which has no 64-bit integers. So such a pair does not compile:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: u64| number, |text: &str| text.len() as u32));
+/// ```
+///
+/// Neither does one with [objects](crate::Object):
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("weigh", Either(|_: Object<Basket>| 1.0, |weight: f64| weight));
+/// ```
+pub struct Either<A, B>(pub A, pub B);
+
+/// There is never an `Either` of arguments or of results. The two types only keep this apart from the functions that
+/// take arguments themselves, and let the compiler infer those of `A` and `B`.
+impl<'call, A, B, ArgumentsOfA, ArgumentsOfB, ResultOfA, ResultOfB>
+    Function<'call, Either<ArgumentsOfA, ArgumentsOfB>, Either<ResultOfA, ResultOfB>>
+    for Either<A, B>
+where
+    A: Function<'call, ArgumentsOfA, ResultOfA>,
+    B: Function<'call, ArgumentsOfB, ResultOfB>,
+{
+    const PARAMETERS: &'static [u32] = {
+        let places = &const { Places::of_both(A::PARAMETERS, B::PARAMETERS) };
+        places.kinds.split_at(places.count).0
+    };
+    const RESULT: u32 = kind_of_both(Some(A::RESULT), Some(B::RESULT));
+    const TYPES: &'static [Option<TypeOf>] = {
+        assert!(
+            !has_object(A::TYPES, A::RESULT_TYPE) && !has_object(B::TYPES, B::RESULT_TYPE),
+            "the functions of an `Either` cannot have objects"
+        );
+        const { &[None; MAX_PARAMETERS] }
+            .split_at(Self::PARAMETERS.len())
+            .0
+    };
+    const RESULT_TYPE: Option<TypeOf> = None;
+
+    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
+        // SAFETY: as above.
+        let (a, b) = unsafe { (A::fit(kinds, arguments), B::fit(kinds, arguments)) };
+        if b > a { b } else { a }
+    }
+
+    #[inline]
+    unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned {
+        // SAFETY: as above. `forget_function` has checked that the `Either` has no size and nothing to drop, so neither has
+        // one of its functions.
+        let (returned, result) = unsafe {
+            if B::fit(kinds, arguments) > A::fit(kinds, arguments) {
+                (B::run(kinds, arguments), B::RESULT)
+            } else {
+                (A::run(kinds, arguments), A::RESULT)
+            }
+        };
+        if result == Self::RESULT {
+            returned
+        } else {
+            into_data(returned)
+        }
+    }
+}
+
+/// The kinds of the places of an [`Either`].
+struct Places {
+    kinds: [u32; MAX_PARAMETERS],
+    count: usize,
+}
+
+impl Places {
+    const fn of_both(one: &[u32], other: &[u32]) -> Self {
+        let count = if one.len() > other.len() {
+            one.len()
+        } else {
+            other.len()
+        };
+        let mut kinds = [kind::DATA; MAX_PARAMETERS];
+        let mut place = 0;
+        while place < count {
+            let of_one = if place < one.len() {
+                Some(one[place])
+            } else {
+                None
+            };
+            let of_other = if place < other.len() {
+                Some(other[place])
+            } else {
+                None
+            };
+            kinds[place] = kind_of_both(of_one, of_other);
+            place += 1;
+        }
+        Self { kinds, count }
+    }
+}
+
+/// The kind that both have, or `DATA` if they differ. `None` for a place that one of them does not have.
+const fn kind_of_both(one: Option<u32>, other: Option<u32>) -> u32 {
+    if let (Some(one), Some(other)) = (one, other)
+        && one == other
+    {
+        return one;
+    }
+    assert!(
+        !matches!(one, Some(kind::U64 | kind::I64))
+            && !matches!(other, Some(kind::U64 | kind::I64)),
+        "the functions of an `Either` differ where one has a 64-bit integer, and plain data would lose digits of it"
+    );
+    kind::DATA
+}
+
+/// The same result as plain data, for an [`Either`] whose functions give different kinds.
+fn into_data(returned: Returned) -> Returned {
+    /// Frees what a function of the `Either` returned, once.
+    struct Inner(Returned);
+
+    impl Drop for Inner {
+        fn drop(&mut self) {
+            if let Some(free) = self.0.free {
+                // SAFETY: it is called once, with its owner, and nothing uses the payload after this.
+                unsafe { free(self.0.owner) };
+            }
+        }
+    }
+
+    if matches!(returned.kind, kind::DATA | kind::ERROR | kind::PANIC) {
+        return returned;
+    }
+    let inner = Inner(returned);
+    let payload = inner.0.payload;
+    let mut items = Vec::new();
+    // SAFETY: the kind says which field it is. What it points to stays until `inner` is dropped.
+    let (kind, payload) = unsafe {
+        match inner.0.kind {
+            same @ (kind::NOTHING | kind::F64 | kind::BOOL | kind::TEXT | kind::BYTES) => {
+                (same, payload)
+            }
+            kind::U8 | kind::U16 | kind::U32 => {
+                let number = payload.unsigned as f64;
+                (kind::F64, Payload { number })
+            }
+            kind::I8 | kind::I16 | kind::I32 => {
+                let number = payload.signed as f64;
+                (kind::F64, Payload { number })
+            }
+            kind::USIZE => match exact(payload.unsigned.into()) {
+                Ok(number) => (kind::F64, Payload { number }),
+                Err(problem) => return give_text(kind::PANIC, problem),
+            },
+            kind::ISIZE => match exact(payload.signed.into()) {
+                Ok(number) => (kind::F64, Payload { number }),
+                Err(problem) => return give_text(kind::PANIC, problem),
+            },
+            of @ (kind::LIST_OF_TEXT | kind::LIST_OF_BYTES) => {
+                let kind = if of == kind::LIST_OF_TEXT {
+                    kind::TEXT
+                } else {
+                    kind::BYTES
+                };
+                let texts = payload.texts.items().iter();
+                items.extend(texts.map(|&text| interface::Data {
+                    kind,
+                    payload: Payload { text },
+                }));
+                let list = List::new(&items);
+                (kind::LIST, Payload { list })
+            }
+            _ => unreachable!("`kind_of_both` lets no other kind become `DATA`"),
+        }
+    };
+    let data = interface::Data { kind, payload };
+    // Moving a `Vec` does not move what it has.
+    owned(kind::DATA, (data, items, inner), |(data, ..)| Payload {
+        data,
+    })
+}
+
+/// Up to here, an `f64` holds every whole number.
+const LARGEST_EXACT: i128 = 1 << 53;
+
+/// A length or a position as a number of a script, as `luau-vm` gives it.
+fn exact(value: i128) -> Result<f64, String> {
+    if (-LARGEST_EXACT..=LARGEST_EXACT).contains(&value) {
+        Ok(value as f64)
+    } else {
+        Err(format!("result is beyond 2^53: {value}"))
+    }
 }
 
 /// Functions of one argument, of two, and so on: those in the brackets, and one more each time.
@@ -265,13 +601,33 @@ fn give_error(code: String, message: String) -> Returned {
 
 impl Sealed for Data {}
 
+/// What Luau calls the type of a value of this kind.
+fn type_of(data: &interface::Data) -> &'static str {
+    match data.kind {
+        kind::BOOL => "boolean",
+        kind::F64 => "number",
+        kind::TEXT | kind::BYTES => "string",
+        kind::LIST | kind::MAP => "table",
+        _ => "nil",
+    }
+}
+
+#[cold]
+fn expected(what: &str, data: &interface::Data) -> String {
+    format!("{what} expected, got {}", type_of(data))
+}
+
 impl Argument for Data {
     type During<'call> = Self;
     const KIND: u32 = kind::DATA;
 
-    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+    fn fits_data(_: &interface::Data) -> bool {
+        true
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
         // SAFETY: as above.
-        unsafe { Self::from_interface(&*payload.data) }
+        Ok(unsafe { Self::from_interface(data) })
     }
 }
 
@@ -295,13 +651,107 @@ impl<T: Sealed> Sealed for Option<T> {}
 
 impl<T: Value> Value for Option<T>
 where
-    for<'call> T::During<'call>: Into<Data>,
+    for<'call> T::During<'call>: IntoData,
 {
     type During<'call> = Option<T::During<'call>>;
     const KIND: u32 = kind::DATA;
 
     fn give(value: Self::During<'_>) -> Returned {
-        <Data as Value>::give(value.into())
+        match value.into_data() {
+            Ok(data) => <Data as Value>::give(data),
+            Err(problem) => give_text(kind::PANIC, problem),
+        }
+    }
+}
+
+/// What can be in an `Option` that a function returns.
+pub trait IntoData: Sealed {
+    fn into_data(self) -> Result<Data, String>;
+}
+
+impl<T: IntoData> IntoData for Option<T> {
+    fn into_data(self) -> Result<Data, String> {
+        self.map_or(Ok(Data::Nothing), T::into_data)
+    }
+}
+
+macro_rules! into_data {
+    ($($Value:ty: |$value:ident| $data:expr;)*) => {$(
+        impl IntoData for $Value {
+            fn into_data(self) -> Result<Data, String> {
+                let $value = self;
+                Ok($data)
+            }
+        }
+    )*};
+}
+
+into_data! {
+    Data: |data| data;
+    f64: |number| number.into();
+    bool: |boolean| boolean.into();
+    String: |text| text.into();
+    &str: |text| text.into();
+    u8: |number| Data::Number(number.into());
+    u16: |number| Data::Number(number.into());
+    u32: |number| Data::Number(number.into());
+    i8: |number| Data::Number(number.into());
+    i16: |number| Data::Number(number.into());
+    i32: |number| Data::Number(number.into());
+    Vec<u8>: |bytes| Data::Bytes(bytes);
+    &[u8]: |bytes| Data::Bytes(bytes.to_vec());
+    Vec<String>: |texts| Data::List(texts.into_iter().map(Data::Text).collect());
+    Vec<Vec<u8>>: |texts| Data::List(texts.into_iter().map(Data::Bytes).collect());
+}
+
+impl IntoData for usize {
+    fn into_data(self) -> Result<Data, String> {
+        exact(self as i128).map(Data::Number)
+    }
+}
+
+impl IntoData for isize {
+    fn into_data(self) -> Result<Data, String> {
+        exact(self as i128).map(Data::Number)
+    }
+}
+
+impl<T: CanBeLeftOut> Argument for Option<T> {
+    type During<'call> = Option<T::During<'call>>;
+    const KIND: u32 = kind::DATA;
+
+    fn fits_data(data: &interface::Data) -> bool {
+        data.kind == kind::NOTHING || T::fits_data(data)
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
+        if data.kind == kind::NOTHING {
+            return Ok(None);
+        }
+        // SAFETY: as above.
+        unsafe { T::read_data(data).map(Some) }
+    }
+}
+
+/// The text of plain data, if it is one.
+///
+/// # Safety
+/// As for [`Argument::read_data`].
+unsafe fn bytes_of<'call>(data: &interface::Data) -> Option<&'call [u8]> {
+    // SAFETY: as above, and the kind says which field it is.
+    matches!(data.kind, kind::TEXT | kind::BYTES).then(|| unsafe { data.payload.text.items() })
+}
+
+/// The items of a list. A table with only names has none, as `luau-vm` reads it.
+///
+/// # Safety
+/// As for [`Argument::read_data`].
+unsafe fn items_of<'call>(data: &interface::Data) -> Result<&'call [interface::Data], String> {
+    match data.kind {
+        // SAFETY: as above, and the kind says which field it is.
+        kind::LIST => Ok(unsafe { data.payload.list.items() }),
+        kind::MAP => Ok(&[]),
+        _ => Err(expected("table", data)),
     }
 }
 
@@ -309,9 +759,20 @@ impl Argument for &str {
     type During<'call> = &'call str;
     const KIND: u32 = kind::TEXT;
 
-    unsafe fn read<'call>(payload: &Payload) -> &'call str {
+    fn fits_data(data: &interface::Data) -> bool {
+        matches!(data.kind, kind::TEXT | kind::BYTES)
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<&'call str, String> {
+        // SAFETY: as above.
+        let bytes = unsafe { bytes_of(data) }.ok_or_else(|| expected("string", data))?;
+        str::from_utf8(bytes).map_err(|_| "UTF-8 text expected".to_owned())
+    }
+
+    #[inline]
+    unsafe fn read<'call>(payload: &Payload) -> Result<&'call str, String> {
         // SAFETY: as above, and a text is UTF-8.
-        unsafe { str::from_utf8_unchecked(payload.text.items()) }
+        Ok(unsafe { str::from_utf8_unchecked(payload.text.items()) })
     }
 }
 
@@ -319,11 +780,55 @@ impl Argument for &[u8] {
     type During<'call> = &'call [u8];
     const KIND: u32 = kind::BYTES;
 
-    unsafe fn read<'call>(payload: &Payload) -> &'call [u8] {
+    fn fits_data(data: &interface::Data) -> bool {
+        matches!(data.kind, kind::TEXT | kind::BYTES)
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<&'call [u8], String> {
         // SAFETY: as above.
-        unsafe { payload.text.items() }
+        unsafe { bytes_of(data) }.ok_or_else(|| expected("string", data))
+    }
+
+    #[inline]
+    unsafe fn read<'call>(payload: &Payload) -> Result<&'call [u8], String> {
+        // SAFETY: as above.
+        Ok(unsafe { payload.text.items() })
     }
 }
+
+/// Lists of texts, with the words of `luau-vm` for a wrong item.
+macro_rules! list_of_texts {
+    ($($Text:ty, $read:expr);*) => {$(
+        impl Sealed for Vec<&$Text> {}
+
+        impl Argument for Vec<&$Text> {
+            type During<'call> = Vec<&'call $Text>;
+            const KIND: u32 = kind::DATA;
+
+            fn fits_data(data: &interface::Data) -> bool {
+                matches!(data.kind, kind::LIST | kind::MAP)
+            }
+
+            unsafe fn read_data<'call>(
+                data: &interface::Data,
+            ) -> Result<Self::During<'call>, String> {
+                // SAFETY: as above.
+                let items = unsafe { items_of(data) }?.iter().zip(1..);
+                items
+                    .map(|(item, place): (_, usize)| {
+                        // SAFETY: as above.
+                        let bytes = unsafe { bytes_of(item) }.ok_or_else(|| {
+                            format!("string expected at {place}, got {}", type_of(item))
+                        })?;
+                        $read(bytes).ok_or_else(|| format!("UTF-8 text expected at {place}"))
+                    })
+                    .collect()
+            }
+        }
+    )*};
+}
+
+list_of_texts!(str, |bytes| str::from_utf8(bytes).ok(); [u8], Some);
 
 macro_rules! borrowed_text {
     ($($Text:ty, $KIND:ident);*) => {$(
@@ -379,9 +884,22 @@ impl Argument for bool {
     type During<'call> = Self;
     const KIND: u32 = kind::BOOL;
 
-    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+    fn fits_data(data: &interface::Data) -> bool {
+        data.kind == kind::BOOL
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
+        if data.kind != kind::BOOL {
+            return Err(expected("boolean", data));
+        }
+        // SAFETY: the kind says which field it is.
+        Ok(unsafe { data.payload.unsigned != 0 })
+    }
+
+    #[inline]
+    unsafe fn read<'call>(payload: &Payload) -> Result<Self::During<'call>, String> {
         // SAFETY: as above.
-        unsafe { payload.unsigned != 0 }
+        Ok(unsafe { payload.unsigned != 0 })
     }
 }
 
@@ -407,16 +925,25 @@ impl Value for () {
 }
 
 macro_rules! number {
-    ($($Number:ident $KIND:ident $field:ident),*) => {$(
+    ($($Number:ident $KIND:ident $field:ident $from_data:ident),*) => {$(
         impl Sealed for $Number {}
 
         impl Argument for $Number {
             type During<'call> = Self;
             const KIND: u32 = kind::$KIND;
 
-            unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+            fn fits_data(data: &interface::Data) -> bool {
+                data.kind == kind::F64
+            }
+
+            unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
+                $from_data!($Number, data)
+            }
+
+            #[inline]
+            unsafe fn read<'call>(payload: &Payload) -> Result<Self::During<'call>, String> {
                 // SAFETY: as above. `neoc` has checked that it is in range.
-                unsafe { payload.$field as Self::During<'call> }
+                Ok(unsafe { payload.$field as Self })
             }
         }
 
@@ -431,10 +958,87 @@ macro_rules! number {
     )*};
 }
 
+fn number_of(data: &interface::Data) -> Result<f64, String> {
+    if data.kind != kind::F64 {
+        return Err(expected("number", data));
+    }
+    // SAFETY: the kind says which field it is.
+    Ok(unsafe { data.payload.number })
+}
+
+macro_rules! any_number {
+    ($Number:ident, $data:ident) => {
+        number_of($data)
+    };
+}
+
+macro_rules! whole_number {
+    ($Number:ident, $data:ident) => {{
+        let number = number_of($data)?;
+        let whole = number as $Number;
+        if f64::from(whole) != number {
+            return Err(wrong_number($Number::MIN.into(), $Number::MAX.into()));
+        }
+        Ok(whole)
+    }};
+}
+
+/// A length or a position, with the limits of `luau-vm`.
+macro_rules! position {
+    ($Number:ident, $data:ident) => {{
+        let number = number_of($data)?;
+        let min = ($Number::MIN as i128).max(-LARGEST_EXACT);
+        let is_in_range =
+            number.fract() == 0.0 && (min..=LARGEST_EXACT).contains(&(number as i128));
+        let whole = is_in_range.then(|| $Number::try_from(number as i128).ok());
+        whole
+            .flatten()
+            .ok_or_else(|| wrong_number(min, LARGEST_EXACT))
+    }};
+}
+
+/// Plain data has no such numbers, and `kind_of_both` keeps them out of it.
+macro_rules! never_in_data {
+    ($Number:ident, $data:ident) => {{
+        let _ = $data;
+        unreachable!("no 64-bit integer is read from plain data")
+    }};
+}
+
+#[cold]
+fn wrong_number(min: i128, max: i128) -> String {
+    format!("whole number from {min} to {max} expected")
+}
+
 number!(
-    f64 F64 number,
-    u8 U8 unsigned, u16 U16 unsigned, u32 U32 unsigned, u64 U64 unsigned, usize USIZE unsigned,
-    i8 I8 signed, i16 I16 signed, i32 I32 signed, i64 I64 signed, isize ISIZE signed
+    f64 F64 number any_number,
+    u8 U8 unsigned whole_number, u16 U16 unsigned whole_number, u32 U32 unsigned whole_number,
+    u64 U64 unsigned never_in_data, usize USIZE unsigned position,
+    i8 I8 signed whole_number, i16 I16 signed whole_number, i32 I32 signed whole_number,
+    i64 I64 signed never_in_data, isize ISIZE signed position
+);
+
+macro_rules! can_be_left_out {
+    ($($Type:ty),*) => {$(
+        impl CanBeLeftOut for $Type {}
+    )*};
+}
+
+can_be_left_out!(
+    f64,
+    bool,
+    &str,
+    &[u8],
+    u8,
+    u16,
+    u32,
+    usize,
+    i8,
+    i16,
+    i32,
+    isize,
+    Vec<&str>,
+    Vec<&[u8]>
 );
 
 impl<T: Value> Outcome for T {
@@ -465,3 +1069,6 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
         give_error(code, message)
     }
 }
+
+#[cfg(test)]
+mod tests;
