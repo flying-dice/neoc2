@@ -37,6 +37,7 @@ use crate::{
         NO_MEMORY, abort_on_panic, bytes_at, raise, raise_text, set_function, text_at,
         text_of_error,
     },
+    tasks::with_tasks,
     vm::{Offer, load_source},
 };
 
@@ -589,7 +590,8 @@ unsafe extern "C-unwind" fn load(
         if let Some(library) = native {
             let origin = Some(&*library.origin);
             allow_or_raise(l, &*permissions, &library.module_to_allow, origin);
-            match with_navigator(context, |navigator| navigator.load_native(&library)) {
+            let offers = with_tasks(l, |tasks| tasks.native_offers);
+            match with_navigator(context, |navigator| navigator.load_native(&library, offers)) {
                 Ok(module) => module.push(l),
                 Err(message) => raise(l, &message),
             }
