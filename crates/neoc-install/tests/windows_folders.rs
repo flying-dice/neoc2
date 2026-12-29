@@ -1,4 +1,6 @@
 //! Folders as only Windows has them: on a network share, with a junction, or with a name that is not Unicode.
+//!
+//! The test of a share is left out unless asked for: `cargo test -p neoc-install --test windows_folders -- --include-ignored`
 
 #![cfg(windows)]
 
@@ -50,6 +52,7 @@ fn assert_contains(file: &Path, part: &str) {
 }
 
 #[test]
+#[ignore = "not every Windows account can reach the share of its drive"]
 fn a_folder_on_a_share_is_installed_with_what_it_uses_there() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");

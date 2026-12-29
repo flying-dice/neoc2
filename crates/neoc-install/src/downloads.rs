@@ -25,7 +25,7 @@ use crate::{
     project::Project,
     release::{Release, Repository},
     requested_modules::line_for_requested_modules,
-    shown::{list_of, start_of},
+    shown::{end_of_path, list_of},
     source::Source,
     system,
     web::{LARGEST_DOWNLOAD, Web},
@@ -274,7 +274,9 @@ impl<'a> Downloads<'a> {
 /// Names what was left out of a folder, if anything was. `folder` is how the sentence calls that.
 fn note_on_others(files: &Files, folder: &str) -> Option<String> {
     let paths = files.others().iter();
-    let names: Vec<_> = paths.map(|path| format!("`{}`", start_of(path))).collect();
+    let names: Vec<_> = paths
+        .map(|path| format!("`{}`", end_of_path(path)))
+        .collect();
     (!names.is_empty()).then(|| {
         format!(
             "neoc left out what is no file or folder in {folder}, such as a link: {}",
