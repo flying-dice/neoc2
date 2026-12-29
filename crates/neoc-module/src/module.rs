@@ -24,14 +24,14 @@ pub struct Module {
 
 /// A function or method, from which both interfaces are made, so that they cannot differ.
 pub(crate) struct Described {
-    name: &'static str,
-    parameters: &'static [u32],
+    pub(crate) name: &'static str,
+    pub(crate) parameters: &'static [u32],
     /// The type of each parameter that is an object.
-    types: &'static [Option<TypeOf>],
-    result: u32,
-    result_type: Option<TypeOf>,
-    flags: u32,
-    call: Call,
+    pub(crate) types: &'static [Option<TypeOf>],
+    pub(crate) result: u32,
+    pub(crate) result_type: Option<TypeOf>,
+    pub(crate) flags: u32,
+    pub(crate) call: Call,
 }
 
 /// What a library exports.
@@ -59,8 +59,9 @@ impl Module {
     ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
-    /// be borrowed from an object that it reads or changes. One that takes an object as `Object<T>` cannot have an `Option` or a `Vec`
-    /// argument.
+    /// be borrowed from an object that it reads or changes. It returns an `Option<Object<T>>` for one that need not be there, but cannot take
+    /// one. One that takes an object as `Object<T>` cannot have an `Option` or a `Vec` argument. For loops over an object there is
+    /// [`Methods::iterable`](crate::Methods::iterable).
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///
