@@ -14,7 +14,7 @@ use std::{
     collections::BTreeMap,
     env::{
         self,
-        consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX},
+        consts::{DLL_SUFFIX, EXE_SUFFIX},
     },
     fs,
     panic::{self, AssertUnwindSafe},
@@ -22,7 +22,7 @@ use std::{
     process::{Command, Output},
 };
 
-use native_release::{Outcome, Results, THIS, asset, record, stage};
+use native_release::{Outcome, Record, Results, THIS, asset, record, stage};
 use tempfile::TempDir;
 
 use github::GitHub;
@@ -67,20 +67,30 @@ fn the_generated_package_installs_and_runs() {
     }
 }
 
-/// Each step counts as failed until it is through.
+/// Each step counts as failed until it is through. What compiled and linked a staged release says that itself.
 fn try_package(results: &mut Results) {
     let staged = env::var_os("NATIVE_RELEASE").map(PathBuf::from);
-    build_programs(staged.is_none());
+    results.source = staged.as_deref().map_or("local".to_owned(), source_of);
+    if let Some(release) = &staged {
+        // Its build says why, and there is nothing to install.
+        let has_library = release.join(asset(THIS)).exists();
+        assert!(has_library, "the release has no native module for {THIS}");
+    }
+    results.install = Outcome::Failed;
+    build_programs();
     let local = TempDir::new().unwrap();
-    let release = staged.unwrap_or_else(|| stage_of_this_build(local.path()));
-    let library = fs::read(release.join(asset(THIS)));
-    let library = library.expect("the release has no native module for this system");
-    // Its record was checked when it was staged: it was built of the source.
-    (results.compile, results.link) = (Outcome::Passed, Outcome::Passed);
+    let release = staged.unwrap_or_else(|| {
+        let release = stage_of_this_build(local.path(), &results.source);
+        (results.compile, results.link) = (Outcome::Passed, Outcome::Passed);
+        release
+    });
+    let library = fs::read(release.join(asset(THIS))).unwrap();
     let github = serve(&release);
 
-    results.install = Outcome::Failed;
     let project = TempDir::new().unwrap();
+    // Or else `neoc` could take a project around the folder for this one.
+    let manifest = "return { package = { name = \"app\" } }\n";
+    fs::write(project.path().join("loom.config.luau"), manifest).unwrap();
     install(&github, project.path(), &library);
     results.install = Outcome::Passed;
 
@@ -93,14 +103,20 @@ fn try_package(results: &mut Results) {
     results.run = Outcome::Passed;
 }
 
-fn build_programs(with_library: bool) {
+/// Of the records of a staged release, which all have the same.
+fn source_of(release: &Path) -> String {
+    let files = fs::read_dir(release).unwrap();
+    let mut files = files.map(|file| file.unwrap().path());
+    let record = files.find(|file| file.extension().is_some_and(|of| of == "json"));
+    let record = fs::read(record.expect("the release has no record")).unwrap();
+    serde_json::from_slice::<Record>(&record).unwrap().source
+}
+
+fn build_programs() {
     let mut cargo = Command::new(env!("CARGO"));
     cargo.arg("build");
     for package in ["neoc-cli", "neoc-install", "luau-analyze"] {
         cargo.args(["--package", package]);
-    }
-    if with_library {
-        cargo.args(["--package", "orchard-native", "--lib"]);
     }
     cargo.args(["--bins", "--target-dir", TARGET]);
     let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
@@ -108,13 +124,11 @@ fn build_programs(with_library: bool) {
 }
 
 /// Only has this system.
-fn stage_of_this_build(folder: &Path) -> PathBuf {
-    let library = format!("debug/{DLL_PREFIX}orchard_native{DLL_SUFFIX}");
-    let library = Path::new(TARGET).join(library);
+fn stage_of_this_build(folder: &Path, source: &str) -> PathBuf {
     let (package, assets) = (Path::new(ORCHARD), folder.join("assets"));
-    record(package, &library, "local", &assets).unwrap();
+    record(package, source, &assets, &["--target-dir", TARGET]).unwrap();
     let release = folder.join("release");
-    stage(package, &assets, "local", &release, true).unwrap();
+    stage(package, &assets, source, &release, true).unwrap();
     release
 }
 
@@ -200,13 +214,19 @@ fn files_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// The checker knows the types of the package, so it also finds a mistake.
 fn check(project: &Path) {
-    for (file, script, is_right) in [
-        ("main.luau", SCRIPT, true),
-        ("wrong.luau", WRONG_SCRIPT, false),
-    ] {
+    let analyze = |file: &str, script: &str| {
         fs::write(project.join(file), script).unwrap();
-        let output = program("luau-analyze", project, &[file]).output().unwrap();
-        assert_eq!(output.status.success(), is_right, "{output:?}");
+        program("luau-analyze", project, &[file]).output().unwrap()
+    };
+    let output = analyze("main.luau", SCRIPT);
+    assert!(output.status.success(), "{output:?}");
+    // Not only any failure: the checker also fails when it cannot do its work.
+    let output = analyze("wrong.luau", WRONG_SCRIPT);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8_lossy(&printed);
+    for expected in ["wrong.luau(2,", "TypeError", "string", "number"] {
+        assert!(printed.contains(expected), "{printed}");
     }
 }
 

@@ -18,6 +18,7 @@ mod installer {
 
 use std::{
     collections::BTreeSet,
+    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -71,11 +72,22 @@ impl Package {
         let manifest = read(&folder.join(MANIFEST))?;
         let manifest = String::from_utf8(manifest).map_err(|_| "the manifest is not UTF-8")?;
         let file = luau_data::parse(&manifest).map_err(|error| format!("{MANIFEST}: {error}"))?;
+        // As the installer, which refuses a package without it.
+        if file
+            .get("package")
+            .and_then(luau_data::Value::table)
+            .is_none()
+        {
+            return Err(format!("{MANIFEST}: it needs a table `package`"));
+        }
         let native = file.get("native").and_then(luau_data::Value::table);
         let list = native.and_then(|native| native.get("systems"));
         let no_list = || format!("{MANIFEST}: `native` needs a list `systems`");
+        // The installer takes no names in the list.
         let (list, items) = list
-            .and_then(|list| Some((list.place.clone(), &list.table()?.items)))
+            .and_then(|list| Some((list.place.clone(), list.table()?)))
+            .filter(|(_, table)| table.fields.is_empty())
+            .map(|(place, table)| (place, &table.items))
             .ok_or_else(no_list)?;
         let systems: Option<BTreeSet<_>> = items.iter().map(|item| item.text()).collect();
         let systems = systems
@@ -115,19 +127,22 @@ impl Package {
     }
 }
 
-/// Writes the asset and the record of a library that was built on this system into `assets`. It loads the library, which
-/// runs its code, so only give it one that you have built.
+/// Builds the library of the package with cargo, and writes its asset and record into `assets`. `arguments` are
+/// cargo's, such as `--release`. `source` is the caller's name for the checkout that is built, such as its commit:
+/// nothing here checks it. This loads the library, which runs its code.
 pub fn record(
     package: &Path,
-    library: &Path,
     source: &str,
     assets: &Path,
+    arguments: &[impl AsRef<OsStr>],
 ) -> Result<Record, String> {
-    let package = Package::read(package)?;
-    let content = read(library)?;
+    let folder = package;
+    let package = Package::read(folder)?;
+    let library = library::build(folder, arguments)?;
+    let content = read(&library)?;
     let failed = |error| format!("{}: {error}", library.display());
     let glibc = library::check(&content, THIS).map_err(failed)?;
-    let (needs_v2, highest_kind) = library::kinds(library).map_err(failed)?;
+    let (needs_v2, highest_kind) = library::kinds(&library).map_err(failed)?;
     let record = Record {
         system: THIS.to_owned(),
         source: source.to_owned(),
@@ -252,7 +267,15 @@ fn checked(
     if record.sha256 != checksum::of(&library) {
         return Err("its checksum is not that of its record".to_owned());
     }
-    library::check(&library, system)?;
+    let glibc = library::check(&library, system)?;
+    if record.glibc != glibc {
+        let shown = |version: &Option<String>| version.clone().unwrap_or_else(|| "none".into());
+        return Err(format!(
+            "its record says glibc {}, and it needs {}",
+            shown(&record.glibc),
+            shown(&glibc)
+        ));
+    }
     if record.highest_kind > NEWEST_KIND {
         return Err(format!(
             "it has the kind {}, and the newest that this neoc knows is {NEWEST_KIND}",

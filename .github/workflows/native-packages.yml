@@ -24,23 +24,17 @@ jobs:
           - system: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
             container: rust:1.100.0-bookworm
-            library: liborchard_native.so
           - system: aarch64-unknown-linux-gnu
             runner: ubuntu-24.04-arm
             container: rust:1.100.0-bookworm
-            library: liborchard_native.so
           - system: aarch64-apple-darwin
             runner: macos-15
-            library: liborchard_native.dylib
           - system: x86_64-apple-darwin
             runner: macos-15-intel
-            library: liborchard_native.dylib
           - system: x86_64-pc-windows-msvc
             runner: windows-2025
-            library: orchard_native.dll
           - system: aarch64-pc-windows-msvc
             runner: windows-11-arm
-            library: orchard_native.dll
     defaults:
       run:
         shell: bash
@@ -53,12 +47,12 @@ jobs:
         run: cargo check --release --locked -p orchard-native --target-dir target
       - id: link
         run: cargo build --release --locked -p orchard-native --target-dir target
+      # It builds as the steps before, so cargo has nothing left to do. The folder of the builds is given in full, since
+      # cargo runs in the package's.
       - name: Record the library
-        env:
-          LIBRARY: target/release/${{ matrix.library }}
         run: |
           cargo run --release --locked -p native-release --target-dir target -- \
-            record crates/orchard-native "$LIBRARY" "$GITHUB_SHA" out/assets
+            record crates/orchard-native "$GITHUB_SHA" out/assets --release --target-dir "$GITHUB_WORKSPACE/target"
       - name: Write what happened
         if: always()
         env:
@@ -70,11 +64,11 @@ jobs:
             case "$1" in success) echo passed ;; failure) echo failed ;; *) echo 'not run' ;; esac
           }
           mkdir -p out/results
-          printf '{"system": "%s", "compile": "%s", "link": "%s"}\n' \
-            "$SYSTEM" "$(outcome "$COMPILE")" "$(outcome "$LINK")" > "out/results/$SYSTEM.build.json"
+          printf '{"system": "%s", "source": "%s", "compile": "%s", "link": "%s"}\n' \
+            "$SYSTEM" "$GITHUB_SHA" "$(outcome "$COMPILE")" "$(outcome "$LINK")" > "out/results/$SYSTEM.build.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: 'record-${{ matrix.system }}', path: out }
+        with: { overwrite: true, name: 'record-${{ matrix.system }}', path: out }
 
   stage:
     needs: build
@@ -96,7 +90,7 @@ jobs:
           cargo run --locked -p native-release -- \
             stage crates/orchard-native in/assets "$GITHUB_SHA" release --allow-missing | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: release, path: release }
+        with: { overwrite: true, name: release, path: release }
 
   install:
     name: install ${{ matrix.system }}
@@ -123,9 +117,6 @@ jobs:
             runner: windows-2025
           - system: aarch64-pc-windows-msvc
             runner: windows-11-arm
-    defaults:
-      run:
-        shell: bash
     steps:
       - run: git config --global core.symlinks true
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -133,14 +124,17 @@ jobs:
       - run: rustup toolchain install --no-self-update
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: release, path: release }
-      - env:
+      - shell: bash
+        env:
           SYSTEM: ${{ matrix.system }}
         run: |
-          NATIVE_RELEASE="$GITHUB_WORKSPACE/release" NATIVE_EVIDENCE="$GITHUB_WORKSPACE/evidence/$SYSTEM.json" \
-            cargo test --locked -p neoc-install --test generated_package -- --nocapture
+          echo "NATIVE_RELEASE=$GITHUB_WORKSPACE/release" >> "$GITHUB_ENV"
+          echo "NATIVE_EVIDENCE=$GITHUB_WORKSPACE/evidence/$SYSTEM.json" >> "$GITHUB_ENV"
+      # In the default shell: the Perl of Git's bash cannot configure OpenSSL on Windows.
+      - run: cargo test --locked -p neoc-install --test generated_package -- --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: 'evidence-${{ matrix.system }}', path: evidence, if-no-files-found: ignore }
+        with: { overwrite: true, name: 'evidence-${{ matrix.system }}', path: evidence, if-no-files-found: ignore }
 
   report:
     needs: [build, stage, install]
@@ -161,10 +155,10 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p in/results
-          cargo run --locked -p native-release -- report crates/orchard-native in/results | tee report.md \
+          cargo run --locked -p native-release -- report crates/orchard-native "$GITHUB_SHA" in/results | tee report.md \
             && status=0 || status=$?
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: report, path: report.md }
+        with: { overwrite: true, name: report, path: report.md }

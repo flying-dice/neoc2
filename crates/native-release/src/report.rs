@@ -35,6 +35,8 @@ impl Outcome {
 #[serde(default, deny_unknown_fields)]
 pub struct Results {
     pub system: String,
+    /// As the records of the release have it.
+    pub source: String,
     pub compile: Outcome,
     pub link: Outcome,
     pub install: Outcome,
@@ -48,10 +50,12 @@ impl Results {
     }
 }
 
-/// A table for these systems from the files `*.json` in `folder`, and whether it is good: nothing failed, and with
-/// `require_all` everything passed. A system without a file is unverified. Of two results for a step, the worse one counts.
+/// A table for these systems from the files `*.json` in `folder`, which must all be of `source`, and whether it is good:
+/// nothing failed, and with `require_all` everything passed. A system without a file is unverified. Of two results for a
+/// step, the worse one counts.
 pub fn report(
     systems: &BTreeSet<String>,
+    source: &str,
     folder: &Path,
     require_all: bool,
 ) -> Result<(String, bool), String> {
@@ -69,6 +73,13 @@ pub fn report(
                 "{}: the package does not name the system `{}`",
                 path.display(),
                 results.system
+            ));
+        }
+        if results.source != source {
+            return Err(format!(
+                "{}: it is of source `{}`, not `{source}`",
+                path.display(),
+                results.source
             ));
         }
         let steps = results.steps();

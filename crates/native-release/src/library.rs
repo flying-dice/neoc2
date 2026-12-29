@@ -1,15 +1,70 @@
-//! What a library is, from its file, and what its functions take and give, from loading it.
+//! How cargo makes a library, what it is, from its file, and what its functions take and give, from loading it.
 
-use std::path::Path;
+use std::{
+    env,
+    error::Error as _,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
 use libloading::Library;
 use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, kind, v2};
 use object::{
     Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
 };
+use serde_json::Value;
 
 /// The newest kind that `neoc-module` has. A test compares it with its source.
 pub const NEWEST_KIND: u32 = kind::OBJECT_TO_TAKE;
+
+/// Builds the library of the package in `folder`, and returns its path, which cargo says.
+pub fn build(folder: &Path, arguments: &[impl AsRef<OsStr>]) -> Result<PathBuf, String> {
+    let manifest = folder.join("Cargo.toml");
+    let real = |path: &Path| fs::canonicalize(path).map_err(|error| crate::in_file(path, &error));
+    let manifest = real(&manifest)?;
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo.args([
+        "build",
+        "--locked",
+        "--lib",
+        "--message-format=json-render-diagnostics",
+    ]);
+    cargo
+        .args(arguments)
+        .current_dir(folder)
+        .stderr(Stdio::inherit());
+    let output = cargo
+        .output()
+        .map_err(|error| format!("cargo does not start: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo did not build the library: {}",
+            output.status
+        ));
+    }
+    let messages = output.stdout.split(|&byte| byte == b'\n');
+    let messages = messages.filter_map(|line| serde_json::from_slice::<Value>(line).ok());
+    // Not the library of a dependency.
+    let of_package = messages.filter(|message| {
+        let path = message["manifest_path"].as_str();
+        let is_library = message["target"]["crate_types"]
+            .as_array()
+            .is_some_and(|types| types.iter().any(|of| of == "cdylib"));
+        is_library && path.is_some_and(|path| real(Path::new(path)).as_ref() == Ok(&manifest))
+    });
+    let mut files = of_package.flat_map(|message| {
+        let files = message["filenames"].as_array().cloned();
+        files.unwrap_or_default()
+    });
+    let library = files.find_map(|file| {
+        let file = PathBuf::from(file.as_str()?);
+        let is_library = file.extension() == Some(env::consts::DLL_EXTENSION.as_ref());
+        is_library.then_some(file)
+    });
+    library.ok_or_else(|| "cargo built no `cdylib` of the package".to_owned())
+}
 
 /// Refuses a library that the system cannot load as a native module. Returns the oldest glibc that loads it, for a
 /// system with glibc.
@@ -126,11 +181,11 @@ pub fn kinds(path: &Path) -> Result<(bool, u32), String> {
     // SAFETY: the caller has built the library, which keeps the promises of the interface, as `export!` does. It is
     // never unloaded.
     unsafe {
-        let library = Library::new(path).map_err(|error| error.to_string())?;
+        let library = open(path).map_err(|error| reason(&error))?;
         let library = std::mem::ManuallyDrop::new(library);
         let entry = library
             .get::<Entry>(ENTRY)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| reason(&error))?;
         let module = entry().as_ref().ok_or("its module is null")?;
         first_interface(module, 1, &mut kinds)?;
         if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
@@ -145,6 +200,32 @@ pub fn kinds(path: &Path) -> Result<(bool, u32), String> {
     let needs_v2 = kinds.iter().any(|kind| objects.contains(kind));
     let highest = kinds.into_iter().max().unwrap_or(kind::NOTHING);
     Ok((needs_v2, highest))
+}
+
+/// What the system says, if it says something, as `neoc-disk` reports it.
+fn reason(error: &libloading::Error) -> String {
+    let reason = error.source();
+    reason.map_or_else(|| error.to_string(), ToString::to_string)
+}
+
+/// As `neoc-disk` opens it, so that a library with a function that is missing is not recorded.
+///
+/// # Safety
+/// Loading it runs its code.
+#[cfg(unix)]
+unsafe fn open(path: &Path) -> Result<Library, libloading::Error> {
+    use libloading::os::unix::{self, RTLD_LOCAL, RTLD_NOW};
+
+    // SAFETY: as above.
+    unsafe { unix::Library::open(Some(path), RTLD_NOW | RTLD_LOCAL).map(Library::from) }
+}
+
+/// # Safety
+/// Loading it runs its code.
+#[cfg(windows)]
+unsafe fn open(path: &Path) -> Result<Library, libloading::Error> {
+    // SAFETY: as above.
+    unsafe { Library::new(path) }
 }
 
 /// # Safety

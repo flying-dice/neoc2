@@ -3,13 +3,13 @@
 
 use std::{
     collections::BTreeSet,
-    env::consts::{DLL_PREFIX, DLL_SUFFIX},
     fs,
     path::{Path, PathBuf},
     process::Command,
 };
 
 use native_release::{NEWEST_KIND, Outcome, Package, Record, Results, THIS, asset, report, stage};
+use neoc_module::interface::kind;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -236,6 +236,46 @@ fn what_is_not_as_recorded_is_refused() {
         |record| record.highest_kind = NEWEST_KIND + 1,
         "it has the kind",
     );
+    refused(
+        |record| record.glibc = Some("2.0".to_owned()),
+        "its record says glibc 2.0, and it needs none",
+    );
+}
+
+#[test]
+fn a_manifest_that_the_installer_refuses_is_refused() {
+    let list = format!("native = {{ systems = {{ \"{LINUX}\" }} }}");
+    let named = format!("native = {{ systems = {{ \"{LINUX}\", more = \"x\" }} }}");
+    for (manifest, expected) in [
+        (format!("return {{ {list} }}"), "a table `package`"),
+        (
+            format!("return {{ package = 1, {list} }}"),
+            "a table `package`",
+        ),
+        (
+            format!("return {{ package = {{}}, {named} }}"),
+            "needs a list `systems`",
+        ),
+    ] {
+        let folders = Folders::new(&[LINUX]);
+        folders.add(LINUX, &library_for(LINUX), |_| {});
+        folders.write("package/loom.config.luau", manifest.as_bytes());
+        folders.refuses(expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn text_that_is_not_utf_8_is_an_error() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_native-release"));
+    command.args(["report", ORCHARD]);
+    command.arg(OsStr::from_bytes(b"\xff")).arg("results");
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("is not UTF-8"), "{stderr}");
 }
 
 #[test]
@@ -274,43 +314,32 @@ fn a_library_of_another_system_is_refused() {
     }
 }
 
+fn native_release(arguments: &[&str]) -> (bool, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_native-release"));
+    let output = command.args(arguments).output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (
+        output.status.success(),
+        text(output.stdout),
+        text(output.stderr),
+    )
+}
+
 #[test]
 fn a_library_that_cargo_built_is_recorded_and_staged() {
     let target = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
-    let mut cargo = Command::new(env!("CARGO"));
-    cargo.args([
-        "build",
-        "--package",
-        "orchard-native",
-        "--target-dir",
-        target,
-    ]);
-    let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
-    assert!(status.unwrap().success(), "the library did not build");
-    let library = Path::new(target).join(format!("debug/{DLL_PREFIX}orchard_native{DLL_SUFFIX}"));
 
-    // As the workflow runs it.
+    // As the workflow runs it, but with cargo's profile for development.
     let folder = TempDir::new().unwrap();
-    let native_release = |arguments: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_native-release"));
-        let output = command.args(arguments).output().unwrap();
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (
-            output.status.success(),
-            text(output.stdout),
-            text(output.stderr),
-        )
-    };
     let path = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
     let (assets, release) = (path("assets"), path("release"));
-    let library = library.to_str().unwrap();
-    let recorded = native_release(&["record", ORCHARD, library, SOURCE, &assets]);
+    let recorded = native_release(&["record", ORCHARD, SOURCE, &assets, "--target-dir", target]);
     assert!(recorded.0, "{recorded:?}");
     let record = fs::read(Path::new(&assets).join(format!("{THIS}.json"))).unwrap();
     let record: Record = serde_json::from_slice(&record).unwrap();
     // `orchard` has objects, and a method that takes one for itself.
     assert!(record.needs_v2);
-    assert_eq!(record.highest_kind, NEWEST_KIND);
+    assert!((kind::OBJECT_TO_TAKE..=NEWEST_KIND).contains(&record.highest_kind));
     assert_eq!(
         record.glibc.is_some(),
         THIS.ends_with("-linux-gnu"),
@@ -337,14 +366,14 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
 
     let results = path("results");
     fs::create_dir(&results).unwrap();
-    let (is_good, table, _) = native_release(&["report", ORCHARD, &results]);
+    let (is_good, table, _) = native_release(&["report", ORCHARD, SOURCE, &results]);
     assert!(is_good);
     assert_eq!(
         table.matches("unverified").count(),
         5 * systems().len(),
         "{table}"
     );
-    assert!(!native_release(&["report", ORCHARD, &results, "--require-all"]).0);
+    assert!(!native_release(&["report", ORCHARD, SOURCE, &results, "--require-all"]).0);
 }
 
 #[test]
@@ -370,9 +399,11 @@ fn a_report_says_what_was_tried_where() {
         let results = serde_json::to_vec(results).unwrap();
         fs::write(folder.path().join(name), results).unwrap();
     };
-    let report = |require_all| report(&systems, folder.path(), require_all).unwrap();
+    let of = |source, require_all| report(&systems, source, folder.path(), require_all);
+    let report = |require_all| of(SOURCE, require_all).unwrap();
     let results = |compile, install| Results {
         system: LINUX.to_owned(),
+        source: SOURCE.to_owned(),
         compile,
         link: compile,
         install,
@@ -396,6 +427,12 @@ fn a_report_says_what_was_tried_where() {
     assert!(!is_good);
     let line = format!("| {LINUX} | passed | passed | failed | failed | failed |");
     assert!(table.contains(&line), "{table}");
+
+    let error = of("older", false).unwrap_err();
+    assert!(
+        error.contains("it is of source `0123abc`, not `older`"),
+        "{error}"
+    );
 }
 
 #[test]
