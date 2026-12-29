@@ -71,13 +71,15 @@ pub(crate) type NewVm = Arc<dyn Fn() -> Result<Vm, Error> + Send + Sync>;
 /// Once nothing in this one can call it any more, the other VM ends as a script does: when nothing that it has started is left to do. That is once Luau has collected
 /// those functions, or the run of the script that created it ends. This VM waits for its thread when it is dropped, after it is closed: see [`Vm::close`].
 pub fn vm_functions() -> Vec<Offer> {
-    let create = NativeFunction {
-        call: create,
-        resume: None,
-    };
     // SAFETY: any script may call it.
-    vec![unsafe { Offer::without_integers(c"create", create) }]
+    vec![unsafe { Offer::without_integers(c"create", CREATE) }]
 }
+
+/// Also what native modules get as `create_vm`. Any script may call it.
+pub(crate) const CREATE: NativeFunction = NativeFunction {
+    call: create,
+    resume: None,
+};
 
 /// What a script gets instead of values. It can have bytes that are no text for Rust.
 type Failure = Vec<u8>;

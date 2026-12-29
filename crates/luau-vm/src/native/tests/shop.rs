@@ -2,13 +2,17 @@
 
 use std::{
     cell::RefCell,
+    ffi::c_void,
     io,
     path::{Path, PathBuf},
 };
 
-use neoc_module::{Libraries, interface, interface::v2};
+use neoc_module::{
+    Libraries,
+    interface::{self, List, flag, kind, v2},
+};
 
-use super::TASK;
+use super::{TASK, keep, keep_all, module_of, no_call};
 use crate::{Everything, Files, NativeLibrary, NativeModule, Vm};
 
 /// The interface by which a test loads a library.
@@ -82,13 +86,21 @@ const REQUESTS: crate::Module = crate::Module {
     modules: Vec::new,
 };
 
+const VMS: crate::Module = crate::Module {
+    name: c"@lute/vm",
+    functions: crate::vm_functions,
+    refused: Vec::new,
+    methods_of: None,
+    modules: Vec::new,
+};
+
 thread_local! {
     pub(super) static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn vm_with(libraries: Vec<(&'static str, Load)>) -> Vm {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Shop(libraries), &[TASK, REQUESTS], Everything)
+    vm.add_require(Shop(libraries), &[TASK, REQUESTS, VMS], Everything)
         .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
@@ -108,4 +120,80 @@ pub(super) fn run(libraries: Libraries, script: &str) -> Result<(), String> {
         &mut vm_with(vec![("native", Load::V2(libraries.v2))]),
         script,
     )
+}
+
+/// A function as a library could describe it by hand, for either interface.
+#[derive(Clone, Copy)]
+pub(super) struct Shape {
+    pub name: &'static str,
+    pub parameters: &'static [u32],
+    pub result: u32,
+    pub flags: u32,
+}
+
+impl Shape {
+    /// As [`flag::FROM_NEOC`] asks for it.
+    pub const fn of_neoc(name: &'static str) -> Self {
+        Self {
+            name,
+            parameters: &[],
+            result: kind::NOTHING,
+            flags: flag::FROM_NEOC,
+        }
+    }
+
+    pub fn v1(self) -> Load {
+        let functions = keep([interface::Function {
+            name: List::new(self.name.as_bytes()),
+            parameters: List::new(self.parameters),
+            result: self.result,
+            flags: self.flags,
+            call: no_call,
+        }]);
+        Load::V1(module_of(functions))
+    }
+
+    fn function_v2(self, result_object: u32) -> v2::Function {
+        let value = |kind| v2::Value { kind, object: 0 };
+        let parameters = self.parameters.iter().map(|kind| value(*kind)).collect();
+        v2::Function {
+            name: List::new(self.name.as_bytes()),
+            parameters: List::new(keep_all(parameters)),
+            result: v2::Value {
+                kind: self.result,
+                object: result_object,
+            },
+            flags: self.flags,
+            call: no_call,
+        }
+    }
+
+    pub fn v2(self, result_object: u32) -> Load {
+        library_of(vec![self.function_v2(result_object)], Vec::new())
+    }
+
+    /// As the method of a type.
+    pub fn method(self) -> Load {
+        unsafe extern "C" fn free(_: *mut c_void) {}
+        let kind = v2::ObjectType {
+            name: List::new(b"Pear"),
+            methods: List::new(keep_all(vec![self.function_v2(0)])),
+            flags: 0,
+            free,
+        };
+        library_of(Vec::new(), vec![kind])
+    }
+}
+
+fn library_of(functions: Vec<v2::Function>, types: Vec<v2::ObjectType>) -> Load {
+    let library = v2::Library {
+        module: v2::Module {
+            name: List::new(b""),
+            functions: List::new(keep_all(functions)),
+            modules: List::new(&[]),
+        },
+        types: List::new(keep_all(types)),
+    };
+    // Kept by leaking, because a type has a function, which is why it could not be shared between threads.
+    Load::V2(keep_all(vec![library]).first().expect("one library"))
 }

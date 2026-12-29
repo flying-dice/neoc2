@@ -173,19 +173,23 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
 }
 
 /// With the Luau files that are beside the example.
-#[given(regex = "^the folder `(.+)` has the example `oven` as a package, with this in it:$")]
-fn the_oven_package(world: &mut World, folder: String) {
-    let files = [
-        ("init", include_str!("../../neoc-module/examples/oven.luau")),
-        (
-            "native",
+#[given(
+    regex = "^the folder `(.+)` has the example `(oven|nursery)` as a package, with this in it:$"
+)]
+fn an_example_package(world: &mut World, folder: String, example: String) {
+    let [init, native] = match example.as_str() {
+        "oven" => [
+            include_str!("../../neoc-module/examples/oven.luau"),
             include_str!("../../neoc-module/examples/oven-native.luau"),
-        ),
-    ];
-    for (name, text) in files {
-        world.write(&format!("{folder}/{name}.luau"), text);
-    }
-    world.copy_library("oven", &format!("{folder}/native"));
+        ],
+        _ => [
+            include_str!("../../neoc-module/examples/nursery.luau"),
+            include_str!("../../neoc-module/examples/nursery-native.luau"),
+        ],
+    };
+    world.write(&format!("{folder}/init.luau"), init);
+    world.write(&format!("{folder}/native.luau"), native);
+    world.copy_library(&example, &format!("{folder}/native"));
 }
 
 #[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
@@ -561,6 +565,7 @@ fn build_programs() {
         .args(["--package", "neoc-module", "--example", "glob"])
         .args(["--package", "neoc-module", "--example", "shelf"])
         .args(["--package", "neoc-module", "--example", "oven"])
+        .args(["--package", "neoc-module", "--example", "nursery"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

@@ -602,6 +602,250 @@ Feature: Use a native module
       Then stdout is "1"
       And it exits with status 0
 
+  Rule: A module can bring functions of neoc to its package
+
+    A library cannot call `neoc` or Luau, but it can name functions of `neoc` that are to be in its tables: those that run tasks, make another VM,
+    and compile, load and look at Luau. The script gets `neoc`'s own, under the permission for the module, and a Luau file of the package builds
+    on them. So the package needs no other package, and `neoc` offers nothing new by name.
+
+    Background:
+      Given the folder `nursery` has the example `nursery` as a package, with this in it:
+        """
+        -- init.luau, which builds on what follows
+        function yield()                                         // as `task.deferSelf` of Lute
+        function grow(name, milliseconds): string                // canceled if the calling coroutine is closed
+        function grow_each(names, milliseconds, on_tree)         // calls `on_tree` after each one
+        function run_source(name, source, ...): ...any           // compiles, loads and runs
+        spawn, defer, delay, wait, create_vm, resolve_module, type_of_module    // those of `native.neoc`, as they are
+
+        -- native, the library
+        mod neoc { spawn, defer, delay, wait, create_vm, compile, load, resolve_module, type_of_module }    // of neoc
+        fn start(name: &str, milliseconds: u32) -> Result<String, SystemError>     // a seedling on a thread; returns the ticket
+        fn wait(ticket: &str) -> Option<String>                                    // can take long
+        fn cancel(ticket: &str) -> bool
+        fn running() -> u32                                                        // how many seedlings grow
+        fn canceled() -> u32
+        """
+
+    Scenario: A package runs tasks and calls a function of the script
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local has_grown, is_late = false, false
+        nursery.spawn(function()
+          print(nursery.grow("pear", 1))
+          has_grown = true
+        end)
+        nursery.defer(print, "deferred")
+        nursery.spawn(function()
+          print("first")
+          nursery.yield()
+          print("third")
+        end)
+        print("meanwhile")
+        while not has_grown do nursery.wait(0.001) end
+        nursery.delay(0.001, function()
+          print("later")
+          is_late = true
+        end)
+        print("at once")
+        while not is_late do nursery.wait(0.001) end
+        nursery.grow_each({ "plum", "fig" }, 1, function(tree)
+          nursery.wait(0.001)
+          print(tree)
+        end)
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        first
+        meanwhile
+        deferred
+        third
+        pear tree
+        at once
+        later
+        plum tree
+        fig tree
+        """
+
+    Scenario: An error in a task is told, and the others go on
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local has_failed, is_here = false, false
+        nursery.spawn(function()
+          nursery.wait(0.001)
+          has_failed = true
+          error("frost")
+        end)
+        while not has_failed do nursery.wait(0.001) end
+        nursery.delay(0.001, function()
+          print("still here")
+          is_here = true
+        end)
+        while not is_here do nursery.wait(0.001) end
+        print(nursery.grow("pear", 1))
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        still here
+        pear tree
+        """
+      And stderr contains "main.luau:6: frost"
+      And it exits with status 0
+
+    Scenario: To close a coroutine cancels only what it waits for
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        local has_grown = false
+        local growing = nursery.spawn(function()
+          print(nursery.grow("pear", 1))
+          has_grown = true
+          nursery.grow("plum", 600000)
+          print("not here")
+        end)
+        while not has_grown do nursery.wait(0.001) end
+        print(native.running(), native.canceled())
+        coroutine.close(growing)
+        print(native.running(), native.canceled())
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        pear tree
+        1	0
+        0	1
+        """
+      And it finishes within 5000 ms
+
+    Scenario: A module runs in another VM, with state of its own
+      The function is the one of `neoc`, so the path starts at the file of the script, and not in the folder of the package.
+
+      Given a file `basket.luau` containing:
+        """
+        return { count = 0 }
+        """
+      And a file `kitchen.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local basket = require("./basket")
+        return {
+          grow = function(name: string)
+            basket.count += 1
+            return nursery.grow(name, 1), basket.count
+          end,
+        }
+        """
+      And a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local basket = require("./basket")
+        basket.count = 10
+        local kitchen = nursery.create_vm("./kitchen")
+        nursery.spawn(function()
+          print(kitchen.grow("plum"))
+        end)
+        print(nursery.grow("pear", 1), basket.count)
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then it prints a line containing "plum tree	1"
+      And it prints a line containing "pear tree	10"
+      And it exits with status 0
+
+    Scenario: A module in another VM loads only what the script is allowed
+      Given the folder `pears` has the native module
+      And a file `kitchen.luau` containing:
+        """
+        require("./pears/native")
+        return {}
+        """
+      And a file `main.luau` containing:
+        """
+        require("./nursery").create_vm("./kitchen")
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `pears`"
+
+    Scenario: A module that fails to load in another VM is an error of the script
+      Given a file `kitchen.luau` containing:
+        """
+        error("burnt")
+        """
+      And a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        -- In a function of its own: `pcall` alone has no file for the path to start at.
+        local ok, problem = pcall(function()
+          nursery.create_vm("./kitchen")
+        end)
+        print(ok, string.match(problem, "kitchen.luau:1: burnt"))
+        print(nursery.grow("pear", 1))
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        false	kitchen.luau:1: burnt
+        pear tree
+        """
+
+    Scenario: A package compiles and runs source
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        print(nursery.run_source("greeting", "local name = ... return `hello {name}`", "pear"))
+        local ok, problem = pcall(nursery.run_source, "wrong", "return (")
+        print(ok, problem)
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then it prints a line containing "hello pear"
+      And it prints a line containing "false	wrong:1: Expected identifier when parsing expression, got <eof>"
+
+    Scenario: A package finds a module and its types
+      Given a file `fruit.luau` containing:
+        """
+        --!strict
+        return 3
+        """
+      And a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        print(nursery.resolve_module("./fruit", "@./main.luau"))
+        print(nursery.type_of_module("fruit.luau").head[1].tag)
+        print(nursery.type_of_module("plums.luau"))
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then it prints a line containing "fruit.luau"
+      And it prints a line containing "number"
+      And it prints a line containing "nil"
+
+    Scenario: Without the permission for the module there is none of it
+      Given a file `main.luau` containing:
+        """
+        require("./nursery")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `nursery`"
+
+    Scenario: The package adds no name that a script can require, and no global
+      Given a file `main.luau` containing:
+        """
+        require("./nursery")
+        print((pcall(require, "@nursery")), (pcall(require, "@neoc/nursery")), (pcall(require, "./nursery/neoc")))
+        print(spawn, wait, create_vm, neoc)
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        false	false	false
+        nil	nil	nil	nil
+        """
+
   Rule: A script loads only the native modules that I allow
 
     Scenario Outline: A refusal names the module and where it is from
