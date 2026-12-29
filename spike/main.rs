@@ -75,7 +75,7 @@ fn main() -> Outcome<ExitCode> {
     let mut args = env::args_os().skip(1);
     let file = args.next().ok_or("expected script or install")?;
     if file == "install" {
-        return install::run(args);
+        return install::run(args, Some(""));
     }
     let path = fs::canonicalize(file)?;
     let source = fs::read(&path)?;

@@ -5,11 +5,19 @@ use crate::{Error, source::Source};
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
 pub type Dependencies = BTreeMap<String, Source>;
 
-/// The aliases that neoc and Luau have themselves. `@batteries` is not one: neoc has them only for Lute's own library.
-const TAKEN: [&str; 5] = ["lute", "neoc", "rust", "self", "std"];
-
+/// The host passes its embedded aliases to the installer. Standalone invocations
+/// retain the shipping CLI defaults. Luau itself always owns @self.
 pub fn is_taken(name: &str) -> bool {
-    TAKEN.iter().any(|taken| taken.eq_ignore_ascii_case(name))
+    let aliases =
+        std::env::var("NEOC_HOST_ALIASES").unwrap_or_else(|_| "lute,neoc,rust,std".into());
+    reserved(name, &aliases)
+}
+
+fn reserved(name: &str, aliases: &str) -> bool {
+    name.eq_ignore_ascii_case("self")
+        || aliases
+            .split(',')
+            .any(|alias| !alias.is_empty() && alias.eq_ignore_ascii_case(name))
 }
 
 /// Whether Luau can find something by this name.
@@ -89,6 +97,14 @@ pub fn check_free(name: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_host_and_luau_reserve_aliases() {
+        assert!(reserved("SELF", ""));
+        assert!(!reserved("std", ""));
+        assert!(!reserved("lute", ""));
+        assert!(reserved("Custom", "other,custom"));
+    }
 
     #[test]
     fn a_name_must_be_one_for_luau() {
