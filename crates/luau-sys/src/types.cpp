@@ -217,8 +217,8 @@ struct ModuleFinder : Luau::FileResolver
 
         std::string error;
         std::string requirePath(path->value.data, path->value.size);
-        // Not yet for bare packages.
-        std::optional<std::string> name = findModule(L, files.init, files.context, std::move(requirePath), std::move(chunkname), false, error);
+        std::optional<std::string> name =
+            findModule(L, files.init, files.context, std::move(requirePath), std::move(chunkname), files.has_bare_packages, error);
         if (name)
         {
             files.push_found(L, files.context);

@@ -7,6 +7,7 @@ Feature: Split a script into files
   `@`, is in a `.luaurc` or a `.config.luau`. The path that it stands for can also be `shared/libs`, `~/shared`, or a whole one with an extension.
   Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
   A program that embeds the VM can let scripts leave the `@` out, as in `require("pears")`. neoc itself does not.
+  `typeofModule` then takes such a name too.
 
   Scenario: Another file
     Given a file `main.luau` containing:

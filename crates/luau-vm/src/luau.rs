@@ -244,8 +244,8 @@ mod tests {
 
     type Sources = &'static [(&'static str, &'static str)];
 
-    /// A host with these files. The library is only for `typeofModule`.
-    struct Listed(Sources);
+    /// A host with these files, and with bare packages or without. The library is only for `typeofModule`.
+    struct Listed(Sources, bool);
 
     impl Files for Listed {
         fn locate(&self, name: &Path) -> Option<PathBuf> {
@@ -275,6 +275,9 @@ mod tests {
         fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
             None
         }
+        fn has_bare_packages(&self) -> bool {
+            self.1
+        }
         fn library_with_types(&self) -> Sources {
             &[
                 (
@@ -288,8 +291,12 @@ mod tests {
     }
 
     fn run_with(files: Sources, source: &str) {
+        run_listed(Listed(files, false), source);
+    }
+
+    fn run_listed(files: Listed, source: &str) {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(files), &[LUAU], Everything).unwrap();
+        vm.add_require(files, &[LUAU], Everything).unwrap();
         let source = format!(
             "local luau = require('@test/luau')
             local function type_of(path) return luau.typeofModule(path).head[1].tag end
@@ -397,7 +404,7 @@ mod tests {
             [("/shop/first.luau", first), ("/shop/second.luau", second)]
         });
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+        vm.add_require(Listed(&*FILES, false), &[LUAU], Everything)
             .unwrap();
         vm.limit(time_limit(Duration::from_millis(500)));
         let start = Instant::now();
@@ -443,6 +450,137 @@ mod tests {
             assert(type_of('./std/pears.luau') == 'number')
             assert(type_of('lute.luau') == 'any')",
         );
+    }
+
+    /// Packages `pears`, with a dependency of its own, and `r-e_d.2`.
+    const PACKAGES: Sources = &[
+        (
+            "/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./packages/pears/src", "r-e_d.2": "./packages/pears/src" } }"#,
+        ),
+        (
+            "/shop/packages/pears/.luaurc",
+            r#"{ "aliases": { "seeds": "../seeds" } }"#,
+        ),
+        (
+            "/shop/packages/pears/src/init.luau",
+            "--!strict\nreturn require('seeds')",
+        ),
+        (
+            "/shop/packages/pears/src/basket.luau",
+            "--!strict\nreturn 3",
+        ),
+        ("/shop/packages/seeds.luau", "--!strict\nreturn 3"),
+        ("/shop/plums.luau", "--!strict\nreturn 3"),
+        ("/shop/bare.luau", "--!strict\nreturn require('pears')"),
+        ("/shop/alias.luau", "--!strict\nreturn require('@pears')"),
+        ("/shop/upper.luau", "--!strict\nreturn require('PEARS')"),
+        ("/shop/marks.luau", "--!strict\nreturn require('R-E_D.2')"),
+        ("/shop/missing.luau", "--!strict\nreturn require('figs')"),
+        (
+            "/shop/below.luau",
+            "--!strict\nreturn require('pears/basket')",
+        ),
+        (
+            "/shop/below_alias.luau",
+            "--!strict\nreturn require('@pears/basket')",
+        ),
+        ("/shop/zero.luau", "--!strict\nreturn require('pears\\0')"),
+        (
+            "/shop/relative.luau",
+            "--!strict\nreturn require('./plums')",
+        ),
+        (
+            "/shop/library.luau",
+            "--!strict\nreturn require('@std/pears')",
+        ),
+    ];
+
+    #[test]
+    fn types_come_by_bare_name_for_a_host_with_bare_packages() {
+        run_listed(
+            Listed(PACKAGES, true),
+            "for _, name in { 'bare', 'alias', 'upper', 'marks', 'below_alias', 'relative' } do
+                assert(type_of(`/shop/{name}.luau`) == 'number', name)
+            end
+            for _, name in { 'missing', 'below', 'zero' } do
+                assert(type_of(`/shop/{name}.luau`) == 'any', name)
+            end
+            assert(type_of('/shop/library.luau') == 'boolean')",
+        );
+    }
+
+    /// Also for what a package requires itself.
+    #[test]
+    fn types_do_not_come_by_bare_name_without_bare_packages() {
+        run_with(
+            PACKAGES,
+            "for _, name in { 'bare', 'upper', 'marks', 'alias' } do
+                assert(type_of(`/shop/{name}.luau`) == 'any', name)
+            end
+            assert(type_of('/shop/below_alias.luau') == 'number')
+            assert(type_of('/shop/relative.luau') == 'number')
+            assert(type_of('/shop/library.luau') == 'boolean')",
+        );
+    }
+
+    #[test]
+    fn types_come_by_bare_name_from_the_alias_of_a_configuration_in_luau() {
+        const FILES: Sources = &[
+            (
+                "/shop/.config.luau",
+                "return { luau = { aliases = { pears = './fruit' } } }",
+            ),
+            ("/shop/fruit.luau", "--!strict\nreturn 3"),
+            ("/shop/bare.luau", "--!strict\nreturn require('pears')"),
+        ];
+        run_listed(
+            Listed(FILES, true),
+            "assert(type_of('/shop/bare.luau') == 'number')",
+        );
+    }
+
+    /// Each name, and whether it is found without bare packages and with them. `pears` requires a bare name itself.
+    const NAMES: [(&str, bool, bool); 11] = [
+        ("pears", false, true),
+        ("PEARS", false, true),
+        ("r-e_d.2", false, true),
+        ("@pears", false, true),
+        ("@pears/basket", true, true),
+        ("./plums", true, true),
+        ("plums", false, false),
+        ("figs", false, false),
+        ("pears/basket", false, false),
+        ("...", false, false),
+        ("pears\\0", false, false),
+    ];
+
+    #[test]
+    fn require_and_the_types_find_the_same_names() {
+        /// The files of the packages, and for each name a module that requires it.
+        static PROBES: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+            let probe = |(at, (name, ..)): (usize, &(&str, bool, bool))| {
+                let source = format!("--!strict\nreturn require('{name}')");
+                (format!("/shop/probe{at}.luau"), source)
+            };
+            NAMES.iter().enumerate().map(probe).collect()
+        });
+        static FILES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+            let probes = PROBES.iter().map(|(path, source)| (&**path, &**source));
+            PACKAGES.iter().copied().chain(probes).collect()
+        });
+        for has_bare_packages in [false, true] {
+            for (at, (name, without, with)) in NAMES.into_iter().enumerate() {
+                let is_found = if has_bare_packages { with } else { without };
+                run_listed(
+                    Listed(&FILES, has_bare_packages),
+                    &format!(
+                        "assert(pcall(require, '{name}') == {is_found}, 'require {name} {has_bare_packages}')
+                        assert((type_of('/shop/probe{at}.luau') == 'number') == {is_found}, 'typeofModule')"
+                    ),
+                );
+            }
+        }
     }
 
     /// A relative path has only the folders around it that are in its text.
@@ -619,7 +757,7 @@ mod tests {
             ]
         });
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+        vm.add_require(Listed(&*FILES, false), &[LUAU], Everything)
             .unwrap();
         vm.limit(memory_limit(6 << 20));
         let script = b"require('@test/luau').typeofModule('/market/pears.luau')";
@@ -656,7 +794,8 @@ mod tests {
             ),
         ];
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(FILES), &[LUAU], Everything).unwrap();
+        vm.add_require(Listed(FILES, false), &[LUAU], Everything)
+            .unwrap();
         vm.limit(time_limit(Duration::from_millis(300)));
         let start = Instant::now();
         let script = b"require('@test/luau').typeofModule('/shop/pears.luau') while true do end";
@@ -857,7 +996,7 @@ mod tests {
 
         LEFT_FOR_TOOLS.set(LIMIT);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Listed(&*FILES), &[LUAU], Everything)
+        vm.add_require(Listed(&*FILES, false), &[LUAU], Everything)
             .unwrap();
         vm.run(
             c"@/shop/main.luau",
