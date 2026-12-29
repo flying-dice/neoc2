@@ -173,7 +173,9 @@ impl Arguments {
         let takes_folder = match name.to_str() {
             Some("dev") => true,
             Some("serve") => false,
-            Some("--listen") => return Err("--listen comes behind `dev` or `serve`".into()),
+            Some(flag) if flag == "--listen" || flag.starts_with("--listen=") => {
+                return Err("--listen comes behind `dev` or `serve`".into());
+            }
             _ if is_flag(&name) => {
                 return Err(no_option(&name));
             }
@@ -185,12 +187,17 @@ impl Arguments {
             if let Some(command) = Command::of_flag(&argument) {
                 return about(command);
             }
-            if argument == "--listen" {
-                let address = arguments.next().filter(|address| !is_flag(address));
-                let Some(address) = address.and_then(|address| address.into_string().ok()) else {
-                    return Err("--listen needs an ADDRESS".into());
+            let joined = argument
+                .to_str()
+                .and_then(|it| it.strip_prefix("--listen="));
+            if argument == "--listen" || joined.is_some() {
+                let address = match joined {
+                    Some(address) => Some(address.to_owned()),
+                    None => arguments.next().and_then(|next| next.into_string().ok()),
                 };
-                listen = Some(address);
+                let is_address = |text: &String| !text.is_empty() && !text.starts_with('-');
+                let address = address.filter(is_address);
+                listen = Some(address.ok_or("--listen needs an ADDRESS")?);
             } else if is_flag(&argument) {
                 return Err(no_option(&argument));
             } else if takes_folder && folder.is_none() {
@@ -291,7 +298,8 @@ mod tests {
             listen: Some("[::1]:80".into()),
             command: Command::Dev("shop".into()),
         };
-        assert_eq!(parse("dev shop --listen [::1]:80"), Ok(expected));
+        assert_eq!(parse("dev shop --listen [::1]:80").as_ref(), Ok(&expected));
+        assert_eq!(parse("dev --listen=[::1]:80 shop"), Ok(expected));
     }
 
     #[test]
@@ -314,10 +322,13 @@ mod tests {
             ("shop", "there is no command `shop`"),
             ("--port 1", "there is no option `--port`"),
             ("--listen a", "--listen comes behind `dev` or `serve`"),
+            ("--listen=a", "--listen comes behind `dev` or `serve`"),
             ("dev", "`dev` needs a FOLDER"),
             ("dev a b", "`dev` takes only one FOLDER"),
             ("dev --port 1 a", "there is no option `--port`"),
             ("dev a --listen", "--listen needs an ADDRESS"),
+            ("dev a --listen=", "--listen needs an ADDRESS"),
+            ("dev a --listen --port", "--listen needs an ADDRESS"),
             ("serve a", "`serve` takes only options"),
             ("--api-token=secret", "there is no option `--api-token`"),
             (
