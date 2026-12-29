@@ -29,6 +29,8 @@ tar -czf hello.tar.gz -C hello . &&
   curl --fail-with-body --data-binary @hello.tar.gz -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deployments
 ```
 
+The apps of one server are [kept apart as it runs](features/028-host-many-apps.feature): a broken one does not take down the rest.
+
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, an app has [a database](features/026-store-data-in-an-app.feature) that [no other app can read](features/023-keep-an-apps-data-private.feature), and
 [queries it](features/025-query-postgresql.feature) as with `neoc`:
 
