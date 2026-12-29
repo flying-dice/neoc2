@@ -30,6 +30,7 @@ Another host can start the same installer, and [say which aliases it has itself]
 
 A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each module of `@lute` and `@rust/std`, as in
 `--allow @lute/process,@rust/std/fs`. Those that reach nothing outside of the script need none. A native module needs one by its name, as in `--allow pears`.
+At a terminal, neoc asks, and keeps the answer `always` for the project. `neoc --forget main.luau` takes such answers back, also before another project comes to the same place.
 
 ## Next
 

@@ -1,9 +1,12 @@
+mod answers;
 mod arguments;
 mod errors;
 mod files;
 mod opening;
 mod permissions;
+mod private_folder;
 mod program;
+mod project;
 mod question;
 mod sources;
 mod stdio;
@@ -53,6 +56,7 @@ const MODULES: &[Module] = &[
 
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
+       neoc --forget FILE
        neoc install [ARGUMENT...]";
 
 fn main() -> ExitCode {
@@ -74,7 +78,26 @@ fn run_command_line() -> Outcome<ExitCode> {
     }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
+    if arguments.forgets {
+        return forget(Path::new(file));
+    }
     run_with_enough_stack(Path::new(file), arguments)
+}
+
+/// Takes back what was always allowed for the project of this script. Runs nothing.
+fn forget(file: &Path) -> Outcome<ExitCode> {
+    let directory = StartDirectory::of_process();
+    let script = directory.path_of_script(file);
+    let scope = project::scope_of(&directory, script.as_deref())
+        .map_err(|reason| format!("{}: {reason}", file.display()))?;
+    let done = if answers::forget(&scope)? {
+        "forgot what was always allowed for"
+    } else {
+        "there are no answers for"
+    };
+    let path = question::visible(&scope.path().to_string_lossy());
+    writeln!(io::stdout(), "{done} {path}")?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Goes on if nobody can read it.
@@ -115,9 +138,12 @@ fn has_enough_stack() -> bool {
 }
 
 fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
-    let permissions = Grants::new(arguments, MODULES)?;
+    let start_directory = StartDirectory::of_process();
+    let script = start_directory.path_of_script(file);
+    let permissions = Grants::new(arguments, MODULES, &start_directory, script.as_deref())?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(
+        start_directory,
         permissions.sources_to_show(),
         permissions.of_all_vms().native_origins(),
     );

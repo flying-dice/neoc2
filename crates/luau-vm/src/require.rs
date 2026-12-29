@@ -759,7 +759,7 @@ unsafe fn allow_or_raise(
     module: &str,
     origin: Option<&str>,
 ) {
-    if abort_on_panic(|| permissions.is_allowed(module)) {
+    if abort_on_panic(|| permissions.is_allowed(module, origin)) {
         return;
     }
     // SAFETY: as above.
@@ -801,7 +801,8 @@ unsafe fn push_module(
         if !table.functions.is_empty() {
             allow_or_raise(l, &*permissions, &name.to_string_lossy(), None);
         }
-        let is_allowed = |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name));
+        let is_allowed =
+            |inside_name| permissions.is_allowed(&name_to_allow(name, inside_name), None);
         let modules = mem::take(&mut table.inside).into_iter();
         let (allowed, others) = abort_on_panic(|| {
             modules.partition::<Vec<_>, _>(|(inside_name, _)| is_allowed(inside_name))

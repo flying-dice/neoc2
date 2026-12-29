@@ -1732,6 +1732,7 @@ dependencies = [
  "rust-std",
  "rustix",
  "serde_json",
+ "sha2",
  "socket2",
  "tempfile",
  "tokio",
@@ -1781,6 +1782,9 @@ dependencies = [
 [[package]]
 name = "neoc-packages"
 version = "0.0.1"
+dependencies = [
+ "jsonc-parser",
+]
 
 [[package]]
 name = "neocloud"

@@ -17,9 +17,13 @@ pub struct FilesAndLibrary {
 }
 
 impl FilesAndLibrary {
-    pub fn new(sources: Option<Sources>, native_origins: NativeOrigins) -> Self {
+    pub fn new(
+        start_directory: StartDirectory,
+        sources: Option<Sources>,
+        native_origins: NativeOrigins,
+    ) -> Self {
         Self {
-            disk: Disk::new(StartDirectory::of_process(), native_origins),
+            disk: Disk::new(start_directory, native_origins),
             sources,
         }
     }

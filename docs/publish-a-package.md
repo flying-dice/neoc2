@@ -31,7 +31,8 @@ If your package loads modules that a script needs permission for, list them in a
 { "allow": ["@lute/fs", "plums"] }
 ```
 
-`neoc install` shows this to whoever installs your package. It allows nothing: they still decide for each of their scripts. Name the modules as `--allow` takes them,
+`neoc install` shows this to whoever installs your package. It allows nothing: they still decide for each of their scripts. When somebody runs a script of the
+repository itself, neoc [asks for these modules at once](../requirements/features/017-decide-what-a-script-may-reach.feature). Name the modules as `--allow` takes them,
 so a native module of a package by the name of its repository in lower case. List only what your own files load. Each package that yours uses is shown with its own list.
 
 ## Release a version

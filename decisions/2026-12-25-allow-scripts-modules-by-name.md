@@ -31,11 +31,11 @@ anything finer.
   `@lute/process` for `@neoc/program`. To hide these from scripts by who calls `require` fails: a function of `@std` calls it for a script.
 
 **Who says so**
-- **At a terminal, neoc asks for any other module**: no, or once, which is for the whole run.
+- **At a terminal, neoc asks for any other module**: no, once, which is for the whole run, or [always](2026-12-29-keep-answers-for-a-project.md).
 - **Without a terminal, or with `--no-prompt`, neoc refuses** what nobody has allowed. CI uses `--allow` or `NEOC_ALLOW`.
-- **neoc keeps no answers yet**, so there is no "always". It also does not read what a project lists under `allow` in its `neoc.json`: that is only a
+- **neoc kept no answers at first**, so there was no "always". It also did not read what a project lists under `allow` in its `neoc.json`: that is only a
   request, and neoc would have to remember who accepted it. The panel had decided for both, and they were built. But to keep the answers in a file that
-  nobody else can change, on every system, took more code than the permissions themselves. They come back as a change of their own.
+  nobody else can change, on every system, took more code than the permissions themselves. They came back as [a change of their own](2026-12-29-keep-answers-for-a-project.md).
 - **What an installed package lists grants nothing**, because a permission is for the whole run. `neoc install` prints it.
 
 **Where it is enforced**
@@ -48,10 +48,8 @@ anything finer.
 - This is consent, not a sandbox. `@lute/fs` cannot be allowed for reading only, and whoever can write files can change one that runs later.
 - Lute's `@std/path` needs `@lute/system` and `@lute/process`, and with that one a script will be able to start any program, once that is built. From
   then on, to join two paths takes a permission that is as good as `-A`.
-- Whoever runs a script often types its permissions each time, or puts them into a script of the shell or into `NEOC_ALLOW`.
 - An answer at the terminal can be tricked out of people, as [Deno](https://github.com/advisories/GHSA-mc52-jpm2-cqh6) has seen. neoc
   resets how text looks, ignores what was typed before the question, and shows characters that a terminal obeys as codes. It
   does not ask if the output of the script goes through a pipe, because that could come after the question. It also
   does not ask while the script reads what is typed, or once the script has started a program that can: that one, or another that it has started, could get the answer. But a script can still print
   something misleading before it.
-- Still to come: answers that neoc keeps, with the list of a project.

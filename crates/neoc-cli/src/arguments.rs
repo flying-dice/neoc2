@@ -17,6 +17,8 @@ pub struct Arguments {
     pub allows_everything: bool,
     /// Whether to ask at the terminal about a module that is not allowed.
     pub can_ask: bool,
+    /// Whether to run nothing, and to take back the answers `always` for the file. This is `--forget`.
+    pub forgets: bool,
     /// The file of the script, and what is behind it. Empty if there is no file.
     pub of_script: Vec<OsString>,
 }
@@ -43,6 +45,7 @@ impl Arguments {
             allowed: Vec::new(),
             allows_everything: false,
             can_ask: true,
+            forgets: false,
             of_script: Vec::new(),
         };
         let mut arguments = arguments.peekable();
@@ -51,6 +54,7 @@ impl Arguments {
                 "--no-native" => result.wants_native_code = false,
                 "-A" | "--allow-all" => result.allows_everything = true,
                 "--no-prompt" => result.can_ask = false,
+                "--forget" => result.forgets = true,
                 "--allow" => {
                     let names = arguments.next_if(|next| !is_flag(next));
                     result.allow(&names.unwrap_or_default().to_string_lossy())?;
@@ -119,6 +123,7 @@ mod tests {
             allowed: vec!["@lute/fs".into(), "pears".into(), "plums".into()],
             allows_everything: false,
             can_ask: false,
+            forgets: false,
             of_script: vec!["main.luau".into(), "-A".into()],
         };
         assert_eq!(arguments, Ok(expected));

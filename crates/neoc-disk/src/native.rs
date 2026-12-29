@@ -1,7 +1,7 @@
 //! Loads the libraries of native modules.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     error::Error as _,
     mem::ManuallyDrop,
     path::{Path, PathBuf},
@@ -17,8 +17,8 @@ use neoc_module::{
 
 use crate::start_directory::StartDirectory;
 
-/// Where the native module with each name comes from, for all VMs of this run. People allow a module by its name, so no other one may have that
-/// too.
+/// Where the native module with each name comes from, for all VMs of this run. `--allow` and `NEOC_ALLOW` allow a module by its name alone, so no
+/// module from another place may have that too.
 #[derive(Clone, Default)]
 pub struct NativeOrigins(Arc<Mutex<BTreeMap<String, Origin>>>);
 
@@ -26,6 +26,9 @@ struct Origin {
     place: Place,
     /// The file with the types, as people get to see it.
     shown: String,
+    /// Each file with types that this name was found for, with [`source_of`] its folder. An answer at the terminal is for one
+    /// source, but one [`Place`] can have several.
+    sources: BTreeSet<(String, Vec<u8>)>,
 }
 
 /// Tells modules from each other. The paths are without links.
@@ -41,17 +44,27 @@ impl NativeOrigins {
     /// Fails if the name means a module from somewhere else already, whether or not scripts were allowed that one.
     fn add(&self, name: &str, origin: Origin) -> Result<(), String> {
         let mut origins = self.origins();
-        let Some(known) = origins.get(name) else {
+        let Some(known) = origins.get_mut(name) else {
             origins.insert(name.to_owned(), origin);
             return Ok(());
         };
         if known.place == origin.place {
+            known.sources.extend(origin.sources);
             return Ok(());
         }
         Err(format!(
             "there is another native module `{name}` already, from {}, and a permission is for one of them only",
             known.shown
         ))
+    }
+
+    /// The source of the module with this name whose file with types is shown like this. `None` if two are.
+    pub fn source_of(&self, name: &str, shown: &str) -> Option<Vec<u8>> {
+        let origins = self.origins();
+        let sources = origins.get(name)?.sources.iter();
+        let mut found = sources.filter(|(other, _)| other == shown);
+        let (_, source) = found.next()?;
+        found.next().is_none().then(|| source.clone())
     }
 
     fn origins(&self) -> MutexGuard<'_, BTreeMap<String, Origin>> {
@@ -97,9 +110,12 @@ pub fn find_and_reserve(
         ));
     }
     let shown = show(types).display().to_string();
+    let place = place_of(folder);
+    let sources = BTreeSet::from([(shown.clone(), source_of(folder, &place))]);
     let origin = Origin {
-        place: place_of(folder),
+        place,
         shown: shown.clone(),
+        sources,
     };
     origins.add(&name, origin)?;
     Ok(Some(NativeLibrary {
@@ -117,6 +133,17 @@ fn place_of(folder: &Path) -> Place {
         .and_then(neoc_packages::path_without_version)
         .filter(|package| package.file_name() == folder.file_name());
     package.map_or_else(|| Place::Folder(folder.to_owned()), Place::Package)
+}
+
+/// What tells where the module in this folder is from, for an answer at the terminal. All releases of a repository are one source.
+/// Any other folder is its own, so a package from elsewhere with another content is another source: its path has its id.
+fn source_of(folder: &Path, place: &Place) -> Vec<u8> {
+    let is_release = folder.parent().is_some_and(neoc_packages::is_release);
+    let (kind, path): (&[u8], _) = match place {
+        Place::Package(package) if is_release => (b"release\0", package.as_path()),
+        _ => (b"folder\0", folder),
+    };
+    [kind, path.as_os_str().as_encoded_bytes()].concat()
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.
@@ -155,4 +182,28 @@ unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
 unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
     // SAFETY: as in `load`.
     unsafe { Library::new(file) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As two folders can be whose names are no text, because each strange letter is shown as the same one.
+    #[test]
+    fn sources_that_are_shown_alike_are_none() {
+        let origins = NativeOrigins::default();
+        let add = |source: &[u8]| {
+            let shown = "pears/native.luau".to_owned();
+            let origin = Origin {
+                place: Place::Package("pears".into()),
+                shown: shown.clone(),
+                sources: BTreeSet::from([(shown, source.to_vec())]),
+            };
+            origins.add("pears", origin).unwrap();
+            origins.source_of("pears", "pears/native.luau")
+        };
+        assert_eq!(add(b"one"), Some(b"one".to_vec()));
+        assert_eq!(add(b"one"), Some(b"one".to_vec()));
+        assert_eq!(add(b"other"), None);
+    }
 }

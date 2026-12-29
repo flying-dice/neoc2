@@ -2,6 +2,9 @@
 //!
 //! The programs are always release builds, because the spec has time limits.
 
+#[cfg(unix)]
+mod pseudo_terminal;
+
 use std::{
     env::{
         self,
@@ -29,6 +32,8 @@ const TIME_FOR_TIMED_RUNS: Duration = Duration::from_secs(20);
 #[world(init = Self::new)]
 struct World {
     dir: TempDir,
+    /// Where neoc keeps the answers of this scenario.
+    configuration: TempDir,
     /// Which functions the example `program` gives its scripts.
     functions: &'static str,
     /// Environment variables for the next program.
@@ -43,6 +48,7 @@ impl World {
     fn new() -> Self {
         Self {
             dir: TempDir::new().unwrap(),
+            configuration: TempDir::new().unwrap(),
             functions: "low-level",
             variables: Vec::new(),
             limits: Vec::new(),
@@ -81,6 +87,9 @@ impl World {
     /// What the one who runs the tests has allowed does not count.
     fn isolate_command(&mut self) {
         self.command.env_remove("NEOC_ALLOW");
+        for variable in ["XDG_CONFIG_HOME", "APPDATA"] {
+            self.command.env(variable, self.configuration.path());
+        }
     }
 
     fn run_scripts(&mut self, files: &[&str]) {
@@ -245,6 +254,32 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
         }
     }
     world.run_in(&folder, "neoc", &all);
+}
+
+#[cfg(unix)]
+#[given(regex = "^I answered `always` at a terminal when I ran `neoc ([^`]+)`$")]
+fn answered_always(world: &mut World, arguments: String) {
+    use std::io::Write;
+
+    let program = Path::new(TARGET).join("release/neoc");
+    world.command = Command::new(program);
+    world.command.args(arguments.split_whitespace());
+    world.command.current_dir(world.dir.path());
+    world.isolate_command();
+    let command = std::mem::replace(&mut world.command, Command::new(""));
+    let mut questions = 0;
+    let screen = pseudo_terminal::SCREEN;
+    let (shown, status) = pseudo_terminal::talk(command, screen, |shown, controller| {
+        if shown.ends_with(b"> ") {
+            questions += 1;
+            controller.write_all(b"a\n").unwrap();
+        }
+    });
+    assert_eq!(questions, 1, "{shown}");
+    assert!(
+        status.success() && !shown.contains("permission denied"),
+        "{shown}"
+    );
 }
 
 #[when(
@@ -466,7 +501,9 @@ fn main() {
                 "sqlx-module",
             ];
             let is_of_neoc = !of_others.into_iter().any(has_tag);
-            let is_left_out = has_tag("next") || (has_tag("native") && !native);
+            let is_left_out = has_tag("next")
+                || (has_tag("native") && !native)
+                || (has_tag("unix") && cfg!(windows));
             LEFT_OUT.fetch_add((is_of_neoc && is_left_out).into(), Ordering::Relaxed);
             let selected = !performance_only || has_tag("performance");
             is_of_neoc && !is_left_out && selected && has_name(&scenario.name)
@@ -474,7 +511,7 @@ fn main() {
     let result = futures::executor::block_on(run);
 
     println!(
-        "{} scenarios left out: @next, and @native where Luau makes no native code",
+        "{} scenarios left out: @next, @native where Luau makes no native code, and @unix on Windows",
         LEFT_OUT.load(Ordering::Relaxed)
     );
     assert!(!result.execution_has_failed(), "the spec is not met");

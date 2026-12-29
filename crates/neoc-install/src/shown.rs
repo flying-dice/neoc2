@@ -6,7 +6,7 @@ use std::borrow::Cow;
 const MOST_SHOWN: usize = 20;
 
 /// In bytes, for one name.
-pub const LONGEST_NAME: usize = 100;
+pub use neoc_packages::allow_list::LONGEST_NAME;
 
 /// At most [`LONGEST_NAME`] bytes of it.
 pub fn start_of(name: &str) -> &str {
