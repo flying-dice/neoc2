@@ -52,14 +52,16 @@ pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_in
 pub(crate) unsafe fn type_of_module(l: *mut lua_State, memory: lute_NativeMemory) -> c_int {
     // SAFETY: as above.
     unsafe {
+        let navigator = kept_navigator(l);
         let files = lute_ModuleFiles {
             init: configure_to_find_types,
-            context: kept_navigator(l),
+            context: navigator,
             push_found,
             push_file,
             is_file,
             push_input,
             prepare_configuration,
+            has_bare_packages: with_navigator(navigator, |navigator| navigator.has_bare_packages()),
         };
         lute_type_of_module(l, files, memory, seconds_left(l))
     }

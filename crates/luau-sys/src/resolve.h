@@ -1,10 +1,9 @@
 // The way to a module, for Lute's `resolveModule` and `typeofModule`. Luau's library finds the module, but has no function in C that does so
-// without loading it. And what a bare name is, which `require` takes too for a host that has bare packages.
+// without loading it. For a host that has bare packages, it takes a bare name too.
 #pragma once
 
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "../../../vendor/luau/Require/src/Navigation.h"
@@ -12,6 +11,8 @@
 #include "lua.h"
 
 #include "Luau/Require.h"
+
+#include "bare_name.h"
 
 struct RequireErrorCapturer : Luau::Require::ErrorHandler
 {
@@ -22,14 +23,6 @@ struct RequireErrorCapturer : Luau::Require::ErrorHandler
         error = std::move(message);
     }
 };
-
-// Whether this is a name that can stand for the alias of that name, without its `@`. The same as `is_valid` in
-// `crates/neoc-install/src/names.rs`.
-inline bool isBareName(std::string_view name)
-{
-    constexpr std::string_view allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.";
-    return name.find_first_not_of(allowed) == std::string_view::npos && name.find_first_not_of('.') != std::string_view::npos;
-}
 
 // The path of the module that a script gets with `requirePath`. Without one, `error` says why.
 inline std::optional<std::string> findModule(
