@@ -87,7 +87,7 @@ To offer a crate as it is, [generate the module](#generate-one-from-a-crate) ins
 A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
 a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>` or `Option<&str>`, but not of a 64-bit integer. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
-of a number, a text, a list or `Data`, but not of a 64-bit integer. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+of a number, a text, a list or `Data`, but not of a 64-bit integer. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -141,7 +141,8 @@ neoc_module::export!(|| Module::new().function("open", open));
   opens many large ones in a loop and forgets them can fill the memory of the process.
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data.
-- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one.
+- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one. A function that takes an `Object<T>` cannot also have an
+  argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
 - An object of one library is no object to another, also if both have the same Rust type.
 - A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
 

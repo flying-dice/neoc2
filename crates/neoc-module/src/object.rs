@@ -48,6 +48,42 @@ use crate::{
 /// # assert!(!neoc_module_v2().is_null());
 /// ```
 ///
+/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>` or a `Vec<&[u8]>`. The library checks
+/// these after `neoc` has given the object away, so a wrong value would destroy it:
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Object<Basket>, _: Option<u32>| {});
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Vec<&str>, _: Object<Basket>| {});
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Object<Basket>, _: Vec<&[u8]>| {});
+/// ```
+///
 /// The value is dropped when a script can no longer reach it, or when its VM ends. Only the end of the process can leave one that is not
 /// dropped. It stays on the thread of its VM, so it need not be `Send` or `Sync`.
 ///

@@ -47,14 +47,14 @@ pub trait Function<'call, Arguments, R>: Sized {
     #[doc(hidden)]
     const RESULT_TYPE: Option<TypeOf>;
 
-    /// How well what the script passed is what the function takes. `kinds` are those of the places that `neoc` fills. An
-    /// [`Either`] can have more of them than one of its functions.
+    /// Whether what the script passed is of the kinds that the function takes. `kinds` are those of the places that `neoc`
+    /// fills.
     ///
     /// # Safety
-    /// `arguments` must have a payload of each of `kinds`, and a kind must be the one of the parameter at its place, or
-    /// `DATA`. Each place behind the parameters must be `DATA`.
+    /// `kinds` must be as many as the parameters, `arguments` must have a payload of each of them, and a kind must be the
+    /// one of the parameter at its place, or `DATA`.
     #[doc(hidden)]
-    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit;
+    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> bool;
 
     /// Reads the arguments, and calls the function. A panic goes on to the caller.
     ///
@@ -75,17 +75,6 @@ pub trait Function<'call, Arguments, R>: Sized {
     }
 }
 
-/// The later, the better.
-#[doc(hidden)]
-#[derive(PartialEq, PartialOrd)]
-pub enum Fit {
-    OtherKinds,
-    /// The kinds are right, and there is something at a place that the function does not take.
-    WithMore,
-    /// The kinds are right, and there is nothing more.
-    Exact,
-}
-
 /// Keeps others from implementing the traits below. `neoc` follows the pointers in what these return.
 pub trait Sealed {}
 
@@ -99,6 +88,9 @@ pub trait Argument: Sealed {
     /// Of the object that it is, if it is one.
     #[doc(hidden)]
     const TYPE: Option<TypeOf> = None;
+    /// Whether [`Self::read`] can fail.
+    #[doc(hidden)]
+    const CAN_BE_REFUSED: bool = false;
 
     /// Whether this is the kind of value that the type is for. It does not look at the range.
     #[doc(hidden)]
@@ -192,9 +184,8 @@ where
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
-    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
-        // SAFETY: as above.
-        unsafe { fit_of_rest(kinds, arguments, 0) }
+    unsafe fn fit(_: &[u32], _: *const Payload) -> bool {
+        true
     }
 
     #[inline]
@@ -215,18 +206,20 @@ macro_rules! function {
         {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
-            const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
+            const TYPES: &'static [Option<TypeOf>] = {
+                // Here, as this is evaluated for every function that scripts get.
+                assert!(
+                    !($($Argument::KIND == kind::OBJECT_TO_TAKE)||*) || !($($Argument::CAN_BE_REFUSED)||*),
+                    "a function that takes an `Object` cannot have an `Option` or a `Vec` of texts: `neoc` has given the \
+                     object away when the library checks these, so a wrong value would destroy it"
+                );
+                &[$($Argument::TYPE),*]
+            };
             const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
-            unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
+            unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> bool {
                 // SAFETY: as above.
-                unsafe {
-                    if $(fits_place::<$Argument>(kinds[$index], &*arguments.add($index)))&&* {
-                        fit_of_rest(kinds, arguments, [$($index),*].len())
-                    } else {
-                        Fit::OtherKinds
-                    }
-                }
+                unsafe { $(fits_place::<$Argument>(kinds[$index], &*arguments.add($index)))&&* }
             }
 
             #[inline]
@@ -234,11 +227,9 @@ macro_rules! function {
             unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned {
                 // SAFETY: as above.
                 unsafe {
-                    // All of them before any is refused: an object that the function takes is its own from here on, so it must be
-                    // dropped also if another argument is wrong.
-                    $(let $Argument = read_place::<$Argument>(kinds[$index], &*arguments.add($index));)*
+                    // A refusal drops no object that the function was to take: `TYPES` rules out that there is both.
                     $(
-                        let $Argument = match $Argument {
+                        let $Argument = match read_place::<$Argument>(kinds[$index], &*arguments.add($index)) {
                             Ok(argument) => argument,
                             Err(expected) => return refused($index, &expected),
                         };
@@ -275,20 +266,6 @@ unsafe fn read_place<'call, T: Argument>(
     }
 }
 
-/// Where all kinds are right. Only an [`Either`] has places behind those of a function, and they are `DATA`.
-///
-/// # Safety
-/// `arguments` must have a payload of each of `kinds`.
-unsafe fn fit_of_rest(kinds: &[u32], arguments: *const Payload, taken: usize) -> Fit {
-    // SAFETY: as above.
-    let is_there = |place| unsafe { (*(*arguments.add(place)).data).kind != kind::NOTHING };
-    if (taken..kinds.len()).any(is_there) {
-        Fit::WithMore
-    } else {
-        Fit::Exact
-    }
-}
-
 /// The error for a wrong argument, at this place from 0 on. `neoc` puts the name of the function in front.
 #[cold]
 fn refused(place: usize, expected: &str) -> Returned {
@@ -297,8 +274,8 @@ fn refused(place: usize, expected: &str) -> Returned {
 }
 
 /// Two functions with one name, as `luau_vm::Either`, for a Rust function whose caller chooses a type. A script gets the one
-/// whose arguments are of the kinds that it passed: numbers, texts, `true` and `false`, or tables. If both are, it gets the
-/// one that takes them all, and otherwise the first. If neither is, the first one gets them, as if it were alone. Only the
+/// whose arguments are of the kinds that it passed: numbers, texts, `true` and `false`, or tables. It gets the second one
+/// only if that is so for it and not for the first. So if neither is, the first one gets them, as if it were alone. Only the
 /// kinds count: a number that does not fit into the type of the one it gets is an error, also if the other one could take
 /// it. For more than two, one of them is an `Either` too.
 ///
@@ -317,7 +294,24 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// Module::new().function("get", Either(|number: u64| number, |text: &str| text.len() as u32));
 /// ```
 ///
-/// Neither does one with [objects](crate::Object):
+/// Both take the same number of arguments. A script's `nil` looks the same as an argument that it left out, so with two
+/// numbers the choice could differ from that of `luau_vm::Either`:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: f64| number, |text: &str, _: Option<f64>| text.len() as u32));
+/// ```
+///
+/// If one returns `()`, so must the other. Plain data would turn it into a `nil`, where a script gets no result:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|_: f64| (), |text: &str| text.len() as u32));
+/// ```
+///
+/// Nor does one with [objects](crate::Object) compile:
 ///
 /// ```compile_fail
 /// use neoc_module::{Either, Module, Object, ScriptObject};
@@ -340,11 +334,16 @@ where
     A: Function<'call, ArgumentsOfA, ResultOfA>,
     B: Function<'call, ArgumentsOfB, ResultOfB>,
 {
-    const PARAMETERS: &'static [u32] = {
-        let places = &const { Places::of_both(A::PARAMETERS, B::PARAMETERS) };
-        places.kinds.split_at(places.count).0
+    const PARAMETERS: &'static [u32] = const { &kinds_of_both(A::PARAMETERS, B::PARAMETERS) }
+        .split_at(A::PARAMETERS.len())
+        .0;
+    const RESULT: u32 = {
+        assert!(
+            (A::RESULT == kind::NOTHING) == (B::RESULT == kind::NOTHING),
+            "only one function of an `Either` returns `()`, and plain data would turn that into a `nil`"
+        );
+        kind_of_both(A::RESULT, B::RESULT)
     };
-    const RESULT: u32 = kind_of_both(Some(A::RESULT), Some(B::RESULT));
     const TYPES: &'static [Option<TypeOf>] = {
         assert!(
             !has_object(A::TYPES, A::RESULT_TYPE) && !has_object(B::TYPES, B::RESULT_TYPE),
@@ -356,10 +355,9 @@ where
     };
     const RESULT_TYPE: Option<TypeOf> = None;
 
-    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> Fit {
+    unsafe fn fit(kinds: &[u32], arguments: *const Payload) -> bool {
         // SAFETY: as above.
-        let (a, b) = unsafe { (A::fit(kinds, arguments), B::fit(kinds, arguments)) };
-        if b > a { b } else { a }
+        unsafe { A::fit(kinds, arguments) || B::fit(kinds, arguments) }
     }
 
     #[inline]
@@ -367,7 +365,7 @@ where
         // SAFETY: as above. `forget_function` has checked that the `Either` has no size and nothing to drop, so neither has
         // one of its functions.
         let (returned, result) = unsafe {
-            if B::fit(kinds, arguments) > A::fit(kinds, arguments) {
+            if !A::fit(kinds, arguments) && B::fit(kinds, arguments) {
                 (B::run(kinds, arguments), B::RESULT)
             } else {
                 (A::run(kinds, arguments), A::RESULT)
@@ -381,49 +379,28 @@ where
     }
 }
 
-/// The kinds of the places of an [`Either`].
-struct Places {
-    kinds: [u32; MAX_PARAMETERS],
-    count: usize,
-}
-
-impl Places {
-    const fn of_both(one: &[u32], other: &[u32]) -> Self {
-        let count = if one.len() > other.len() {
-            one.len()
-        } else {
-            other.len()
-        };
-        let mut kinds = [kind::DATA; MAX_PARAMETERS];
-        let mut place = 0;
-        while place < count {
-            let of_one = if place < one.len() {
-                Some(one[place])
-            } else {
-                None
-            };
-            let of_other = if place < other.len() {
-                Some(other[place])
-            } else {
-                None
-            };
-            kinds[place] = kind_of_both(of_one, of_other);
-            place += 1;
-        }
-        Self { kinds, count }
+/// The kinds of the places of an [`Either`], as many as each of its functions has.
+const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
+    assert!(
+        one.len() == other.len(),
+        "the functions of an `Either` take different numbers of arguments, and a `nil` cannot be told from a missing one"
+    );
+    let mut kinds = [kind::DATA; MAX_PARAMETERS];
+    let mut place = 0;
+    while place < one.len() {
+        kinds[place] = kind_of_both(one[place], other[place]);
+        place += 1;
     }
+    kinds
 }
 
-/// The kind that both have, or `DATA` if they differ. `None` for a place that one of them does not have.
-const fn kind_of_both(one: Option<u32>, other: Option<u32>) -> u32 {
-    if let (Some(one), Some(other)) = (one, other)
-        && one == other
-    {
+/// The kind that both have, or `DATA` if they differ.
+const fn kind_of_both(one: u32, other: u32) -> u32 {
+    if one == other {
         return one;
     }
     assert!(
-        !matches!(one, Some(kind::U64 | kind::I64))
-            && !matches!(other, Some(kind::U64 | kind::I64)),
+        !matches!(one, kind::U64 | kind::I64) && !matches!(other, kind::U64 | kind::I64),
         "the functions of an `Either` differ where one has a 64-bit integer, and plain data would lose digits of it"
     );
     kind::DATA
@@ -452,9 +429,7 @@ fn into_data(returned: Returned) -> Returned {
     // SAFETY: the kind says which field it is. What it points to stays until `inner` is dropped.
     let (kind, payload) = unsafe {
         match inner.0.kind {
-            same @ (kind::NOTHING | kind::F64 | kind::BOOL | kind::TEXT | kind::BYTES) => {
-                (same, payload)
-            }
+            same @ (kind::F64 | kind::BOOL | kind::TEXT | kind::BYTES) => (same, payload),
             kind::U8 | kind::U16 | kind::U32 => {
                 let number = payload.unsigned as f64;
                 (kind::F64, Payload { number })
@@ -485,7 +460,7 @@ fn into_data(returned: Returned) -> Returned {
                 let list = List::new(&items);
                 (kind::LIST, Payload { list })
             }
-            _ => unreachable!("`kind_of_both` lets no other kind become `DATA`"),
+            _ => unreachable!("an `Either` lets no other kind become `DATA`"),
         }
     };
     let data = interface::Data { kind, payload };
@@ -741,6 +716,7 @@ impl IntoData for isize {
 impl<T: CanBeLeftOut> Argument for Option<T> {
     type During<'call> = Option<T::During<'call>>;
     const KIND: u32 = kind::DATA;
+    const CAN_BE_REFUSED: bool = true;
 
     fn fits_data(data: &interface::Data) -> bool {
         data.kind == kind::NOTHING || T::fits_data(data)
@@ -826,6 +802,7 @@ macro_rules! list_of_texts {
         impl Argument for Vec<&$Text> {
             type During<'call> = Vec<&'call $Text>;
             const KIND: u32 = kind::DATA;
+            const CAN_BE_REFUSED: bool = true;
 
             fn fits_data(data: &interface::Data) -> bool {
                 matches!(data.kind, kind::LIST | kind::MAP)

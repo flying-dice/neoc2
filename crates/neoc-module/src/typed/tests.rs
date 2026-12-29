@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use super::{Either, Function, into_data};
 use crate::{
-    Data, Module, Object, ScriptObject,
+    Data, Module, ScriptObject,
     data::KeptData,
     interface::{self, List, Payload, Returned, kind},
 };
@@ -255,18 +255,28 @@ fn either_gives_a_script_the_function_for_what_it_passed() {
     );
     let utf8 = call(one(), &[Data::Bytes(vec![0xff])]);
     assert_eq!(utf8, wrong(1, "UTF-8 text expected"));
+}
 
-    let by_count = || {
+#[test]
+fn either_in_either_gives_the_first_function_that_fits() {
+    let of_three = || {
         of(Either(
-            |_: &str| 1.0,
-            Either(|_: &str, _: f64| 2.0, |_: f64| 3.0),
+            |_: &str, _: f64| 1.0,
+            Either(|_: &str, _: bool| 2.0, |_: f64, _: Option<f64>| 3.0),
         ))
     };
-    assert_eq!(call(by_count(), &["a".into()]), Ok(1.0.into()));
-    assert_eq!(call(by_count(), &["a".into(), 0.0.into()]), Ok(2.0.into()));
-    assert_eq!(call(by_count(), &[0.0.into()]), Ok(3.0.into()));
-    // It takes more than the first, and no other fits.
-    assert_eq!(call(by_count(), &["a".into(), true.into()]), Ok(1.0.into()));
+    assert_eq!(call(of_three(), &["a".into(), 0.0.into()]), Ok(1.0.into()));
+    assert_eq!(call(of_three(), &["a".into(), true.into()]), Ok(2.0.into()));
+    assert_eq!(call(of_three(), &[0.0.into()]), Ok(3.0.into()));
+    // No kinds fit, so the first one says so.
+    assert_eq!(
+        call(of_three(), &[true.into()]),
+        wrong(1, "string expected, got boolean")
+    );
+    // Both fit a `nil`.
+    let both = || of(Either(|_: Option<f64>| 1.0, |_: Option<&str>| 2.0));
+    assert_eq!(call(both(), &[]), Ok(1.0.into()));
+    assert_eq!(call(both(), &["a".into()]), Ok(2.0.into()));
 }
 
 #[test]
@@ -281,7 +291,7 @@ fn either_keeps_the_kind_that_both_have() {
     let same = of(Either(|_: &str, _: f64| 1.0, |_: &str, _: bool| 2.0));
     assert_eq!(kinds(same), (vec![kind::TEXT, kind::DATA], kind::F64));
     let wide = of(Either(
-        |number: u64| number,
+        |number: u64, _: f64| number,
         |number: u64, _: Option<u8>| number,
     ));
     assert_eq!(kinds(wide), (vec![kind::U64, kind::DATA], kind::U64));
@@ -291,7 +301,8 @@ fn either_keeps_the_kind_that_both_have() {
 fn a_result_that_differs_becomes_data() {
     let two = |result: Module| call(result, &[true.into()]);
     let other = |_: f64| String::new();
-    assert_eq!(two(of(Either(|_: bool| (), other))), Ok(Data::Nothing));
+    let nothing = of(Either(|_: bool| (), |_: f64| ()));
+    assert_eq!(two(nothing), Ok(Data::Nothing));
     assert_eq!(two(of(Either(|flag: bool| flag, other))), Ok(true.into()));
     assert_eq!(two(of(Either(|_: bool| -3_i8, other))), Ok((-3.0).into()));
     assert_eq!(two(of(Either(|_: bool| 7_usize, other))), Ok(7.0.into()));
@@ -343,9 +354,9 @@ fn what_a_function_returned_is_freed_once() {
 }
 
 #[test]
-fn an_object_that_a_function_takes_is_dropped_once_if_another_argument_is_wrong() {
+fn a_refused_argument_leaves_an_object_that_is_to_change_alone() {
     static DROPPED: AtomicUsize = AtomicUsize::new(0);
-    struct Basket;
+    struct Basket(u32);
     impl Drop for Basket {
         fn drop(&mut self) {
             DROPPED.fetch_add(1, SeqCst);
@@ -354,33 +365,39 @@ fn an_object_that_a_function_takes_is_dropped_once_if_another_argument_is_wrong(
     impl ScriptObject for Basket {
         const NAME: &'static str = "Basket";
     }
-    let before = of(|_: Option<u32>, _: Object<Basket>| {});
-    let after = of(|_: Object<Basket>, _: Option<u32>| {});
-    for (module, place_of_object) in [(before, 1), (after, 0)] {
-        let dropped = DROPPED.load(SeqCst);
+    let module = of(|basket: &mut Basket, more: Option<u32>| {
+        basket.0 += more.unwrap_or(1);
+        basket.0
+    })
+    .into_library();
+    let basket = Box::into_raw(Box::new(Basket(0)));
+    let put = |more: Data| {
         let mut kept = KeptData::default();
-        let text = Data::Text("pear".to_owned());
-        let wrong_argument = text.to_interface(&mut kept, 0).unwrap();
-        let mut payloads = [Payload {
-            data: kept.pointer_to(wrong_argument),
-        }; 2];
-        payloads[place_of_object] = Payload {
-            object: Box::into_raw(Box::new(Basket)).cast(),
-        };
+        let more = more.to_interface(&mut kept, 0).unwrap();
+        let payloads = [
+            Payload {
+                object: basket.cast(),
+            },
+            Payload {
+                data: kept.pointer_to(more),
+            },
+        ];
         let mut returned = std::mem::MaybeUninit::<Returned>::uninit();
         // SAFETY: the payloads are of the kinds of the function, and stay until the result is freed.
-        let result = unsafe {
-            (module.into_library().functions.items()[0].call)(
-                payloads.as_ptr(),
-                returned.as_mut_ptr(),
-            );
+        unsafe {
+            (module.functions.items()[0].call)(payloads.as_ptr(), returned.as_mut_ptr());
             let returned = returned.assume_init();
             let result = read(&returned);
-            returned.free.unwrap()(returned.owner);
+            if let Some(free) = returned.free {
+                free(returned.owner);
+            }
             result
-        };
-        let expected = "number expected, got string";
-        assert_eq!(result, wrong(2 - place_of_object, expected));
-        assert_eq!(DROPPED.load(SeqCst), dropped + 1);
-    }
+        }
+    };
+    assert_eq!(put(2.0.into()), Ok(2.0.into()));
+    assert_eq!(put("pear".into()), wrong(2, "number expected, got string"));
+    assert_eq!(put(Data::Nothing), Ok(3.0.into()));
+    assert_eq!(DROPPED.load(SeqCst), 0);
+    // SAFETY: made with a `Box` above, and no call uses it any more.
+    drop(unsafe { Box::from_raw(basket) });
 }

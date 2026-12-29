@@ -56,7 +56,8 @@ impl Module {
     ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
-    /// be borrowed from an object that it reads or changes.
+    /// be borrowed from an object that it reads or changes. One that takes an object as `Object<T>` cannot have an `Option` or a `Vec`
+    /// argument.
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///

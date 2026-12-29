@@ -20,6 +20,8 @@ The interface of native modules, v1, has a kind for plain data, which can be `ni
 - **What fits into plain data goes through it,** and v1 stays as it is: functions with several signatures, optional arguments, lists of texts as arguments, and an `Option` of a whole number that a number of a script holds
   exactly.
 - **The library checks such an argument itself.** It chooses a signature by the kinds of the values, as the bindings do, and then stays with it. A wrong argument is a text as an error, at the line of the script.
+- **What could go another way than in the bindings does not compile:** two signatures with different numbers of arguments, or `()` as the result of only one of them. Nor does a function that takes an object and has an
+  argument that the library can refuse.
 - **Nothing is squeezed into another shape.** Two results do not become a table, and a 64-bit integer is not rounded. Such functions stay out, and the report says why.
 - **One package is for all its systems.** The plans of the systems become one source, with a `#[cfg(..)]` where they differ, and one `native.luau`, as for the bindings of std.
 - **A function that only some systems have keeps its name on the others.** A call there is an error that says where the function is.

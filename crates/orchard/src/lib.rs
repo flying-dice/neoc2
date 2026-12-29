@@ -284,7 +284,7 @@ pub fn graft(twig: &str) -> String {
 /// Windows has another signature.
 #[cfg(not(windows))]
 pub fn store(jars: u32) -> u32 {
-    jars + 1
+    jars.wrapping_add(1)
 }
 
 /// Windows has another signature.
