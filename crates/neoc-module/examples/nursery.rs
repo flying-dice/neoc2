@@ -1,20 +1,24 @@
 //! A package that needs no other: it gets its tasks, VMs and Luau from `neoc`. `nursery.luau` beside this file builds on them, and
 //! `nursery-native.luau` has the types.
 //!
-//! The library has one thing of its own to wait for: a seedling that grows on another thread until it is grown or canceled.
+//! The library has one thing of its own to wait for: a seedling that grows on another thread until it is grown or canceled. And it
+//! has `tend`, which blocks a thread without a ticket, and so asks whether anybody still waits.
 
 use std::{
     collections::HashMap,
     fmt,
     sync::{Condvar, LazyLock, Mutex, MutexGuard},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use neoc_module::{ErrorCode, Methods, Module, NeocFunction, Object, ScriptObject};
+use neoc_module::{ErrorCode, Methods, Module, NeocFunction, Object, ScriptObject, Waiting};
 
 /// How long one call of `wait` blocks its thread at most.
 const MOST_WAIT: Duration = Duration::from_millis(100);
+
+/// How long `tend` works before it asks again whether anybody waits.
+const ROUND: Duration = Duration::from_millis(10);
 
 /// The seedlings of all VMs, by their tickets.
 static NURSERY: LazyLock<Mutex<Nursery>> = LazyLock::new(Mutex::default);
@@ -25,6 +29,10 @@ struct Nursery {
     seedlings: HashMap<String, State>,
     /// How many were canceled while they grew.
     canceled: u32,
+    /// The calls of `tend`: those that run, those that did all their time, and those that stopped as nobody waited.
+    tending: u32,
+    tended: u32,
+    abandoned: u32,
 }
 
 enum State {
@@ -115,6 +123,28 @@ fn wait(ticket: &str) -> Result<Option<String>, NurseryError> {
     }
 }
 
+/// Works for so long, in short rounds. `neoc` still waits for it if only the coroutine is closed. It stops early once nobody waits,
+/// such as after a limit of the host, or if the module that called it fails in `create_vm`.
+fn tend(waiting: &Waiting, milliseconds: u32) {
+    nursery().tending += 1;
+    let start = Instant::now();
+    let time = Duration::from_millis(milliseconds.into());
+    let is_abandoned = loop {
+        let left = time.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            break false;
+        }
+        if waiting.is_over() {
+            break true;
+        }
+        thread::sleep(left.min(ROUND));
+    };
+    let mut all = nursery();
+    all.tending -= 1;
+    all.abandoned += u32::from(is_abandoned);
+    all.tended += u32::from(!is_abandoned);
+}
+
 fn running() -> u32 {
     let all = nursery();
     let growing = all.seedlings.values();
@@ -166,6 +196,10 @@ fn module() -> Module {
         .function_on_thread("wait", wait)
         .function("running", running)
         .function("canceled", || nursery().canceled)
+        .function_that_can_ask("tend", tend)
+        .function("tending", || nursery().tending)
+        .function("tended", || nursery().tended)
+        .function("abandoned", || nursery().abandoned)
 }
 
 neoc_module::export!(module);
