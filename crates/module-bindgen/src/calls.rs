@@ -24,7 +24,7 @@ use rustc_trait_selection::{
     infer::InferCtxtExt,
     traits::{
         FulfillmentError, ImplSource, Obligation, ObligationCause, ObligationCtxt,
-        SelectionContext, TraitErrors,
+        SelectionContext, TraitErrors, elaborate,
     },
 };
 
@@ -819,8 +819,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let of = self.held_type(value)?;
         let entry = self.entry_of(value, self.env)?;
         let written = tcx.type_of(self.id).instantiate(tcx, written_arguments);
-        let written = self.entry_in_parameters(value, written.skip_norm_wip());
-        let written = written.unwrap_or(entry);
+        let written = written.skip_norm_wip();
+        let env = self.env_of_loop(value, written);
+        let written = self.entry_of(written, env).unwrap_or(entry);
         let refused = |problem: &str| {
             let entry = self.short(entry, written);
             Some(Err(format!("each entry would be `{entry}`, {problem}")))
@@ -847,29 +848,30 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }))
     }
 
-    /// What a loop over `value` gives, in the parameters that the type has in `written`. The impl of the loop can demand more of
-    /// them than the type does, so rustc only knows the entries with the bounds of that impl.
-    fn entry_in_parameters(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Option<Ty<'tcx>> {
+    /// The bounds of the type `written`, and those that its loop demands besides, such as `T: Clone`. `value` is the type with what a
+    /// script chooses, for which rustc knows the impl of the loop.
+    fn env_of_loop(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> ty::ParamEnv<'tcx> {
         let tcx = self.tcx;
-        let impl_id = self.impl_of_loop(value)?;
-        let in_impl = tcx.impl_trait_ref(impl_id);
-        let borrowed = in_impl.instantiate_identity().skip_norm_wip().self_ty();
-        let ty::Ref(_, of_impl, _) = *borrowed.kind() else {
-            return None;
+        let env = tcx.param_env(self.id);
+        let Some(impl_id) = self.impl_of_loop(value) else {
+            return env;
         };
-        let entry = self.entry_of(of_impl, tcx.param_env(impl_id))?;
-        // The parameters of the impl are those for which it is about `written`.
         let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, impl_id);
-        let pattern = in_impl.instantiate(tcx, arguments).skip_norm_wip();
+        let in_impl = tcx.impl_trait_ref(impl_id).instantiate(tcx, arguments);
+        let in_impl = in_impl.skip_norm_wip().self_ty();
         let borrowed = Ty::new_imm_ref(tcx, self.during, written);
-        self.ocx
-            .eq(&self.cause, self.env, pattern.self_ty(), borrowed)
-            .ok()?;
-        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
-        let entry = ty::EarlyBinder::bind(tcx, entry).instantiate(tcx, arguments);
-        // It can be what a loop over another parameter gives, which has a default such as `Vec<T>` in `written`.
-        let entry = self.normalized(entry, tcx.param_env(self.id))?;
-        (!entry.has_non_region_infer()).then_some(entry)
+        if self.ocx.eq(&self.cause, env, in_impl, borrowed).is_err() {
+            return env;
+        }
+        let bounds = tcx.clauses_of(impl_id).instantiate(tcx, arguments);
+        for (bound, _) in bounds {
+            let bound = self.ocx.normalize(&self.cause, env, bound);
+            let obligation = Obligation::new(tcx, self.cause.clone(), env, bound);
+            self.ocx.register_obligation(obligation);
+        }
+        let errors = self.ocx.try_evaluate_obligations().into_iter();
+        let missing = errors.filter_map(|error| error.obligation.predicate.as_clause());
+        ty::ParamEnv::new(tcx, env.caller_bounds().chain(elaborate(tcx, missing)))
     }
 
     /// The impl of `IntoIterator` for a reference to such a value.
@@ -897,19 +899,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let mut inside = self.tcx.associated_item_def_ids(into_iterator).iter();
         let item = inside.find(|&&id| self.tcx.item_name(id) == sym::Item)?;
         let entry = Ty::new_projection(self.tcx, ty::IsRigid::No, *item, [borrowed]);
-        self.normalized(ty::Unnormalized::new_wip(entry), env)
-    }
-
-    /// `None` if something does not hold that the type needs.
-    fn normalized(
-        &self,
-        of: ty::Unnormalized<'tcx, Ty<'tcx>>,
-        env: ty::ParamEnv<'tcx>,
-    ) -> Option<Ty<'tcx>> {
-        let of = self.ocx.normalize(&self.cause, env, of);
+        let entry = ty::Unnormalized::new_wip(entry);
+        let entry = self.ocx.normalize(&self.cause, env, entry);
         let errors = self.ocx.try_evaluate_obligations();
         self.check_no_errors(errors).ok()?;
-        Some(self.infcx.deeply_resolve_ignoring_regions(of))
+        Some(self.infcx.deeply_resolve_ignoring_regions(entry))
     }
 
     fn parameters(
