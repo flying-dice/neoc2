@@ -28,6 +28,11 @@ crate-type = ["cdylib"]
 name = "oven"
 crate-type = ["cdylib"]
 
+# It gets tasks, VMs and Luau from neoc.
+[[example]]
+name = "nursery"
+crate-type = ["cdylib"]
+
 [dependencies]
 heck = "0.5"
 
