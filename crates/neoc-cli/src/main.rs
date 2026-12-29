@@ -3,6 +3,7 @@ mod arguments;
 mod errors;
 mod files;
 mod opening;
+mod packages;
 mod permissions;
 mod private_folder;
 mod program;
@@ -24,35 +25,20 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Module, Vm, flush_output};
+use luau_vm::{CountingAllocator, Files, Vm, flush_output};
 use neoc_disk::StartDirectory;
 use neoc_packages::installer;
 
 use crate::{
     arguments::Arguments,
     files::FilesAndLibrary,
+    packages::Packages,
     permissions::{Grants, SharedGrants},
 };
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
-
-const MODULES: &[Module] = &[
-    lute_library::LUTE,
-    program::MODULE,
-    stdio::MODULE,
-    opening::MODULE,
-    lute_library::LUAU,
-    lute_library::TASK,
-    lute_library::VM,
-    lute_library::TIME,
-    lute_library::CRYPTO,
-    lute_library::HANDLES,
-    lute_library::REQUESTS,
-    rust_std::MODULE,
-    program::CHANGES_IN_STD,
-];
 
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
@@ -140,10 +126,18 @@ fn has_enough_stack() -> bool {
 fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let start_directory = StartDirectory::of_process();
     let script = start_directory.path_of_script(file);
-    let permissions = Grants::new(arguments, MODULES, &start_directory, script.as_deref())?;
+    let packages = Packages::SHIPPED;
+    let permissions = Grants::new(
+        arguments,
+        permissions::allowed_in_environment(),
+        packages,
+        &start_directory,
+        script.as_deref(),
+    )?;
     let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
     let files = FilesAndLibrary::new(
         start_directory,
+        packages,
         permissions.sources_to_show(),
         permissions.of_all_vms().native_origins(),
     );
@@ -157,6 +151,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
+        packages,
         start_directory: files.disk().start_directory().clone(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
@@ -186,6 +181,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
 /// What each VM from `vm.create` gets, however deep they are in each other.
 #[derive(Clone)]
 struct OtherVms {
+    packages: Packages,
     start_directory: StartDirectory,
     permissions: SharedGrants,
     wants_native_code: bool,
@@ -199,10 +195,11 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     };
     vm.show_stack();
     vm.report_failed_tasks(errors::tell);
-    vm.add_require(files, MODULES, permissions)?;
+    vm.add_require(files, other_vms.packages.modules(), permissions)?;
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(
             other_vms.start_directory.clone(),
+            other_vms.packages,
             other_vms.permissions.native_origins(),
         );
         let permissions = other_vms.permissions.for_other_vm();

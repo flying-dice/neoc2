@@ -15,48 +15,68 @@ static LIBRARY_WITH_TYPES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     same.chain(DEFINITIONS).copied().collect()
 });
 
-/// For [`Files::library_with_types`](luau_vm::Files::library_with_types).
-pub fn with_types() -> &'static [(&'static str, &'static str)] {
-    &LIBRARY_WITH_TYPES
-}
-
 /// Whether a path would be of the library, also if there is no such file.
 pub fn has_library_prefix(path: &Path) -> bool {
     path.as_os_str().as_encoded_bytes().starts_with(b"@")
 }
 
-/// The path of this file as the library has it, and its source.
-pub fn find(path: &Path) -> Option<(&'static str, &'static str)> {
-    let index = LIBRARY.binary_search_by_key(&path, |(file, _)| Path::new(file));
-    Some(LIBRARY[index.ok()?])
+/// Lute's library as one program offers it. The program decides that, and nothing that it runs.
+#[derive(Clone, Copy)]
+pub struct Library {
+    /// If not, the methods give nothing.
+    pub is_offered: bool,
 }
 
-pub fn is_directory(path: &Path) -> bool {
-    // In this order, what is in a folder comes right after the folder itself.
-    let index_after = LIBRARY.partition_point(|(file, _)| Path::new(file) <= path);
-    let next = LIBRARY.get(index_after);
-    next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
-}
+impl Library {
+    fn files(self) -> &'static [(&'static str, &'static str)] {
+        if self.is_offered { LIBRARY } else { &[] }
+    }
 
-/// Whether a file at `from` can use the alias `@name` for a folder of the library.
-pub fn is_offered(name: &str, from: &Path) -> bool {
-    // As in Lute, a script needs its own copy of the batteries. `@internal` is no part of Lute.
-    let is_offered = !["batteries", "internal"].contains(&name) || has_library_prefix(from);
-    is_offered && is_directory(Path::new(&format!("@{name}")))
-}
+    /// For [`Files::library_with_types`](luau_vm::Files::library_with_types).
+    pub fn with_types(self) -> &'static [(&'static str, &'static str)] {
+        if self.is_offered {
+            &LIBRARY_WITH_TYPES
+        } else {
+            &[]
+        }
+    }
 
-/// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
-/// because they reach the system only through these.
-pub fn modules_to_allow() -> Vec<String> {
-    let files = LIBRARY.iter();
-    files
-        .filter_map(|(file, _)| module_to_allow(file))
-        .collect()
-}
+    /// The path of this file as the library has it, and its source.
+    pub fn find(self, path: &Path) -> Option<(&'static str, &'static str)> {
+        let files = self.files();
+        let index = files.binary_search_by_key(&path, |(file, _)| Path::new(file));
+        Some(files[index.ok()?])
+    }
 
-/// The module that a file is, if a script needs a permission for it.
-pub fn module_to_allow(file: &str) -> Option<String> {
-    let name = file.strip_suffix(".luau")?;
-    let name = name.strip_suffix("/init").unwrap_or(name);
-    name.starts_with("@lute/").then(|| name.to_owned())
+    pub fn is_directory(self, path: &Path) -> bool {
+        // In this order, what is in a folder comes right after the folder itself.
+        let files = self.files();
+        let index_after = files.partition_point(|(file, _)| Path::new(file) <= path);
+        let next = files.get(index_after);
+        next.is_some_and(|(file, _)| Path::new(file).starts_with(path))
+    }
+
+    /// Whether a file at `from` can use the alias `@name` for a folder of the library.
+    pub fn offers_alias(self, name: &str, from: &Path) -> bool {
+        // As in Lute, a script needs its own copy of the batteries. `@internal` is no part of Lute.
+        let is_for_from = !["batteries", "internal"].contains(&name) || has_library_prefix(from);
+        is_for_from && self.is_directory(Path::new(&format!("@{name}")))
+    }
+
+    /// The names of the modules that a script needs a permission for. Others of the library, such as `@std`, need none,
+    /// because they reach the system only through these.
+    pub fn modules_to_allow(self) -> Vec<String> {
+        let files = self.files().iter();
+        files
+            .filter_map(|(file, _)| self.module_to_allow(file))
+            .collect()
+    }
+
+    /// The module that a file is, if a script needs a permission for it.
+    pub fn module_to_allow(self, file: &str) -> Option<String> {
+        let name = file.strip_suffix(".luau")?;
+        let name = name.strip_suffix("/init").unwrap_or(name);
+        let is_of_lute = self.is_offered && name.starts_with("@lute/");
+        is_of_lute.then(|| name.to_owned())
+    }
 }
