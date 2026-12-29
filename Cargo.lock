@@ -2622,6 +2622,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-lute"
+version = "0.0.0"
+dependencies = [
+ "lute",
+ "neoc-module",
+ "tokio",
+]
+
+[[package]]
 name = "spike-std"
 version = "0.0.0"
 dependencies = [
