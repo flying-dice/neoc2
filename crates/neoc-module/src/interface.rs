@@ -87,7 +87,8 @@ pub type Call = unsafe extern "C" fn(arguments: *const Payload, result: *mut Ret
 
 #[repr(C)]
 pub struct Returned {
-    /// The kind of the function's result, or [`kind::ERROR`] or [`kind::PANIC`].
+    /// The kind of the function's result, or [`kind::ERROR`] or [`kind::PANIC`]. [`kind::NOTHING`] also stands for [several
+    /// results](kind::several) that are all missing.
     pub kind: u32,
     pub payload: Payload,
     /// Called once with `owner`, when the payload is no longer needed.
@@ -109,6 +110,32 @@ pub union Payload {
     pub map: List<NamedData>,
     /// Only [`v2`] has it.
     pub object: *mut c_void,
+    pub optional: OptionalInteger,
+    /// The first of as many payloads as [`kind::several`] says there are values, in their order. They stay as long as what they point to.
+    pub several: *const Payload,
+}
+
+// A larger one would move what follows it in `Returned`, and change how the arguments lie. `neoc` is only for 64 bits.
+const _: () =
+    assert!(!cfg!(target_pointer_width = "64") || size_of::<Payload>() == size_of::<Text>());
+
+/// A 64-bit integer that may be missing. The kind says whether `bits` are those of a `u64` or of an `i64`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OptionalInteger {
+    /// Anything if there is none.
+    pub bits: u64,
+    /// 0 if there is none, and 1 if there is. `neoc` raises an error for anything else.
+    pub is_there: u64,
+}
+
+impl From<Option<u64>> for OptionalInteger {
+    fn from(value: Option<u64>) -> Self {
+        Self {
+            bits: value.unwrap_or(0),
+            is_there: value.is_some().into(),
+        }
+    }
 }
 
 /// A value of a kind that only it says, such as what a script can put into a table. Each side copies what it keeps.
@@ -192,6 +219,65 @@ pub mod kind {
     pub const OBJECT_TO_CHANGE: u32 = 23;
     /// Only an argument: `object`, which is the function's from now on.
     pub const OBJECT_TO_TAKE: u32 = 24;
+    /// `optional`, a `u64` or nothing
+    pub const OPTIONAL_U64: u32 = 25;
+    /// `optional`, an `i64` or nothing
+    pub const OPTIONAL_I64: u32 = 26;
+
+    // A kind of a single value must fit into one byte of those of several results.
+    const _: () = assert!(OPTIONAL_I64 < 1 << 8);
+
+    /// How many values a result can have.
+    pub const MOST_RESULTS: usize = 3;
+
+    /// In the kind of several results: all of them can be missing together.
+    pub const ALL_CAN_BE_MISSING: u32 = 1 << 24;
+
+    /// The kind of a result that is 2 or 3 values, which a script gets one after the other. Only a result can be one.
+    ///
+    /// The kind of the first value is in the lowest byte, that of the second in the next one, and that of the third, or 0, in the third
+    /// one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64` that can be missing:
+    /// `5 | 10 << 8 | 1 << 24`.
+    ///
+    /// A value can have each kind that a result of one value can have, but [`NOTHING`], [`ERROR`], [`PANIC`] and those of objects.
+    ///
+    /// [`Returned::kind`](super::Returned::kind) is this number, and `several` of the payload points to the values. If they are
+    /// all missing, the kind is [`NOTHING`] instead, and a script gets one `nil`.
+    ///
+    /// # Panics
+    /// If there are not 2 or 3 items, or one is no kind of a single value.
+    pub const fn several(items: &[u32], all_can_be_missing: bool) -> u32 {
+        assert!(
+            items.len() >= 2 && items.len() <= MOST_RESULTS,
+            "several results are 2 or 3"
+        );
+        let mut kind = if all_can_be_missing {
+            ALL_CAN_BE_MISSING
+        } else {
+            0
+        };
+        let mut place = 0;
+        while place < items.len() {
+            assert!(
+                items[place] != NOTHING && !is_several(items[place]),
+                "one of several results is one value"
+            );
+            kind |= items[place] << (8 * place);
+            place += 1;
+        }
+        kind
+    }
+
+    /// The kinds of the values of [`several`] results, and [`NOTHING`] after the last one.
+    pub const fn items_of(several: u32) -> [u32; MOST_RESULTS] {
+        let [first, second, third, _] = several.to_le_bytes();
+        [first as u32, second as u32, third as u32]
+    }
+
+    /// Whether this is more than a kind of a single value.
+    pub const fn is_several(kind: u32) -> bool {
+        kind >= 1 << 8
+    }
 }
 
 /// The second interface, with objects: values that stay in the library's memory, which scripts hold and pass back.

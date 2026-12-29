@@ -48,8 +48,8 @@ use crate::{
 /// # assert!(!neoc_module_v2().is_null());
 /// ```
 ///
-/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>` or a `Vec<&[u8]>`. The library checks
-/// these after `neoc` has given the object away, so a wrong value would destroy it:
+/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>`, a `Vec<&[u8]>` or an [`Exact`](crate::Exact), but it can have an
+/// `Option` of a 64-bit integer, which `neoc` checks. The library checks the others after `neoc` has given the object away, so a wrong value would destroy it:
 ///
 /// ```compile_fail
 /// use neoc_module::{Module, Object, ScriptObject};

@@ -341,6 +341,53 @@ pub fn describe(value: impl ToString) -> String {
     value.to_string()
 }
 
+/// Several results, of two kinds.
+pub fn added(one: u32, other: u32) -> (u32, bool) {
+    one.overflowing_add(other)
+}
+
+/// Two texts that can both be missing, parts of the argument.
+pub fn key_and_value(line: &str) -> Option<(&str, &str)> {
+    line.split_once('=')
+}
+
+/// Whole numbers of 64 bits that can be left out, and can be missing in the result.
+pub fn doubled_u64(number: Option<u64>) -> Option<u64> {
+    number.and_then(|number| number.checked_mul(2))
+}
+
+pub fn doubled_i64(number: Option<i64>) -> Option<i64> {
+    number.and_then(|number| number.checked_mul(2))
+}
+
+/// For a function whose caller chooses a type, and which a native module has only one of the signatures of.
+pub trait Measure {
+    type Size;
+
+    fn measure(self) -> Self::Size;
+}
+
+impl Measure for f64 {
+    type Size = u32;
+
+    fn measure(self) -> u32 {
+        1
+    }
+}
+
+/// A pair in a pair, which a native module cannot return.
+impl Measure for &str {
+    type Size = ((u32, u32), u32);
+
+    fn measure(self) -> ((u32, u32), u32) {
+        ((1, 2), 3)
+    }
+}
+
+pub fn measure<T: Measure>(value: T) -> T::Size {
+    value.measure()
+}
+
 pub fn halves(text: &str) -> (&str, &str) {
     text.split_at(text.len() / 2)
 }

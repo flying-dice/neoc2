@@ -5,6 +5,7 @@
 pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     name: c"@rust/orchard",
     functions: || ::std::vec![
+        ::luau_vm::Offer::new(c"added", ::orchard::added),
         ::luau_vm::Offer::new(c"back", ::orchard::back),
         ::luau_vm::Offer::new(c"bruise", ::orchard::bruise),
         ::luau_vm::Offer::new(c"count_trees", |a0: &str| ::std::result::Result::map_err(::orchard::count_trees(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
@@ -13,6 +14,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"describe", ::luau_vm::Either(|a0: f64| -> ::std::string::String { ::orchard::describe(a0) }, |a0: &str| -> ::std::string::String { ::orchard::describe(a0) })),
         ::luau_vm::Offer::new(c"digits", |a0: &str, a1: ::std::option::Option<u32>| ::std::result::Result::map_err(::orchard::digits(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
         ::luau_vm::Offer::new(c"double", ::orchard::double),
+        ::luau_vm::Offer::new(c"doubled_i64", ::orchard::doubled_i64),
+        ::luau_vm::Offer::new(c"doubled_u64", ::orchard::doubled_u64),
         #[cfg(target_os = "windows")] ::luau_vm::Offer::new(c"drive_of", ::orchard::drive_of),
         ::luau_vm::Offer::new(c"end", || ::luau_vm::copied(::orchard::end())),
         ::luau_vm::Offer::new(c"first_word", ::orchard::first_word),
@@ -25,10 +28,12 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"inked", ::orchard::inked),
         ::luau_vm::Offer::new(c"is_ripe", ::orchard::is_ripe),
         ::luau_vm::Offer::new(c"joined", ::orchard::joined),
+        ::luau_vm::Offer::new(c"key_and_value", ::orchard::key_and_value),
         ::luau_vm::Offer::new(c"labels", ::orchard::labels),
         ::luau_vm::Offer::new(c"larger", |a0: &str, a1: &str| ::luau_vm::copied(::orchard::larger(a0, a1))),
         ::luau_vm::Offer::new(c"lines", ::orchard::lines),
         ::luau_vm::Offer::new(c"lower", ::orchard::lower),
+        ::luau_vm::Offer::new(c"measure", ::luau_vm::Either(|a0: f64| -> u32 { ::orchard::measure(a0) }, |a0: &str| -> ((u32, u32), u32) { ::orchard::measure(a0) })),
         ::luau_vm::Offer::new(c"most_seeds", ::orchard::most_seeds),
         ::luau_vm::Offer::new(c"next_i16", ::orchard::next_i16),
         ::luau_vm::Offer::new(c"next_i32", ::orchard::next_i32),
@@ -195,6 +200,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     refused: || ::std::vec![
         ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Rotten Stamp" },
         #[cfg(any(target_os = "macos", target_os = "windows"))] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "pond" },
+        ::luau_vm::Refused { reason: "scripts only get functions", names: "Measure" },
         #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "graft" },
         #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Refused { reason: "scripts only get it on windows", names: "drive_of" },
     ],

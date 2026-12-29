@@ -27,13 +27,14 @@ pub trait ErrorCode: Display {
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, whole numbers of up to \
-            64 bits, a `Vec` of `&str` or `&[u8]`, and an `Option` of one of these but `Data` and the 64-bit integers. An object is \
+            64 bits, a `Vec` of `&str` or `&[u8]`, an `Option` of one of these but `Data`, and a `neoc_module::Exact` of one of these \
+            but `Data` and the 64-bit integers. An object is \
             a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that implements \
             `neoc_module::ScriptObject`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()` and the \
-            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a `Result` of one of these and an \
-            error with a `neoc_module::ErrorCode`",
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
+            2 or 3 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a \
+            `Result` of one of these and an error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
@@ -115,8 +116,34 @@ pub trait Argument: Sealed {
     }
 }
 
-/// What a script can leave out, as an `Option`.
+/// What can be read from plain data, so that a script can leave it out, as an `Option`, and so that it can be [`Exact`].
 pub trait CanBeLeftOut: Argument {}
+
+/// An argument for which a number is no text and a text no number. Alone, an `f64` or `&str` also takes the other one,
+/// converted as Luau's own functions do it. Here that is an error, such as for a generic function of which a module has only
+/// the text signature, although Rust also calls it with numbers. It can be of each type that an `Option` can have.
+///
+/// ```
+/// use neoc_module::{Exact, Module};
+///
+/// fn larger<'a>(one: Exact<&'a str>, other: Exact<&'a str>) -> String {
+///     one.0.max(other.0).to_owned()
+/// }
+///
+/// Module::new().function("larger", larger);
+/// ```
+///
+/// A 64-bit integer is not in plain data:
+///
+/// ```compile_fail
+/// use neoc_module::{Exact, Module};
+///
+/// Module::new().function("get", |number: Exact<u64>| number.0);
+/// ```
+pub struct Exact<T>(pub T);
+
+/// A [`Value`] that can be one of several results: not `()`, an object or several itself.
+pub trait Single: Value {}
 
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
 pub trait Value: Sealed {
@@ -210,8 +237,8 @@ macro_rules! function {
                 // Here, as this is evaluated for every function that scripts get.
                 assert!(
                     !($($Argument::KIND == kind::OBJECT_TO_TAKE)||*) || !($($Argument::CAN_BE_REFUSED)||*),
-                    "a function that takes an `Object` cannot have an `Option` or a `Vec` of texts: `neoc` has given the \
-                     object away when the library checks these, so a wrong value would destroy it"
+                    "a function that takes an `Object` cannot have an `Option`, but of a 64-bit integer, a `Vec` of texts or an \
+                     `Exact`: `neoc` has given the object away when the library checks these, so a wrong value would destroy it"
                 );
                 &[$($Argument::TYPE),*]
             };
@@ -286,9 +313,9 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// Module::new().function("double", double);
 /// ```
 ///
-/// If the two differ in an argument, or have one that goes through plain data anyway, such as an `Option`, then every argument
+/// If the two differ in an argument, or have one that goes through plain data anyway, such as an `Option<f64>`, then every argument
 /// does. So the library sees what the script passed, and the text `"1"` is no number at any place. Plain data has no 64-bit
-/// integers, so such a pair with one does not compile:
+/// integers, so such a pair with one, or with an `Option` of one, does not compile:
 ///
 /// ```compile_fail
 /// use neoc_module::{Either, Module};
@@ -302,6 +329,33 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// use neoc_module::{Either, Module};
 ///
 /// Module::new().function("get", Either(|number: u64, _: f64| number, |number: u64, _: &str| number));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|_: Option<u64>| 1.0, |_: &str| 2.0));
+/// ```
+///
+/// Plain data cannot hold several results either. So two functions of which one returns such a result, or a 64-bit integer,
+/// must return the same types:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: f64| (number, number), |text: &str| text.len() as u32));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|_: f64| Some((1.0, 2.0)), |_: &str| (1.0, 2.0)));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|_: f64| Some(1_i64), |_: &str| 1_i64));
 /// ```
 ///
 /// Both take the same number of arguments. A script's `nil` looks the same as an argument that it left out, so with two
@@ -428,27 +482,48 @@ const fn result_of_both(one: u32, other: u32) -> u32 {
         !is_64_bit(one) && !is_64_bit(other),
         "the results of the functions of an `Either` differ where one is a 64-bit integer, and plain data would lose digits of it"
     );
+    assert!(
+        !kind::is_several(one) && !kind::is_several(other),
+        "the results of the functions of an `Either` differ where one is several values, which plain data cannot hold"
+    );
     kind::DATA
 }
 
 const fn is_64_bit(kind: u32) -> bool {
-    matches!(kind, kind::U64 | kind::I64)
+    matches!(
+        kind,
+        kind::U64 | kind::I64 | kind::OPTIONAL_U64 | kind::OPTIONAL_I64
+    )
+}
+
+/// A result that is only part of another one. Frees it, once, when it is dropped.
+struct Inner(Returned);
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(free) = self.0.free {
+            // SAFETY: it is called once, with its owner, and nothing uses the payload after this.
+            unsafe { free(self.0.owner) };
+        }
+    }
+}
+
+/// The values as one result, of this kind of [several](kind::several). If one of them has failed, that is the result, and
+/// the others are freed.
+fn together<const N: usize>(kind: u32, mut values: [Inner; N]) -> Returned {
+    let failed = values.iter_mut().find(|value| value.0.kind == kind::PANIC);
+    if let Some(failed) = failed {
+        // What is left in its place has nothing to free.
+        return mem::replace(&mut failed.0, plain(kind::NOTHING, Payload { unsigned: 0 }));
+    }
+    let payloads = values.each_ref().map(|value| value.0.payload);
+    owned(kind, (payloads, values), |(payloads, _)| Payload {
+        several: payloads.as_ptr(),
+    })
 }
 
 /// The same result as plain data, for an [`Either`] whose functions give different kinds.
 fn into_data(returned: Returned) -> Returned {
-    /// Frees what a function of the `Either` returned, once.
-    struct Inner(Returned);
-
-    impl Drop for Inner {
-        fn drop(&mut self) {
-            if let Some(free) = self.0.free {
-                // SAFETY: it is called once, with its owner, and nothing uses the payload after this.
-                unsafe { free(self.0.owner) };
-            }
-        }
-    }
-
     if matches!(returned.kind, kind::DATA | kind::ERROR | kind::PANIC) {
         return returned;
     }
@@ -562,7 +637,7 @@ fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returne
     unsafe extern "C" fn free<T>(owner: *mut c_void) {
         // SAFETY: `neoc` calls this once, with the pointer made below, and no longer uses the payload.
         let owner = unsafe { Box::from_raw(owner.cast::<T>()) };
-        // Only texts, plain data and lists of both are in it. Dropping those does not panic.
+        // Only texts, plain data, lists of both, and results of these functions are in it. Dropping those does not panic.
         drop(owner);
     }
 
@@ -759,6 +834,94 @@ impl<T: CanBeLeftOut> Argument for Option<T> {
         unsafe { T::read_data(data).map(Some) }
     }
 }
+
+impl<T: CanBeLeftOut> Sealed for Exact<T> {}
+
+impl<T: CanBeLeftOut> Argument for Exact<T> {
+    type During<'call> = Exact<T::During<'call>>;
+    // `neoc` converts a value for a kind of its own, so only plain data says what the script passed.
+    const KIND: u32 = kind::DATA;
+    const CAN_BE_REFUSED: bool = true;
+
+    fn fits_data(data: &interface::Data) -> bool {
+        T::fits_data(data)
+    }
+
+    unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
+        // SAFETY: as above.
+        unsafe { T::read_data(data).map(Exact) }
+    }
+}
+
+/// An `Option` of a 64-bit integer has a kind of its own, as plain data has no such numbers. `neoc` checks it before the call, so
+/// it is never refused here.
+macro_rules! optional_integer {
+    ($($Number:ident $KIND:ident),*) => {$(
+        impl Argument for Option<$Number> {
+            type During<'call> = Self;
+            const KIND: u32 = kind::$KIND;
+
+            fn fits_data(_: &interface::Data) -> bool {
+                false
+            }
+
+            unsafe fn read_data<'call>(data: &interface::Data) -> Result<Self::During<'call>, String> {
+                never_in_data!($Number, data)
+            }
+
+            #[inline]
+            unsafe fn read<'call>(payload: &Payload) -> Result<Self::During<'call>, String> {
+                // SAFETY: as above.
+                let optional = unsafe { payload.optional };
+                Ok((optional.is_there != 0).then_some(optional.bits as $Number))
+            }
+        }
+
+        impl Value for Option<$Number> {
+            type During<'call> = Self;
+            const KIND: u32 = kind::$KIND;
+
+            fn give(value: Self::During<'_>) -> Returned {
+                let optional = value.map(|value| value as u64).into();
+                plain(<Self as Value>::KIND, Payload { optional })
+            }
+        }
+    )*};
+}
+
+/// Tuples of single values, and an `Option` of one, which a script gets as several results or one `nil`.
+macro_rules! several {
+    ($($Value:ident $value:ident)*) => {
+        impl<$($Value: Single),*> Sealed for ($($Value,)*) {}
+
+        impl<$($Value: Single),*> Value for ($($Value,)*) {
+            type During<'call> = ($($Value::During<'call>,)*);
+            const KIND: u32 = kind::several(&[$($Value::KIND),*], false);
+
+            fn give(($($value,)*): Self::During<'_>) -> Returned {
+                // Each is kept at once, so that it is freed if a later one panics.
+                $(let $value = Inner($Value::give($value));)*
+                together(<Self as Value>::KIND, [$($value),*])
+            }
+        }
+
+        impl<$($Value: Single),*> Value for Option<($($Value,)*)> {
+            type During<'call> = Option<($($Value::During<'call>,)*)>;
+            const KIND: u32 = kind::several(&[$($Value::KIND),*], true);
+
+            fn give(value: Self::During<'_>) -> Returned {
+                let Some(($($value,)*)) = value else {
+                    return plain(kind::NOTHING, Payload { unsigned: 0 });
+                };
+                $(let $value = Inner($Value::give($value));)*
+                together(<Self as Value>::KIND, [$($value),*])
+            }
+        }
+    };
+}
+
+several!(A a B b);
+several!(A a B b C c);
 
 /// The text of plain data, if it is one.
 ///
@@ -1051,6 +1214,38 @@ macro_rules! can_be_left_out {
         impl CanBeLeftOut for $Type {}
     )*};
 }
+
+optional_integer!(u64 OPTIONAL_U64, i64 OPTIONAL_I64);
+
+macro_rules! single {
+    ($($Type:ty),*) => {$(
+        impl Single for $Type {}
+    )*};
+}
+
+single!(
+    f64,
+    bool,
+    &str,
+    &[u8],
+    String,
+    Vec<u8>,
+    Vec<String>,
+    Vec<Vec<u8>>,
+    Data,
+    u8,
+    u16,
+    u32,
+    u64,
+    usize,
+    i8,
+    i16,
+    i32,
+    i64,
+    isize
+);
+
+impl<T: Single> Single for Option<T> where Option<T>: Value {}
 
 can_be_left_out!(
     f64,

@@ -121,6 +121,54 @@ fn a_script_cannot_tell_the_native_module_from_the_bindings() {
     run(include_str!("same.luau"));
 }
 
+/// Without a type checker, as most scripts run.
+#[test]
+fn a_number_is_no_text_where_rusts_caller_could_pass_either() {
+    run(r#"
+        local function refused(message, call, ...)
+            local ok, error = pcall(call, ...)
+            local said = string.gsub(tostring(error), "^.-:%d+: ", "")
+            assert(not ok and said == message, said)
+        end
+        refused("larger: invalid argument #1 (string expected, got number)", native.larger, 10, 9)
+        refused("smaller: invalid argument #1 (string expected, got number)", native.smaller, 10, 9)
+        refused("larger: invalid argument #2 (string expected, got number)", native.larger, "10", 9)
+        local larger = native.larger("b", "a")
+        assert(typeof(larger) == "string" and larger == "b")
+
+        -- The module has only the signature for numbers.
+        refused("measure: invalid argument #1 (number expected, got string)", native.measure, "12")
+        local measured = native.measure(12)
+        assert(typeof(measured) == "number" and measured == 1)
+
+        -- Rust takes only a text here, so a number is converted, as by Luau's own functions.
+        local greeting = native.greeting(12)
+        assert(typeof(greeting) == "string" and greeting == "Hello, 12!")
+    "#);
+}
+
+#[test]
+fn several_results_and_optional_integers_of_64_bits() {
+    run(r#"
+        local sum, overflowed = native.added(4294967295, 2)
+        assert(typeof(sum) == "number" and sum == 1)
+        assert(typeof(overflowed) == "boolean" and overflowed)
+
+        local key, value = native.key_and_value("size=12")
+        assert(typeof(key) == "string" and key == "size")
+        assert(typeof(value) == "string" and value == "12")
+        local missing = table.pack(native.key_and_value("pears"))
+        assert(missing.n == 1 and missing[1] == nil)
+
+        local doubled = native.doubled_u64(native.most_seeds() // 2)
+        assert(typeof(doubled) == "u64" and tostring(doubled) == "18446744073709551614")
+        local negative = native.doubled_i64(-3)
+        assert(typeof(negative) == "i64" and tostring(negative) == "-6")
+        local left_out = table.pack(native.doubled_u64())
+        assert(left_out.n == 1 and left_out[1] == nil)
+    "#);
+}
+
 #[test]
 fn many_large_texts_go_through() {
     run(r#"
@@ -319,6 +367,11 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         // No two types of `orchard` have one name, so the file calls each by its own.
         return luau == object;
     }
+    if let Some(values) = luau.strip_prefix('(').and_then(|of| of.strip_suffix(')'))
+        && values.contains(", ")
+    {
+        return says_several(values, of.kind);
+    }
     let kinds: &[u32] = match luau {
         "()" => &[kind::NOTHING],
         "boolean" => &[kind::BOOL],
@@ -339,11 +392,28 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         // A script can also pass a number for one of 64 bits.
         "u64" | "number | u64" => &[kind::U64],
         "i64" | "number | i64" => &[kind::I64],
+        "u64?" | "(number | u64)?" => &[kind::OPTIONAL_U64],
+        "i64?" | "(number | i64)?" => &[kind::OPTIONAL_I64],
         // What can be left out, and can be `nil`.
         "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
         _ => &[],
     };
     kinds.contains(&of.kind)
+}
+
+/// Whether Luau's types say this for several results. Of a pair that can be missing, each has a `?`.
+fn says_several(values: &str, several: u32) -> bool {
+    let values: Vec<_> = values.split(", ").collect();
+    let are_missing = values.iter().all(|value| value.ends_with('?'));
+    let items = kind::items_of(several);
+    let items = items.into_iter().take_while(|&item| item != kind::NOTHING);
+    let items: Vec<_> = items.collect();
+    are_missing == (several & kind::ALL_CAN_BE_MISSING != 0)
+        && values.len() == items.len()
+        && values.iter().zip(items).all(|(value, kind)| {
+            let without = value.strip_suffix('?').filter(|_| are_missing);
+            says(without.unwrap_or(value), &InLibrary { kind, object: None })
+        })
 }
 
 /// Whether this value is that of a place with these types, one for each signature. Where they differ, or one does not have
@@ -372,6 +442,9 @@ fn absent() -> Vec<&'static str> {
     absent.map(|(name, _)| name).collect()
 }
 
+/// Those with one signature whose arguments are exact: plain data, although Luau's types say what they are.
+const EXACT: [&str; 3] = ["larger", "measure", "smaller"];
+
 /// Both have the same functions, with the same types. `of` is what the names are in.
 fn assert_same(declared: &Functions<Signatures>, in_library: &Functions<InValues>, of: &str) {
     let names = |all: Vec<&String>| all.into_iter().cloned().collect::<Vec<_>>();
@@ -397,8 +470,9 @@ fn assert_same(declared: &Functions<Signatures>, in_library: &Functions<InValues
                 .iter()
                 .map(|(parameters, _)| parameters.get(place))
                 .collect();
+            let is_exact = EXACT.contains(&name.as_str()) && value.kind == kind::DATA;
             assert!(
-                says_all(&types, value),
+                is_exact || says_all(&types, value),
                 "{name} takes {types:?}, not {value:?}"
             );
         }

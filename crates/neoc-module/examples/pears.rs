@@ -81,6 +81,23 @@ fn meet(name: &str) -> Option<&str> {
     (!is_over).then_some(name)
 }
 
+/// The first word, and what follows it.
+fn split(text: &str) -> (&str, &str) {
+    let (first, rest) = text.split_once(' ').unwrap_or((text, ""));
+    (first, rest)
+}
+
+/// The size and the place in the list, or nothing for a pear that is not there.
+fn find(name: &str) -> Option<(f64, u32)> {
+    let mut pears = PEARS.into_iter().zip(1..);
+    pears.find_map(|((known, size), place)| (known == name).then_some((size, place)))
+}
+
+/// Of so many pears, in grams. Nothing without a count, or for more than a `u64` holds.
+fn weigh(count: Option<u64>) -> Option<u64> {
+    count?.checked_mul(150)
+}
+
 fn ripen(milliseconds: u32) {
     thread::sleep(Duration::from_millis(milliseconds.into()));
 }
@@ -101,6 +118,9 @@ neoc_module::export!(|| {
         .function("sell", sell)
         .function("list", list)
         .function("size_of", size_of)
+        .function("split", split)
+        .function("find", find)
+        .function("weigh", weigh)
         .function("visit", visit)
         .function("broken", broken)
         .function_on_thread("meet", meet)

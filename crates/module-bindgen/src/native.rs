@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, error::Error};
 
 use crate::{
     build::native_bindings,
-    plan::{Answer, Binding, Item, Loop, LuauType, Missing, Needs, NotNative, Offer, Plan},
+    plan::{Answer, Binding, Item, Loop, Missing, Needs, NotNative, Offer, Plan},
     rustc::Rustc,
     source::Host,
 };
@@ -136,26 +136,17 @@ fn missing(answer: &Answer) -> Vec<Missing> {
 }
 
 fn needs(binding: &Binding, against: &NotNative) -> Needs {
-    let is_large = |of: &LuauType| matches!(of, LuauType::U64 | LuauType::I64);
-    let has_several = match &binding.result.luau {
-        LuauType::Optional(inside) => matches!(**inside, LuauType::Several(_)),
-        of => matches!(of, LuauType::Several(_)),
+    let by_types = || {
+        if binding.types().any(|of| of.luau.has_any_value()) {
+            Needs::AnyValue
+        } else {
+            Needs::Other
+        }
     };
     if binding.is_async {
         Needs::Async
-    } else if against.for_object {
-        Needs::Objects
-    } else if has_several {
-        Needs::SeveralResults
-    } else if binding
-        .types()
-        .any(|of| matches!(&of.luau, LuauType::Optional(inside) if is_large(inside)))
-    {
-        Needs::OptionalLargeInteger
-    } else if binding.types().any(|of| of.luau.has_any_value()) {
-        Needs::AnyValue
     } else {
-        Needs::Other
+        against.needs.unwrap_or_else(by_types)
     }
 }
 

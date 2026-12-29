@@ -10,6 +10,16 @@ Feature: Make a native module from a crate
   module carries less than bindings do, and the report says for each item why it is not there. Nothing gets the type
   `any` in its place.
 
+  Several results are a pair of single values, which can be missing together. A 64-bit integer can be missing as an argument,
+  as a result, or in a pair. A pair with an object in it, or with a pair in it, is not in a native module.
+
+  A native module cannot combine every signature of a function with several results or a 64-bit integer that can be missing
+  with the others of that name. It then has the signatures without these, and the report names the rest.
+
+  A native module converts no number to a text, and no text to a number, where Rust's caller could pass either. A function can
+  demand only an order of a type, which texts and whole numbers have, and scripts only get the signature for texts. `max(10, 9)`
+  is an error then, and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do.
+
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
   type parameters has a default. Their methods are the functions in the table of the type that take such a value first.
 
@@ -28,17 +38,39 @@ Feature: Make a native module from a crate
       pub fn describe(value: impl ToString) -> String { value.to_string() }
       pub fn halves(text: &str) -> (&str, &str) { text.split_at(text.len() / 2) }
       pub fn days_left(days: u32) -> Option<u32> { 100_u32.checked_sub(days) }
+      pub fn cut(line: &str) -> Option<(&str, &str)> { line.split_once('=') }
+      pub fn doubled(number: Option<u64>) -> Option<u64> { number.map(|number| number * 2) }
+      pub fn corners() -> ((u32, u32), u32) { ((1, 2), 3) }
+      pub fn filled() -> (Basket, u32) { (Basket, 1) }
+      pub fn larger<T: Ord>(one: T, other: T) -> T { one.max(other) }
+      pub fn greeting(name: &str) -> String { format!("Hello, {name}!") }
       pub fn joined(words: Vec<&str>) -> String { words.join(" ") }
       pub async fn ripen(days: u32) -> u32 { days + 1 }
       pub fn seconds(days: u32) -> Option<u64> { days.checked_add(1).map(u64::from) }
       pub trait Measure { type Size; fn measure(self) -> Self::Size; }
       impl Measure for f64 { type Size = u32; fn measure(self) -> u32 { 1 } }
-      impl Measure for &str { type Size = (u32, u32); fn measure(self) -> (u32, u32) { (1, 2) } }
+      impl Measure for &str { type Size = ((u32, u32), u32); fn measure(self) -> ((u32, u32), u32) { ((1, 2), 3) } }
       pub fn measure<T: Measure>(value: T) -> T::Size { value.measure() }
       pub trait Weigh { type Weight; fn weigh(self) -> Self::Weight; }
       impl Weigh for f64 { type Weight = u32; fn weigh(self) -> u32 { 1 } }
       impl Weigh for &str { type Weight = u64; fn weigh(self) -> u64 { 2 } }
       pub fn weigh<T: Weigh>(value: T) -> T::Weight { value.weigh() }
+      pub trait Split { type Parts; fn split(self) -> Self::Parts; }
+      impl Split for f64 { type Parts = u32; fn split(self) -> u32 { 1 } }
+      impl Split for &str { type Parts = (u32, u32); fn split(self) -> (u32, u32) { (2, 3) } }
+      pub fn split<T: Split>(value: T) -> T::Parts { value.split() }
+      pub trait Seek { type Found; fn seek(self) -> Self::Found; }
+      impl Seek for f64 { type Found = u32; fn seek(self) -> u32 { 1 } }
+      impl Seek for &str { type Found = Option<u64>; fn seek(self) -> Option<u64> { None } }
+      pub fn seek<T: Seek>(value: T) -> T::Found { value.seek() }
+      pub trait Pair { fn pair(self) -> (u32, u32); }
+      impl Pair for f64 { fn pair(self) -> (u32, u32) { (4, 5) } }
+      impl Pair for &str { fn pair(self) -> (u32, u32) { (6, 7) } }
+      pub fn pair<T: Pair>(value: T) -> (u32, u32) { value.pair() }
+      pub trait Tally { type Count; type Total: Default; }
+      impl Tally for f64 { type Count = u64; type Total = u32; }
+      impl Tally for &str { type Count = u64; type Total = ((u32, u32), u32); }
+      pub fn tally<T: Tally>(of: T, count: T::Count) -> T::Total { Default::default() }
       """
 
   Scenario: The command writes the source, the types and the report of a native module
@@ -46,7 +78,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 8, not in it: 6."
+    And it says on stderr "functions of `shop` in the native module: 18, not in it: 9."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -57,9 +89,82 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- struct `shop::Basket`: a table"
     And `out/native.md` has the line "- associated function `shop::Basket::new`: offered as `() -> Basket`"
     And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
-    And `out/native.md` has the line "- function `shop::halves`: not available: a native module cannot return `(&str, &str)`"
-    And `out/native.md` has the line "- function `shop::seconds`: not available: a native module cannot return `Option<u64>`"
+    And `out/native.md` has the line "- function `shop::corners`: not available: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them"
+    And `out/native.md` has the line "- function `shop::filled`: not available: a native module cannot return `(Basket, u32)`: an object cannot be one of several results"
     And `out/native.md` has the line "- function `shop::ripen`: not available: a native module cannot run an `async` function"
+
+  Scenario: Several results and 64-bit integers that can be missing are in a native module
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::halves`: offered as `(&str) -> (&str, &str)`"
+    And `out/native.md` has the line "- function `shop::cut`: offered as `(&str) -> Option<(&str, &str)>`"
+    And `out/native.md` has the line "- function `shop::seconds`: offered as `(u32) -> Option<u64>`"
+    And `out/native.md` has the line "- function `shop::doubled`: offered as `(Option<u64>) -> Option<u64>`"
+    And the package builds with `out/native.rs` as its library
+
+  # Alone, as all packages are built in one folder, and this one runs what is built there.
+  @serial
+  Scenario: A number is no text where Rust's caller could pass either
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    And the package runs `main.luau` with `out/native.rs` as its native module:
+      """
+      local shop = require("./module/native")
+      local function try(call, ...)
+          local ok, result = pcall(call, ...)
+          print(typeof(result), result)
+      end
+      try(shop.larger, 10, 9)
+      try(shop.larger, "10", 9)
+      try(shop.larger, "b", "a")
+      try(shop.measure, "12")
+      try(shop.measure, 12)
+      try(shop.greeting, 12)
+      try(shop.split, "12")
+      try(shop.split, 12)
+      try(shop.seek, "12")
+      try(shop.seek, 12)
+      print(shop.pair(12))
+      print(shop.pair("12"))
+      try(shop.tally, 12, "3")
+      try(shop.tally, 12, 3)
+      """
+    Then it prints:
+      """
+      string	larger: invalid argument #1 (string expected, got number)
+      string	larger: invalid argument #2 (string expected, got number)
+      string	b
+      string	measure: invalid argument #1 (number expected, got string)
+      number	1
+      string	Hello, 12!
+      string	split: invalid argument #1 (number expected, got string)
+      number	1
+      string	seek: invalid argument #1 (number expected, got string)
+      number	1
+      4	5
+      6	7
+      string	invalid argument #2 to 'tally' (u64 expected, got string)
+      number	0
+      """
+
+  @serial
+  Scenario: `max` and `min` of the standard library take no numbers
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out std` in this folder
+    And the package runs `main.luau` with `out/native.rs` as its native module:
+      """
+      local std = require("./module/native")
+      print(select(2, pcall(std.cmp.max, 10, 9)))
+      print(select(2, pcall(std.cmp.min, 10, 9)))
+      """
+    Then it prints:
+      """
+      max: invalid argument #1 (string expected, got number)
+      min: invalid argument #1 (string expected, got number)
+      """
 
   Scenario: What a script chooses, can leave out or passes as a list is in a native module
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -75,7 +180,23 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then `out/native.md` has the line "- function `shop::measure`: offered as `(f64) -> u32`"
-    And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)`"
+    And `out/native.md` has the line "  - not `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them"
+
+  Scenario: A new kind of result does not take a signature from a function
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::split`: offered as `(f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot have several results beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::seek`: offered as `(f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&str) -> Option<u64>`: a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::pair`: offered as `(f64) -> (u32, u32)` or `(&str) -> (u32, u32)`"
+
+  Scenario: An argument that is a 64-bit integer needs no check against texts
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::tally`: offered as `(f64, u64) -> u32`"
 
   Scenario: A function whose signatures rustc refuses together is not in a native module
     If two signatures differ in an argument, a native module takes all of them as plain data, and gives results that differ as
@@ -160,6 +281,7 @@ Feature: Make a native module from a crate
       }
       pub fn empty(basket: Basket, limit: Option<u32>) {}
       pub fn mark(stamp: &Stamp, with: impl ToString) -> String { with.to_string() }
+      pub fn keep<T: Ord>(basket: Basket, by: T) {}
       """
     And a package that uses `stall`, `luau-vm` and `neoc-module`
     And the package has a folder `out`
@@ -173,7 +295,8 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `stall::unpacked`: not available: a native module cannot return `stall::back::Crate`: the crate has no public name for the type"
     And `out/native.md` has the line "- function `stall::empty`: not available: a native module cannot take `Basket` for itself beside `Option<u32>`: a wrong value there would destroy the object"
     And `out/native.md` has the line "- function `stall::mark`: not available: a native module cannot have several signatures with objects"
-    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 6 |"
+    And `out/native.md` has the line "- function `stall::keep`: not available: a native module cannot take `Basket` for itself beside `&str`: a wrong value there would destroy the object"
+    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 7 |"
     And the package builds with `out/native.rs` as its library
 
   Scenario: Objects and their methods can differ between systems
@@ -236,6 +359,7 @@ Feature: Make a native module from a crate
     When I run `module-bindgen --native out std` in this folder
     Then `out/native.md` has the line "- function `std::cmp::min`: offered as `(&str, &str) -> &str`"
     And `out/native.md` has the line "- function `std::cmp::max`: offered as `(&str, &str) -> &str`"
+    And `out/native.md` has the line "- method `std::primitive::u32::overflowing_add`: offered as `(u32, u32) -> (u32, bool)`"
 
   Scenario: The library of a crate that Rust does not name by itself compiles
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -302,9 +426,10 @@ Feature: Make a native module from a crate
         pub trait Measure { type Size; fn measure(self) -> Self::Size; }
         impl Measure for f64 { type Size = u32; fn measure(self) -> u32 { 1 } }
         #[cfg(target_os = "linux")]
-        impl Measure for &str { type Size = (u32, u32); fn measure(self) -> (u32, u32) { (1, 2) } }
+        impl Measure for &str { type Size = ((u32, u32), u32); fn measure(self) -> ((u32, u32), u32) { ((1, 2), 3) } }
+        pub struct Stamp;
         #[cfg(windows)]
-        impl Measure for &str { type Size = Option<u64>; fn measure(self) -> Option<u64> { None } }
+        impl Measure for &str { type Size = Option<Stamp>; fn measure(self) -> Option<Stamp> { None } }
         pub fn measure<T: Measure>(value: T) -> T::Size { value.measure() }
         """
       And a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -325,13 +450,15 @@ Feature: Make a native module from a crate
       Then `out/native.md` has the line "| of the bindings | 5 |"
       And `out/native.md` has the line "| of the native module | 3 |"
       And `out/native.md` has the line "| not in it, for several results | 1 |"
-      And `out/native.md` has the line "| not in it, for a 64-bit integer in an `Option` | 1 |"
-      And `out/native.md` has the line "- `shop::measure` `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)` (only on linux)"
-      And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<u64>`: a native module cannot return `Option<u64>` (only on windows)"
+      And `out/native.md` has the line "| not in it, for what it cannot do with objects | 1 |"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them (only on linux)"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<Stamp>`: a native module cannot return `Option<Stamp>` (only on windows)"
 
     Scenario: A system without its std is an error
-      When I run `module-bindgen --native out --target wasm32-unknown-unknown shop` in this folder
-      Then it fails with "run `rustup target add wasm32-unknown-unknown`"
+      The system is one of tier 3, for which rustup has no std. So the scenario does not depend on which ones are installed.
+
+      When I run `module-bindgen --native out --target x86_64-unknown-openbsd shop` in this folder
+      Then it fails with "there is no std for `x86_64-unknown-openbsd` here"
       And the folder `out` is empty
 
     Scenario: A system can only be named once

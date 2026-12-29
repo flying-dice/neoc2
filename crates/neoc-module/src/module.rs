@@ -48,16 +48,17 @@ impl Module {
     ///
     /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, [`Data`](crate::Data) for
     /// any table, and a `Vec` of `&str` or `&[u8]` for a list of texts. A script can leave out an `Option` of one of these but
-    /// `Data` and the 64-bit integers. It returns nothing, one of these but the lists, `String`, `Vec<u8>`, a `Vec` of `String`
-    /// or `Vec<u8>`, an `Option` of one of these but the 64-bit integers, or a `Result` of one of these with an error that
-    /// implements [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A
+    /// `Data`. An [`Exact`](crate::Exact) argument does not convert between numbers and texts. It returns nothing, one of these but the lists, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, or an
+    /// `Option` of one of these. It can also return several results: a tuple of 2 or 3 of these, or an `Option` of such a
+    /// tuple, which is one `nil` if it is `None`. Or it returns a `Result` of one of all these with an error that implements
+    /// [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A
     /// script that passes something else gets an error, as it does for an `Err`, and for a panic. For a name with several
     /// signatures there is [`Either`](crate::Either).
     ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
     /// be borrowed from an object that it reads or changes. One that takes an object as `Object<T>` cannot have an `Option` or a `Vec`
-    /// argument.
+    /// or [`Exact`](crate::Exact) argument, but for an `Option` of a 64-bit integer. An object cannot be one of several results.
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///

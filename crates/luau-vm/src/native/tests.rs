@@ -23,6 +23,7 @@ use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArgument
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 mod objects;
+mod several;
 mod shop;
 mod waits;
 

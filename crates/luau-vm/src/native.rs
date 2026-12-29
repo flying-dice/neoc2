@@ -21,7 +21,7 @@ use neoc_module::{
     KeptData,
     interface::{
         self, DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
-        MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
+        MOST_NAME_BYTES, Module, NamedData, OptionalInteger, Payload, Returned, Text, flag, kind,
         v2::{self, ObjectType, Value as Signature},
     },
 };
@@ -45,15 +45,21 @@ use crate::{
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
 ///
 /// - `DATA` is in `data.rs`.
+/// - An optional 64-bit integer has its `OPTIONAL_` kind in each function of this macro.
+/// - Several results are in `is_result`, and in `needs_integer_types` and `give` of this macro, which give each as one.
 /// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
     ($($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)*) => {
         fn is_argument(kind: u32) -> bool {
-            matches!(kind, kind::DATA $(| kind::$KIND)*)
+            matches!(
+                kind,
+                kind::DATA | kind::OPTIONAL_U64 | kind::OPTIONAL_I64 $(| kind::$KIND)*
+            )
         }
 
-        fn is_result(kind: u32) -> bool {
+        /// Whether this is a result of one value, but for an object.
+        fn is_single_result(kind: u32) -> bool {
             is_argument(kind)
                 || matches!(
                     kind,
@@ -65,7 +71,8 @@ macro_rules! kinds {
         fn needs_integer_types(kind: u32) -> bool {
             match kind {
                 $(kind::$KIND => <$Type as Value>::NEEDS_INTEGER_TYPES,)*
-                _ => false,
+                kind::OPTIONAL_U64 | kind::OPTIONAL_I64 => true,
+                _ => kind::is_several(kind) && kind::items_of(kind).into_iter().any(needs_integer_types),
             }
         }
 
@@ -83,12 +90,20 @@ macro_rules! kinds {
                     let mut held = <$Type as Argument>::hold(state, argument);
                     $to_payload(<$Type as Argument>::lend(&mut held))
                 },)*
+                kind::OPTIONAL_U64 => {
+                    optional(<Option<u64> as Argument>::hold(state, argument))
+                }
+                kind::OPTIONAL_I64 => {
+                    let value = <Option<i64> as Argument>::hold(state, argument);
+                    optional(value.map(i64::cast_unsigned))
+                }
                 _ => unreachable!("`Check` refuses what is not in the list"),
             })
         }
 
         /// # Safety
-        /// The payload must be of this kind, and what it points to must stay there during the call.
+        /// The payload must be of this kind, and what it points to must stay there during the call. The kind must have passed
+        /// `Check`.
         // Or else `give_or_raise`, which there are several of, calls it, and each call of a script costs more.
         #[inline(always)]
         unsafe fn give<'call>(
@@ -105,7 +120,12 @@ macro_rules! kinds {
                     kind::LIST_OF_TEXT | kind::LIST_OF_BYTES => {
                         data::give_texts(state, payload.texts.items())
                     }
-                    _ => unreachable!("`Check` refuses what is not in the list"),
+                    kind::OPTIONAL_U64 => give_optional::<u64>(state, payload.optional, |bits| bits),
+                    kind::OPTIONAL_I64 => {
+                        give_optional::<i64>(state, payload.optional, u64::cast_signed)
+                    }
+                    // What is left that `Check` passes.
+                    _ => give_several(state, kind, payload.several),
                 }
             }
         }
@@ -130,6 +150,66 @@ kinds! {
 }
 
 const KNOWN_FLAGS: u32 = flag::ON_THREAD;
+
+fn optional(bits: Option<u64>) -> Payload {
+    Payload {
+        optional: bits.into(),
+    }
+}
+
+/// `nil` if the integer is not there.
+fn give_optional<'call, T: Value>(
+    state: State<'call>,
+    optional: OptionalInteger,
+    from_bits: fn(u64) -> T::During<'call>,
+) -> state::Returned<'call> {
+    match optional.is_there {
+        0 => state.return_nil(),
+        1 => T::give(from_bits(optional.bits), state),
+        _ => refuse_result(&state),
+    }
+}
+
+/// Gives each of several results as it would be given alone.
+///
+/// # Safety
+/// `kind` must be of several results that have passed `Check`, and `values` null or what the module has returned for it,
+/// which must stay there during the call.
+// `give` calls this for its own values, so it cannot be inlined there.
+#[inline(never)]
+unsafe fn give_several<'call>(
+    state: State<'call>,
+    kind: u32,
+    values: *const Payload,
+) -> state::Returned<'call> {
+    if values.is_null() {
+        refuse_result(&state)
+    }
+    let items = kind::items_of(kind).into_iter();
+    let items = items.take_while(|item| *item != kind::NOTHING).enumerate();
+    state.return_each(items, |state, (place, item)| {
+        // SAFETY: as above, there is a value for each item. There are at most `MOST_RESULTS`, so the stack has room for them.
+        unsafe { give(state, item, &*values.add(place)) }
+    })
+}
+
+/// Two or three kinds of one value each, without a gap, and no bit that has no meaning here.
+fn are_known_results(kind: u32) -> bool {
+    let items = kind::items_of(kind);
+    let count = items
+        .iter()
+        .take_while(|item| **item != kind::NOTHING)
+        .count();
+    let can_be_missing = kind & kind::ALL_CAN_BE_MISSING != 0;
+    count >= 2
+        && items[..count].iter().all(|item| is_single_result(*item))
+        // A gap, or a bit more, would not come out again.
+        && kind::several(&items[..count], can_be_missing) == kind
+}
+
+fn is_result(kind: u32) -> bool {
+    is_single_result(kind) || are_known_results(kind)
+}
 
 /// A table in scripts, of either interface.
 trait Table: Sized + 'static {
@@ -841,7 +921,15 @@ unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
                 state.function_name(),
                 utf8(&payload.text)
             )),
-            kind if kind != function.result().kind => refuse_result(&state),
+            kind if kind != function.result().kind => {
+                // All of several results are missing together.
+                let declared = function.result().kind;
+                if kind == kind::NOTHING && declared & kind::ALL_CAN_BE_MISSING != 0 {
+                    state.return_nil()
+                } else {
+                    refuse_result(&state)
+                }
+            }
             kind::OBJECT if O::CAN_HOLD => {
                 let of = &F::types(&state)[function.result().object as usize];
                 objects::give(state, of, payload.object)
