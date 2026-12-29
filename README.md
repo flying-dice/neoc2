@@ -49,6 +49,7 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 `crates/neocloud` is [the server that runs apps](requirements/NEOCLOUD.md).
 `crates/lute` has what the library of [Lute](https://github.com/luau-lang/lute) needs from the system.
 `crates/neoc-module` makes a [native module](docs/publish-a-package.md#write-a-native-module) from Rust functions, for packages.
+`crates/neoc-disk` finds the files of scripts on the disk, as `neoc` does, also for other hosts.
 `crates/neoc-install` is the program behind `neoc install`, and `crates/neoc-packages` says where both programs find packages.
 `crates/app-databases` gives each app of [NeoCloud](requirements/NEOCLOUD.md) a PostgreSQL database of its own.
 `crates/sqlx-module` is a native module with which scripts [query PostgreSQL](requirements/features/025-query-postgresql.feature).

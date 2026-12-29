@@ -12,11 +12,12 @@ use std::{
 use luau_vm::{Module, Offer, TextError};
 use lute::order::{Kind, let_others_first};
 use lute_library::nothing_in;
+use neoc_disk::MAX_SOURCE_SIZE;
 use tokio::task::spawn_blocking;
 
 pub use output::finish_or_give_up;
 
-use crate::{program::as_lute_says, start_directory::MAX_SOURCE_SIZE};
+use crate::program::as_lute_says;
 
 mod output;
 

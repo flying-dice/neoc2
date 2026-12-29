@@ -16,10 +16,10 @@ use lute_library::{
     files::modules_to_allow,
     names::{REACH_NOTHING, is_covered, lute_module_for, name_to_allow},
 };
+use neoc_disk::NativeOrigins;
 
 use crate::{
     arguments::{Arguments, flag_to_allow, names_in},
-    native::NativeOrigins,
     question::Question,
     sources::Sources,
     terminal,
