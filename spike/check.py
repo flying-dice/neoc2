@@ -75,7 +75,9 @@ def check(root, mirror, packages):
     if "counter" in packages:
         tests += ['local c = require("counter")', 'local a, b = c.new(), c.new()',
                   'local total = 0', 'local function add(n) total += n end',
-                  'a.advance(add) a.advance(add) b.advance(add)', 'assert(total == 4)']
+                  'a.advance(add) a.advance(add) b.advance(add)', 'assert(total == 4)',
+                  'a.close()', 'assert(not pcall(a.advance, add))',
+                  'b.advance(add)', 'assert(total == 6)']
     script.write_text("\n".join(tests + ['print("passed")']))
     assert run(script).strip() == "passed"
     if not packages:

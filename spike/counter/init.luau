@@ -1,11 +1,13 @@
 local native = require("@self/native")
--- State and callback lifetime belong to Luau. No native object crosses v1.
+-- The callback stays in Luau. The counter belongs to the native module.
 local function new()
-    local value = 0
+    local counter = native.new()
     return {
         advance = function(callback: (number) -> ())
-            value = native.increment(value)
-            callback(value)
+            callback(counter:advance())
+        end,
+        close = function()
+            counter:close()
         end,
     }
 end

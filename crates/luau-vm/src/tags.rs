@@ -30,4 +30,6 @@ pub mod light {
     pub const METHODS_KEY: c_int = 5;
     /// The key in Luau's registry with the navigator, and the navigator itself.
     pub const NAVIGATOR_KEY: c_int = 6;
+    /// The keys in Luau's registry with the metatables of the objects of native modules.
+    pub const NATIVE_TYPE_KEY: c_int = 7;
 }

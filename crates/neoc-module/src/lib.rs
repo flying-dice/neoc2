@@ -11,6 +11,8 @@
 //! # assert!(!neoc_module_v1().is_null());
 //! ```
 //!
+//! Scripts can also hold Rust values and pass them back, as [`Object`] shows.
+//!
 //! Build this as a library with `crate-type = ["cdylib"]`. It works with every `neoc` that knows the same
 //! [interface], whatever Rust and Luau that one was built with.
 
@@ -22,6 +24,7 @@ mod data;
 pub mod files;
 pub mod interface;
 mod module;
+mod object;
 mod typed;
 
 pub use coded::Coded;
@@ -29,6 +32,11 @@ pub use data::Data;
 #[doc(hidden)]
 pub use data::{KeptData, too_deep};
 pub use module::Module;
+#[doc(hidden)]
+pub use module::{Libraries, make_once};
+#[doc(hidden)]
+pub use object::TypeOf;
+pub use object::{Methods, Object, ScriptObject};
 pub use typed::{Argument, ErrorCode, Function, Outcome, Value};
 #[doc(hidden)]
 pub use typed::{drop_panic, forget_function, forgotten_function, message_of_panic};

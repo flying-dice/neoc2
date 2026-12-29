@@ -4,12 +4,14 @@ use std::{
     ffi::{CString, c_int, c_void},
     io,
     pin::Pin,
+    ptr,
     sync::{Arc, LazyLock, Mutex, PoisonError},
     task::{Context, Poll},
 };
 
 mod copies;
 pub(crate) mod data;
+mod objects;
 #[cfg(test)]
 mod tests;
 
@@ -18,10 +20,12 @@ use luau_sys::*;
 use neoc_module::{
     KeptData,
     interface::{
-        DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
+        self, DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
         MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
+        v2::{self, ObjectType, Value as Signature},
     },
 };
+use objects::{Held, Holding, LIBRARY_DATA, Objects, is_object_kind};
 use tokio::{
     runtime::{Builder, Handle, Runtime},
     sync::Semaphore,
@@ -85,6 +89,8 @@ macro_rules! kinds {
 
         /// # Safety
         /// The payload must be of this kind, and what it points to must stay there during the call.
+        // Or else `give_or_raise`, which there are several of, calls it, and each call of a script costs more.
+        #[inline(always)]
         unsafe fn give<'call>(
             state: State<'call>,
             kind: u32,
@@ -125,8 +131,135 @@ kinds! {
 
 const KNOWN_FLAGS: u32 = flag::ON_THREAD;
 
+/// A table in scripts, of either interface.
+trait Table: Sized + 'static {
+    type Function: Callee;
+
+    fn name(&self) -> &Text;
+    fn functions(&self) -> &List<Self::Function>;
+    fn modules(&self) -> &List<Self>;
+}
+
+/// What [`Check`], [`set_functions`] and a call need of a function, of either interface.
+trait Callee: Sync + 'static {
+    /// Only then can a parameter or the result be an object.
+    const CAN_HAVE_OBJECTS: bool;
+
+    fn name(&self) -> &Text;
+    fn parameters(&'static self) -> impl ExactSizeIterator<Item = Signature>;
+    fn result(&self) -> Signature;
+    fn flags(&self) -> u32;
+    fn call(&self) -> interface::Call;
+    /// The types of objects of the library of the function that is running.
+    fn types(state: &State<'_>) -> &'static [ObjectType];
+}
+
+impl Table for Module {
+    type Function = Function;
+
+    fn name(&self) -> &Text {
+        &self.name
+    }
+
+    fn functions(&self) -> &List<Function> {
+        &self.functions
+    }
+
+    fn modules(&self) -> &List<Self> {
+        &self.modules
+    }
+}
+
+impl Table for v2::Module {
+    type Function = v2::Function;
+
+    fn name(&self) -> &Text {
+        &self.name
+    }
+
+    fn functions(&self) -> &List<v2::Function> {
+        &self.functions
+    }
+
+    fn modules(&self) -> &List<Self> {
+        &self.modules
+    }
+}
+
+/// Without a type of its own, what a value is says only its kind.
+fn plain(kind: u32) -> Signature {
+    Signature { kind, object: 0 }
+}
+
+impl Callee for Function {
+    const CAN_HAVE_OBJECTS: bool = false;
+
+    fn name(&self) -> &Text {
+        &self.name
+    }
+
+    fn parameters(&'static self) -> impl ExactSizeIterator<Item = Signature> {
+        // SAFETY: the function comes from a library that is never unloaded.
+        let kinds = unsafe { self.parameters.items() };
+        kinds.iter().map(|kind| plain(*kind))
+    }
+
+    fn result(&self) -> Signature {
+        plain(self.result)
+    }
+
+    fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    fn call(&self) -> interface::Call {
+        self.call
+    }
+
+    fn types(_: &State<'_>) -> &'static [ObjectType] {
+        &[]
+    }
+}
+
+impl Callee for v2::Function {
+    const CAN_HAVE_OBJECTS: bool = true;
+
+    fn name(&self) -> &Text {
+        &self.name
+    }
+
+    fn parameters(&'static self) -> impl ExactSizeIterator<Item = Signature> {
+        // SAFETY: the function comes from a library that is never unloaded.
+        unsafe { self.parameters.items() }.iter().copied()
+    }
+
+    fn result(&self) -> Signature {
+        self.result
+    }
+
+    fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    fn call(&self) -> interface::Call {
+        self.call
+    }
+
+    fn types(state: &State<'_>) -> &'static [ObjectType] {
+        let library: *const v2::Library = state.data(LIBRARY_DATA).cast();
+        // SAFETY: `push` gave each function of such a library this data, which has passed `Check` and is there forever.
+        unsafe { (*library).types.items() }
+    }
+}
+
 /// The functions of a library that is loaded into this process.
-pub struct NativeModule(&'static Module);
+pub struct NativeModule(Interface);
+
+/// The interface by which it was loaded.
+enum Interface {
+    V1(&'static Module),
+    V2(&'static v2::Library),
+}
 
 impl NativeModule {
     /// Returns an error if:
@@ -142,9 +275,26 @@ impl NativeModule {
     pub unsafe fn new(module: *const Module) -> Result<Self, String> {
         // SAFETY: as above.
         unsafe {
-            let module = module.as_ref().ok_or("it could not make its module")?;
-            Check::new().module(module, 1)?;
-            Ok(Self(module))
+            let module = module.as_ref().ok_or(NO_MODULE)?;
+            Check::new().module(module, 1, 0)?;
+            Ok(Self(Interface::V1(module)))
+        }
+    }
+
+    /// As [`Self::new`], for a library with the second interface, which has objects. Also returns an error if a function on another thread
+    /// has one, an object is of a type that the library does not have, or a method does not take its object first.
+    ///
+    /// # Safety
+    /// As [`Self::new`], with an [`Entry`](neoc_module::interface::v2::Entry).
+    pub unsafe fn new_v2(library: *const v2::Library) -> Result<Self, String> {
+        // SAFETY: as above.
+        unsafe {
+            let library = library.as_ref().ok_or(NO_MODULE)?;
+            let types = library.types.items();
+            let mut check = Check::new();
+            check.module(&library.module, 1, types.len())?;
+            check.types(types)?;
+            Ok(Self(Interface::V2(library)))
         }
     }
 
@@ -153,10 +303,21 @@ impl NativeModule {
     /// # Safety
     /// `l` must be running a protected call.
     pub(crate) unsafe fn push(self, l: *mut lua_State) {
-        // SAFETY: as above, and `new` has checked the module.
-        unsafe { push(l, self.0) }
+        // SAFETY: as above, and `new` or `new_v2` has checked the module.
+        unsafe {
+            luaL_checkstack(l, LUA_MINSTACK, c"a native module".as_ptr());
+            match self.0 {
+                Interface::V1(module) => push(l, module, None),
+                Interface::V2(library) => {
+                    objects::prepare_types(l, library);
+                    push(l, &library.module, Some(ptr::from_ref(library).cast()));
+                }
+            }
+        }
     }
 }
+
+const NO_MODULE: &str = "it could not make its module";
 
 /// Finds out whether this program can offer a module. What is there several times counts each time, because each place gets a table and
 /// names of its own.
@@ -174,11 +335,27 @@ impl Check {
         }
     }
 
-    /// `depth` counts this module and those around it.
+    /// Counts functions, modules, and types of objects.
+    fn count(&mut self, more: usize) -> Result<(), String> {
+        self.functions_and_modules = self.functions_and_modules.saturating_add(more);
+        if self.functions_and_modules > MOST_FUNCTIONS_AND_MODULES {
+            return Err(format!(
+                "it has more than {MOST_FUNCTIONS_AND_MODULES} functions and modules"
+            ));
+        }
+        Ok(())
+    }
+
+    /// `depth` counts this module and those around it, and `types` is how many types of objects the library has.
     ///
     /// # Safety
     /// The module must be as [`NativeModule::new`] asks for it.
-    unsafe fn module(&mut self, module: &Module, depth: usize) -> Result<(), String> {
+    unsafe fn module<M: Table>(
+        &mut self,
+        module: &'static M,
+        depth: usize,
+        types: usize,
+    ) -> Result<(), String> {
         if depth > DEEPEST_MODULE {
             return Err(format!(
                 "it has more than {DEEPEST_MODULE} modules in each other"
@@ -186,31 +363,83 @@ impl Check {
         }
         // SAFETY: as above.
         unsafe {
-            let (functions, modules) = (module.functions.items(), module.modules.items());
-            self.functions_and_modules += functions.len() + modules.len();
-            if self.functions_and_modules > MOST_FUNCTIONS_AND_MODULES {
-                return Err(format!(
-                    "it has more than {MOST_FUNCTIONS_AND_MODULES} functions and modules"
-                ));
-            }
+            let (functions, modules) = (module.functions().items(), module.modules().items());
+            self.count(functions.len().saturating_add(modules.len()))?;
             for function in functions {
-                let name = self.name(&function.name)?;
-                let parameters = function.parameters.items();
-                if parameters.len() > MAX_PARAMETERS {
-                    return Err(format!(
-                        "'{name}' takes more than {MAX_PARAMETERS} arguments"
-                    ));
-                }
-                let is_known = parameters.iter().all(|kind| is_argument(*kind))
-                    && is_result(function.result)
-                    && function.flags & !KNOWN_FLAGS == 0;
-                if !is_known {
-                    return Err(format!("'{name}' needs a newer version of neoc"));
-                }
+                self.function(function, types)?;
             }
             for inner in modules {
-                self.name(&inner.name)?;
-                self.module(inner, depth + 1)?;
+                self.name(inner.name())?;
+                self.module(inner, depth + 1, types)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns the name.
+    ///
+    /// # Safety
+    /// As for [`Self::module`].
+    unsafe fn function<F: Callee>(
+        &mut self,
+        function: &'static F,
+        types: usize,
+    ) -> Result<&'static str, String> {
+        // SAFETY: as above.
+        let name = unsafe { self.name(function.name())? };
+        if function.parameters().len() > MAX_PARAMETERS {
+            return Err(format!(
+                "'{name}' takes more than {MAX_PARAMETERS} arguments"
+            ));
+        }
+        let result = function.result();
+        let mut values = function.parameters().chain([result]);
+        let is_known = function.parameters().all(|parameter| {
+            is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_object_kind(parameter.kind)
+        }) && (is_result(result.kind)
+            || F::CAN_HAVE_OBJECTS && result.kind == kind::OBJECT)
+            // For other kinds, a newer interface could give the number a meaning.
+            && values.all(|value| value.object == 0 || is_object_kind(value.kind))
+            && function.flags() & !KNOWN_FLAGS == 0;
+        if !is_known {
+            return Err(needs_newer_version(name));
+        }
+        let mut objects = object_values(function).peekable();
+        if objects.peek().is_some() && function.flags() & flag::ON_THREAD != 0 {
+            return Err(format!(
+                "'{name}' is to run on another thread with an object, but objects stay on the thread of the script"
+            ));
+        }
+        if objects.any(|value| value.object as usize >= types) {
+            return Err(format!(
+                "'{name}' has an object of a type that its module does not have"
+            ));
+        }
+        Ok(name)
+    }
+
+    /// # Safety
+    /// As for [`Self::module`].
+    unsafe fn types(&mut self, types: &'static [ObjectType]) -> Result<(), String> {
+        self.count(types.len())?;
+        for (of, place) in types.iter().zip(0..) {
+            // SAFETY: as above.
+            unsafe {
+                let name = self.name(&of.name)?;
+                if of.flags != 0 {
+                    return Err(needs_newer_version(name));
+                }
+                let methods = of.methods.items();
+                self.count(methods.len())?;
+                for method in methods {
+                    let method_name = self.function(method, types.len())?;
+                    let first = method.parameters().next();
+                    if !first.is_some_and(|it| is_object_kind(it.kind) && it.object == place) {
+                        return Err(format!(
+                            "the method '{method_name}' of '{name}' does not take its object first"
+                        ));
+                    }
+                }
             }
         }
         Ok(())
@@ -234,34 +463,67 @@ impl Check {
     }
 }
 
+/// The parameters and the result that are objects.
+fn object_values<F: Callee>(function: &'static F) -> impl Iterator<Item = Signature> {
+    let values = function.parameters().chain([function.result()]);
+    values.filter(|value| is_object_kind(value.kind))
+}
+
+fn needs_newer_version(name: &str) -> String {
+    format!("'{name}' needs a newer version of neoc")
+}
+
+/// `library` is what functions of a library with objects need to find its types.
+///
 /// # Safety
 /// `l` must be running a protected call, and `module` must have passed [`Check`].
-unsafe fn push(l: *mut lua_State, module: &'static Module) {
+unsafe fn push<M: Table>(l: *mut lua_State, module: &'static M, library: Option<*const c_void>) {
     // SAFETY: as above. Luau copies the names. Each level leaves its table on the stack.
     unsafe {
         luaL_checkstack(l, LUA_MINSTACK, c"modules inside modules".as_ptr());
-        let functions = module.functions.items();
+        let functions = module.functions().items();
+        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
+        set_functions(l, functions, library);
+        for inner in module.modules().items() {
+            push(l, inner, library);
+            lua_setfield(l, -2, c_text(inner.name()).as_ptr());
+        }
+        lua_setreadonly(l, -1, 1);
+    }
+}
+
+/// Puts the functions into the table on top of `l`.
+///
+/// # Safety
+/// As for [`push`], with a table on top, and room for a few values.
+unsafe fn set_functions<F: Callee>(
+    l: *mut lua_State,
+    functions: &'static [F],
+    library: Option<*const c_void>,
+) {
+    // SAFETY: as above. Luau copies the names.
+    unsafe {
         if functions
             .iter()
-            .any(|function| needs_integer_types(function.result))
+            .any(|function| needs_integer_types(function.result().kind))
         {
             add_types(l);
         }
-        lua_createtable(l, 0, functions.len().try_into().unwrap_or(0));
         for function in functions {
             let data = (&raw const *function).cast();
-            let native = if function.flags & flag::ON_THREAD == 0 {
-                c_function(call)
+            // Chosen here, so that a call without objects does not pay for them.
+            let native = if function.flags() & flag::ON_THREAD != 0 {
+                async_c_function(call_on_thread::<F>)
+            } else if object_values(function).next().is_none() {
+                c_function(call::<F, ()>)
             } else {
-                async_c_function(call_on_thread)
+                c_function(call::<F, Held<'static>>)
             };
-            set_function_with_data(l, -2, &c_text(&function.name), data, native);
+            let name = c_text(function.name());
+            let data = [data, library.unwrap_or(ptr::null())];
+            let count = 1 + usize::from(library.is_some());
+            set_function_with_data(l, -2, &name, &data[..count], native);
         }
-        for inner in module.modules.items() {
-            push(l, inner);
-            lua_setfield(l, -2, c_text(&inner.name).as_ptr());
-        }
-        lua_setreadonly(l, -1, 1);
     }
 }
 
@@ -273,11 +535,11 @@ unsafe fn c_text(name: &Text) -> CString {
 }
 
 /// What native functions are in Luau, but for those of [`call_on_thread`].
-fn call(state: State<'_>) -> state::Returned<'_> {
-    let function = called_function(&state);
-    let answer = Arguments::read(&state, function).pass_to(function);
+fn call<F: Callee, H: Holding>(state: State<'_>) -> state::Returned<'_> {
+    let function: &'static F = called_function(&state);
+    let answer = Arguments::<H::During<'_>>::read(&state, function).pass_to(function);
     // SAFETY: the function has returned this, and it is there until `answer` is dropped.
-    unsafe { give_or_raise(state, function, &answer.returned) }
+    unsafe { give_or_raise::<F, H::During<'_>>(state, function, &answer.returned) }
 }
 
 /// How many calls run on other threads at the same time, for all VMs of the process together. More calls wait until one is free.
@@ -307,13 +569,13 @@ static THREADS: LazyLock<io::Result<Runtime>> = LazyLock::new(|| {
 });
 
 /// What native functions with [`flag::ON_THREAD`] are in Luau.
-fn call_on_thread(state: &State<'_>) -> Call {
+fn call_on_thread<F: Callee>(state: &State<'_>) -> Call {
     // Luau raises this too, but only once the call has been given away. It would run then, and the next call that waits could get its result.
     // SAFETY: the call is running.
     if unsafe { lua_isyieldable(state.as_raw()) } == 0 {
         state.raise("attempt to yield across metamethod/C-call boundary");
     }
-    let function = called_function(state);
+    let function: &'static F = called_function(state);
     let arguments = OwnArguments::read(state, function);
     // SAFETY: the call is running, and a clone neither raises an error nor runs a script.
     let shared = unsafe { with_tasks(state.as_raw(), |tasks| tasks.shared_threads.clone()) };
@@ -335,7 +597,7 @@ fn call_on_thread(state: &State<'_>) -> Call {
             // SAFETY: as in `call`.
             // Only now can another call have the shared thread. Or else answers could pile up while the script does something else.
             Ok(Some((answer, _shared))) => unsafe {
-                give_or_raise(state, function, &answer.returned)
+                give_or_raise::<F, ()>(state, function, &answer.returned)
             },
             // It neither panics nor is canceled while the script waits, so there was no thread for it.
             _ => raise_panic_message(&state, "the system gave no thread for this call"),
@@ -357,7 +619,7 @@ struct CanceledWithCall {
 impl CanceledWithCall {
     fn start(
         threads: &Handle,
-        function: &'static Function,
+        function: &'static impl Callee,
         arguments: OwnArguments,
         // Dropped when the function has returned.
         thread: impl Send + 'static,
@@ -394,33 +656,46 @@ impl Drop for CanceledWithCall {
     }
 }
 
-fn called_function(state: &State<'_>) -> &'static Function {
-    // SAFETY: `push` gave the function this data, which has passed `Check` and is there forever.
-    unsafe { &*state.data().cast() }
+fn called_function<F: Callee>(state: &State<'_>) -> &'static F {
+    // SAFETY: `push` gave the function this data, a `F` that has passed `Check` and is there forever.
+    unsafe { &*state.data(0).cast() }
 }
 
-struct Arguments {
+struct Arguments<O = ()> {
     payloads: [Payload; MAX_PARAMETERS],
-    /// Has what the payloads point to, unless that is Luau's.
+    /// Has what the payloads point to, unless that is Luau's or an object.
     _kept: KeptData,
+    /// Keeps the objects that the payloads point to from other use.
+    _objects: O,
 }
 
-impl Arguments {
-    /// Raises an error in the script if it passed something else than the function takes.
-    fn read(state: &State<'_>, function: &Function) -> Self {
+impl<O> Arguments<O> {
+    /// Raises an error in the script if it passed something else than the function takes. What the function takes for itself is gone from here
+    /// on, so it must be called with these.
+    fn read<'call, F: Callee>(state: &State<'call>, function: &'static F) -> Self
+    where
+        O: Objects<'call>,
+    {
         let mut copies = Copies::new(usize::MAX);
-        let payloads = read_payloads(state, function, &mut copies, |_, text| Ok(text));
+        let mut objects = O::default();
+        let payloads = read_payloads(state, function, &mut copies, &mut objects, |_, text| {
+            Ok(text)
+        });
         let Ok(payloads) = payloads else {
             unreachable!("nobody has as much as there is room for");
         };
+        // Finishing can allocate, so it comes before anything is marked as gone.
+        let kept = copies.finish().0;
+        objects.take(state);
         Self {
             payloads,
-            _kept: copies.finish().0,
+            _kept: kept,
+            _objects: objects,
         }
     }
 
     /// Calls the function, which must be the one that these were read for.
-    fn pass_to(self, function: &Function) -> Answer<Self> {
+    fn pass_to(self, function: &impl Callee) -> Answer<Self> {
         Answer {
             returned: self.returned_by(function),
             _arguments: self,
@@ -428,7 +703,7 @@ impl Arguments {
     }
 
     /// The result can point into these.
-    fn returned_by(&self, function: &Function) -> Returned {
+    fn returned_by(&self, function: &impl Callee) -> Returned {
         let mut returned = Returned {
             kind: kind::NOTHING,
             payload: Payload { unsigned: 0 },
@@ -436,22 +711,27 @@ impl Arguments {
             owner: std::ptr::null_mut::<c_void>(),
         };
         // SAFETY: the arguments are of the kinds that the function asks for.
-        unsafe { (function.call)(self.payloads.as_ptr(), &mut returned) };
+        unsafe { (function.call())(self.payloads.as_ptr(), &mut returned) };
         returned
     }
 }
 
 /// Raises an error in the script if it passed something else than the function takes. `keep` gets each text, which is Luau's.
-fn read_payloads(
-    state: &State<'_>,
-    function: &Function,
+fn read_payloads<'call, F: Callee, O: Objects<'call>>(
+    state: &State<'call>,
+    function: &'static F,
     copies: &mut Copies,
+    objects: &mut O,
     keep: impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
 ) -> Result<[Payload; MAX_PARAMETERS], NoRoom> {
     let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
-    for ((payload, kind), index) in payloads.iter_mut().zip(kinds_of(function)).zip(1..) {
-        *payload = read(state, index, *kind, copies)?;
-        if matches!(*kind, kind::TEXT | kind::BYTES) {
+    for ((payload, parameter), index) in payloads.iter_mut().zip(function.parameters()).zip(1..) {
+        if O::CAN_HOLD && is_object_kind(parameter.kind) {
+            *payload = objects.read(state, index, parameter, F::types(state));
+            continue;
+        }
+        *payload = read(state, index, parameter.kind, copies)?;
+        if matches!(parameter.kind, kind::TEXT | kind::BYTES) {
             // SAFETY: the kind says that it is a text.
             payload.text = keep(copies, unsafe { payload.text })?;
         }
@@ -472,7 +752,7 @@ unsafe impl Send for OwnArguments {}
 impl OwnArguments {
     /// Raises an error in the script if it passed something else than the function takes, or if there is no room for the copies, also
     /// without garbage.
-    fn read(state: &State<'_>, function: &Function) -> Self {
+    fn read(state: &State<'_>, function: &'static impl Callee) -> Self {
         let l = state.as_raw();
         // SAFETY: the call is running.
         unsafe {
@@ -485,12 +765,13 @@ impl OwnArguments {
         }
     }
 
-    fn read_if_room(state: &State<'_>, function: &Function) -> Result<Self, NoRoom> {
+    fn read_if_room(state: &State<'_>, function: &'static impl Callee) -> Result<Self, NoRoom> {
         let l = state.as_raw();
         // SAFETY: the call is running.
         let mut copies = Copies::new(unsafe { room_for_call(l) });
         copies.add(size_of::<Self>())?;
-        let payloads = read_payloads(state, function, &mut copies, |copies, text| {
+        // A function on another thread has no objects.
+        let payloads = read_payloads(state, function, &mut copies, &mut (), |copies, text| {
             // SAFETY: Luau still has it.
             copies.text(unsafe { text.items() })
         })?;
@@ -504,6 +785,7 @@ impl OwnArguments {
             arguments: Arguments {
                 payloads,
                 _kept: kept,
+                _objects: (),
             },
             // SAFETY: the call is running.
             _held: unsafe { hold_for_call(l, bytes) },
@@ -511,17 +793,12 @@ impl OwnArguments {
     }
 
     /// As [`Arguments::pass_to`].
-    fn pass_to(self, function: &Function) -> Answer<Self> {
+    fn pass_to(self, function: &impl Callee) -> Answer<Self> {
         Answer {
             returned: self.arguments.returned_by(function),
             _arguments: self,
         }
     }
-}
-
-fn kinds_of(function: &Function) -> &'static [u32] {
-    // SAFETY: the function comes from a library that is never unloaded.
-    unsafe { function.parameters.items() }
 }
 
 /// What a function has returned. Gives it back when it is dropped, also when Luau raises an error meanwhile.
@@ -545,9 +822,9 @@ impl<A> Drop for Answer<A> {
 
 /// # Safety
 /// `returned` must be what this function has returned, and must stay there during the call.
-unsafe fn give_or_raise<'call>(
+unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
     state: State<'call>,
-    function: &Function,
+    function: &F,
     returned: &Returned,
 ) -> state::Returned<'call> {
     let payload = &returned.payload;
@@ -564,13 +841,20 @@ unsafe fn give_or_raise<'call>(
                 state.function_name(),
                 utf8(&payload.text)
             )),
-            kind if kind == function.result => give(state, kind, payload),
-            _ => {
-                let name = state.function_name();
-                state.raise(format_args!("'{name}' did not return what its module says"))
+            kind if kind != function.result().kind => refuse_result(&state),
+            kind::OBJECT if O::CAN_HOLD => {
+                let of = &F::types(&state)[function.result().object as usize];
+                objects::give(state, of, payload.object)
             }
+            kind => give(state, kind, payload),
         }
     }
+}
+
+#[cold]
+fn refuse_result(state: &State<'_>) -> ! {
+    let name = state.function_name();
+    state.raise(format_args!("'{name}' did not return what its module says"))
 }
 
 /// Empty if there is no such text.

@@ -165,7 +165,7 @@ fn a_native_module(world: &mut World, folder: String) {
 fn functions_on_threads(_: &mut World) {}
 
 #[given(
-    regex = "^the folder `(.+)` has the example `(.+)`, whose `find` searches a folder on several threads$"
+    regex = "^the folder `(.+)` has the example `(.+)`, (?:whose `find` searches a folder on several threads|with this type and these functions:)$"
 )]
 fn an_example_module(world: &mut World, folder: String, example: String) {
     world.write(&format!("{folder}/native.luau"), "return nil");
@@ -466,6 +466,7 @@ fn build_programs() {
         .args(["--package", "luau-vm", "--example", "program"])
         .args(["--package", "neoc-module", "--example", "pears"])
         .args(["--package", "neoc-module", "--example", "glob"])
+        .args(["--package", "neoc-module", "--example", "shelf"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

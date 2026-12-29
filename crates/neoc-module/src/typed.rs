@@ -12,6 +12,7 @@ use std::{
 use crate::{
     data::{Data, KeptData, text_as_data, too_deep},
     interface::{List, NamedData, Payload, Returned, Text, kind},
+    object::TypeOf,
 };
 
 /// An error with a code, so that scripts need not match its text to know what failed.
@@ -25,9 +26,10 @@ pub trait ErrorCode: Display {
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, and whole numbers of up to \
-            64 bits",
+            64 bits. An object is a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that \
+            implements `neoc_module::ScriptObject`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
-            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, `String`, `&str` or `neoc_module::Data`, or a `Result` of one of these and an error with a \
+            up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of `f64`, `bool`, `String`, `&str` or `neoc_module::Data`, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a `Result` of one of these and an error with a \
             `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
@@ -36,6 +38,11 @@ pub trait Function<'call, Arguments, R>: Sized {
     const PARAMETERS: &'static [u32];
     #[doc(hidden)]
     const RESULT: u32;
+    /// The type of each parameter that is an object.
+    #[doc(hidden)]
+    const TYPES: &'static [Option<TypeOf>];
+    #[doc(hidden)]
+    const RESULT_TYPE: Option<TypeOf>;
 
     /// What `neoc` calls: a [`Call`](crate::interface::Call).
     ///
@@ -55,6 +62,9 @@ pub trait Argument: Sealed {
 
     #[doc(hidden)]
     const KIND: u32;
+    /// Of the object that it is, if it is one.
+    #[doc(hidden)]
+    const TYPE: Option<TypeOf> = None;
 
     /// # Safety
     /// The payload must be of this kind, and what it points to must be there for `'call`.
@@ -69,6 +79,9 @@ pub trait Value: Sealed {
 
     #[doc(hidden)]
     const KIND: u32;
+    /// Of the object that it is, if it is one.
+    #[doc(hidden)]
+    const TYPE: Option<TypeOf> = None;
 
     #[doc(hidden)]
     fn give(value: Self::During<'_>) -> Returned;
@@ -80,6 +93,9 @@ pub trait Outcome: Sealed {
 
     #[doc(hidden)]
     const KIND: u32;
+    /// Of the object that it is, if it is one.
+    #[doc(hidden)]
+    const TYPE: Option<TypeOf> = None;
 
     #[doc(hidden)]
     fn give(outcome: Self::During<'_>) -> Returned;
@@ -119,6 +135,8 @@ where
 {
     const PARAMETERS: &'static [u32] = &[];
     const RESULT: u32 = R::KIND;
+    const TYPES: &'static [Option<TypeOf>] = &[];
+    const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
     unsafe extern "C" fn call(_: *const Payload, result: *mut Returned) {
         // SAFETY: as above. `neoc` has room for the result.
@@ -137,6 +155,8 @@ macro_rules! function {
         {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
+            const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
+            const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
             #[allow(non_snake_case)]
             unsafe extern "C" fn call(arguments: *const Payload, result: *mut Returned) {
@@ -187,7 +207,7 @@ pub fn drop_panic(panic: Box<dyn Any + Send>) {
 }
 
 /// A payload that needs no memory of its own.
-fn plain(kind: u32, payload: Payload) -> Returned {
+pub(crate) fn plain(kind: u32, payload: Payload) -> Returned {
     Returned {
         kind,
         payload,
@@ -420,6 +440,7 @@ number!(
 impl<T: Value> Outcome for T {
     type During<'call> = T::During<'call>;
     const KIND: u32 = <T as Value>::KIND;
+    const TYPE: Option<TypeOf> = <T as Value>::TYPE;
 
     fn give(value: T::During<'_>) -> Returned {
         T::give(value)
@@ -431,6 +452,7 @@ impl<T: Value, E: ErrorCode> Sealed for Result<T, E> {}
 impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     type During<'call> = Result<T::During<'call>, E>;
     const KIND: u32 = T::KIND;
+    const TYPE: Option<TypeOf> = T::TYPE;
 
     fn give(result: Result<T::During<'_>, E>) -> Returned {
         let error = match result {

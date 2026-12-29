@@ -48,19 +48,19 @@ The installer reserved `std` and `lute` even for the empty host. The host now us
 Standalone installation keeps the shipping defaults, and Luau always owns `self`.
 The project alias `@std` is also used by Lute's support library today. Keep Lute's internal dependencies package-local before expanding either package.
 
-## What crosses v1
+## What crosses the native interface
 
 - The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max.
-- `@lute/fs` calls the existing Rust async implementation of `exists`. A v1 worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
-- A third-party counter keeps two independent objects and callbacks in Luau. Rust sees only a number. The compile-fail tests exercise the four signatures that v1 cannot directly carry.
+- `@lute/fs` calls the existing Rust async implementation of `exists`. A native worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
+- The counter uses !134's native objects. Closing one invalidates it while the second still advances. Callbacks stay in Luau. The compile-fail tests cover four unsupported direct signatures.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
 - NeoCloud uses Packages::DEPLOYED from !135 to provision its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
 
 ## Implementation sequence from a fresh main
 
 1. **Separate the host from its providers.** Reuse neoc-disk. Extract prompt and grant handling from Lute-specific input, embedded files and name mappings. Retain the native origin check before loading. Use the shared runtime and checker alias rules from #46, including package boundaries and type stubs. Remove the installer special case for `@rust/std` types when migrating consumers.
-2. **Generate v1 packages.** Use the native generator from !132. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
-3. **Prove the remaining ABI needs separately.** Start with a file object whose destructor runs exactly once on close, GC or VM teardown. Then test cancellable waits, callbacks on the owning VM thread and child VM lifecycle. Keep v1 loadable. Specify versioned operations only for cases that cannot live in Luau or ordinary workers. Do not expose raw VM pointers or Rust layouts.
+2. **Generate native packages.** Use the native generator from !132. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
+3. **Prove the remaining ABI needs separately.** Use the native objects from !134 to test cancellation across waits, including late completion after VM shutdown (#49). Check which callbacks and child VM operations need public host support (#54). Keep v1 loadable. Specify versioned operations only for cases that cannot live in Luau or ordinary workers. Do not expose raw VM pointers or Rust layouts.
 4. **Migrate Lute and std independently.** Move compatibility sources, task and VM APIs, I/O, process, crypto and time implementations out of the host. Keep generic execution and lifecycle machinery. Inventory the remaining Luau checker and vendor Lute code in luau-sys and the VM. Preserve granular grants by separating native capabilities where needed. A single unrestricted package grant cannot reproduce today's per-module permissions.
 5. **Provision NeoCloud from trusted artifacts.** Pin its restricted providers at deployment. Preserve app-local database routing, request limits and network restrictions. Never load libraries from uploaded apps. Exercise the existing hosted scenarios before removing embedded providers.
 6. **Switch delivery.** Publish packages first, migrate scripts and editor examples, then ship a bare CLI with the installer shortcut. Gate releases on the isolation matrix, transitive dependency checks and binary inspection. Keep the previous release available for rollback.

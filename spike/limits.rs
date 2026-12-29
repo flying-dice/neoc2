@@ -1,6 +1,6 @@
-//! Negative probes of v1. Revisit the boundary when one of these starts compiling.
+//! Negative probes of direct native signatures. Revisit the boundary when one of these starts compiling.
 //!
-//! An opaque object with a destructor.
+//! A plain Box without the Object and ScriptObject contract.
 //! ```compile_fail,E0277
 //! fn make() -> Box<String> { Box::new(String::new()) }
 //! neoc_module::Module::new().function("make", make);
