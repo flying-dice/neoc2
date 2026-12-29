@@ -30,7 +30,10 @@ use neoc_module::{
         v2::{self, ObjectType, Value as Signature},
     },
 };
-use objects::{Held, Holding, LIBRARY_DATA, Objects, is_object_kind};
+use objects::{
+    Held, Holding, LIBRARY_DATA, Objects, has_type, is_iterator, is_object_argument,
+    is_object_result,
+};
 pub use offers::NativeOffer;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
@@ -135,7 +138,8 @@ kinds! {
     ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
 }
 
-const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC | flag::CAN_ASK;
+/// The flags of the methods that a loop calls. Scripts do not get them.
+const LOOP_FLAGS: u32 = flag::STARTS_LOOP | flag::NEXT;
 
 /// A table in scripts, of either interface.
 trait Table: Sized + 'static {
@@ -150,6 +154,8 @@ trait Table: Sized + 'static {
 trait Callee: Sync + 'static {
     /// Only then can a parameter or the result be an object.
     const CAN_HAVE_OBJECTS: bool;
+    /// The flags that the interface has.
+    const KNOWN_FLAGS: u32;
 
     fn name(&self) -> &Text;
     fn parameters(&'static self) -> impl ExactSizeIterator<Item = Signature>;
@@ -199,6 +205,7 @@ fn plain(kind: u32) -> Signature {
 
 impl Callee for Function {
     const CAN_HAVE_OBJECTS: bool = false;
+    const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC | flag::CAN_ASK;
 
     fn name(&self) -> &Text {
         &self.name
@@ -229,6 +236,7 @@ impl Callee for Function {
 
 impl Callee for v2::Function {
     const CAN_HAVE_OBJECTS: bool = true;
+    const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC | flag::CAN_ASK | LOOP_FLAGS;
 
     fn name(&self) -> &Text {
         &self.name
@@ -286,8 +294,8 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or(NO_MODULE)?;
-            let mut check = Check::new();
-            check.module(module, 1, 0)?;
+            let mut check = Check::new(&[]);
+            check.module(module, 1)?;
             Ok(Self {
                 interface: Interface::V1(module),
                 from_neoc: check.from_neoc,
@@ -296,7 +304,8 @@ impl NativeModule {
     }
 
     /// As [`Self::new`], for a library with the second interface, which has objects. Also returns an error if a function on another thread
-    /// has one, an object is of a type that the library does not have, or a method does not take its object first.
+    /// has one, an object is of a type that the library does not have, a method does not take its object first, or the two methods of a
+    /// loop are not as [`interface::v2`] says.
     ///
     /// # Safety
     /// As [`Self::new`], with an [`Entry`](neoc_module::interface::v2::Entry).
@@ -305,9 +314,9 @@ impl NativeModule {
         unsafe {
             let library = library.as_ref().ok_or(NO_MODULE)?;
             let types = library.types.items();
-            let mut check = Check::new();
-            check.module(&library.module, 1, types.len())?;
-            check.types(types)?;
+            let mut check = Check::new(types);
+            check.module(&library.module, 1)?;
+            check.types()?;
             Ok(Self {
                 interface: Interface::V2(library),
                 from_neoc: check.from_neoc,
@@ -351,6 +360,8 @@ const NO_MODULE: &str = "it could not make its module";
 /// Finds out whether this program can offer a module. What is there several times counts each time, because each place gets a table and
 /// names of its own.
 struct Check {
+    /// Of the library. None in v1.
+    types: &'static [ObjectType],
     functions_and_modules: usize,
     name_bytes: usize,
     from_neoc: Vec<NeocFunction>,
@@ -358,8 +369,9 @@ struct Check {
 
 impl Check {
     /// Counts the module of the library, and each module then what is in it.
-    fn new() -> Self {
+    fn new(types: &'static [ObjectType]) -> Self {
         Self {
+            types,
             functions_and_modules: 1,
             name_bytes: 0,
             from_neoc: Vec::new(),
@@ -377,16 +389,11 @@ impl Check {
         Ok(())
     }
 
-    /// `depth` counts this module and those around it, and `types` is how many types of objects the library has.
+    /// `depth` counts this module and those around it.
     ///
     /// # Safety
     /// The module must be as [`NativeModule::new`] asks for it.
-    unsafe fn module<M: Table>(
-        &mut self,
-        module: &'static M,
-        depth: usize,
-        types: usize,
-    ) -> Result<(), String> {
+    unsafe fn module<M: Table>(&mut self, module: &'static M, depth: usize) -> Result<(), String> {
         if depth > DEEPEST_MODULE {
             return Err(format!(
                 "it has more than {DEEPEST_MODULE} modules in each other"
@@ -397,11 +404,11 @@ impl Check {
             let (functions, modules) = (module.functions().items(), module.modules().items());
             self.count(functions.len().saturating_add(modules.len()))?;
             for function in functions {
-                self.function(function, types)?;
+                self.function(function, false)?;
             }
             for inner in modules {
                 self.name(inner.name())?;
-                self.module(inner, depth + 1, types)?;
+                self.module(inner, depth + 1)?;
             }
         }
         Ok(())
@@ -414,7 +421,7 @@ impl Check {
     unsafe fn function<F: Callee>(
         &mut self,
         function: &'static F,
-        types: usize,
+        is_method: bool,
     ) -> Result<&'static str, String> {
         // SAFETY: as above.
         let name = unsafe { self.name(function.name())? };
@@ -425,21 +432,22 @@ impl Check {
         }
         let result = function.result();
         let mut values = function.parameters().chain([result]);
+        let flags = function.flags();
         let is_known = function.parameters().all(|parameter| {
-            is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_object_kind(parameter.kind)
+            is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_object_argument(parameter.kind)
         }) && (is_result(result.kind)
-            || F::CAN_HAVE_OBJECTS && result.kind == kind::OBJECT)
+            || F::CAN_HAVE_OBJECTS && is_object_result(result.kind))
             // For other kinds, a newer interface could give the number a meaning.
-            && values.all(|value| value.object == 0 || is_object_kind(value.kind))
-            && function.flags() & !KNOWN_FLAGS == 0
+            && values.all(|value| value.object == 0 || has_type(value.kind))
+            && flags & !F::KNOWN_FLAGS == 0
             // Only a call on another thread can be dropped while it runs.
-            && (function.flags() & flag::CAN_ASK == 0 || function.flags() & flag::ON_THREAD != 0);
+            && (flags & flag::CAN_ASK == 0 || flags & flag::ON_THREAD != 0);
         if !is_known {
             return Err(needs_newer_version(name));
         }
-        if function.flags() & flag::FROM_NEOC != 0 {
+        if flags & flag::FROM_NEOC != 0 {
             // It has only its name, and one that this program knows.
-            let has_only_name = function.flags() == flag::FROM_NEOC
+            let has_only_name = flags == flag::FROM_NEOC
                 && function.parameters().len() == 0
                 && result.kind == kind::NOTHING
                 && result.object == 0;
@@ -450,15 +458,37 @@ impl Check {
                 self.from_neoc.push(wanted);
             }
         }
+        let of_loop = flags & LOOP_FLAGS;
+        if of_loop != 0 && !is_method {
+            return Err(format!(
+                "'{name}' is not a method, so it can neither start a loop nor give its next entry"
+            ));
+        }
+        if of_loop != 0 && flags.count_ones() > 1 {
+            return Err(format!("'{name}' has flags that do not go together"));
+        }
         let mut objects = object_values(function).peekable();
         if objects.peek().is_some() && function.flags() & flag::ON_THREAD != 0 {
             return Err(format!(
                 "'{name}' is to run on another thread with an object, but objects stay on the thread of the script"
             ));
         }
-        if objects.any(|value| value.object as usize >= types) {
+        if objects.any(|value| value.object as usize >= self.types.len()) {
             return Err(format!(
                 "'{name}' has an object of a type that its module does not have"
+            ));
+        }
+        // Only the loop has its iterator, or else it could outlive the object that it points into.
+        let is_hidden = |value: Signature| {
+            // SAFETY: as above, and the place was checked just now.
+            has_type(value.kind) && unsafe { is_iterator(&self.types[value.object as usize]) }
+        };
+        let own = usize::from(of_loop == flag::NEXT);
+        if function.parameters().skip(own).any(is_hidden)
+            || of_loop != flag::STARTS_LOOP && is_hidden(result)
+        {
+            return Err(format!(
+                "'{name}' has the iterator of a loop, which only that loop can have"
             ));
         }
         Ok(name)
@@ -466,7 +496,8 @@ impl Check {
 
     /// # Safety
     /// As for [`Self::module`].
-    unsafe fn types(&mut self, types: &'static [ObjectType]) -> Result<(), String> {
+    unsafe fn types(&mut self) -> Result<(), String> {
+        let types = self.types;
         self.count(types.len())?;
         for (of, place) in types.iter().zip(0..) {
             // SAFETY: as above.
@@ -477,22 +508,60 @@ impl Check {
                 }
                 let methods = of.methods.items();
                 self.count(methods.len())?;
+                let mut starts_loop = false;
                 for method in methods {
-                    let method_name = self.function(method, types.len())?;
+                    let method_name = self.function(method, true)?;
                     // What neoc offers takes no object.
                     if method.flags() & flag::FROM_NEOC != 0 {
                         return Err(needs_newer_version(method_name));
                     }
                     let first = method.parameters().next();
-                    if !first.is_some_and(|it| is_object_kind(it.kind) && it.object == place) {
+                    if !first.is_some_and(|it| is_object_argument(it.kind) && it.object == place) {
                         return Err(format!(
                             "the method '{method_name}' of '{name}' does not take its object first"
                         ));
                     }
+                    let problem = match method.flags & LOOP_FLAGS {
+                        flag::STARTS_LOOP if mem::replace(&mut starts_loop, true) => {
+                            "starts a loop, which another method of its type does already"
+                        }
+                        flag::STARTS_LOOP if !self.starts_as_a_loop_does(method) => {
+                            "starts a loop, so it must take only its object, to read it, and return an iterator"
+                        }
+                        flag::NEXT if methods.len() > 1 => {
+                            "gives the next entry of a loop, so it must be the only method of its type"
+                        }
+                        flag::NEXT if !takes_only(method, kind::OBJECT_TO_CHANGE) => {
+                            "gives the next entry of a loop, so it must take only its object, to change it"
+                        }
+                        // Luau ends a loop at `nil`.
+                        flag::NEXT
+                            if matches!(
+                                method.result.kind,
+                                kind::NOTHING | kind::DATA | kind::OPTIONAL_OBJECT
+                            ) =>
+                        {
+                            "gives the next entry of a loop, so its result cannot be one that can be `nil`"
+                        }
+                        _ => continue,
+                    };
+                    return Err(format!("the method '{method_name}' of '{name}' {problem}"));
                 }
             }
         }
         Ok(())
+    }
+
+    /// The method must have passed [`Self::function`].
+    ///
+    /// # Safety
+    /// As for [`Self::module`].
+    unsafe fn starts_as_a_loop_does(&self, method: &'static v2::Function) -> bool {
+        let result = method.result;
+        // SAFETY: as above, and `function` has checked the place of the type.
+        takes_only(method, kind::OBJECT)
+            && result.kind == kind::OBJECT
+            && unsafe { is_iterator(&self.types[result.object as usize]) }
     }
 
     /// # Safety
@@ -513,10 +582,16 @@ impl Check {
     }
 }
 
+/// Whether the method has one parameter, of this kind.
+fn takes_only(method: &'static v2::Function, kind: u32) -> bool {
+    let mut parameters = method.parameters();
+    parameters.len() == 1 && parameters.all(|parameter| parameter.kind == kind)
+}
+
 /// The parameters and the result that are objects.
 fn object_values<F: Callee>(function: &'static F) -> impl Iterator<Item = Signature> {
     let values = function.parameters().chain([function.result()]);
-    values.filter(|value| is_object_kind(value.kind))
+    values.filter(|value| has_type(value.kind))
 }
 
 fn offer_of(offers: &[NativeOffer], function: NeocFunction) -> Option<&NativeOffer> {
@@ -564,6 +639,10 @@ unsafe fn set_functions<F: Callee>(
             add_types(l);
         }
         for function in functions {
+            // A loop calls it, not a script.
+            if function.flags() & LOOP_FLAGS != 0 {
+                continue;
+            }
             let name = c_text(function.name());
             if function.flags() & flag::FROM_NEOC != 0 {
                 let offers = with_tasks(l, |tasks| tasks.native_offers);
@@ -601,7 +680,7 @@ fn call<F: Callee, H: Holding>(state: State<'_>) -> state::Returned<'_> {
     let function: &'static F = called_function(&state);
     let answer = Arguments::<H::During<'_>>::read(&state, function).pass_to(function);
     // SAFETY: the function has returned this, and it is there until `answer` is dropped.
-    unsafe { give_or_raise::<F, H::During<'_>>(state, function, &answer.returned) }
+    unsafe { give_or_raise::<F, H::During<'_>>(state, function, &answer.returned, F::types) }
 }
 
 /// How many calls run on other threads at the same time, for all VMs of the process together. More calls wait until one is free.
@@ -659,7 +738,7 @@ fn call_on_thread<F: Callee>(state: &State<'_>) -> Call {
             // SAFETY: as in `call`.
             // Only now can another call have the shared thread. Or else answers could pile up while the script does something else.
             Ok(Some((answer, _shared))) => unsafe {
-                give_or_raise::<F, ()>(state, function, &answer.returned)
+                give_or_raise::<F, ()>(state, function, &answer.returned, F::types)
             },
             // It neither panics nor is canceled while the script waits, so there was no thread for it.
             _ => raise_panic_message(&state, "the system gave no thread for this call"),
@@ -755,6 +834,19 @@ struct Arguments<O = ()> {
     _objects: O,
 }
 
+impl Arguments {
+    /// For the methods of a loop, which take one object and nothing else.
+    fn of_object(object: *mut c_void) -> Self {
+        let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
+        payloads[0] = Payload { object };
+        Self {
+            payloads,
+            _kept: KeptData::default(),
+            _objects: (),
+        }
+    }
+}
+
 impl<O> Arguments<O> {
     /// Raises an error in the script if it passed something else than the function takes. What the function takes for itself is gone from here
     /// on, so it must be called with these.
@@ -835,7 +927,7 @@ fn read_payloads<'call, F: Callee, O: Objects<'call>>(
 ) -> Result<[Payload; MAX_PARAMETERS], NoRoom> {
     let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
     for ((payload, parameter), index) in payloads.iter_mut().zip(function.parameters()).zip(1..) {
-        if O::CAN_HOLD && is_object_kind(parameter.kind) {
+        if O::CAN_HOLD && is_object_argument(parameter.kind) {
             *payload = objects.read(state, index, parameter, F::types(state));
             continue;
         }
@@ -935,12 +1027,15 @@ impl<A> Drop for Answer<A> {
     }
 }
 
+/// `types` finds those of the library. It is only asked for a result that is an object.
+///
 /// # Safety
 /// `returned` must be what this function has returned, and must stay there during the call.
 unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
     state: State<'call>,
     function: &F,
     returned: &Returned,
+    types: impl FnOnce(&State<'call>) -> &'static [ObjectType],
 ) -> state::Returned<'call> {
     let payload = &returned.payload;
     // SAFETY: as above. The kind says which field it is.
@@ -957,8 +1052,9 @@ unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
                 utf8(&payload.text)
             )),
             kind if kind != function.result().kind => refuse_result(&state),
-            kind::OBJECT if O::CAN_HOLD => {
-                let of = &F::types(&state)[function.result().object as usize];
+            kind::OPTIONAL_OBJECT if O::CAN_HOLD && payload.object.is_null() => state.return_nil(),
+            kind::OBJECT | kind::OPTIONAL_OBJECT if O::CAN_HOLD => {
+                let of = &types(&state)[function.result().object as usize];
                 objects::give(state, of, payload.object)
             }
             kind => give(state, kind, payload),

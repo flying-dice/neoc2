@@ -1,7 +1,7 @@
 //! What a native module for `neoc` gets of a plan. Its interface carries less than `luau-vm` does:
 //! `neoc_module::interface` says what.
 
-use std::{collections::BTreeSet, error::Error};
+use std::{collections::BTreeSet, error::Error, slice};
 
 use crate::{
     build::native_bindings,
@@ -28,6 +28,7 @@ impl NativePlan {
             item.missing = missing(&item.answer);
             item.answer = native_answer(&item.answer);
         }
+        drop_loops_without_values(&mut plan);
         leave_out_empty_tables(&mut plan);
         Self { plan }
     }
@@ -104,11 +105,38 @@ fn native_answer(answer: &Answer) -> Answer {
                 Answer::Offered(Offer::Function(offered))
             }
         }
-        Answer::Offered(Offer::Table(Some(Loop::Offered(_)))) => {
-            let reason = "a native module cannot loop over values".to_owned();
-            Answer::Offered(Offer::Table(Some(Loop::NotAvailable(reason))))
+        Answer::Offered(Offer::Table(Some(Loop::Offered(entries)))) => {
+            let entries = match native_bindings(slice::from_ref(&**entries)).pop() {
+                Some(native) => Loop::Offered(Box::new(native)),
+                None => {
+                    let against = obstacle(entries).expect("a loop without a source has a reason");
+                    Loop::NotAvailable(against.reason.clone())
+                }
+            };
+            Answer::Offered(Offer::Table(Some(entries)))
         }
         other => other.clone(),
+    }
+}
+
+/// A native module can have fewer functions than the bindings, and so no value of a type that they loop over. The reasons
+/// against a loop stay in the report.
+fn drop_loops_without_values(plan: &mut Plan) {
+    let refused: Vec<_> = plan
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            matches!(
+                item.answer,
+                Answer::Offered(Offer::Table(Some(Loop::NotAvailable(_))))
+            )
+        })
+        .map(|(place, item)| (place, item.answer.clone()))
+        .collect();
+    plan.drop_useless_loops();
+    for (place, answer) in refused {
+        plan.items[place].answer = answer;
     }
 }
 
@@ -178,7 +206,12 @@ fn leave_out_empty_tables(plan: &mut Plan) {
         } else {
             "a native module has no function in it"
         };
-        (place, reason.to_owned())
+        let mut reason = reason.to_owned();
+        // Or else nothing would say why there is no loop.
+        if let Answer::Offered(Offer::Table(Some(Loop::NotAvailable(against)))) = &item.answer {
+            reason += &format!(". Without loops over a value: {against}");
+        }
+        (place, reason)
     });
     let empty: Vec<_> = empty.collect();
     for (place, reason) in empty {

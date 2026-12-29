@@ -19,7 +19,7 @@ use std::{
 use libloading::Library;
 use luau_vm::{ErrorCode, Everything, Vm};
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
-use neoc_module::interface::{ENTRY, Entry, Module, kind, v2};
+use neoc_module::interface::{ENTRY, Entry, Module, flag, kind, v2};
 use tempfile::TempDir;
 
 const TYPES: &str = include_str!("../generated/native.luau");
@@ -113,7 +113,7 @@ fn the_checker_refuses_what_an_object_does_not_have() {
         .filter_map(|line| line.strip_prefix("./main.luau(")?.split(',').next());
     let mut lines: Vec<_> = lines.collect();
     lines.dedup();
-    assert_eq!(lines, ["4", "5", "6"], "{printed}");
+    assert_eq!(lines, ["4", "5", "6", "8", "11", "13"], "{printed}");
 }
 
 #[test]
@@ -171,6 +171,24 @@ struct InLibrary {
     object: Option<String>,
 }
 
+/// # Safety
+/// The value must be one of `types`' library, from [`entry`].
+unsafe fn in_library(value: &v2::Value, types: &[v2::ObjectType]) -> InLibrary {
+    let is_object = [
+        kind::OBJECT,
+        kind::OBJECT_TO_CHANGE,
+        kind::OBJECT_TO_TAKE,
+        kind::OPTIONAL_OBJECT,
+    ]
+    .contains(&value.kind);
+    // SAFETY: as above.
+    let object = is_object.then(|| unsafe { text(&types[value.object as usize].name) });
+    InLibrary {
+        kind: value.kind,
+        object,
+    }
+}
+
 /// The functions of a table of the second interface, or the methods of a type.
 ///
 /// # Safety
@@ -183,19 +201,11 @@ unsafe fn described(
 ) {
     // SAFETY: as above, so the lists are there forever.
     unsafe {
-        let value = |value: &v2::Value| {
-            let is_object =
-                [kind::OBJECT, kind::OBJECT_TO_CHANGE, kind::OBJECT_TO_TAKE].contains(&value.kind);
-            let object = is_object.then(|| text(&types[value.object as usize].name));
-            InLibrary {
-                kind: value.kind,
-                object,
-            }
-        };
         for function in functions {
-            let parameters = function.parameters.items().iter().map(value).collect();
+            let parameters = function.parameters.items().iter();
+            let parameters = parameters.map(|one| in_library(one, types)).collect();
             let name = format!("{path}{}", text(&function.name));
-            all.insert(name, (parameters, value(&function.result)));
+            all.insert(name, (parameters, in_library(&function.result, types)));
         }
     }
 }
@@ -230,6 +240,8 @@ unsafe fn tables_of(
 struct Declared {
     functions: Functions<Signatures>,
     types: BTreeMap<String, Functions<Signatures>>,
+    /// What the loop over a value of each type gives, if it has one.
+    loops: BTreeMap<String, String>,
 }
 
 /// A function with several signatures has each in parentheses, with `&` between them.
@@ -293,7 +305,14 @@ fn declared() -> Declared {
             let mut methods = Functions::new();
             let brand = lines.next().expect(name);
             assert!(brand.starts_with("[\"@type\"]: "), "{brand}");
-            match lines.next() {
+            let mut line = lines.next();
+            if let Some(field) = line.and_then(|line| line.strip_prefix("__iter: ")) {
+                let entry = field.strip_prefix(&format!("({name}) -> () -> "));
+                let entry = entry.expect(field).trim_end_matches(',');
+                declared.loops.insert(name.to_owned(), entry.to_owned());
+                line = lines.next();
+            }
+            match line {
                 Some("__index: {") => {
                     declared_table(&mut lines, "", &named, &mut methods);
                     assert_eq!(lines.next(), Some("}))"), "{name}");
@@ -317,7 +336,11 @@ fn declared() -> Declared {
 fn says(luau: &str, of: &InLibrary) -> bool {
     if let Some(object) = &of.object {
         // No two types of `orchard` have one name, so the file calls each by its own.
-        return luau == object;
+        return if of.kind == kind::OPTIONAL_OBJECT {
+            luau.strip_suffix('?') == Some(object)
+        } else {
+            luau == object
+        };
     }
     let kinds: &[u32] = match luau {
         "()" => &[kind::NOTHING],
@@ -422,6 +445,7 @@ fn the_library_has_the_functions_that_native_luau_declares() {
     let mut declared = declared();
     let mut functions = Functions::new();
     let mut types = BTreeMap::new();
+    let mut loops = BTreeMap::new();
     let mut in_first_interface = Functions::new();
     // SAFETY: `export!` keeps the promises of the interface.
     unsafe {
@@ -429,9 +453,30 @@ fn the_library_has_the_functions_that_native_luau_declares() {
         let of_library = library.types.items();
         tables_of(&library.module, "", of_library, &mut functions);
         for object in of_library {
-            let mut methods = Functions::new();
-            described(object.methods.items(), "", of_library, &mut methods);
-            types.insert(text(&object.name), methods);
+            // Scripts see neither the two methods of a loop nor the types of iterators.
+            let (of_loop, methods): (Vec<&v2::Function>, Vec<&v2::Function>) = object
+                .methods
+                .items()
+                .iter()
+                .partition(|method| method.flags & (flag::STARTS_LOOP | flag::NEXT) != 0);
+            if of_loop.iter().any(|method| method.flags == flag::NEXT) {
+                assert!(methods.is_empty());
+                continue;
+            }
+            if let Some(start) = of_loop.first() {
+                let iterator = &of_library[start.result.object as usize];
+                let [next] = iterator.methods.items() else {
+                    panic!("an iterator has one method");
+                };
+                let entry = in_library(&next.result, of_library);
+                loops.insert(text(&object.name), entry);
+            }
+            let mut described_methods = Functions::new();
+            for method in methods {
+                let one = std::slice::from_ref(method);
+                described(one, "", of_library, &mut described_methods);
+            }
+            types.insert(text(&object.name), described_methods);
         }
         functions_of(&*entry::<Entry>(ENTRY)(), "", &mut in_first_interface);
     }
@@ -445,6 +490,19 @@ fn the_library_has_the_functions_that_native_luau_declares() {
     );
     for (name, methods) in &declared.types {
         assert_same(methods, &types[name], &format!("{name}:"));
+    }
+    assert_eq!(
+        names(loops.keys().collect()),
+        names(declared.loops.keys().collect())
+    );
+    assert!(!loops.is_empty());
+    for (name, entry) in &loops {
+        // Luau ends a loop at `nil`, so its type for an entry can be one.
+        let declared = declared.loops[name].strip_suffix('?');
+        assert!(
+            declared.is_some_and(|declared| says(declared, entry)),
+            "a loop over {name} gives {declared:?}, not {entry:?}"
+        );
     }
     // The first interface, which has no place for the types of objects, has the same kinds.
     let kinds = functions.into_iter().map(|(name, (parameters, result))| {

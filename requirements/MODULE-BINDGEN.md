@@ -79,7 +79,8 @@ trait `luau_vm::Permissions`, which says which modules they get. [Why it is by m
 For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
 carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
-crate's types as objects, with their methods, if the type has a public name and each type parameter has a default:
+crate's types as objects, with their methods, if the type has a public name and each type parameter has a default. A function can return an
+`Option` of one. Scripts loop over one as with bindings, if each entry is one value that the library can give; otherwise the line of the type says why not:
 
     module-bindgen --native generated shop
 

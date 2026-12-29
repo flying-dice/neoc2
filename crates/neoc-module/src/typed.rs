@@ -33,8 +33,8 @@ pub trait ErrorCode: Display {
             `neoc_module::ScriptObject`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()` and the \
-            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject`, or a `Result` of one of these and an \
-            error with a `neoc_module::ErrorCode`",
+            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an `Option` of one, or a `Result` of \
+            one of these and an error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
@@ -654,7 +654,7 @@ macro_rules! functions {
 
 functions!([] A 0 B 1 C 2 D 3 E 4 G 5 H 6 I 7);
 
-fn catch_panic(run: impl FnOnce() -> Returned) -> Returned {
+pub(crate) fn catch_panic(run: impl FnOnce() -> Returned) -> Returned {
     // Unwind safe: `run` owns or borrows nothing that is used again after a panic.
     catch_unwind(AssertUnwindSafe(run))
         .unwrap_or_else(|panic| give_text(kind::PANIC, message_of_panic(panic)))

@@ -58,6 +58,14 @@ impl Plan {
                 host.held("T")
             );
         }
+        let has_loops = held_types.iter().any(|(of, held_on)| {
+            let table = self.functions_of(of, held_on, &root);
+            table.is_some_and(|table| !table.loops.is_empty())
+        });
+        if has_loops {
+            text += "\n#[rustfmt::skip]\n";
+            text += &host.loop_over_wrapper();
+        }
         for (of, held_on) in &held_types {
             self.write_object_type(&mut text, of, held_on, &root, host);
         }
@@ -92,7 +100,7 @@ impl Plan {
         *text += "}\n";
     }
 
-    /// The calls that add the methods of a type, with the systems for which each is. A method that only some systems have is
+    /// The calls that add the methods and the loop of a type, with the systems for which each is. A method that only some systems have is
     /// on the others too, where it says so. It takes the object first there as well, since `neoc-module` panics otherwise.
     fn method_calls(
         &self,
@@ -116,7 +124,16 @@ impl Plan {
             let call = format!(".add({name:?}, ");
             calls_of_name(&call, signatures, refusals, &stub)
         });
-        calls.collect()
+        let mut calls: Vec<_> = calls.collect();
+        // Where a system has another loop, or none, the source has only what that system has, as the bindings do.
+        let mut loops: BTreeMap<&str, Systems> = BTreeMap::new();
+        for (systems, entries) in &table.loops {
+            let of_source = loops.entry(&entries.source).or_default();
+            of_source.extend(systems.iter().cloned());
+        }
+        let loops = loops.into_iter();
+        calls.extend(loops.map(|(source, systems)| (systems, format!(".iterable({source})"))));
+        calls
     }
 }
 

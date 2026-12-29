@@ -84,6 +84,7 @@ pub fn build_native_functions(
         places.push(place);
         functions.push(Ok(Alternatives {
             function: None,
+            loops_over: None,
             best: Binding {
                 source: nest_native(&native),
                 ..first.clone()
@@ -143,11 +144,16 @@ impl BindingToBuild {
 
     /// The source of the call is the one for a native module.
     fn of_native(call: &Alternatives) -> Self {
-        Self {
-            expression: format!(
-                "::neoc_module::Module::new().function(\"\", {})",
-                call.best.source
+        let source = &call.best.source;
+        let expression = match &call.loops_over {
+            // As a function pointer, rustc builds the closure, and so checks all that `iterable` asks for.
+            Some(held) => format!(
+                "(|methods: ::neoc_module::Methods<{held}>| {{ let _ = methods.iterable({source}); }}) as fn(_)"
             ),
+            None => format!("::neoc_module::Module::new().function(\"\", {source})"),
+        };
+        Self {
+            expression,
             function: call.function,
         }
     }
@@ -201,6 +207,7 @@ impl Builder<'_> {
             "struct {held}(T);\n\
              impl<T: 'static> ::neoc_module::ScriptObject for {held} {{ const NAME: &'static str = \"\"; }}\n"
         );
+        self.preamble += &host.loop_over_wrapper();
         self.check_without_calls(without_calls())
     }
 
@@ -211,6 +218,7 @@ impl Builder<'_> {
             let source = call.best.native.as_ref()?.as_ref().ok()?.clone();
             let native = Alternatives {
                 function: call.function,
+                loops_over: call.loops_over.clone(),
                 best: Binding {
                     source,
                     ..call.best.clone()

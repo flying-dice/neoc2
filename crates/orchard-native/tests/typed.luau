@@ -22,3 +22,29 @@ assert(ripeness:days() == 1 and tree:ripeness():days() == 0)
 assert(orchard.Season.name(orchard.season(3)) == "spring" and orchard.season(9):name() == "autumn")
 local stamp: orchard.Stamp = orchard.stamp()
 assert(typeof(stamp) == "Stamp")
+
+-- The checker knows what a loop gives, and that an object can be missing.
+local bed: orchard.Bed = orchard.Bed.new(2)
+for sprout in bed do
+    local typed: orchard.Sprout = sprout
+    local number: number = typed:number()
+    assert(number < 2)
+end
+local full: orchard.Basket = orchard.Basket.new()
+full:put("pear")
+for fruit in full do
+    local name: string = fruit
+    assert(name == "pear")
+end
+local harvest: orchard.Harvest = orchard.Harvest.new()
+harvest:add(3)
+for one in harvest do
+    local days: number = one:days()
+    assert(days == 3)
+end
+local ripest: orchard.Ripeness? = harvest:ripest()
+assert(ripest and ripest:days() == 3)
+local picked: orchard.Basket? = orchard.pick("plum")
+assert(picked and picked:count() == 1)
+local windfall: orchard.Windfall? = orchard.windfall(0)
+assert(windfall == nil)
