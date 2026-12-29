@@ -19,7 +19,8 @@ Feature: Keep a script within limits
   may still run. A script that ends by itself, but after its time, has failed too.
 
   A server runs one script for many requests, so it sets a time for each request instead of one for the whole run. A Luau file of the program starts each request with
-  a function to call if that takes too long. The time includes waiting. A request that takes longer is stopped, busy or not, with all coroutines it has made, and everything else goes on.
+  a function to call if that takes too long, and how long the request has waited already. The time includes waiting, also before that. A request that takes longer is stopped, busy or not,
+  with all coroutines it has made, and everything else goes on.
   Those coroutines hold nothing any more then, also if the script keeps them. What the script has put elsewhere itself stays.
   A request is over when its function has returned. What it has left running then is background work, as is what never was in a request: that may wait for as long as it
   likes, but it is stopped if it is busy for longer than the same time without a wait. While one request is busy, the others of the same VM have to wait, and their time goes on.

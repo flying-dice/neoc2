@@ -91,6 +91,8 @@ struct Connection {
     held: Mutex<Vec<u8>>,
     holds: AtomicBool,
     can_upgrade: AtomicBool,
+    /// When the last request was handed to the script.
+    handed_over: Mutex<Option<Instant>>,
     /// The answer may have been sent already, so the client can send the next request. [`Command::Answered`] comes a little later.
     is_answered: AtomicBool,
     /// Nothing more is sent or told to the script.
@@ -270,6 +272,12 @@ pub fn request(
     ))
 }
 
+/// For how many seconds the request of this connection has waited since it was handed to the script, or 0 if there is no such connection.
+pub fn waited(connection: usize) -> f64 {
+    let handed_over = find(connection).and_then(|connection| *connection.handed_over());
+    handed_over.map_or(0.0, |at| at.elapsed().as_secs_f64())
+}
+
 fn find(connection: usize) -> Option<Arc<Connection>> {
     CONNECTIONS.with_borrow(|connections| connections.get(&connection).cloned())
 }
@@ -393,6 +401,12 @@ pub fn close_socket(connection: usize, code: u16, reason: &[u8]) {
 }
 
 impl Connection {
+    fn handed_over(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.handed_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn held(&self) -> MutexGuard<'_, Vec<u8>> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -488,6 +502,7 @@ async fn serve(stream: TcpStream, mut settings: Settings) {
         held: Mutex::default(),
         holds: AtomicBool::new(false),
         can_upgrade: AtomicBool::new(false),
+        handed_over: Mutex::default(),
         is_answered: AtomicBool::new(false),
         is_closing: AtomicBool::new(false),
     });
@@ -705,6 +720,8 @@ impl Client {
         let has_more = !self.parser.input.is_empty();
         connection.holds.store(has_more, Ordering::Relaxed);
         self.waits_for_answer = true;
+        // Before the queue, which can be full.
+        *connection.handed_over() = Some(Instant::now());
         self.tell(kind, Vec::new(), 0).await;
         let mut is_later = false;
         loop {

@@ -227,7 +227,7 @@ local function handle(connection: number, can_upgrade: boolean, handler: Handler
 			is_over = true
 			server.respond(connection, answer_of_error(reason))
 		end
-	end)
+	end, server.waited(connection))
 	local has_ended = coroutine.status(coroutine_of_handler) == "dead"
 	if has_ended and is_over then
 		return

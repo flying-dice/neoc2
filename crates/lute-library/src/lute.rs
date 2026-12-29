@@ -152,6 +152,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"respond", ::lute::net_server::respond),
                 ::luau_vm::Offer::new(c"send", ::lute::net_server::send),
                 ::luau_vm::Offer::new(c"upgrade", ::lute::net_server::upgrade),
+                ::luau_vm::Offer::new(c"waited", ::lute::net_server::waited),
             ],
             methods_of: ::std::option::Option::None,
             modules: || ::std::vec![

@@ -17,8 +17,9 @@ a deadline of its own, waiting included. The others go on when one is stopped. T
 
 ## Decision
 
-- **`Limits::request` is the time for each request**, waiting included, from its start until its function has returned.
-- **A Luau file of the host says what a request is**, with `spawn(f, on_stopped)` of `request_functions`. Lute's server uses it for each call of a handler, so an
+- **`Limits::request` is the time for each request**, waiting included, from when the host has got it until its function has returned. So the time that it has waited for a VM counts, and the host says how much
+  that is. Requests start in the order they came: none ends before one that has started earlier.
+- **A Luau file of the host says what a request is**, with `spawn(f, on_stopped, waited)` of `request_functions`. Lute's server uses it for each call of a handler, so an
   app needs nothing new. Without a limit it is Lute's `task.spawn`.
 - **A coroutine belongs to the request of the one that made it**, as Luau tells us with its callback `userthread`. We do not go by who resumes it: requests wake each other when they wait for
   the same thing, and must not pay for each other then.
@@ -41,6 +42,11 @@ a deadline of its own, waiting included. The others go on when one is stopped. T
 ## Consequences
 
 - While one request is busy, the others of its VM wait, and their time goes on. Some can be late for that reason. NeoCloud today lets others have a turn meanwhile; that needs a pause in native code, which we have not tested.
+- **What a stopped request holds is released before the next turn of its VM**, on the thread of that VM, because nothing else may touch its coroutines. A busy request first has to come to a loop turn, call or
+  return. If another request is busy when the time is up, that one's turn ends first. Then the loop drops the turns, timers and calls of the late one and closes its coroutines, and only then `on_stopped` gets
+  its turn. Luau frees the memory itself at a later collection.
+- **What the app has put elsewhere stays with the app:** globals, tables and variables outside of the request, what functions that it keeps refer to, and background work.
+- A request whose time is up before it starts never begins. Only its `on_stopped` is called.
 - A stopped request gets no time to clean up. What it has half changed in the tables of its app stays that way, and a lock written in Luau stays taken.
 - What a request makes for others, such as a worker that it starts for all, is closed with it if it is stopped. An app should start such things while it loads.
 - A request keeps a list of its coroutines, so making, resuming and freeing one takes a little longer in a VM with this limit.

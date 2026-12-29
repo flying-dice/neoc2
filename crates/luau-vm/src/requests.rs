@@ -32,7 +32,8 @@ use crate::{
     watchdog::Alarm,
 };
 
-/// Of a request. They count up, so with one limit for all, the first in the list is also the first whose time is up.
+/// Of a request. They count up, and requests start in the order they came: none ends before one with a smaller number, also if it has waited longer.
+/// So the first in the list is also the first whose time is up.
 pub(crate) type Number = usize;
 
 /// For what runs outside of any request.
@@ -495,9 +496,11 @@ impl Requests {
         }
     }
 
-    /// The number of the new request, which counts from now. None if its time is later than an `Instant` can be, which is never.
-    fn open(&self, limit: Duration, root: Coroutine, reference: c_int) -> Option<Number> {
-        let end = Instant::now().checked_add(limit)?;
+    /// The number of the new request. It ends at `end`, or later: see [`Number`].
+    fn open(&self, mut end: Instant, root: Coroutine, reference: c_int) -> Number {
+        if let Some((_, last)) = self.open.borrow().last_key_value() {
+            end = end.max(last.end);
+        }
         let number = self.last_number.get() + 1;
         self.last_number.set(number);
         let request = Request {
@@ -509,7 +512,7 @@ impl Requests {
             stopped: None,
         };
         self.open.borrow_mut().insert(number, request);
-        Some(number)
+        number
     }
 
     /// Makes a coroutine part of this request, and no longer of the one that it was in.
@@ -623,9 +626,12 @@ pub unsafe fn after_resume(limiter: &Limiter, coroutine: *mut lua_State) {
 
 /// For a [`Module`](crate::Module) that a host's own Luau files use, such as Lute's server.
 ///
-/// `spawn(f, on_stopped)` runs `f` at once until it waits, as Lute's `task.spawn` does, and returns its coroutine. It is a request then: [`Limits::request`](crate::Limits::request) says how long it may take,
+/// `spawn(f, on_stopped, waited)` runs `f` at once until it waits, as Lute's `task.spawn` does, and returns its coroutine. It is a request then: [`Limits::request`](crate::Limits::request) says how long it may take,
 /// with all that it waits for and all coroutines that it makes. If it takes longer, it is stopped, and its coroutines are closed. Then `on_stopped` gets a turn of its own with the
 /// reason, a text. The request is over once `f` has returned. What that has left running goes on in the background.
+///
+/// `waited` is for how many seconds the request has waited already, such as for a VM. It counts as part of its time. Without it, that is 0. Requests start in the order they came: one never has to end before
+/// one that has started earlier and is not over. If its time is up already, `f` is never called, and only `on_stopped` is.
 ///
 /// `f` must return nothing. Without a limit, this is `task.spawn(f)`.
 pub fn request_functions() -> Vec<Offer> {
@@ -639,18 +645,31 @@ pub fn request_functions() -> Vec<Offer> {
 
 unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
     const ON_STOPPED: c_int = 2;
+    const WAITED: c_int = 3;
 
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         if lua_type(l, 1) != LUA_TFUNCTION || lua_type(l, ON_STOPPED) != LUA_TFUNCTION {
             raise(l, "two functions expected");
         }
+        let waited = match lua_type(l, WAITED) {
+            LUA_TNONE | LUA_TNIL => Some(Duration::ZERO),
+            LUA_TNUMBER => {
+                Duration::try_from_secs_f64(lua_tonumberx(l, WAITED, ptr::null_mut())).ok()
+            }
+            _ => None,
+        };
+        let Some(waited) = waited else {
+            raise(l, "the time waited must be a number of seconds, 0 or more");
+        };
         lua_settop(l, ON_STOPPED);
         let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
         let Some(limit) = limiter.requests.limit.get() else {
             lua_settop(l, 1);
             return spawn(l);
         };
+        // Before anything is made here, which can take a collection. That is part of the time too.
+        let end = Instant::now().checked_add(limit.saturating_sub(waited));
         lua_createtable(l, ON_STOPPED_IN_TABLE, 0);
         let coroutine = lua_newthread(l);
         lua_pushvalue(l, -1);
@@ -659,13 +678,20 @@ unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
         lua_rawseti(l, -3, ON_STOPPED_IN_TABLE);
         let reference = lua_ref(l, -2);
         lua_xpush(l, coroutine, 1);
-        match limiter.requests.open(limit, coroutine, reference) {
-            Some(number) => limiter.requests.join(coroutine, number),
+        match end {
+            Some(end) => {
+                let number = limiter.requests.open(end, coroutine, reference);
+                limiter.requests.join(coroutine, number);
+            }
+            // Later than an `Instant` can be, which is never.
             None => {
                 lua_unref(l, reference);
             }
         }
-        resume_with_finalizers(l, coroutine, 0);
+        // One whose time is up already never begins. The loop stops it, as it does one that waits.
+        if end.is_none_or(|end| Instant::now() < end) {
+            resume_with_finalizers(l, coroutine, 0);
+        }
         1
     }
 }

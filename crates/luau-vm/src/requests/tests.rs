@@ -13,10 +13,10 @@ use crate::{
 /// Long enough for loading modules under Valgrind on a busy machine.
 const LIMIT: Duration = Duration::from_millis(200);
 
-/// Also gives scripts `request(name, f)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
+/// Also gives scripts `request(name, f, waited)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
 fn run(vm: &mut Vm, source: &str) -> (String, Result<(), crate::Error>) {
     let request = "local requests = require('@neoc/requests')
-        local function request(name, f) return requests.spawn(f, function(why) note(name .. ': ' .. why) end) end task.wait() ";
+        local function request(name, f, waited) return requests.spawn(f, function(why) note(name .. ': ' .. why) end, waited) end task.wait() ";
     run_in(vm, &(request.replace('\n', " ") + source))
 }
 
@@ -108,6 +108,57 @@ fn a_failure_after_a_stopped_request_does_not_hide_that() {
 }
 
 #[test]
+fn the_time_that_a_request_has_waited_counts() {
+    let source = "
+        request('waited', function() task.wait(0.12) note('on') end, 0.15)
+        request('fresh', function() task.wait(0.12) note('fresh') end)";
+    assert_eq!(notes(source), format!("waited: {TOO_LONG} fresh"));
+}
+
+/// Not even its first instruction runs, which no alarm could promise.
+#[test]
+fn one_that_has_waited_too_long_never_starts() {
+    for waited in ["0.2", "60", "1e18"] {
+        let source = format!(
+            "local state = 'untouched'
+            request('late', function() state = 'started' end, {waited})
+            request('next', function() task.wait(0.05) note('next ' .. state) end)"
+        );
+        assert_eq!(
+            notes(&source),
+            format!("late: {TOO_LONG} next untouched"),
+            "{waited}"
+        );
+    }
+}
+
+#[test]
+fn a_request_never_ends_before_one_that_started_earlier() {
+    let source = "
+        request('first', function() task.wait(0.1) note('first') end)
+        request('second', function() task.wait(0.05) note('second') never() end, 0.17)";
+    assert_eq!(notes(source), format!("second first second: {TOO_LONG}"));
+}
+
+#[test]
+fn the_time_waited_is_a_number_of_seconds() {
+    for waited in [
+        "-1",
+        "0 / 0",
+        "math.huge",
+        "-math.huge",
+        "1e300",
+        "'1'",
+        "true",
+    ] {
+        let source = format!("request('bad', function() note('on') end, {waited})");
+        let (notes, result) = run(&mut limited_vm(), &source);
+        let error = "main.luau:1: the time waited must be a number of seconds, 0 or more";
+        assert_eq!((&*notes, result), ("", Err(error.to_owned())), "{waited}");
+    }
+}
+
+#[test]
 fn each_request_has_a_time_of_its_own() {
     let source = "
         for i = 1, 5 do
@@ -193,10 +244,10 @@ fn a_request_can_start_in_a_request() {
 #[test]
 fn without_a_limit_it_is_an_ordinary_task() {
     let source = "
-        local task = request('any', function() task.wait(0.3) note('done') end)
+        local task = request('any', function(...) note(select('#', ...)) task.wait(0.3) note('done') end, 60)
         note(coroutine.status(task))";
     let (notes, result) = run(&mut vm(), source);
-    assert_eq!((&*notes, result), ("suspended done", Ok(())));
+    assert_eq!((&*notes, result), ("0 suspended done", Ok(())));
 }
 
 #[test]
@@ -283,6 +334,41 @@ fn a_stopped_coroutine_that_the_script_keeps_holds_nothing() {
             ("all stopped", Ok(())),
             "{handler}{then}"
         );
+    }
+}
+
+/// `on_stopped` has the first turn after the stop, so everything is released by then. A request beside it keeps what it holds, and goes on.
+#[test]
+fn a_stopped_request_is_released_before_the_next_turn_and_others_keep_theirs() {
+    // The other one has to be there at the stop. One that is busy holds it up until then.
+    for (wait, before_other) in [
+        ("while #held > 0 do end", ""),
+        ("never() note(#held)", "task.wait(0.1)"),
+    ] {
+        let source = format!(
+            "local kept, of_stopped, of_other = nil, setmetatable({{}}, {{ __mode = 'v' }}), setmetatable({{}}, {{ __mode = 'v' }})
+            task.wait(0.05)
+            requests.spawn(function()
+                kept = coroutine.running()
+                local held = {{ 'pears' }}
+                of_stopped[1] = held
+                {wait}
+            end, function()
+                -- Luau collects meanwhile. Without a wait, so this is still the first turn. Looking at what is released would keep it.
+                for _ = 1, 500 do local _ = buffer.create(10000) end
+                note(coroutine.status(kept))
+                note(tostring(of_stopped[1]))
+                note(of_other[1][1])
+            end)
+            {before_other}
+            request('other', function()
+                local held = {{ 'plums' }}
+                of_other[1] = held
+                task.wait(0.15)
+                note('other ' .. held[1])
+            end)"
+        );
+        assert_eq!(notes(&source), "dead nil plums other plums", "{wait}");
     }
 }
 
