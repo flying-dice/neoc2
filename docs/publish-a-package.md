@@ -212,6 +212,51 @@ So a library that hands over a type that others have too should offer a function
 
 `==` compares which object it is, not its value: two `Duration`s of 2 seconds are not equal, and `a:as_secs_f64() == b:as_secs_f64()` compares what they hold.
 
+#### Containers
+
+A module is compiled before anybody has written a script, so a map or a list cannot have a type of its own for each script. For what the script chooses, take and return
+[`neoc_module::Item`](../crates/neoc-module/src/item.rs): a boolean, a number, a text, a `u64` or an `i64`, which comes back as it went in. Take a `Key` for what you compare or hash,
+as a key of a map: it refuses NaN. [This example](../crates/neoc-module/examples/stock.rs) has a map of prices:
+
+```rust
+use std::collections::BTreeMap;
+
+use neoc_module::{Item, Key, Methods, Module, Object, ScriptObject};
+
+struct Prices(BTreeMap<Item, Item>);
+
+impl ScriptObject for Prices {
+    const NAME: &'static str = "Prices";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods.add("set", set).add("get", get)
+    }
+}
+
+fn open() -> Object<Prices> {
+    Object::new(Prices(BTreeMap::new()))
+}
+
+fn set(prices: &mut Prices, item: Key, price: Item) -> Option<Item> {
+    prices.0.insert(item.0, price)
+}
+
+fn get(prices: &Prices, item: Key) -> Option<Item> {
+    prices.0.get(&item.0).cloned()
+}
+
+neoc_module::export!(|| Module::new().function("open", open));
+```
+
+To let scripts [loop over](#loops) the keys, implement `IntoIterator` for `&Prices` with `btree_map::Keys`, and name `methods.iterable(Item::clone)`.
+
+- Items are ordered and hashed as in `@rust/std`: booleans, numbers, texts by their bytes. `5` and the `u64` 5 are one key.
+- A function returns an `Item`, or an `Option<Item>` for one that need not be there. It cannot take an `Option`, and an entry of a loop cannot be one.
+- **No tables, functions or objects.** A script gets an error that says so.
+- **`neoc` does not count what a container holds for the memory limit of the script.** A script that fills one without end can fill the memory of the process.
+- A text that a function returns as an item can have 256 MB at most.
+- A `neoc` that does not know items refuses the whole module: "'set' needs a newer version of neoc".
+
 ### Wait for something that stays open
 
 A connection stays open, and each of its operations can take long. An object cannot go to another thread, and a function there cannot have one. So split each operation in two,

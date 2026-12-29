@@ -18,6 +18,11 @@ crate-type = ["cdylib"]
 name = "shelf"
 crate-type = ["cdylib"]
 
+# A map of what a script chooses.
+[[example]]
+name = "stock"
+crate-type = ["cdylib"]
+
 # Two libraries with a type of the same name.
 [[example]]
 name = "clock"
