@@ -648,21 +648,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// type stands for all: `luau-vm`'s `Item`. A parameter with a default gets that, such as the hasher of a `HashMap`.
     fn choose_for_containers(&self, signature: FnSig<'tcx>) {
         let resolved = |of| self.infcx.deeply_resolve_ignoring_regions(of);
-        // For a `Vec<T>` that the function takes, a script passes a table, and `choose` says of what.
-        let passed_as_table = |of| {
+        // For a `Vec<T>` that the function takes, a script passes a table or a `Vec` that it holds, and `choose` tries both.
+        let list_taken = |of| {
             let of = resolved(of);
             let of = self.inside_option(of).unwrap_or(of);
             self.is_list(of).then_some(of)
         };
-        let inputs = signature
-            .inputs()
-            .iter()
-            .map(|&of| (of, passed_as_table(of)));
+        let inputs = signature.inputs().iter().map(|&of| (of, list_taken(of)));
         let (value, _) = self.calls.value_and_error(signature.output());
-        for (of, table) in inputs.chain([(value, None)]) {
+        for (of, list) in inputs.chain([(value, None)]) {
             for part in resolved(of).walk().filter_map(GenericArg::as_type) {
                 for parameter in self.parameters_of(part).into_iter().flatten() {
-                    if parameter.default.is_none() && Some(part) == table {
+                    if parameter.default.is_none() && Some(part) == list {
                         continue;
                     }
                     if self.infcx.shallow_resolve(parameter.argument).is_ty_var() {

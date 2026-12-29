@@ -72,6 +72,7 @@ Feature: Offer a crate to scripts
       pub fn close<T>(_: T) {}
       pub fn close_with_reason<T, R: AsRef<str>>(_: T, reason: R) -> String { reason.as_ref().to_owned() }
       pub fn total<T>(of: Vec<T>) -> usize { of.len() }
+      pub fn is_same<T: PartialEq>(one: Vec<T>, other: Vec<T>) -> bool { one == other }
       impl<'a> IntoIterator for &'a Basket {
           type Item = &'a String;
           type IntoIter = std::slice::Iter<'a, String>;
@@ -330,6 +331,20 @@ Feature: Offer a crate to scripts
       3	2
       """
 
+  Scenario: Two lists of the same type are both tables of texts, or both a `Vec`
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put(5, "five")
+      local is_mixed_taken = pcall(shop.is_same, { "pears" }, stock:names())
+      print(shop.is_same({ "pears" }, { "pears" }), shop.is_same(stock:names(), stock:names()), is_mixed_taken)
+      """
+    Then it prints:
+      """
+      true	true	false
+      """
+
   Scenario: A `Vec` that such a function has taken is gone
     When the package runs a script `main.luau` containing:
       """
@@ -378,5 +393,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin Queue Stock close close_with_reason full_shelf is_open label put_if_room row sales total	nil
+      Basket Coin Queue Stock close close_with_reason full_shelf is_open is_same label put_if_room row sales total	nil
       """
