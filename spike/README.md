@@ -36,7 +36,7 @@ The SHA-256 of the executable was unchanged across cases. Rebuilds may have a di
 | Lute sample | 7,349,440 |
 | counter sample | 341,112 |
 
-The Lute file is large for one function. Split its Rust dependencies by capability and inspect linked symbols before shipping.
+The original Lute file was large for one function. Split its Rust dependencies by capability and inspect linked symbols before shipping.
 These are release-profile file sizes as produced by Cargo, without the separate installer.
 
 The host depends directly on neoc-disk, luau-vm, neoc-module and neoc-packages. It uses the shared disk resolver from !127, including the open-directory fallback.

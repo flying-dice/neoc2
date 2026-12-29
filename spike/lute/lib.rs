@@ -10,7 +10,7 @@ static RUNTIME: LazyLock<io::Result<Runtime>> =
 fn exists(path: &[u8]) -> Result<bool, Coded> {
     let rt = RUNTIME.as_ref().map_err(|e| Coded::new(e, "io"))?;
     rt.block_on(lute::fs::exists(path))
-        .map_err(|e| Coded::new(&e, "io"))
+        .map_err(|e| Coded::of_kind(e.to_string(), &e.kind(), "error"))
 }
 fn module() -> Module {
     let task = Module::new()

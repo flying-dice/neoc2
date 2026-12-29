@@ -78,6 +78,8 @@ def check(root, mirror, packages):
     if "lute" in packages:
         tests += ['local fs = require("@lute/fs")',
                   'assert(fs.exists("main.luau") and not fs.exists("missing"))',
+                  'local ok, err = pcall(fs.exists, string.char(0))',
+                  'assert(not ok and err.code == "invalid_input")',
                   'local task = require("@lute/task")', 'local ran = false',
                   'task.defer(function() ran = true end)', 'assert(not ran)',
                   'task.defer(coroutine.running())', 'coroutine.yield()', 'assert(ran)']
@@ -92,27 +94,35 @@ def check(root, mirror, packages):
     script.write_text("\n".join(tests + ['print("passed")']))
     assert run(script).strip() == "passed"
     if not packages:
-        env["HOME"] = str(root)
-        (root / "shared.luau").write_text("return 42")
-        (project / ".luaurc").write_text('{"aliases":{"shared":"~/shared"}}')
-        script.write_text('assert(require("shared") == 42)')
-        run(script)
-        script.write_text("local function f() " * 2000)
-        deep = subprocess.run(["sh", "-c", 'ulimit -s 512 && exec "$0" main.luau', host],
-                              cwd=project, env=env, capture_output=True, text=True, timeout=30)
-        assert deep.returncode == 1 and "main.luau:1" in deep.stderr, deep
-    if packages == ["std", "lute"]:
-        linked = root / "linked.luau"
-        script.rename(linked)
-        script.symlink_to(linked)
-        assert run(script).strip() == "passed"
-        # A new process must be able to run with just the remaining library.
-        std = next(project.glob("neoc_packages/**/std/native.so")).parent
-        std.rename(project / "detached")
-        script.write_text('assert(not pcall(require,"std"))\n'
-                          'assert(require("@lute/fs").exists("main.luau"))')
-        run(script)
+        check_bare(root, project, env, script, run)
+    if set(packages) == {"std", "lute"}:
+        check_detach(root, project, script, run)
     print(packages, "passed")
+
+
+def check_bare(root, project, env, script, run):
+    env["HOME"] = str(root)
+    (root / "shared.luau").write_text("return 42")
+    (project / ".luaurc").write_text('{"aliases":{"shared":"~/shared"}}')
+    script.write_text('assert(require("shared") == 42)')
+    run(script)
+    script.write_text("local function f() " * 2000)
+    deep = subprocess.run(["sh", "-c", 'ulimit -s 512 && exec "$0" main.luau', host],
+                          cwd=project, env=env, capture_output=True, text=True, timeout=30)
+    assert deep.returncode == 1 and "main.luau:1" in deep.stderr, deep
+
+
+def check_detach(root, project, script, run):
+    linked = root / "linked.luau"
+    script.rename(linked)
+    script.symlink_to(linked)
+    assert run(script).strip() == "passed"
+    # A new process must be able to run with just the remaining library.
+    std = next(project.glob("neoc_packages/**/std/native.so")).parent
+    std.rename(project / "detached")
+    script.write_text('assert(not pcall(require,"std"))\n'
+                      'assert(require("@lute/fs").exists("main.luau"))')
+    run(script)
 
 
 imports = {"std": "std", "lute": "@lute/fs", "counter": "counter"}
