@@ -18,6 +18,15 @@ crate-type = ["cdylib"]
 name = "shelf"
 crate-type = ["cdylib"]
 
+# Two libraries with a type of the same name.
+[[example]]
+name = "clock"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "timer"
+crate-type = ["cdylib"]
+
 # As in docs/publish-a-package.md: it searches on several threads.
 [[example]]
 name = "glob"

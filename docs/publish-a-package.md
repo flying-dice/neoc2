@@ -167,10 +167,48 @@ neoc_module::export!(|| Module::new().function("open", open));
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
   stays open, see [below](#wait-for-something-that-stays-open).
-- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one. A function that takes an `Object<T>` cannot also have an
+- A function can return an `Option<Object<T>>`, and a `Result` of one: a script gets `nil` for a `None`. It cannot take one. Two functions that share a name with `Either` cannot have objects. A function that takes an `Object<T>` cannot also have an
   argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
-- An object of one library is no object to another, also if both have the same Rust type.
-- A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
+- A `neoc` that does not know objects, or what a module does with them, refuses the whole module: "'open' needs a newer version of neoc".
+
+#### Loops
+
+For `for name in database do`, implement Rust's `IntoIterator` for a reference to the type, and name in `methods` what a script gets from each entry:
+
+```rust
+impl<'a> IntoIterator for &'a Database {
+    type Item = &'a String;
+    type IntoIter = std::slice::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+fn methods(methods: Methods<Self>) -> Methods<Self> {
+    methods.iterable(String::clone)
+}
+```
+
+- The function cannot capture anything. It returns anything that a function can return, also an `Object`, but nothing that can be `nil`, where Luau would end the loop: no `Option`, `Data` or `()`.
+- A type can be iterable in one way only.
+- During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that names it, such as
+  "'add' ended this loop, because it can change the Database".
+- Each step is a call into the library.
+
+#### Objects of another library
+
+An object of one library is no object to another, also if both have the same Rust type, as each library was built apart. A function that gets one says so:
+"this Duration is of another module, which has a type of its own". Convert it by its value, with functions that both libraries offer for it:
+
+```luau
+timer.wait_ms(timer.Duration.from_secs_f64(theirs:as_secs_f64()))
+```
+
+So a library that hands over a type that others have too should offer a function that reads it and one that makes it, as
+[`clock`](../crates/neoc-module/examples/clock.rs) and [`timer`](../crates/neoc-module/examples/timer.rs) do.
+
+`==` compares which object it is, not its value: two `Duration`s of 2 seconds are not equal, and `a:as_secs_f64() == b:as_secs_f64()` compares what they hold.
 
 ### Wait for something that stays open
 
