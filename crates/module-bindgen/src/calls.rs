@@ -867,7 +867,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .ok()?;
         let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
         let entry = ty::EarlyBinder::bind(tcx, entry).instantiate(tcx, arguments);
-        let entry = entry.skip_norm_wip();
+        // It can be what a loop over another parameter gives, which has a default such as `Vec<T>` in `written`.
+        let entry = self.normalized(entry, tcx.param_env(self.id))?;
         (!entry.has_non_region_infer()).then_some(entry)
     }
 
@@ -896,11 +897,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let mut inside = self.tcx.associated_item_def_ids(into_iterator).iter();
         let item = inside.find(|&&id| self.tcx.item_name(id) == sym::Item)?;
         let entry = Ty::new_projection(self.tcx, ty::IsRigid::No, *item, [borrowed]);
-        let entry = ty::Unnormalized::new_wip(entry);
-        let entry = self.ocx.normalize(&self.cause, env, entry);
+        self.normalized(ty::Unnormalized::new_wip(entry), env)
+    }
+
+    /// `None` if something does not hold that the type needs.
+    fn normalized(
+        &self,
+        of: ty::Unnormalized<'tcx, Ty<'tcx>>,
+        env: ty::ParamEnv<'tcx>,
+    ) -> Option<Ty<'tcx>> {
+        let of = self.ocx.normalize(&self.cause, env, of);
         let errors = self.ocx.try_evaluate_obligations();
         self.check_no_errors(errors).ok()?;
-        Some(self.infcx.deeply_resolve_ignoring_regions(entry))
+        Some(self.infcx.deeply_resolve_ignoring_regions(of))
     }
 
     fn parameters(

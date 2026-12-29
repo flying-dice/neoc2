@@ -269,6 +269,20 @@ Feature: Check scripts against a crate
             type IntoIter = std::slice::Iter<'a, T>;
             fn into_iter(self) -> Self::IntoIter { self.0.iter() }
         }
+        pub struct Pile<T, S = Vec<T>>(S, std::marker::PhantomData<T>);
+        impl<T> Pile<T> { pub fn one(one: T) -> Self { Self(vec![one], std::marker::PhantomData) } }
+        impl<'a, T: Clone, S> IntoIterator for &'a Pile<T, S> where &'a S: IntoIterator {
+            type Item = <&'a S as IntoIterator>::Item;
+            type IntoIter = <&'a S as IntoIterator>::IntoIter;
+            fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+        }
+        pub struct Heap<T, S = Vec<T>>(S, std::marker::PhantomData<T>);
+        impl<T> Heap<T> { pub fn one(one: T) -> Self { Self(vec![one], std::marker::PhantomData) } }
+        impl<'a, T, S> IntoIterator for &'a Heap<T, S> where &'a S: IntoIterator {
+            type Item = <&'a S as IntoIterator>::Item;
+            type IntoIter = <&'a S as IntoIterator>::IntoIter;
+            fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+        }
         """
       And the Luau types of `shop` are in my project
 
@@ -298,6 +312,8 @@ Feature: Check scripts against a crate
         local tagged, tag = shop.tag("pear")
         print(label:size(), tagged:upper(), tag:size(), shop.keep(1) + 1)
         for row in shop.Rows.one("pear") do print(row:upper()) end
+        for row in shop.Pile.one("pear") do print(row:upper()) end
+        for row in shop.Heap.one("pear") do print(row:upper()) end
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing
@@ -325,6 +341,8 @@ Feature: Check scripts against a crate
         | for _, count in mine do print(count:upper()) end           |
         | print(mine) for day in shop.Days.new() do day:upper() end  |
         | print(mine) for row in shop.Rows.one(3) do row:upper() end |
+        | print(mine) for row in shop.Pile.one(3) do row:upper() end |
+        | print(mine) for row in shop.Heap.one(3) do row:upper() end |
         | print(mine, shop.Shelf.new():label():upper())              |
         | print(mine) local _, tag = shop.tag("pear") tag:upper()    |
         | print(mine, shop.keep({}))                                 |
