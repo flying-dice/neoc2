@@ -28,7 +28,7 @@ The combined case also detaches std while keeping Lute installed.
 At the original f85db092 revision all five cases passed on Linux x86-64, including the permission denial checks and detaching std.
 The SHA-256 of the executable was unchanged across cases. Rebuilds may have a different digest.
 
-| Artifact | Bytes |
+| Artifact at f85db092 | Bytes |
 | --- | ---: |
 | Existing CLI at the start of the experiment | 22,658,408 |
 | Spike host | 3,946,032 |
@@ -42,10 +42,10 @@ These are release-profile file sizes as produced by Cargo, without the separate 
 The host depends directly on neoc-disk, luau-vm, neoc-module and neoc-packages. It uses the shared disk resolver from !127, including the open-directory fallback.
 The shipping CLI includes lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
 The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
-After !142, the Linux release host grew from 3,994,760 bytes to 9,878,040 bytes. Even without packages installed,
-`nm -C` shows `lute_type_of_module`, `Luau::TypeChecker` and `luau_vm::child::create`. The loader references all nine
-operations even though the Lute sample requests only scheduling. #59 tracks separating optional code. The dependency
-check alone cannot demonstrate that the host omits these operations.
+After !142 the loader referenced all nine operations and the Linux release host grew from 3,994,760 to 9,878,040 bytes.
+After !145 the host offers only `NativeOffer::TASKS` and measures 4,035,784 bytes on Linux x86-64. The matrix runs `nm -C` on the unstripped release executable
+and checks for unwanted type checker and child VM symbols. This complements the dependency check and the
+[host selection tests](../crates/minimal-host/tests/linked.rs).
 Binary sizes include differences in CLI features and cannot isolate a library's cost.
 
 The installer reserved `std` and `lute` even for the empty host. The host now uses `neoc_packages::installer::run(args, "")` from !126.

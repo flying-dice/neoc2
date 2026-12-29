@@ -136,6 +136,11 @@ graph = subprocess.check_output(
 )
 linked = {line.split()[0] for line in graph.splitlines()}
 assert not linked.intersection({"lute", "lute-library", "rust-std"}), linked
+symbols = subprocess.check_output(["nm", "-C", "--defined-only", host], text=True)
+assert symbols.strip(), "the host must have symbols for the link check"
+for omitted in ("lute_type_of_module", "Luau::TypeChecker", "Luau::ConstraintGenerator",
+                "luau_vm::child::create"):
+    assert omitted not in symbols, f"unexpected host symbol: {omitted}"
 before = digest(host)
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

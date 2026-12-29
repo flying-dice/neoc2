@@ -39,6 +39,7 @@ fn run(file: &Path) -> Outcome<ExitCode> {
     let source = fs::read(file)?;
     let name = CString::new([b"@", path.as_os_str().as_encoded_bytes()].concat())?;
     let mut vm = Vm::new()?;
+    vm.offer_to_native_modules(luau_vm::NativeOffer::TASKS);
     vm.add_require(disk, &[], Allow(env::var("NEOC_ALLOW").unwrap_or_default()))?;
     vm.run(&name, &source).map_err(|e| format!("{e:?}"))?;
     Ok(ExitCode::SUCCESS)
