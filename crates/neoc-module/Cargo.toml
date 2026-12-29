@@ -23,9 +23,16 @@ crate-type = ["cdylib"]
 name = "glob"
 crate-type = ["cdylib"]
 
+# As in docs/publish-a-package.md: scripts wait for what stays open.
+[[example]]
+name = "oven"
+crate-type = ["cdylib"]
+
 [dependencies]
 heck = "0.5"
 
 [dev-dependencies]
+getrandom = "0.4"
 globset = "0.4"
 ignore = "0.4"
+tokio = { version = "1.55", default-features = false, features = ["macros", "rt-multi-thread", "sync", "time"] }
