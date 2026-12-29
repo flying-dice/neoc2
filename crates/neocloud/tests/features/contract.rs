@@ -11,6 +11,9 @@ const CONTRACT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/neocloud
 /// The token, a wrong one that a scenario sends, and the passwords of the databases, also as in a URL.
 const CREDENTIALS: [&str; 5] = [TOKEN, "guessed", PASSWORD, "only%20for%20tests", "hunter2"];
 
+/// The folder where the examples make theirs, so that what they leave behind can be seen.
+const EXAMPLES_TMP: &str = "examples-tmp";
+
 /// All `sh` blocks of the contract, as one script.
 fn examples() -> String {
     let contract = fs::read_to_string(CONTRACT).unwrap();
@@ -22,6 +25,8 @@ fn examples() -> String {
 
 #[when("I run the examples of the contract")]
 fn run_examples(world: &mut World) {
+    let tmp = world.dir.path().join(EXAMPLES_TMP);
+    fs::create_dir(&tmp).unwrap();
     let output = Command::new("sh")
         .args(["-c", &examples()])
         .current_dir(world.dir.path())
@@ -30,14 +35,9 @@ fn run_examples(world: &mut World) {
             format!("http://{}", world.server().address()),
         )
         .env("NEOCLOUD_TOKEN", TOKEN)
+        .env("TMPDIR", tmp)
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
     world.examples = Some(output);
 }
 
@@ -56,10 +56,38 @@ fn without_times(printed: &str) -> String {
 #[then("they print:")]
 fn examples_print(world: &mut World, step: &Step) {
     let output = world.examples.as_ref().expect("they have not run");
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let printed = without_times(std::str::from_utf8(&output.stdout).unwrap());
     // The parser keeps the line ending after the opening quotes.
     let expected = step.docstring().unwrap().trim_start_matches('\n');
     assert_eq!(printed.trim_end(), expected.trim_end());
+}
+
+#[then("they fail")]
+fn examples_fail(world: &mut World) {
+    let output = world.examples.as_ref().expect("they have not run");
+    assert!(!output.status.success(), "{output:?}");
+}
+
+#[then(regex = "^they stop with \"(.+)\"$")]
+fn examples_stop(world: &mut World, problem: String) {
+    let output = world.examples.as_ref().expect("they have not run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stderr.contains(&problem), "{stderr}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[then("they leave no file behind")]
+fn examples_leave_nothing(world: &mut World) {
+    let tmp = fs::read_dir(world.dir.path().join(EXAMPLES_TMP)).unwrap();
+    let left: Vec<_> = tmp.map(|entry| entry.unwrap().path()).collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[then("neither their output nor their errors have the token")]

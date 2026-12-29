@@ -4,8 +4,8 @@ This is what a client of `neocloud serve` can rely on, whether it is a script, a
 says how to start a server. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
 
 The examples are one script, from top to bottom. The [tests](../requirements/features/030-write-a-client-for-neocloud.feature) run it against a real server and PostgreSQL. To try it
-against yours, put them in a file, and run it with `sh`, with `NEOCLOUD_URL`, such as `http://127.0.0.1:8080`, and `NEOCLOUD_TOKEN` in the environment. It deploys an app `contract-example`, and removes it
-at the end. If there is one already, it stops before it changes anything. If it breaks off later, remove that app yourself. It needs curl 7.82 or newer.
+yourself, start a server for that with an empty database, and **not one that others use**: the example deploys and removes an app `contract-example`. Put it in a file and run it with `sh`, with `NEOCLOUD_URL`,
+such as `http://127.0.0.1:8080`, and `NEOCLOUD_TOKEN` in the environment. If there is such an app already, it stops before it changes anything. It needs curl 7.82 or newer.
 
 ## Connect
 

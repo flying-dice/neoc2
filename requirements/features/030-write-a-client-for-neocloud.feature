@@ -28,7 +28,31 @@ Feature: Write a client for NeoCloud
       {"error":"there is no app `contract-example`"}
       it is gone
       """
+    And they leave no file behind
     And neither their output nor their errors have the token
+
+  Scenario: The examples leave an app of the same name as it is
+    Given a file `mine/main.luau` containing:
+      """
+      require("@lute/net/server").serve(function() return "mine" end)
+      """
+    And a server with a database
+    And I deploy the folder `mine` as `contract-example`
+    When I run the examples of the contract
+    Then they stop with "expected 404 for an app that is not there, and got 200"
+    And they leave no file behind
+    And neither their output nor their errors have the token
+    And `GET /apps/contract-example/` answers 200 with "mine"
+    And the versions of `contract-example` are `1 (live)`
+
+  Scenario: The examples clean up when they fail half way
+    Given a server with a database
+    And something else has locked the database
+    When I run the examples of the contract
+    Then they fail
+    And they leave no file behind
+    And neither their output nor their errors have the token
+    And `GET /apps/contract-example/` answers 404 with "there is no app `contract-example`"
 
   Scenario: An app lives through everything a client does to it
     Given a file `one/main.luau` containing:
