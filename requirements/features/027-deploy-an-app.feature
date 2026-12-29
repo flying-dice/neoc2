@@ -15,7 +15,8 @@ Feature: Deploy an app
   | `GET /api/apps`                    | Lists the apps with their paths, and whether each is `starting`, `running` or has `failed`.     |
   | `DELETE /api/apps/NAME`            | Removes an app and its files, but not its data. Answers 204.                                    |
 
-  So a folder is deployed with `tar -cz -C FOLDER . | curl --fail-with-body --data-binary @- -H "Authorization: Bearer $TOKEN" URL/api/apps/NAME/deployments`.
+  So a folder is deployed with `tar -czf APP.tar.gz -C FOLDER . && curl --fail-with-body --data-binary @APP.tar.gz -H "Authorization: Bearer $TOKEN" URL/api/apps/NAME/deployments`.
+  Not through a pipe: if `tar` cannot read a file, that would deploy the app without it.
 
   Answers are JSON. A refusal is `{"error": "..."}`, with 400 for a name that no app can have, 401 without the token, 404 for an app that is not there, 422 for an app that cannot
   run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to deploy or remove the app again. A deployment under the name of

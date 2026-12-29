@@ -22,10 +22,11 @@ export NEOCLOUD_DATABASE_URL=postgres://USER:PASSWORD@localhost/neocloud NEOCLOU
 neocloud serve
 ```
 
-Once it says where it is, this deploys the folder `hello`:
+Once it says where it is, this deploys the folder `hello`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
 
 ```sh
-tar -cz -C hello . | curl --fail-with-body --data-binary @- -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deployments
+tar -czf hello.tar.gz -C hello . &&
+  curl --fail-with-body --data-binary @hello.tar.gz -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deployments
 ```
 
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, an app has [a database](features/026-store-data-in-an-app.feature) that [no other app can read](features/023-keep-an-apps-data-private.feature), and
