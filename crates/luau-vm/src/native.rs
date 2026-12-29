@@ -53,20 +53,20 @@ use crate::{
 
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
 ///
-/// - `DATA` is in `data.rs`.
+/// - `DATA` is in `data.rs`, and so are `ITEM`, `OPTIONAL_ITEM` and `KEY`, whose values can be of several types.
 /// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
     ($($KIND:ident, $Type:ty, $to_payload:expr, $from_payload:expr;)*) => {
         fn is_argument(kind: u32) -> bool {
-            matches!(kind, kind::DATA $(| kind::$KIND)*)
+            matches!(kind, kind::DATA | kind::ITEM | kind::KEY $(| kind::$KIND)*)
         }
 
         fn is_result(kind: u32) -> bool {
-            is_argument(kind)
+            is_argument(kind) && kind != kind::KEY
                 || matches!(
                     kind,
-                    kind::NOTHING | kind::LIST_OF_TEXT | kind::LIST_OF_BYTES
+                    kind::NOTHING | kind::LIST_OF_TEXT | kind::LIST_OF_BYTES | kind::OPTIONAL_ITEM
                 )
         }
 
@@ -74,19 +74,24 @@ macro_rules! kinds {
         fn needs_integer_types(kind: u32) -> bool {
             match kind {
                 $(kind::$KIND => <$Type as Value>::NEEDS_INTEGER_TYPES,)*
+                kind::ITEM | kind::OPTIONAL_ITEM => true,
                 _ => false,
             }
         }
 
-        /// Raises an error in the script if it passed something else.
+        /// Raises an error in the script if it passed something else. `keep` gets the text of an item, which is Luau's.
         fn read(
             state: &State<'_>,
             argument: c_int,
             kind: u32,
             copies: &mut Copies,
+            keep: &impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
         ) -> Result<Payload, NoRoom> {
             Ok(match kind {
                 kind::DATA => data::read(state, argument, copies)?,
+                kind::ITEM | kind::KEY => {
+                    data::read_item(state, argument, kind == kind::KEY, copies, keep)?
+                }
                 $(kind::$KIND => {
                     // What this points to is Luau's, and not in `held`.
                     let mut held = <$Type as Argument>::hold(state, argument);
@@ -109,6 +114,9 @@ macro_rules! kinds {
             unsafe {
                 match kind {
                     kind::DATA => data::give(state, &*payload.data),
+                    kind::ITEM | kind::OPTIONAL_ITEM => {
+                        data::give_item(state, payload.data, kind == kind::OPTIONAL_ITEM)
+                    }
                     $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
                     kind::NOTHING => <()>::give((), state),
                     kind::LIST_OF_TEXT | kind::LIST_OF_BYTES => {
@@ -538,7 +546,10 @@ impl Check {
                         flag::NEXT
                             if matches!(
                                 method.result.kind,
-                                kind::NOTHING | kind::DATA | kind::OPTIONAL_OBJECT
+                                kind::NOTHING
+                                    | kind::DATA
+                                    | kind::OPTIONAL_OBJECT
+                                    | kind::OPTIONAL_ITEM
                             ) =>
                         {
                             "gives the next entry of a loop, so its result cannot be one that can be `nil`"
@@ -931,7 +942,7 @@ fn read_payloads<'call, F: Callee, O: Objects<'call>>(
             *payload = objects.read(state, index, parameter, F::types(state));
             continue;
         }
-        *payload = read(state, index, parameter.kind, copies)?;
+        *payload = read(state, index, parameter.kind, copies, &keep)?;
         if matches!(parameter.kind, kind::TEXT | kind::BYTES) {
             // SAFETY: the kind says that it is a text.
             payload.text = keep(copies, unsafe { payload.text })?;

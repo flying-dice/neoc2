@@ -650,9 +650,8 @@ impl<'call> State<'call> {
 
     /// The name that this function was registered with.
     pub(crate) fn function_name(&self) -> Cow<'_, str> {
-        // SAFETY: the call is running, and `set_function` gave its function this upvalue, a text. The function keeps it, and Luau
-        // keeps the function until the call ends.
-        String::from_utf8_lossy(unsafe { bytes_at(self.0, FIRST_UPVALUE) })
+        // SAFETY: the call is running.
+        unsafe { function_name_at(self.0) }
     }
 
     /// To keep it for longer than the call.
@@ -666,6 +665,15 @@ impl<'call> State<'call> {
         // SAFETY: the call is running. Luau has nothing at this index for a function without data.
         unsafe { lua_touserdata(self.0, FIRST_UPVALUE - 1 - place) }
     }
+}
+
+/// As [`State::function_name`], for code that only has the raw state.
+///
+/// # Safety
+/// `l` must be running a call of a function that [`set_function`] or `return_step` has made, and `'a` must end with it.
+pub(crate) unsafe fn function_name_at<'a>(l: *mut lua_State) -> Cow<'a, str> {
+    // SAFETY: as above, so the first upvalue is a text. The function keeps it, and Luau keeps the function until the call ends.
+    String::from_utf8_lossy(unsafe { bytes_at(l, FIRST_UPVALUE) })
 }
 
 /// The `__tostring` of an error from [`State::raise_with_fields`]. Its text is its first upvalue. [`text_of_coded_error`] knows

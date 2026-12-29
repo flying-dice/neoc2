@@ -8,12 +8,19 @@ use std::{
 
 use luau_sys::*;
 use neoc_module::{
-    interface::{self, DEEPEST_DATA, NamedData, Payload, Text, kind},
+    interface::{self, DEEPEST_DATA, List, NamedData, Payload, Text, kind},
     too_deep,
 };
 
-use super::copies::{Copies, NoRoom};
-use crate::state::{self, State, bytes_at, push_text, raise};
+use super::{
+    copies::{Copies, NoRoom},
+    refuse_result,
+};
+use crate::{
+    integer::{Integer, Kind},
+    item::{self, Passed},
+    state::{self, State, bytes_at, function_name_at, push_text, raise},
+};
 
 /// A few tables that are in each other often can stand for more values than any memory has. Fewer in the tests, which Valgrind
 /// makes slow.
@@ -126,6 +133,79 @@ pub unsafe fn give<'call>(state: State<'call>, data: &interface::Data) -> state:
             push(l, data, 0, &mut Totals::of_outermost());
             1
         })
+    }
+}
+
+/// Reads an `ITEM`, or a `KEY` with `is_key`, as `Item` and `Key` of this program do. `keep` gets a text, which is Luau's.
+pub fn read_item(
+    state: &State<'_>,
+    argument: c_int,
+    is_key: bool,
+    copies: &mut Copies,
+    keep: &impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
+) -> Result<Payload, NoRoom> {
+    let (kind, payload) = match Passed::expect(state, argument) {
+        Passed::Number(number) if is_key && number.is_nan() => item::refuse_nan(state, argument),
+        Passed::Number(number) => (kind::F64, Payload { number }),
+        Passed::Boolean(boolean) => {
+            let unsigned = boolean.into();
+            (kind::BOOL, Payload { unsigned })
+        }
+        Passed::Text(text) => {
+            let is_text = str::from_utf8(text).is_ok();
+            let kind = if is_text { kind::TEXT } else { kind::BYTES };
+            let text = keep(copies, List::new(text))?;
+            (kind, Payload { text })
+        }
+        // Each is in the range of its type.
+        Passed::Integer(integer) => match integer.kind() {
+            Kind::U64 => {
+                let unsigned = integer.value() as u64;
+                (kind::U64, Payload { unsigned })
+            }
+            Kind::I64 => {
+                let signed = integer.value() as i64;
+                (kind::I64, Payload { signed })
+            }
+        },
+    };
+    Ok(Payload {
+        data: copies.pointer_to(interface::Data { kind, payload })?,
+    })
+}
+
+/// Gives the script what an `ITEM` or, with `can_be_nil`, an `OPTIONAL_ITEM` result points to. Raises an error if that is not as the
+/// kind says.
+///
+/// # Safety
+/// The pointer must be null or lead to data of a module, which stays there during the call.
+// Apart from `give_or_raise`, which every call goes through.
+#[inline(never)]
+pub unsafe fn give_item<'call>(
+    state: State<'call>,
+    data: *const interface::Data,
+    can_be_nil: bool,
+) -> state::Returned<'call> {
+    // SAFETY: as above.
+    let Some(data) = (unsafe { data.as_ref() }) else {
+        refuse_result(&state)
+    };
+    let payload = &data.payload;
+    // SAFETY: the kind says which field it is, and the text is there as above. The call is running.
+    unsafe {
+        match data.kind {
+            kind::BOOL => state.return_boolean(payload.unsigned != 0),
+            kind::F64 => state.return_number(payload.number),
+            // `needs_integer_types` has made them known to the VM.
+            kind::U64 => state.return_integer(Integer::from(payload.unsigned)),
+            kind::I64 => state.return_integer(Integer::from(payload.signed)),
+            kind::TEXT | kind::BYTES => state.return_pushed(|l| {
+                push_counted_text(l, &payload.text, &mut Totals::of_outermost());
+                1
+            }),
+            kind::NOTHING if can_be_nil => state.return_nil(),
+            _ => refuse_result(&state),
+        }
     }
 }
 
@@ -401,6 +481,14 @@ unsafe fn push(l: *mut lua_State, data: &interface::Data, depth: usize, totals: 
                 lua_createtable(l, 0, table_size_or_raise(l, named, totals));
                 set_fields(l, named, depth + 1, totals);
             }
+            // Only an item can be an integer. A module that has one in plain data has a bug.
+            kind::U64 | kind::I64 => raise(
+                l,
+                format_args!(
+                    "'{}' did not return what its module says",
+                    function_name_at(l)
+                ),
+            ),
             _ => raise(l, "the native module needs a newer version of neoc"),
         }
     }

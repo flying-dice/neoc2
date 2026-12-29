@@ -836,13 +836,18 @@ fn an_iterator_has_one_method_which_changes_it_and_gives_what_is_there() {
         value(kind::NOTHING, 0),
         value(kind::DATA, 0),
         value(kind::OPTIONAL_OBJECT, SHELF),
+        value(kind::OPTIONAL_ITEM, 0),
     ] {
         refuses(
             vec![method(&[iterator], result, flag::NEXT)],
             "gives the next entry of a loop, so its result cannot be one that can be `nil`",
         );
     }
-    for result in [value(kind::F64, 0), value(kind::OBJECT, SHELF)] {
+    for result in [
+        value(kind::F64, 0),
+        value(kind::OBJECT, SHELF),
+        value(kind::ITEM, 0),
+    ] {
         let next = method(&[iterator], result, flag::NEXT);
         assert_loads(library(Vec::new(), Vec::new(), vec![next]));
     }
@@ -896,7 +901,7 @@ fn an_optional_object_is_only_a_result_of_a_type_on_the_thread_of_the_script() {
         "'f' needs a newer version of neoc"
     );
     // Numbers that have no meaning here.
-    for unknown in [25, 26, 28] {
+    for unknown in [25, 26, 31] {
         assert_eq!(
             with(&[], value(unknown, 0), 0),
             "'f' needs a newer version of neoc"
@@ -998,6 +1003,56 @@ fn what_the_methods_of_a_loop_return_is_checked() {
         assert_eq!(HAND_ITERATORS_FREED.load(Ordering::Relaxed), started);
     }
 }
+
+/// An entry that is an item cannot be `nil`, also if the data says so.
+#[test]
+fn an_item_of_nothing_is_no_entry() {
+    static NOTHING: u64 = 0;
+    unsafe extern "C" fn nothing_item(_: *const Payload, result: *mut Returned) {
+        // SAFETY: `neoc` passes a place for the result, and what it leads to is kept.
+        unsafe {
+            let data = keep_all(vec![interface::Data {
+                kind: kind::NOTHING,
+                payload: Payload { unsigned: NOTHING },
+            }]);
+            (*result).kind = kind::ITEM;
+            (*result).payload.data = data.as_ptr();
+        }
+    }
+    let shelf = value(kind::OBJECT, SHELF);
+    let iterator = value(kind::OBJECT, ITERATOR);
+    let to_change = value(kind::OBJECT_TO_CHANGE, ITERATOR);
+    let good: interface::Call = gives::<{ kind::OBJECT }, true>;
+    let start = function_of(keep_all(vec![shelf]), iterator, flag::STARTS_LOOP, good);
+    let next = function_of(
+        keep_all(vec![to_change]),
+        value(kind::ITEM, 0),
+        flag::NEXT,
+        nothing_item,
+    );
+    let types = vec![
+        type_of(b"Shelf", keep_all(vec![start]), 0),
+        type_of(b"Iterator", keep_all(vec![next]), 0),
+    ];
+    // Their `free` must not do anything, as the objects lead nowhere.
+    let types = types
+        .into_iter()
+        .map(|of| v2::ObjectType {
+            free: forget_object,
+            ..of
+        })
+        .collect();
+    let open = function_of(&[], shelf, 0, good);
+    let library = library_of(vec![open], types);
+    let mut vm = vm_with(vec![("native", Load::V2(library))]);
+    let error = run_in(&mut vm, "for _ in native.f() do end").unwrap_err();
+    assert!(
+        error.ends_with("'for' did not return what its module says"),
+        "{error}"
+    );
+}
+
+unsafe extern "C" fn forget_object(_: *mut c_void) {}
 
 /// Whether the method that starts a loop returns an iterator.
 fn start_has_worked(library: &'static v2::Library) -> bool {

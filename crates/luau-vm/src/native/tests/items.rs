@@ -1,0 +1,669 @@
+//! Values of a type that the script chooses, on their way into a library and back.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, btree_map},
+    ffi::c_void,
+    ptr,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
+};
+
+use neoc_module::{
+    Item, Key, Libraries, Methods, Object, ScriptObject,
+    interface::{self, List, NamedData, Payload, Returned, kind},
+};
+
+use super::{
+    keep, keep_all, module_with,
+    shop::{Load, NOTES, Shape, run, run_in, vm_with},
+};
+use crate::{Limits, NativeModule, Vm, tests::ALLOCATIONS_LEFT};
+
+/// The functions of one map, for the items of a library and for those of this program. Both must behave the same.
+macro_rules! map_functions {
+    ($Item:ty, $Key:ident) => {
+        struct Stock(BTreeMap<$Item, $Item>);
+
+        fn map() -> Object<Stock> {
+            Object::new(Stock(BTreeMap::new()))
+        }
+
+        fn insert(map: &mut Stock, key: $Key, value: $Item) -> Option<$Item> {
+            map.0.insert(key.0, value)
+        }
+
+        fn get(map: &Stock, key: $Key) -> Option<$Item> {
+            map.0.get(&key.0).cloned()
+        }
+
+        fn key_at(map: &Stock, place: u32) -> Option<$Item> {
+            map.0.keys().nth(place as usize - 1).cloned()
+        }
+
+        fn hashed(map: &Stock, key: $Key) -> Option<$Item> {
+            let hashed: HashMap<_, _> = map.0.iter().collect();
+            hashed.get(&key.0).map(|&value| value.clone())
+        }
+
+        fn distinct(one: $Item, other: $Item) -> u32 {
+            HashSet::from([one, other]).len() as u32
+        }
+
+        fn same(one: $Item, other: $Item) -> bool {
+            one == other
+        }
+
+        fn echo(value: $Item) -> $Item {
+            value
+        }
+
+        fn key(key: $Key) -> $Item {
+            key.0
+        }
+    };
+}
+
+mod in_a_library {
+    use super::*;
+
+    map_functions!(Item, Key);
+
+    impl ScriptObject for Stock {
+        const NAME: &'static str = "Stock";
+    }
+
+    pub fn libraries() -> Libraries {
+        static MADE: OnceLock<Libraries> = OnceLock::new();
+        *MADE.get_or_init(|| {
+            neoc_module::Module::new()
+                .function("map", map)
+                .function("insert", insert)
+                .function("get", get)
+                .function("key_at", key_at)
+                .function("hashed", hashed)
+                .function("distinct", distinct)
+                .function("same", same)
+                .function("echo", echo)
+                .function("key", key)
+                .function("u64", |number: u64| number)
+                .function("i64", |number: i64| number)
+                .into_libraries()
+        })
+    }
+}
+
+mod built_in {
+    use super::{BTreeMap, HashMap, HashSet};
+    use crate::{Item, Key, Object, Vm};
+
+    map_functions!(Item, Key);
+
+    pub fn offer(vm: &mut Vm) {
+        vm.offer(c"map", map).unwrap();
+        vm.offer(c"insert", insert).unwrap();
+        vm.offer(c"get", get).unwrap();
+        vm.offer(c"key_at", key_at).unwrap();
+        vm.offer(c"hashed", hashed).unwrap();
+        vm.offer(c"distinct", distinct).unwrap();
+        vm.offer(c"same", same).unwrap();
+        vm.offer(c"echo", echo).unwrap();
+        vm.offer(c"key", key).unwrap();
+        vm.offer(c"u64", |number: u64| number).unwrap();
+        vm.offer(c"i64", |number: i64| number).unwrap();
+    }
+}
+
+/// Run against both, with the functions in `native`.
+const CASES: &str = r##"
+    local u64, i64 = native.u64, native.i64
+    -- In their order, with no two that are equal.
+    local all = {
+        false, true, -math.huge, i64(-9007199254740992) - i64(1), -2.5, i64(-2), -0.5, 0, 0.5, u64(1), 1.5,
+        9007199254740992, u64(9007199254740992) + u64(1), u64(0) + 18446744073709549568, u64(0) + 18446744073709549568 + u64(2047),
+        1e300, math.huge,
+        "", "\0", "a", "a\0", "b", string.rep("long\0", 100000), "\xff", "\xff\0",
+    }
+    local function check(value)
+        local back = native.echo(value)
+        assert(typeof(back) == typeof(value) and rawequal(back, value), tostring(value))
+        return back
+    end
+    for _, value in all do check(value) end
+    for _, value in { 5, u64(5), i64(5), i64(-5), u64(0) - u64(0) } do check(value) end
+    assert(1 / native.echo(-0) == -math.huge and 1 / native.echo(0) == math.huge)
+    local nan = native.echo(0 / 0)
+    assert(nan ~= nan)
+
+    assert(native.same(5, u64(5)) and native.same(u64(5), i64(5)) and native.same(0, -0) and native.same(0 / 0, 0 / 0))
+    assert(native.same("\xff", "\xff") and not native.same(5, "5") and not native.same(1, true))
+    assert(not native.same(u64(9007199254740992) + u64(1), 9007199254740993))
+    assert(native.same(u64(9007199254740992), 9007199254740993))
+    assert(native.distinct(5, u64(5)) == 1 and native.distinct(i64(5), 5) == 1 and native.distinct(0, -0) == 1)
+    assert(native.distinct(5, "5") == 2 and native.distinct(u64(9007199254740992) + u64(1), 9007199254740992) == 2)
+
+    local map = native.map()
+    for place = #all, 1, -1 do assert(native.insert(map, all[place], all[#all + 1 - place]) == nil) end
+    for place, item in all do
+        local key, value = native.key_at(map, place), all[#all + 1 - place]
+        assert(typeof(key) == typeof(item) and rawequal(key, item), tostring(item))
+        assert(rawequal(native.get(map, item), value) and rawequal(native.hashed(map, item), value), tostring(item))
+    end
+    assert(native.key_at(map, #all + 1) == nil and native.get(map, "none") == nil)
+    for _, pair in { { 5, u64(5) }, { i64(7), u64(7) }, { -3, i64(-3) } } do
+        native.insert(map, pair[1], "first")
+        assert(native.get(map, pair[2]) == "first" and native.hashed(map, pair[2]) == "first")
+        assert(native.insert(map, pair[2], "second") == "first")
+    end
+    assert(native.insert(map, "nan", 0 / 0) == nil)
+    assert(native.get(map, "nan") ~= native.get(map, "nan"))
+
+    local function refused(...)
+        local works, problem = pcall(...)
+        assert(not works)
+        note(problem)
+    end
+    for _, value in { {}, print, map, buffer.create(1), vector.create(1, 2, 3), coroutine.create(print), newproxy() } do
+        refused(native.echo, value)
+        refused(native.key, value)
+        refused(native.insert, map, value, 1)
+        refused(native.insert, map, 1, value)
+    end
+    refused(native.echo, nil)
+    refused(native.echo)
+    refused(native.key, nil)
+    refused(native.key)
+    refused(native.key, 0 / 0)
+    refused(native.insert, map, 0 / 0, 1)
+    refused(native.insert, map, 1, nil)
+    refused(native.insert, map, 1)
+    refused(native.same, 1, {})
+"##;
+
+#[test]
+fn items_of_a_library_behave_as_those_that_are_built_in() {
+    NOTES.take();
+    run(in_a_library::libraries(), CASES).unwrap();
+    let of_library = NOTES.take();
+
+    let mut vm = Vm::new().unwrap();
+    built_in::offer(&mut vm);
+    vm.offer(c"note", |text: &str| {
+        NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
+    })
+    .unwrap();
+    let names = "map insert get key_at hashed distinct same echo key u64 i64";
+    let fields: Vec<_> = names
+        .split(' ')
+        .map(|name| format!("{name} = {name}"))
+        .collect();
+    let script = format!("local native = {{ {} }} {CASES}", fields.join(", "));
+    vm.run(c"@main.luau", script.as_bytes()).unwrap();
+    let of_program = NOTES.take();
+
+    assert_eq!(of_library, of_program);
+    assert_eq!(of_library.len(), 7 * 4 + 9);
+    for expected in [
+        "invalid argument #1 to 'echo' (boolean, number, string, u64 or i64 expected, got table)",
+        "invalid argument #1 to 'echo' (boolean, number, string, u64 or i64 expected, got Stock)",
+        "missing argument #1 to 'echo' (boolean, number, string, u64 or i64 expected)",
+        "invalid argument #2 to 'insert' (NaN cannot be compared)",
+        "invalid argument #1 to 'key' (NaN cannot be compared)",
+    ] {
+        assert!(
+            of_library.iter().any(|problem| problem.ends_with(expected)),
+            "{expected}: {of_library:#?}"
+        );
+    }
+}
+
+fn data(kind: u32, payload: Payload) -> interface::Data {
+    interface::Data { kind, payload }
+}
+
+fn number_data(kind: u32, unsigned: u64) -> interface::Data {
+    data(kind, Payload { unsigned })
+}
+
+fn text_data(kind: u32, text: &'static [u8]) -> interface::Data {
+    let text = List::new(text);
+    data(kind, Payload { text })
+}
+
+/// What a result of a hand-built library can point to. The argument says which one.
+const GOOD: usize = 6;
+
+fn results() -> &'static [interface::Data] {
+    static RESULTS: OnceLock<usize> = OnceLock::new();
+    let first = *RESULTS.get_or_init(|| {
+        let list = |items| data(kind::LIST, Payload { list: items });
+        let mut results = vec![
+            number_data(kind::BOOL, 7),
+            data(kind::F64, Payload { number: 2.5 }),
+            text_data(kind::TEXT, b"pears"),
+            text_data(kind::BYTES, b"\xff\0"),
+            number_data(kind::U64, u64::MAX),
+            data(kind::I64, Payload { signed: i64::MIN }),
+        ];
+        assert_eq!(results.len(), GOOD);
+        results.push(list(List::new(&[])));
+        results.push(data(
+            kind::MAP,
+            Payload {
+                map: List::new(&[]),
+            },
+        ));
+        for wrong in [
+            kind::NOTHING,
+            kind::ERROR,
+            kind::PANIC,
+            kind::U8,
+            kind::U32,
+            kind::USIZE,
+            kind::I32,
+            kind::ISIZE,
+            kind::LIST_OF_TEXT,
+            kind::DATA,
+            kind::OBJECT,
+            kind::ITEM,
+            kind::OPTIONAL_ITEM,
+            kind::KEY,
+            99,
+        ] {
+            results.push(number_data(wrong, 0));
+        }
+        keep_all(results).as_ptr().addr()
+    });
+    // SAFETY: as many as were made, which are kept and never change.
+    unsafe {
+        let first = ptr::with_exposed_provenance::<interface::Data>(first);
+        std::slice::from_raw_parts(first, GOOD + 17)
+    }
+}
+
+/// Returns the `KIND` with the data that the argument names, or with null after the last one.
+unsafe extern "C" fn gives<const KIND: u32>(arguments: *const Payload, result: *mut Returned) {
+    let all = results();
+    // SAFETY: called with one `u32` and room for a result.
+    unsafe {
+        let chosen = all.get((*arguments).unsigned as usize);
+        (*result).kind = KIND;
+        (*result).payload.data = chosen.map_or(ptr::null(), ptr::from_ref);
+    }
+}
+
+#[test]
+fn what_an_item_of_a_library_points_to_is_checked() {
+    results().as_ptr().expose_provenance();
+    let script = |nothing_is_nil: bool| {
+        let count = results().len();
+        format!(
+            r#"
+            local expected = {{ true, 2.5, "pears", "\xff\0", "18446744073709551615", "-9223372036854775808" }}
+            local types = {{ "boolean", "number", "string", "string", "u64", "i64" }}
+            for place = 0, {count} do
+                local works, result = pcall(native.f, place)
+                if place < 6 then
+                    assert(works and typeof(result) == types[place + 1], `{{place}}: {{result}}`)
+                    if place >= 4 then result = tostring(result) end
+                    assert(result == expected[place + 1], place)
+                elseif {nothing_is_nil} and place == 8 then
+                    assert(works and result == nil, result)
+                else
+                    assert(not works and string.find(result, "'f' did not return what its module says", 1, true), `{{place}}: {{result}}`)
+                end
+            end
+            "#
+        )
+    };
+    // The script makes no integer itself, so only the result can have made the types known.
+    let item = module_with(b"f", &[kind::U32], kind::ITEM, gives::<{ kind::ITEM }>);
+    super::run(item, &script(false)).unwrap();
+    let optional = module_with(
+        b"f",
+        &[kind::U32],
+        kind::OPTIONAL_ITEM,
+        gives::<{ kind::OPTIONAL_ITEM }>,
+    );
+    super::run(optional, &script(true)).unwrap();
+}
+
+#[test]
+fn an_integer_in_plain_data_is_refused() {
+    unsafe extern "C" fn integer_inside(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: called with one `u32` and room for a result. What is kept is there forever.
+        unsafe {
+            let of = (*arguments).unsigned as u32;
+            let items = keep_all(vec![number_data(of, 1)]);
+            let list = data(
+                kind::LIST,
+                Payload {
+                    list: List::new(items),
+                },
+            );
+            (*result).kind = kind::DATA;
+            (*result).payload.data = keep_all(vec![list]).as_ptr();
+        }
+    }
+    unsafe extern "C" fn integer_in_error(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: as above.
+        unsafe {
+            let of = (*arguments).unsigned as u32;
+            let named = NamedData {
+                name: List::new(b"count"),
+                value: number_data(of, 1),
+            };
+            (*result).kind = kind::ERROR;
+            (*result).payload.map = List::new(keep_all(vec![named]));
+        }
+    }
+    let script = format!(
+        r#"
+        for _, of in {{ {}, {} }} do
+            local _, problem = pcall(native.f, of)
+            assert(string.find(tostring(problem), "'f' did not return what its module says", 1, true), tostring(problem))
+        end
+        "#,
+        kind::U64,
+        kind::I64
+    );
+    let in_list = module_with(b"f", &[kind::U32], kind::DATA, integer_inside);
+    super::run(in_list, &script).unwrap();
+    let in_error = module_with(b"f", &[kind::U32], kind::DATA, integer_in_error);
+    super::run(in_error, &script).unwrap();
+}
+
+#[test]
+fn a_key_is_only_an_argument_and_an_optional_item_only_a_result() {
+    let shape = |parameters, result| Shape {
+        name: "f",
+        parameters,
+        result,
+        flags: 0,
+    };
+    let load = |shape: Shape, library: Load| {
+        // SAFETY: it is as the interface says, apart from what must be refused.
+        let loaded = unsafe {
+            match library {
+                Load::V1(module) => NativeModule::new(module),
+                Load::V2(library) => NativeModule::new_v2(library),
+            }
+        };
+        (shape.parameters.to_vec(), shape.result, loaded.err())
+    };
+    let both = |shape: Shape| [load(shape, shape.v1()), load(shape, shape.v2(0))];
+    for fine in [
+        shape(&[kind::ITEM], kind::ITEM),
+        shape(&[kind::KEY], kind::OPTIONAL_ITEM),
+    ] {
+        for (parameters, result, error) in both(fine) {
+            assert_eq!(error, None, "{parameters:?} {result}");
+        }
+    }
+    for wrong in [
+        shape(&[kind::OPTIONAL_ITEM], kind::NOTHING),
+        shape(&[], kind::KEY),
+    ] {
+        for (parameters, result, error) in both(wrong) {
+            let newer = "'f' needs a newer version of neoc";
+            assert_eq!(error.as_deref(), Some(newer), "{parameters:?} {result}");
+        }
+    }
+}
+
+#[test]
+fn a_library_gets_each_item_as_the_kind_that_it_is() {
+    unsafe extern "C" fn kind_of(arguments: *const Payload, result: *mut Returned) {
+        // SAFETY: called with one item and room for a result.
+        unsafe {
+            (*result).kind = kind::U32;
+            (*result).payload.unsigned = (*(*arguments).data).kind.into();
+        }
+    }
+    let script = format!(
+        r#"
+        assert(native.f(true) == {} and native.f(1) == {} and native.f("pears") == {} and native.f("\xff") == {})
+        "#,
+        kind::BOOL,
+        kind::F64,
+        kind::TEXT,
+        kind::BYTES
+    );
+    super::run(
+        module_with(b"f", &[kind::ITEM], kind::U32, kind_of),
+        &script,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_text_of_an_item_that_comes_back_has_the_limit_of_plain_data() {
+    run(
+        in_a_library::libraries(),
+        r#"
+        assert(#native.echo(string.rep("x", 1048576)) == 1048576)
+        local _, problem = pcall(native.echo, string.rep("x", 1048577))
+        assert(string.find(problem, "the native module made more than 1048576 bytes of text", 1, true), problem)
+        "#,
+    )
+    .unwrap();
+}
+
+/// A map as an author would make one.
+struct Basket {
+    map: BTreeMap<Item, Item>,
+    freed: &'static AtomicU32,
+}
+
+impl Drop for Basket {
+    fn drop(&mut self) {
+        self.freed.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl<'a> IntoIterator for &'a Basket {
+    type Item = &'a Item;
+    type IntoIter = btree_map::Keys<'a, Item, Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.map.keys()
+    }
+}
+
+impl ScriptObject for Basket {
+    const NAME: &'static str = "Basket";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods
+            .add("insert", |basket: &mut Basket, key: Key, value: Item| {
+                basket.map.insert(key.0, value)
+            })
+            .add("get", |basket: &Basket, key: Key| {
+                basket.map.get(&key.0).cloned()
+            })
+            .add("remove", |basket: &mut Basket, key: Key| {
+                basket.map.remove(&key.0)
+            })
+            .add("len", |basket: &Basket| basket.map.len() as u32)
+            .iterable(Item::clone)
+    }
+}
+
+/// Takes the basket, and returns how many entries it had with the new one.
+fn finish(basket: Object<Basket>, key: Key, value: Item) -> u32 {
+    let mut basket = basket.into_inner();
+    basket.map.insert(key.0, value);
+    basket.map.len() as u32
+}
+
+#[test]
+fn a_container_of_a_library_is_looped_over_and_freed_once() {
+    static FREED: AtomicU32 = AtomicU32::new(0);
+    static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
+    let libraries = *LIBRARIES.get_or_init(|| {
+        let open = || {
+            Object::new(Basket {
+                map: BTreeMap::new(),
+                freed: &FREED,
+            })
+        };
+        neoc_module::Module::new()
+            .function("open", open)
+            .function("finish", finish)
+            .function("freed", || FREED.load(Ordering::Relaxed))
+            .into_libraries()
+    });
+    run(
+        libraries,
+        r#"
+        local kept = native.open()
+        assert(kept:insert("pears", 3) == nil and kept:insert("pears", 5) == 3 and kept:get("pears") == 5)
+        kept:insert(2, "two")
+        kept:insert(true, false)
+        assert(kept:remove("none") == nil and kept:len() == 3)
+        local keys = {}
+        for key in kept do
+            assert(kept:get(key) ~= nil)
+            table.insert(keys, key)
+        end
+        assert(#keys == 3 and keys[1] == true and keys[2] == 2 and keys[3] == "pears")
+        local _, problem = pcall(function()
+            for key in kept do kept:insert("plums", 1) end
+        end)
+        assert(string.find(problem, "'insert' ended this loop", 1, true), problem)
+        assert(kept:remove("plums") == 1)
+
+        local taken = native.open()
+        taken:insert(1, 1)
+        for _, wrong in {
+            { native.finish, taken, {}, 1 },
+            { native.finish, taken, 0 / 0, 1 },
+            { native.finish, taken, 1, print },
+            { native.finish, taken, 1 },
+        } do
+            assert(not pcall(table.unpack(wrong)))
+        end
+        assert(native.freed() == 0 and taken:len() == 1)
+        assert(native.finish(taken, "pears", 2) == 2 and native.freed() == 1)
+        local _, problem = pcall(taken.len, taken)
+        assert(string.find(problem, "the Basket is gone, 'finish' took it", 1, true), problem)
+
+        native.open():insert("forgotten", string.rep("x", 1000))
+        for _ = 1, 1000000 do
+            if native.freed() > 1 then break end
+            table.create(100)
+        end
+        assert(native.freed() == 2, native.freed())
+        "#,
+    )
+    .unwrap();
+    assert_eq!(FREED.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn a_function_on_another_thread_takes_and_returns_items() {
+    static MODULE: OnceLock<Libraries> = OnceLock::new();
+    let libraries = *MODULE.get_or_init(|| {
+        #[expect(clippy::too_many_arguments)]
+        #[rustfmt::skip]
+        fn take_all(_: Item, _: Item, _: Item, _: Item, _: Item, _: Item, _: Item, _: Key) {}
+        neoc_module::Module::new()
+            .function_on_thread("echo", |value: Item| value)
+            .function_on_thread("maybe", |key: Key, value: Item| {
+                (key.0 == value).then_some(value)
+            })
+            .function_on_thread("take_all", take_all)
+            .into_libraries()
+    });
+    let mut vm = vm_with(vec![("native", Load::V2(libraries.v2))]);
+    vm.limit(Limits {
+        memory: Some(16 << 20),
+        ..Limits::default()
+    });
+    run_in(
+        &mut vm,
+        r#"
+        for _, value in { true, 2.5, "pears", "\xff\0", string.rep("x", 1048576) } do
+            assert(native.echo(value) == value)
+        end
+        assert(native.maybe(1, 1) == 1 and native.maybe(1, 2) == nil)
+        assert(not pcall(native.maybe, 0 / 0, 1))
+        -- Only the call has this text.
+        assert(native.echo(string.rep("pears", 1000)) == string.rep("pears", 1000))
+        local text = string.rep("y", 1048576)
+        native.take_all(text, 1, 1, 1, 1, 1, 1, 1)
+        -- The script has the text once, but the copies of the call have it eight times, and the last one as a key.
+        text = string.rep("z", 3145728)
+        local _, problem = pcall(native.take_all, text, text, text, text, text, text, text, text)
+        assert(problem == "no memory for the arguments of this call: with what the script and its waiting calls hold, that is more than the limit of 16 MiB", problem)
+        "#,
+    )
+    .unwrap();
+}
+
+/// Valgrind sees what leaks, and what is freed twice.
+#[test]
+fn a_text_without_memory_for_its_copy_is_an_error_and_the_result_is_freed() {
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    static FREED: AtomicU32 = AtomicU32::new(0);
+    static MODULE: OnceLock<Libraries> = OnceLock::new();
+
+    unsafe extern "C" fn free(owner: *mut c_void) {
+        // SAFETY: `long_text` made it, and this is called once.
+        drop(unsafe { Box::from_raw(owner.cast::<(interface::Data, Vec<u8>)>()) });
+        FREED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A text that Luau does not have yet, so it needs memory for it.
+    unsafe extern "C" fn long_text(_: *const Payload, result: *mut Returned) {
+        let text = format!("{:2000}", MADE.fetch_add(1, Ordering::Relaxed)).into_bytes();
+        let list = List::new(&text);
+        let owner = Box::into_raw(Box::new((data(kind::TEXT, Payload { text: list }), text)));
+        ALLOCATIONS_LEFT.set(Some(0));
+        // SAFETY: `neoc` passes a place for the result, and the owner stays until it is freed.
+        unsafe {
+            result.write(Returned {
+                kind: kind::ITEM,
+                payload: Payload {
+                    data: &raw const (*owner).0,
+                },
+                free: Some(free),
+                owner: owner.cast(),
+            });
+        }
+    }
+
+    let module = module_with(b"f", &[], kind::ITEM, long_text);
+    let libraries = *MODULE.get_or_init(|| {
+        neoc_module::Module::new()
+            .function("refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+            .into_libraries()
+    });
+    let hand = keep(module);
+    let mut vm = vm_with(vec![
+        ("native", Load::V1(hand)),
+        ("other", Load::V2(libraries.v2)),
+    ]);
+    run_in(
+        &mut vm,
+        r#"
+        local refuse_no_more = require('./other').refuse_no_more
+        local kept, refused = {}, 0
+        for n = 1, 2000 do
+            local ok, result = pcall(native.f)
+            refuse_no_more()
+            if ok then
+                kept[n] = result
+            else
+                assert(result == "not enough memory", result)
+                refused += 1
+            end
+        end
+        assert(refused > 5, refused)
+        "#,
+    )
+    .unwrap();
+    assert_eq!(MADE.load(Ordering::Relaxed), 2000);
+    assert_eq!(FREED.load(Ordering::Relaxed), 2000);
+}
