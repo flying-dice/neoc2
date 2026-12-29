@@ -165,10 +165,35 @@ Feature: Open an app at a URL
       | require("@lute/fs")                                        | NeoCloud does not offer `@lute/fs` to apps                 |
       | require("@lute/process")                                   | NeoCloud does not offer `@lute/process` to apps            |
       | require("@std/fs")                                         | NeoCloud does not offer `@lute/fs` to apps                 |
+      | require("@internal/arguments")                             | @internal is not a valid alias                             |
+      | require("@neoc/program")                                   | could not resolve child component "program"                |
+      | require("@neoc/fs")                                        | could not resolve child component "fs"                     |
       | require("@lute/net").client.request("http://127.0.0.1:1")  | NeoCloud does not let apps reach other servers             |
       | require("@lute/crypto").password.hash("pears")             | NeoCloud does not offer the password functions             |
       | require("../hello/pages")                                  | ../hello/pages                                             |
       | require("@lute/vm").create("./main")                       | a script with limits cannot create a VM                    |
+
+  Scenario: The aliases of an app do not replace `@lute` or `@sqlx`
+    Given a file `alias/.luaurc` containing:
+      """
+      { "aliases": { "lute": "./mine", "sqlx": "./mine" } }
+      """
+    And a file `alias/mine/init.luau` containing:
+      """
+      return {}
+      """
+    And a file `alias/mine/time.luau` containing:
+      """
+      return {}
+      """
+    And a file `alias/main.luau` containing:
+      """
+      assert(require("@lute/time").duration)
+      assert(require("@sqlx").PgPool)
+      require("@lute/net/server").serve(function() return "not mine" end)
+      """
+    When I run `neocloud dev alias`
+    Then `GET /apps/alias/` answers 200 with "not mine"
 
   Scenario Outline: An app has no links to files elsewhere
     Given a link `linked/<link>` to `<target>`
