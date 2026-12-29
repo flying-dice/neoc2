@@ -6,13 +6,16 @@ use std::{
     marker::PhantomData,
     mem,
     panic::{AssertUnwindSafe, catch_unwind},
-    thread,
+    ptr, thread,
 };
 
 use crate::{
-    interface::{self, Payload, Returned, kind},
+    interface::{self, Payload, Returned, flag, kind},
     module::Described,
-    typed::{Argument, Function, Sealed, Value, drop_panic, plain},
+    typed::{
+        Argument, Function, Outcome, Sealed, Value, catch_panic, drop_panic, forget_function,
+        forgotten_function, plain,
+    },
 };
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for itself, after which the script's
@@ -82,6 +85,30 @@ use crate::{
 /// }
 ///
 /// Module::new().function("close", |_: Object<Basket>, _: Vec<&[u8]>| {});
+/// ```
+///
+/// A function can also return an `Option<Object<T>>`, for what need not be there: a script gets `nil` for a `None`. It cannot take one.
+///
+/// ```
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("find", |name: &str| (name == "mine").then(|| Object::new(Basket)));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Option<Object<Basket>>| {});
 /// ```
 ///
 /// The value is dropped when a script can no longer reach it, or when its VM ends. Only the end of the process can leave one that is not
@@ -170,6 +197,224 @@ impl<T: ScriptObject> Methods<T> {
         self.methods.push(Described::new(name, function, 0));
         self
     }
+
+    /// Lets scripts loop over an object, as in `for name, size in shelf do`, with Rust's iterator of `&T`. The function makes what
+    /// they get from each entry of it.
+    ///
+    /// ```
+    /// use neoc_module::{Methods, Module, Object, ScriptObject};
+    ///
+    /// struct Basket(Vec<String>);
+    ///
+    /// impl<'a> IntoIterator for &'a Basket {
+    ///     type Item = &'a String;
+    ///     type IntoIter = std::slice::Iter<'a, String>;
+    ///
+    ///     fn into_iter(self) -> Self::IntoIter {
+    ///         self.0.iter()
+    ///     }
+    /// }
+    ///
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(String::clone)
+    ///     }
+    /// }
+    ///
+    /// neoc_module::export!(|| Module::new().function("open", || Object::new(Basket(Vec::new()))));
+    /// # assert!(!neoc_module_v2().is_null());
+    /// ```
+    ///
+    /// During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that
+    /// names the function. The function cannot capture anything.
+    ///
+    /// What it returns cannot borrow from the entry, so a text is a `String`, as above. It can also return a `Result`: a script gets an
+    /// `Err` as an error at the `for`, as from a function.
+    ///
+    /// Luau ends a loop at `nil`, so no entry can be one. An entry is also one value. A function that returns an `Option`,
+    /// [`Data`](crate::Data), `()` or a tuple does not compile:
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|name: &String| name.strip_prefix('a').map(str::to_owned))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Data, Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|_: &String| Data::Nothing)
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|_: &String| ())
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|name: &String| (name.clone(), 1.0))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
+    /// # Panics
+    /// The module that has this type panics when it is made if this is there twice.
+    pub fn iterable<F, R>(mut self, give: F) -> Self
+    where
+        for<'a> &'a T: IntoIterator,
+        F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Sync + 'static,
+        R: for<'call> Outcome<During<'call> = R> + 'static,
+    {
+        const {
+            assert!(
+                kind::can_be_entry(R::KIND),
+                "an entry of a loop is one value that cannot be `nil`, where Luau would end it: not an `Option`, `Data`, `()` or a tuple"
+            );
+        }
+        forget_function(give);
+        assert!(
+            self.methods
+                .iter()
+                .all(|method| method.flags & flag::STARTS_LOOP == 0),
+            "'{}' has `iterable` twice",
+            T::NAME
+        );
+        self.methods.push(Described {
+            // Scripts see neither of the two methods of a loop.
+            name: "__iter",
+            parameters: &[kind::OBJECT],
+            types: const { &[Some(TypeOf::of::<T>())] },
+            result: kind::OBJECT,
+            result_type: Some(TypeOf::of_iterator::<T, F, R>()),
+            flags: flag::STARTS_LOOP,
+            call: start_loop::<T>,
+        });
+        self
+    }
+}
+
+/// Rust's iterator over a `T`. It borrows from a value in a `Box`, which the lifetime cannot say.
+type Iteration<T> = <&'static T as IntoIterator>::IntoIter;
+
+/// Stands for the type of objects that the iterators of a `T` are.
+struct IteratorOf<T>(PhantomData<T>);
+
+/// What `neoc` calls to start a loop: a [`Call`](interface::Call).
+///
+/// # Safety
+/// The argument must be an object of the type `T`, which nothing changes or frees until the iterator that this returns is freed.
+unsafe extern "C" fn start_loop<T: 'static>(arguments: *const Payload, result: *mut Returned)
+where
+    for<'a> &'a T: IntoIterator,
+{
+    let returned = catch_panic(|| {
+        // SAFETY: as above. `neoc` keeps the promise, so the object is there for as long as the iterator.
+        let value: &'static T = unsafe { &*(*arguments).object.cast::<T>() };
+        let iterator = Box::into_raw(Box::new(value.into_iter()));
+        let object = iterator.cast();
+        plain(kind::OBJECT, Payload { object })
+    });
+    // SAFETY: `neoc` passes room for the result.
+    unsafe { result.write(returned) };
+}
+
+/// What `neoc` calls for each step of a loop: a [`Call`](interface::Call).
+///
+/// # Safety
+/// The argument must be an iterator that [`start_loop`] has returned, which nothing else uses, and [`forget_function`] must have
+/// been called with an `F`.
+unsafe extern "C" fn next_entry<T: 'static, F, R>(arguments: *const Payload, result: *mut Returned)
+where
+    for<'a> &'a T: IntoIterator,
+    F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
+    R: for<'call> Outcome<During<'call> = R>,
+{
+    let returned = catch_panic(|| {
+        // SAFETY: as above.
+        let iterator = unsafe { &mut *(*arguments).object.cast::<Iteration<T>>() };
+        match iterator.next() {
+            // SAFETY: as above.
+            Some(entry) => R::give(unsafe { forgotten_function::<F>() }(entry)),
+            None => plain(kind::NOTHING, Payload { unsigned: 0 }),
+        }
+    });
+    // SAFETY: `neoc` passes room for the result.
+    unsafe { result.write(returned) };
+}
+
+/// The type of objects that the iterators of a `T` are, with the method for the next entry.
+fn describe_iterator<T: ScriptObject, F, R>() -> DescribedType
+where
+    for<'a> &'a T: IntoIterator,
+    F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
+    R: for<'call> Outcome<During<'call> = R> + 'static,
+{
+    DescribedType {
+        of: TypeOf::of_iterator::<T, F, R>(),
+        // It is there until the process ends, as all of the library, which is made once.
+        name: format!("{} iterator", T::NAME).leak(),
+        methods: vec![Described {
+            name: "__next",
+            parameters: &[kind::OBJECT_TO_CHANGE],
+            types: const { &[Some(TypeOf::of_iterator::<T, F, R>())] },
+            result: R::KIND,
+            result_type: R::TYPE,
+            flags: flag::NEXT,
+            call: next_entry::<T, F, R>,
+        }],
+        free: free::<Iteration<T>>,
+    }
 }
 
 /// Tells the types of objects from each other, describes one, and names it for a mistake of the author.
@@ -187,6 +432,20 @@ impl TypeOf {
             id: TypeId::of::<T>,
             name: type_name::<T>,
             describe: describe::<T>,
+        }
+    }
+
+    /// Of the iterators of a `T`, which is the same type for every `F`: a type has `iterable` once.
+    const fn of_iterator<T: ScriptObject, F, R>() -> Self
+    where
+        for<'a> &'a T: IntoIterator,
+        F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
+        R: for<'call> Outcome<During<'call> = R> + 'static,
+    {
+        Self {
+            id: TypeId::of::<IteratorOf<T>>,
+            name: type_name::<IteratorOf<T>>,
+            describe: describe_iterator::<T, F, R>,
         }
     }
 
@@ -294,6 +553,19 @@ impl<T: ScriptObject> Value for Object<T> {
 
     fn give(value: Self) -> Returned {
         let object = Box::into_raw(Box::new(value.into_inner())).cast();
+        plain(<Self as Value>::KIND, Payload { object })
+    }
+}
+
+impl<T: ScriptObject> Value for Option<Object<T>> {
+    type During<'call> = Self;
+    const KIND: u32 = kind::OPTIONAL_OBJECT;
+    const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
+
+    fn give(value: Self) -> Returned {
+        let object = value.map_or(ptr::null_mut(), |value| {
+            Box::into_raw(Box::new(value.into_inner())).cast()
+        });
         plain(<Self as Value>::KIND, Payload { object })
     }
 }

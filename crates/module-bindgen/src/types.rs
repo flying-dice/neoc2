@@ -127,7 +127,7 @@ impl Plan {
         );
     }
 
-    /// An object of a native module has only its methods, and no loop. It is another type than a value of the same type in
+    /// An object of a native module has only its methods and its loop. It is another type than a value of the same type in
     /// bindings, or in the library of another crate, since neither takes it. Two packages that are made from one crate give the
     /// same types, although their libraries do not take each other's objects: the checker cannot tell them apart.
     fn write_object_of_library(
@@ -148,6 +148,11 @@ impl Plan {
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n{INDENTATION}{},\n",
             brand(&identity)
         );
+        // The loop of the library only, so no other module can give the type one.
+        if let Some(field) = functions.and_then(|functions| entries_field(name, functions, printer))
+        {
+            *text += &format!("{INDENTATION}{field},\n");
+        }
         if let Some(functions) = functions {
             let methods = methods_in(functions, of);
             if !methods.is_empty() {
@@ -213,20 +218,7 @@ impl Plan {
         if !self.knows_all_methods_of(of) {
             return Some("__iter: any".to_owned());
         }
-        let loops = &functions?.loops;
-        let entries = loops.iter().map(|(_, entries)| {
-            let mut entries = (*entries).clone();
-            // Luau ends the loop at the first `nil`, and its checker takes that out for the script.
-            entries.result.luau.make_first_optional();
-            entries
-        });
-        let entries: Vec<_> = entries.collect();
-        let entries = match &entries[..] {
-            [] => return None,
-            [entry] => printer.name_of(&entry.result.luau),
-            several => printer.merged_result(several),
-        };
-        Some(format!("__iter: ({itself}) -> () -> {entries}"))
+        entries_field(itself, functions?, printer)
     }
 
     /// What the checker takes for the methods of a value, behind another field.
@@ -265,6 +257,27 @@ impl Plan {
         // both, so its module has the methods on both.
         of.definitions.keys().any(is_defined_here)
     }
+}
+
+/// The field for the loops of the table of a type, whose values are `itself`.
+fn entries_field(
+    itself: &str,
+    table: &Entry<'_>,
+    printer: &SignaturePrinter<'_>,
+) -> Option<String> {
+    let entries = table.loops.iter().map(|(_, entries)| {
+        let mut entries = (*entries).clone();
+        // Luau ends the loop at the first `nil`, and its checker takes that out for the script.
+        entries.result.luau.make_first_optional();
+        entries
+    });
+    let entries: Vec<_> = entries.collect();
+    let entries = match &entries[..] {
+        [] => return None,
+        [entry] => printer.name_of(&entry.result.luau),
+        several => printer.merged_result(several),
+    };
+    Some(format!("__iter: ({itself}) -> () -> {entries}"))
 }
 
 /// What makes this type another one than all that have the same functions. A script cannot read it there.

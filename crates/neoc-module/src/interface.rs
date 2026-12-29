@@ -137,10 +137,6 @@ pub union Payload {
     pub several: *const Payload,
 }
 
-// A larger one would move what follows it in `Returned`, and change how the arguments lie. `neoc` is only for 64 bits.
-const _: () =
-    assert!(!cfg!(target_pointer_width = "64") || size_of::<Payload>() == size_of::<Text>());
-
 /// A 64-bit integer that may be missing. The kind says whether `bits` are those of a `u64` or of an `i64`.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -190,6 +186,11 @@ pub mod flag {
     /// not be null: a stub that returns [`kind::PANIC`](super::kind::PANIC) will do. The meaning of a name never changes: a behaviour that is
     /// changed gets a new name.
     pub const FROM_NEOC: u32 = 2;
+    /// Only for a method of [`v2`](super::v2): `for .. in object` calls it. The [module docs of `v2`](super::v2) say what else must hold.
+    /// In v1, and on a function of a module, `neoc` refuses it.
+    pub const STARTS_LOOP: u32 = 4;
+    /// Only for the method of an iterator type of [`v2`](super::v2): it returns the next entry of a loop. As [`STARTS_LOOP`].
+    pub const NEXT: u32 = 8;
     /// Only with [`ON_THREAD`]. The function can ask whether anybody still waits for its result, so its `call` is a
     /// [`CallThatCanAsk`](super::CallThatCanAsk). A `neoc` from before this refuses the library. Without [`ON_THREAD`] `neoc` refuses the
     /// function: a call that holds up the script is never dropped while it runs.
@@ -256,9 +257,12 @@ pub mod kind {
     pub const OPTIONAL_U64: u32 = 25;
     /// `optional`, an `i64` or nothing
     pub const OPTIONAL_I64: u32 = 26;
+    /// Only a result, and in [`v2`](super::v2) only: `object`, of the type that [`v2::Value`](super::v2::Value) names, or null if there is none,
+    /// which a script gets as `nil`. A [`Returned::kind`](super::Returned::kind) of this kind has it too, also when there is an object.
+    pub const OPTIONAL_OBJECT: u32 = 27;
 
     // A kind of a single value must fit into one byte of those of several results.
-    const _: () = assert!(OPTIONAL_I64 < 1 << 8);
+    const _: () = assert!(OPTIONAL_OBJECT < 1 << 8);
 
     /// How many values a result can have.
     pub const MOST_RESULTS: usize = 3;
@@ -311,6 +315,15 @@ pub mod kind {
     pub const fn is_several(kind: u32) -> bool {
         kind >= 1 << 8
     }
+
+    /// Whether a function can give this for each step of a loop: one value that cannot be `nil`, where Luau would end the loop.
+    pub const fn can_be_entry(kind: u32) -> bool {
+        !is_several(kind)
+            && !matches!(
+                kind,
+                NOTHING | DATA | OPTIONAL_U64 | OPTIONAL_I64 | OPTIONAL_OBJECT
+            )
+    }
 }
 
 /// The second interface, with objects: values that stay in the library's memory, which scripts hold and pass back.
@@ -323,6 +336,22 @@ pub mod kind {
 /// - An object that a function only reads can be in several arguments of one call. One that it changes or takes is in one only.
 /// - A null object is a bug of the library.
 /// - Only a function without [`flag::ON_THREAD`] can have one, so objects need not be safe on several threads.
+///
+/// # Loops
+///
+/// A script can write `for entry in object do` for an object whose type says how, with two methods. Scripts see neither as a method. `neoc` refuses
+/// a library that does not keep these rules when it loads it.
+///
+/// - The method with [`flag::STARTS_LOOP`] takes exactly its object, as an [`OBJECT`](kind::OBJECT), and returns an `OBJECT` of an iterator type.
+///   A type has one such method at most.
+/// - An iterator type has exactly one method, which has [`flag::NEXT`] and takes exactly its object, as an [`OBJECT_TO_CHANGE`](kind::OBJECT_TO_CHANGE).
+///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
+///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. It can only declare what [`kind::can_be_entry`] says: one value, and none that can be `nil`, where Luau ends a loop.
+/// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
+/// - Neither flag goes with the other one, or with any other flag.
+/// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library
+///   need not count who uses the object. An entry that is an object is the script's, and must not point into either.
+/// - `neoc` calls the `NEXT` method no more once it has returned [`NOTHING`](kind::NOTHING).
 pub mod v2 {
     use std::ffi::c_void;
 
@@ -384,6 +413,23 @@ pub mod v2 {
         pub free: unsafe extern "C" fn(object: *mut c_void),
     }
 }
+
+// Both sides are built apart, so none of these can get another size. A new field would be read wrongly without an error, above all in a list.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(size_of::<List<u8>>() == 16);
+    assert!(size_of::<Module>() == 48);
+    assert!(size_of::<Function>() == 48);
+    assert!(size_of::<Payload>() == 16);
+    assert!(size_of::<Returned>() == 40);
+    assert!(size_of::<Data>() == 24);
+    assert!(size_of::<NamedData>() == 40);
+    assert!(size_of::<v2::Library>() == 64);
+    assert!(size_of::<v2::Module>() == 48);
+    assert!(size_of::<v2::Value>() == 8);
+    assert!(size_of::<v2::Function>() == 56);
+    assert!(size_of::<v2::ObjectType>() == 48);
+};
 
 impl<T> List<T> {
     pub const fn new(items: &[T]) -> Self {

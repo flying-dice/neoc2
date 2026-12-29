@@ -186,6 +186,133 @@ local calls = {
     function(m) return m.Basket.new():add_all(m.stamp()) end,
     function(m) return m.Basket.new():put(1) end,
     function(m) return m.Basket.new().put("pear") end,
+    -- Objects that can be missing.
+    function(m) return m.pick("plum"), m.pick("plum"):top(), m.pick("rotten") end,
+    function(m) return m.windfall(0), m.windfall(3), m.windfall(3):days() end,
+    function(m)
+        local harvest = m.Harvest.new()
+        local none = harvest:ripest()
+        harvest:add(3)
+        harvest:add(7)
+        harvest:add(5)
+        local ripest = harvest:ripest()
+        ripest:ripen()
+        -- A copy, so the harvest keeps what it has.
+        return none, ripest, ripest:days(), harvest:ripest():days()
+    end,
+    -- Loops, over entries that are texts.
+    function(m)
+        local basket = m.Basket.new()
+        for _ in basket do
+            error("an empty basket has no entry")
+        end
+        basket:put("pear")
+        basket:put("é \0")
+        local fruits, seen = {}, {}
+        for fruit in basket do
+            table.insert(fruits, fruit)
+            -- Reading is fine during a loop, also a second loop.
+            for other in basket do
+                table.insert(seen, `{fruit} {other} {basket:count()} {basket:top()}`)
+            end
+        end
+        return fruits, seen
+    end,
+    -- A function that changes the object ends the loop.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        basket:put("fig")
+        local first
+        for fruit in basket do
+            first = fruit
+            basket:put("plum")
+        end
+        return first
+    end,
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        basket:put("fig")
+        local seen = {}
+        local ok, error = pcall(function()
+            for fruit in basket do
+                table.insert(seen, fruit)
+                m.Basket.put(basket, "plum")
+            end
+        end)
+        return seen, ok, error, basket:count()
+    end,
+    -- One that takes it does too.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        for _ in basket do
+            basket:into_fruits()
+        end
+    end,
+    -- One that only reads it as another argument does not.
+    function(m)
+        local basket, other = m.Basket.new(), m.Basket.new()
+        basket:put("pear")
+        for _ in basket do
+            other:add_all(basket)
+        end
+        return other:count()
+    end,
+    -- After a loop that stops early, the object can change.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        basket:put("fig")
+        for _ in basket do
+            break
+        end
+        basket:put("plum")
+        return basket:count()
+    end,
+    -- Entries that are objects, which Rust makes for the loop. They stay when the loop is over.
+    function(m)
+        local bed = m.Bed.new(3)
+        local sprouts = {}
+        for sprout in bed do
+            table.insert(sprouts, sprout)
+        end
+        bed:sow()
+        local numbers = {}
+        for _, sprout in sprouts do
+            table.insert(numbers, sprout:number())
+        end
+        return sprouts[1], numbers
+    end,
+    function(m)
+        local bed = m.Bed.new(2)
+        for _ in bed do
+            bed:sow()
+        end
+    end,
+    -- Entries that are copies of what the object has.
+    function(m)
+        local harvest = m.Harvest.new()
+        harvest:add(3)
+        harvest:add(7)
+        local days = {}
+        for ripeness in harvest do
+            ripeness:ripen()
+            table.insert(days, ripeness:days())
+        end
+        for ripeness in harvest do
+            table.insert(days, ripeness:days())
+        end
+        return days
+    end,
+    function(m)
+        local harvest = m.Harvest.new()
+        harvest:add(3)
+        for _ in harvest do
+            harvest:add(4)
+        end
+    end,
 }
 
 local function show(value)
@@ -379,25 +506,45 @@ assert(native.Ripeness.new(3):days() == 3 and native.Seed.new():sprout():seed():
 
 -- An object of the bindings is no object to the library, and the other way round.
 local ours, theirs = bound.Basket.new(), native.Basket.new()
-local refused = "invalid argument #1 to 'count' (Basket expected, got Basket)"
+local refused = "invalid argument #1 to 'count' (this Basket is of another module, which has a type of its own"
 for _, call in { { native.Basket.count, ours }, { bound.Basket.count, theirs } } do
     local ok, error = pcall(call[1], call[2])
     assert(not ok and string.find(error, refused, 1, true), error)
 end
 
--- An object of the library has its methods only, and no loop.
+-- An object of the library has its methods only.
 assert(ours.new ~= nil and theirs.new == nil)
-ours:put("pear")
-for fruit in ours do
-    assert(fruit == "pear")
+
+-- So that the loops above do not only compare two failures.
+theirs:put("pear")
+theirs:put("fig")
+local seen = {}
+for fruit in theirs do
+    table.insert(seen, fruit)
+end
+assert(table.concat(seen, " ") == "pear fig")
+local ended, why = pcall(function()
+    for _ in theirs do
+        theirs:put("plum")
+    end
+end)
+assert(not ended and string.find(why, "'put' ended this loop, because it can change the Basket", 1, true), why)
+assert(native.pick("plum"):count() == 1 and native.pick("rotten") == nil and native.windfall(2):days() == 2)
+
+-- The interface has no loop with two values for each entry.
+local tags, their_tags = bound.Tags.new(), native.Tags.new()
+tags:add("ripe")
+their_tags:add("ripe")
+for tag, length in tags do
+    assert(tag == "ripe" and length == 4)
 end
 assert(not pcall(function()
-    for _ in theirs do
+    for _ in their_tags do
     end
 end))
 
 -- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "ripen", "pick", "worm", "Stock" } do
+for _, name in { "ripen", "worm", "Stock" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end

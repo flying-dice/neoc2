@@ -94,13 +94,21 @@ const VMS: crate::Module = crate::Module {
     modules: Vec::new,
 };
 
+const TIME: crate::Module = crate::Module {
+    name: c"@lute/time",
+    functions: crate::time_functions,
+    refused: Vec::new,
+    methods_of: None,
+    modules: Vec::new,
+};
+
 thread_local! {
     pub(super) static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn vm_with(libraries: Vec<(&'static str, Load)>) -> Vm {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Shop(libraries), &[TASK, REQUESTS, VMS], Everything)
+    vm.add_require(Shop(libraries), &[TASK, REQUESTS, VMS, TIME], Everything)
         .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));

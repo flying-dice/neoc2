@@ -13,8 +13,8 @@ Feature: Make a native module from a crate
   Several results are a pair of single values, which can be missing together. A 64-bit integer can be missing as an argument,
   as a result, or in a pair. A pair with an object in it, or with a pair in it, is not in a native module.
 
-  A native module cannot combine every signature of a function with several results or a 64-bit integer that can be missing
-  with the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine
+  A native module cannot combine every signature of a function with several results, or a 64-bit integer or object that can be
+  missing, with the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine
   several signatures with objects. It keeps one of them if only one is left without those with such results, and otherwise
   has none.
 
@@ -23,7 +23,9 @@ Feature: Make a native module from a crate
   is an error then, and not `"9"`. The type of an object is not open any more, so a number for its `u32` can still be a text. A function that takes only a text in Rust takes a number too, as Luau's own functions do.
 
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
-  type parameters has a default. Their methods are the functions in the table of the type that take such a value first.
+  type parameters has a default. Their methods are the functions in the table of the type that take such a value first. A function
+  can return an `Option` of one, and a script gets `nil` for a `None`. Where scripts can loop over such a value with bindings,
+  they can with the module too, if each entry is one value that the library can give.
 
   Background:
     Given a Rust crate `shop` containing:
@@ -324,6 +326,111 @@ Feature: Make a native module from a crate
     Then it reports the lines 5, 6 and 7, and no other
     And the package builds with `out/native.rs` as its library
 
+  Scenario: Scripts loop over an object of a crate, and can get one that is missing
+    Given a Rust crate `stall` containing:
+      """
+      pub struct Fruit;
+      impl Fruit {
+          pub fn weight(&self) -> u32 { 100 }
+      }
+      pub struct Basket(Vec<String>);
+      impl Basket {
+          pub fn new() -> Self { Basket(Vec::new()) }
+          pub fn put(&mut self, fruit: &str) { self.0.push(fruit.to_owned()) }
+          pub fn pick(&self) -> Option<Fruit> { Some(Fruit) }
+      }
+      impl<'a> IntoIterator for &'a Basket {
+          type Item = &'a String;
+          type IntoIter = std::slice::Iter<'a, String>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
+      pub struct Tree(u32);
+      pub fn plant() -> Tree { Tree(3) }
+      impl<'a> IntoIterator for &'a Tree {
+          type Item = Fruit;
+          type IntoIter = std::iter::Map<std::ops::Range<u32>, fn(u32) -> Fruit>;
+          fn into_iter(self) -> Self::IntoIter { (0..self.0).map(|_| Fruit) }
+      }
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    And a file `right.luau` containing:
+      """
+      --!strict
+      local stall = require("./package/out/native")
+      local basket = stall.Basket.new()
+      for fruit in basket do
+          local name: string = fruit
+          print(name)
+      end
+      for fruit in stall.plant() do
+          local weight: number = fruit:weight()
+          print(weight)
+      end
+      local picked: stall.Fruit? = basket:pick()
+      print(picked)
+      """
+    And a file `main.luau` containing:
+      """
+      --!strict
+      local stall = require("./package/out/native")
+      for fruit in stall.Basket.new() do
+          fruit:weight()
+      end
+      local weight = stall.Basket.new():pick():weight()
+      print(weight)
+      """
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- struct `stall::Basket`: a table, and a loop over a value gives `&String`"
+    And `out/native.md` has the line "- struct `stall::Tree`: a table, and a loop over a value gives `Fruit`"
+    And `out/native.md` has the line "- method `stall::Basket::pick`: offered as `(&Basket) -> Option<Fruit>`"
+    And `out/native.rs` has the line "            .iterable(::std::borrow::ToOwned::to_owned)"
+    When I check `right.luau` with Luau's type checker
+    Then it finds nothing
+    When I check `main.luau` with Luau's type checker
+    Then it reports the lines 4 and 6, and no other
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: The report says why a native module has no loop over a value
+    Given a Rust crate `stall` containing:
+      """
+      mod back {
+          pub struct Crate;
+      }
+      pub struct Tags(Vec<String>);
+      impl Tags {
+          pub fn new() -> Self { Tags(Vec::new()) }
+      }
+      impl<'a> IntoIterator for &'a Tags {
+          type Item = (&'a str, usize);
+          type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> (&str, usize)>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter().map(|tag| (tag, tag.len())) }
+      }
+      pub struct Store;
+      impl Store {
+          pub fn new() -> Self { Store }
+          pub fn row(&self) -> Row { Row(Tags::new()) }
+      }
+      impl<'a> IntoIterator for &'a Store {
+          type Item = back::Crate;
+          type IntoIter = std::option::IntoIter<back::Crate>;
+          fn into_iter(self) -> Self::IntoIter { Some(back::Crate).into_iter() }
+      }
+      pub struct Row(Tags);
+      impl<'a> IntoIterator for &'a Row {
+          type Item = (&'a str, usize);
+          type IntoIter = <&'a Tags as IntoIterator>::IntoIter;
+          fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+      }
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- struct `stall::Tags`: a table, without loops over a value: a native module cannot give several results for each entry"
+    And `out/native.md` has the line "- struct `stall::Store`: a table, without loops over a value: a native module cannot give `stall::back::Crate`: the crate has no public name for the type"
+    And `out/native.md` has the line "- struct `stall::Row`: not available: a native module has no function in it, but scripts can hold its values. Without loops over a value: a native module cannot give several results for each entry"
+    And the package builds with `out/native.rs` as its library
+
   Scenario: The report says which values a native module cannot hold
     Given a Rust crate `stall` containing:
       """
@@ -349,9 +456,9 @@ Feature: Make a native module from a crate
     And a package that uses `stall`, `luau-vm` and `neoc-module`
     And the package has a folder `out`
     When I run `module-bindgen --native out stall` in this folder
-    Then `out/native.md` has the line "- struct `stall::Basket`: not available: a native module has no function in it"
+    Then `out/native.md` has the line "- struct `stall::Basket`: not available: a native module has no function in it, but scripts can hold its values"
     And `out/native.md` has the line "- struct `stall::Stamp`: not available: a native module has no function in it, but scripts can hold its values"
-    And `out/native.md` has the line "- function `stall::pick`: not available: a native module cannot return `Option<Basket>`"
+    And `out/native.md` has the line "- function `stall::pick`: offered as `() -> Option<Basket>`"
     And `out/native.md` has the line "- associated function `stall::Bag::new`: offered as `() -> Bag`"
     And `out/native.md` has the line "- function `stall::large_bag`: not available: it gives `Bag<u16>`"
     And `out/native.md` has the line "- method `stall::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has"
@@ -359,7 +466,7 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `stall::empty`: not available: a native module cannot take `Basket` for itself beside `Option<u32>`: a wrong value there would destroy the object"
     And `out/native.md` has the line "- function `stall::mark`: not available: a native module cannot have several signatures with objects"
     And `out/native.md` has the line "- function `stall::keep`: not available: a native module cannot take `Basket` for itself beside `&str`: a wrong value there would destroy the object"
-    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 7 |"
+    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 6 |"
     And the package builds with `out/native.rs` as its library
 
   Scenario: Objects and their methods can differ between systems
@@ -396,6 +503,33 @@ Feature: Make a native module from a crate
     And `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.add("lid", |a0: &Held<::depot::Load>| -> u32 { ::depot::Load::lid(&a0.0) });"
     And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.add("lid", |_: &Held<::depot::Load>| ::neoc_module::Refusal("scripts only get it on linux"));"
     And `out/native.rs` has the line "impl ::neoc_module::ScriptObject for Held<::depot::Frog> {"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: Loops can differ between systems
+    Given a Rust crate `depot` containing:
+      """
+      pub struct Shed;
+      impl Shed {
+          pub fn new() -> Self { Shed }
+      }
+      #[cfg(target_os = "linux")]
+      impl<'a> IntoIterator for &'a Shed {
+          type Item = u32;
+          type IntoIter = std::ops::Range<u32>;
+          fn into_iter(self) -> Self::IntoIter { 0..1 }
+      }
+      #[cfg(windows)]
+      impl<'a> IntoIterator for &'a Shed {
+          type Item = &'a str;
+          type IntoIter = std::option::IntoIter<&'a str>;
+          fn into_iter(self) -> Self::IntoIter { Some("shelf").into_iter() }
+      }
+      """
+    And a package that uses `depot`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc depot` in this folder
+    Then `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.iterable(|result| result);"
+    And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.iterable(::std::borrow::ToOwned::to_owned);"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The library of a crate with the name of its wrapper compiles
@@ -515,7 +649,7 @@ Feature: Make a native module from a crate
       And `out/native.md` has the line "| not in it, for several results | 1 |"
       And `out/native.md` has the line "| not in it, for what it cannot do with objects | 1 |"
       And `out/native.md` has the line "- `shop::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them (only on linux)"
-      And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<Stamp>`: a native module cannot return `Option<Stamp>` (only on windows)"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<Stamp>`: a native module cannot have an object in an `Option` beside the other signatures of this function (only on windows)"
 
     Scenario: A system without its std is an error
       The system is one of tier 3, for which rustup has no std. So the scenario does not depend on which ones are installed.

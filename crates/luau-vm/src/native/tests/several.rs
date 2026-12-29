@@ -195,6 +195,7 @@ fn kinds_of_several_results_that_this_program_does_not_know_are_refused() {
         TEXT | kind::ERROR << 8,
         TEXT | kind::PANIC << 8,
         TEXT | kind::OBJECT << 8,
+        TEXT | kind::OPTIONAL_OBJECT << 8,
         TEXT | TEXT << 8 | kind::OBJECT_TO_TAKE << 16,
         // One item, none, and a gap.
         TEXT | ALL_CAN_BE_MISSING,

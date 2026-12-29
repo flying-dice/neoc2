@@ -55,7 +55,7 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 
 /// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
 /// for each function with several. Where it refuses one, it builds what is left without the signatures that have
-/// [several results or an optional 64-bit integer](beside_others), so that these take no signature from a function. Where it
+/// [several results, or an optional 64-bit integer or object](beside_others), so that these take no signature from a function. Where it
 /// refuses that too, no signature of the function can be in the native module.
 ///
 /// `neoc-module` has no `Either` with objects. A function with several such signatures keeps the only one that is left without
@@ -132,6 +132,7 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
         let can_leave_out = !older.is_empty() && older.len() < native.len();
         let attempt = Ok(Alternatives {
             function: None,
+            loops_over: None,
             best: together(&native),
             otherwise: can_leave_out.then(|| together(&older)),
         });
@@ -144,7 +145,7 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
     all
 }
 
-/// Those that a native module could have before it had several results and 64-bit integers that can be missing.
+/// Those that a native module could have before it had several results, and 64-bit integers and objects that can be missing.
 fn older_of(native: &[Binding]) -> Vec<Binding> {
     let older = native.iter().filter(|one| beside_others(one).is_none());
     older.cloned().collect()
@@ -173,7 +174,7 @@ fn has_object(binding: &Binding) -> bool {
 }
 
 /// Why a signature can be the one that an `Either` cannot combine with others, although it could be in a native module
-/// alone: it has several results, or a 64-bit integer that can be missing.
+/// alone: it has several results, or a 64-bit integer or an object that can be missing.
 fn beside_others(binding: &Binding) -> Option<NotNative> {
     let result = match &binding.result.luau {
         LuauType::Optional(inside) => inside,
@@ -182,6 +183,11 @@ fn beside_others(binding: &Binding) -> Option<NotNative> {
     if matches!(result, LuauType::Several(_)) {
         let reason = "a native module cannot have several results beside the other signatures of this function";
         return Some(NotNative::needing(Needs::SeveralResults, reason));
+    }
+    if matches!(&binding.result.luau, LuauType::Optional(inside) if matches!(**inside, LuauType::Held(..)))
+    {
+        let reason = "a native module cannot have an object in an `Option` beside the other signatures of this function";
+        return Some(NotNative::needing(Needs::Objects, reason));
     }
     let is_optional_large = |of: &LuauType| matches!(of, LuauType::Optional(inside) if matches!(**inside, LuauType::U64 | LuauType::I64));
     let has_optional_large = binding.types().any(|of| is_optional_large(&of.luau));
@@ -232,11 +238,16 @@ impl BindingToBuild {
 
     /// The source of the call is the one for a native module.
     fn of_native(call: &Alternatives) -> Self {
-        Self {
-            expression: format!(
-                "::neoc_module::Module::new().function(\"\", {})",
-                call.best.source
+        let source = &call.best.source;
+        let expression = match &call.loops_over {
+            // As a function pointer, rustc builds the closure, and so checks all that `iterable` asks for.
+            Some(held) => format!(
+                "(|methods: ::neoc_module::Methods<{held}>| {{ let _ = methods.iterable({source}); }}) as fn(_)"
             ),
+            None => format!("::neoc_module::Module::new().function(\"\", {source})"),
+        };
+        Self {
+            expression,
             function: call.function,
         }
     }
@@ -290,6 +301,7 @@ impl Builder<'_> {
             "struct {held}(T);\n\
              impl<T: 'static> ::neoc_module::ScriptObject for {held} {{ const NAME: &'static str = \"\"; }}\n"
         );
+        self.preamble += &host.loop_over_wrapper();
         self.check_without_calls(without_calls())
     }
 
@@ -300,6 +312,7 @@ impl Builder<'_> {
             let source = call.best.native.as_ref()?.as_ref().ok()?.clone();
             let native = Alternatives {
                 function: call.function,
+                loops_over: call.loops_over.clone(),
                 best: Binding {
                     source,
                     ..call.best.clone()

@@ -200,7 +200,7 @@ impl Basket {
     }
 }
 
-/// Rust can loop over a basket, and scripts only over one of the bindings.
+/// Each entry is a single plain value.
 impl<'a> IntoIterator for &'a Basket {
     type Item = &'a str;
     type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> &str>;
@@ -312,6 +312,101 @@ pub fn season(month: u8) -> Season {
 /// An object that can be missing.
 pub fn pick(fruit: &str) -> Option<Basket> {
     packed(fruit).ok()
+}
+
+/// Grows sprouts, which only a loop over it gives.
+pub struct Bed(u32);
+
+impl Bed {
+    pub fn new(sprouts: u8) -> Self {
+        Self(sprouts.into())
+    }
+
+    pub fn sow(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+}
+
+/// Each entry is an object, which Rust makes for it.
+impl IntoIterator for &Bed {
+    type Item = Sprout;
+    type IntoIter = std::iter::Map<std::ops::Range<u32>, fn(u32) -> Sprout>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (0..self.0).map(Sprout)
+    }
+}
+
+pub struct Sprout(u32);
+
+impl Sprout {
+    pub fn number(&self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Default)]
+pub struct Harvest(Vec<Ripeness>);
+
+impl Harvest {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add(&mut self, days: u32) {
+        self.0.push(Ripeness::new(days));
+    }
+
+    /// An object that can be missing, which the harvest only lends.
+    pub fn ripest(&self) -> Option<&Ripeness> {
+        self.0.iter().max_by_key(|ripeness| ripeness.0)
+    }
+}
+
+/// Each entry is an object, which Rust lends and copies.
+impl<'a> IntoIterator for &'a Harvest {
+    type Item = &'a Ripeness;
+    type IntoIter = std::slice::Iter<'a, Ripeness>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+/// Only an `Option` gives it.
+pub struct Windfall(u32);
+
+impl Windfall {
+    pub fn days(&self) -> u32 {
+        self.0
+    }
+}
+
+pub fn windfall(days: u32) -> Option<Windfall> {
+    (days > 0).then_some(Windfall(days))
+}
+
+#[derive(Default)]
+pub struct Tags(Vec<String>);
+
+impl Tags {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add(&mut self, tag: &str) {
+        self.0.push(tag.to_owned());
+    }
+}
+
+/// Each entry has two values.
+impl<'a> IntoIterator for &'a Tags {
+    type Item = (&'a str, usize);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> (&str, usize)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|tag| (tag, tag.len()))
+    }
 }
 
 /// A type with a type parameter.

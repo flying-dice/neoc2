@@ -299,6 +299,7 @@ unsafe extern "C-unwind" {
     pub fn luaL_sandbox(l: *mut lua_State);
     pub fn luaL_sandboxthread(l: *mut lua_State);
     pub fn luaL_tolstring(l: *mut lua_State, index: c_int, size: *mut usize) -> *const c_char;
+    pub fn luaL_argerrorL(l: *mut lua_State, argument: c_int, message: *const c_char) -> !;
     pub fn luaL_typeerrorL(l: *mut lua_State, argument: c_int, expected: *const c_char) -> !;
     pub fn luaL_typename(l: *mut lua_State, index: c_int) -> *const c_char;
     pub fn luaL_where(l: *mut lua_State, level: c_int);

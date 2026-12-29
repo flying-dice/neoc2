@@ -19,7 +19,8 @@ Native modules cannot have [functions that return several values or an optional 
 - **Several results are one kind that says them all.** A kind is a number of 32 bits, and those of single values fit into 8. So the lowest byte is the kind of the first value, the next one that of the second, and the third that of the
   third. The highest byte says whether all can be missing together, which is one `nil` in the script.
 - **`neoc` checks each of these kinds when it loads the library.** An older `neoc` knows none of these numbers, and refuses the library with "needs a newer version of neoc".
-- **Objects are not among several results yet.**
+- **Objects are not among several results yet,** and an [entry of a loop](2026-12-29-loop-over-objects-of-native-modules.md) is still one value that cannot be `nil`. So `neoc` refuses a loop that gives several results or an optional
+  integer.
 - **Generated modules do not convert between numbers and texts where Rust's caller could have passed either.** `std::cmp::max` takes only texts from scripts, but in Rust also numbers. So `max(10, 9)` is an error, and not `"9"`. A function that
   takes only a text in Rust still takes a number from a script, as Luau's own functions do.
 

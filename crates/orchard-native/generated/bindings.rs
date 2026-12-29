@@ -65,6 +65,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"tail", ::orchard::tail),
         ::luau_vm::Offer::new(c"variety", ::orchard::variety),
         ::luau_vm::Offer::new(c"weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::luau_vm::Coded::new(&error, "rotten"))),
+        ::luau_vm::Offer::new(c"windfall", |a0: u32| ::std::option::Option::map(::orchard::windfall(a0), ::luau_vm::Object::<::orchard::Windfall>::new)),
         ::luau_vm::Offer::new(c"words", ::orchard::words),
         ::luau_vm::Offer::new(c"worm", || ::luau_vm::Object::<_>::new(::orchard::worm())),
     ],
@@ -88,6 +89,31 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             refused: || ::std::vec![
                 #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "shake" },
                 #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Refused { reason: "scripts only get it on windows", names: "lid" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Bed",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"new", |a0: u8| ::luau_vm::Object::<::orchard::Bed>::new(::orchard::Bed::new(a0))),
+                ::luau_vm::Offer::new(c"sow", ::orchard::Bed::sow),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Bed, _, _>(::luau_vm::Object::<::orchard::Sprout>::new)),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Harvest",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"add", ::orchard::Harvest::add),
+                ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Harvest>::new(::orchard::Harvest::new())),
+                ::luau_vm::Offer::new(c"ripest", |a0: &::orchard::Harvest| ::std::option::Option::map(::orchard::Harvest::ripest(a0), |result| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(result)))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Harvest, _, _>(|result| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(result)))),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
             ],
         },
         ::luau_vm::Module {
@@ -129,6 +155,17 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"Sprout",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"number", ::orchard::Sprout::number),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Sprout>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
             name: c"Stock",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::orchard::Stock<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::orchard::Stock::empty() })),
@@ -141,12 +178,35 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             ],
         },
         ::luau_vm::Module {
+            name: c"Tags",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"add", ::orchard::Tags::add),
+                ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Tags>::new(::orchard::Tags::new())),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Tags, _, _>(|result| { let (one, other) = result; (::luau_vm::copied(one), other) })),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
             name: c"Tree",
             functions: || ::std::vec![
                 ::luau_vm::Offer::new(c"ripeness", |a0: &::orchard::Tree| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(::orchard::Tree::ripeness(a0)))),
                 ::luau_vm::Offer::new(c"seed", |a0: &::orchard::Tree| ::luau_vm::Object::<::orchard::Seed>::new(::orchard::Tree::seed(a0))),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Tree>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Windfall",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"days", ::orchard::Windfall::days),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Windfall>()),
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![

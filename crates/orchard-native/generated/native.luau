@@ -65,6 +65,7 @@ type BasketFunctions = {
 }
 export type Basket = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Basket in the native module of orchard",
+    __iter: (Basket) -> () -> string?,
     __index: {
         --- Puts in what the other basket has.
         add_all: (self: Basket, other: Basket) -> (),
@@ -82,6 +83,34 @@ export type Basket = typeof(setmetatable({} :: {}, {} :: {
         shake: (self: Basket) -> number,
         --- A part of the basket, so Rust borrows it.
         top: (self: Basket) -> string,
+    },
+}))
+
+type BedFunctions = {
+    new: (sprouts: number) -> Bed,
+    sow: (self: Bed) -> (),
+}
+export type Bed = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Bed in the native module of orchard",
+    __iter: (Bed) -> () -> Sprout?,
+    __index: {
+        sow: (self: Bed) -> (),
+    },
+}))
+
+type HarvestFunctions = {
+    add: (self: Harvest, days: number) -> (),
+    new: () -> Harvest,
+    --- An object that can be missing, which the harvest only lends.
+    ripest: (self: Harvest) -> Ripeness?,
+}
+export type Harvest = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Harvest in the native module of orchard",
+    __iter: (Harvest) -> () -> Ripeness?,
+    __index: {
+        add: (self: Harvest, days: number) -> (),
+        --- An object that can be missing, which the harvest only lends.
+        ripest: (self: Harvest) -> Ripeness?,
     },
 }))
 
@@ -121,8 +150,29 @@ export type Seed = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+type SproutFunctions = {
+    number: (self: Sprout) -> number,
+}
+export type Sprout = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Sprout in the native module of orchard",
+    __index: {
+        number: (self: Sprout) -> number,
+    },
+}))
+
 export type Stamp = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Stamp in the native module of orchard",
+}))
+
+type TagsFunctions = {
+    add: (self: Tags, tag: string) -> (),
+    new: () -> Tags,
+}
+export type Tags = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Tags in the native module of orchard",
+    __index: {
+        add: (self: Tags, tag: string) -> (),
+    },
 }))
 
 type TreeFunctions = {
@@ -139,18 +189,35 @@ export type Tree = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+type WindfallFunctions = {
+    days: (self: Windfall) -> number,
+}
+export type Windfall = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Windfall in the native module of orchard",
+    __index: {
+        days: (self: Windfall) -> number,
+    },
+}))
+
 --- An ordinary crate that knows nothing of neoc. `module-bindgen` makes bindings and a native module of it, which
 --- `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 --- can carry, and for each that it cannot.
 return (nil :: any) :: {
     --- An object, which a script holds.
     Basket: BasketFunctions,
+    --- Grows sprouts, which only a loop over it gives.
+    Bed: BedFunctions,
+    Harvest: HarvestFunctions,
     --- Rust copies it, so a function that takes it leaves it to the script.
     Ripeness: RipenessFunctions,
     Season: SeasonFunctions,
     --- Gives a [`Tree`], which gives a seed again.
     Seed: SeedFunctions,
+    Sprout: SproutFunctions,
+    Tags: TagsFunctions,
     Tree: TreeFunctions,
+    --- Only an `Option` gives it.
+    Windfall: WindfallFunctions,
     --- Several results, of two kinds.
     added: (one: number, other: number) -> (number, boolean),
     back: (offset: number?) -> number?,
@@ -221,6 +288,8 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is `rotten`.
     packed: (fruit: string) -> Basket,
+    --- An object that can be missing.
+    pick: (fruit: string) -> Basket?,
     --- Two signatures, which both can fail.
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
@@ -260,5 +329,6 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is `rotten`.
     weigh: (grams: number) -> number,
+    windfall: (days: number) -> Windfall?,
     words: (text: string) -> {string},
 }

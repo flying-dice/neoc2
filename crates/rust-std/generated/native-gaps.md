@@ -3,8 +3,8 @@
 | signatures | count |
 |---|---|
 | of the bindings | 1906 |
-| of the native module | 1583 |
-| not in it, for what it cannot do with objects | 296 |
+| of the native module | 1611 |
+| not in it, for what it cannot do with objects | 268 |
 | not in it, for several results | 0 |
 | not in it, for `async` | 0 |
 | not in it, for a value of any type | 27 |
@@ -162,8 +162,6 @@
 - `std::collections::VecDeque::truncate` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::collections::VecDeque::try_reserve` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::collections::VecDeque::try_reserve_exact` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
-- `std::env::home_dir` `() -> Option<PathBuf>`: a native module cannot return `Option<PathBuf>`
-- `std::env::var_os` `(&str) -> Option<OsString>`: a native module cannot return `Option<OsString>`
 - `std::future::Ready::into_inner` `(std::future::Ready<T>) -> T`: a native module cannot take `std::future::Ready<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::future::pending` `() -> std::future::Pending<T>`: a native module cannot return `std::future::Pending<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::future::ready` `(T) -> std::future::Ready<T>`: a native module cannot take `T`
@@ -198,16 +196,7 @@
 - `std::mem::MaybeUninit::zeroed` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::mem::drop` `(T) -> ()`: a native module cannot take `T`
 - `std::mem::forget` `(T) -> ()`: a native module cannot take `T`
-- `std::net::Ipv6Addr::to_ipv4` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
-- `std::net::Ipv6Addr::to_ipv4_mapped` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
 - `std::net::TcpListener::accept` `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(TcpStream, std::net::SocketAddr)`: an object cannot be one of several results
-- `std::net::TcpListener::take_error` `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
-- `std::net::TcpStream::read_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
-- `std::net::TcpStream::take_error` `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
-- `std::net::TcpStream::write_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
-- `std::net::UdpSocket::read_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
-- `std::net::UdpSocket::take_error` `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
-- `std::net::UdpSocket::write_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
 - `std::ops::Bound::Excluded` `(T) -> Bound<T>`: a native module cannot take `T`
 - `std::ops::Bound::Included` `(T) -> Bound<T>`: a native module cannot take `T`
 - `std::ops::ControlFlow::Break` `(B) -> ControlFlow<B>`: a native module cannot take `B`
@@ -226,16 +215,8 @@
 - `std::ops::RangeTo::contains` `(&RangeTo<Idx>, &U) -> bool`: a native module cannot take `&RangeTo<Idx>`: what is in it has a type of `luau-vm`, which no library has
 - `std::ops::RangeToInclusive::contains` `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeToInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
 - `std::os::unix::net::UnixDatagram::pair` `() -> (UnixDatagram, UnixDatagram), or an error by its kind, else 'error'`: a native module cannot return `(UnixDatagram, UnixDatagram)`: an object cannot be one of several results (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::read_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::take_error` `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::write_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
 - `std::os::unix::net::UnixListener::accept` `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, std::os::unix::net::SocketAddr)`: an object cannot be one of several results (only on linux and macos)
-- `std::os::unix::net::UnixListener::take_error` `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
 - `std::os::unix::net::UnixStream::pair` `() -> (UnixStream, UnixStream), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, UnixStream)`: an object cannot be one of several results (only on linux and macos)
-- `std::os::unix::net::UnixStream::read_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
-- `std::os::unix::net::UnixStream::take_error` `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
-- `std::os::unix::net::UnixStream::write_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
-- `std::process::Child::try_wait` `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`: a native module cannot return `Option<ExitStatus>`
 - `std::ptr::NonNull::align_offset` `(NonNull<T>, usize) -> usize`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::ptr::NonNull::cast` `(NonNull<T>) -> NonNull<U>`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::ptr::NonNull::dangling` `() -> NonNull<T>`: a native module cannot return `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
@@ -304,15 +285,6 @@
 - `std::task::Poll::is_pending` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::task::Poll::is_ready` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::thread::JoinHandle::is_finished` `(&JoinHandle<T>) -> bool`: a native module cannot take `&JoinHandle<T>`: what is in it has a type of `luau-vm`, which no library has
-- `std::time::Duration::checked_add` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
-- `std::time::Duration::checked_div` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
-- `std::time::Duration::checked_mul` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
-- `std::time::Duration::checked_sub` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
-- `std::time::Instant::checked_add` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
-- `std::time::Instant::checked_duration_since` `(&Instant, Instant) -> Option<Duration>`: a native module cannot return `Option<Duration>`
-- `std::time::Instant::checked_sub` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
-- `std::time::SystemTime::checked_add` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
-- `std::time::SystemTime::checked_sub` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
 - `std::vec::Vec::allocator` `(&Vec<T>) -> &std::alloc::Global`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::vec::Vec::append` `(&mut Vec<T>, &mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::vec::Vec::capacity` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has

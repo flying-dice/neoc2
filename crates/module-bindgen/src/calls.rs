@@ -33,10 +33,10 @@ use crate::{
     names::{Named, Target, Through},
     plan::{
         Binding, Definition, HeldType, LuauType, Needs, NotNative, Parameter, System, Systems,
-        Type, is_luau_name,
+        Type, is_luau_name, names_in,
     },
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Passed, Returns, Room},
+    source::{Alternatives, Fitting, Host, Passed, Returns, Room},
 };
 
 /// What decides about a call: five traits, Rust's own `Error` and four of `luau-vm`, three types of `luau-vm`, the public paths of
@@ -773,7 +773,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let of = self.short(value, written);
             format!("a native module cannot return `{of}`{why}")
         };
-        if let Some(held) = object_in(value, returns) {
+        // Also one that can be missing: rustc finds out whether `neoc-module` returns it.
+        if let Some(held) = self.object_in(value, returns) {
             return self
                 .native_object(held)
                 .map_err(|why| NotNative::needing(Needs::Objects, refused(&format!(": {why}"))));
@@ -790,16 +791,20 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if given.is_some_and(|given| self.implements(traits.value, given)) {
             return Ok(());
         }
-        let reason = refused("");
-        Err(if returns.is_optional_object() {
-            NotNative::needing(Needs::Objects, reason)
-        } else {
-            NotNative::new(reason)
-        })
+        Err(NotNative::new(refused("")))
     }
 
-    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an `Option` of an
-    /// object.
+    /// The type of the value, if the result is one object or an `Option` of one: itself, or a clone of what a reference leads to.
+    fn object_in(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
+        match returns {
+            Returns::Object(_) => Some(value),
+            Returns::Borrowed(inside) => self.object_in(value.builtin_deref(true)?, inside),
+            Returns::Optional(inside) => self.object_in(self.inside_option(value)?, inside),
+            _ => None,
+        }
+    }
+
+    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an object.
     fn native_type(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
@@ -1132,19 +1137,50 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if luau.can_start_with_nil() {
             return refused("and Luau ends a loop at the first `nil`");
         }
+        let host = Host::native(names_in(self.path).next().unwrap_or_default());
+        let native = self
+            .calls
+            .native
+            .is_some()
+            .then(|| self.native_entries(value, entry, &returns, host));
         Some(Ok(Alternatives {
             function: None,
+            loops_over: Some(host.held(&of.in_source())),
             best: Binding {
                 is_async: false,
                 parameters: Vec::new(),
                 result: self.in_both_languages(entry, written, luau),
                 error: None,
                 source: returns.for_entries_of(&of),
-                // A native module has no loops.
-                native: None,
+                native,
             },
             otherwise: None,
         }))
+    }
+
+    /// The source of what a native module makes of each entry of a loop over `value`, or why it cannot have the loop.
+    fn native_entries(
+        &self,
+        value: Ty<'tcx>,
+        entry: Ty<'tcx>,
+        returns: &Returns,
+        host: Host,
+    ) -> Result<String, NotNative> {
+        self.native_object(value)
+            .map_err(|why| NotNative::needing(Needs::Objects, why))?;
+        // The interface gives one value for each step.
+        if returns.is_pair() {
+            let reason = "a native module cannot give several results for each entry";
+            return Err(NotNative::new(reason));
+        }
+        if let Some(held) = self.object_in(entry, returns) {
+            self.native_object(held).map_err(|why| {
+                let of = self.short(entry, entry);
+                let reason = format!("a native module cannot give `{of}`: {why}");
+                NotNative::needing(Needs::Objects, reason)
+            })?;
+        }
+        Ok(returns.converter(host))
     }
 
     /// The bounds of the type `written`, and those that its loop demands besides, such as `T: Clone`. `value` is the type with what a
@@ -1815,15 +1851,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let shows_inferred = !inferred.has_non_region_infer() && !self.has_choice(inferred);
         let of = if shows_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
-    }
-}
-
-/// The type of the value, if the result is one object: itself, or a clone of what a reference leads to.
-fn object_in<'tcx>(value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
-    match returns {
-        Returns::Object(_) => Some(value),
-        Returns::Borrowed(inside) => object_in(value.builtin_deref(true)?, inside),
-        _ => None,
     }
 }
 

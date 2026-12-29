@@ -24,14 +24,14 @@ pub struct Module {
 
 /// A function or method, from which both interfaces are made, so that they cannot differ.
 pub(crate) struct Described {
-    name: &'static str,
-    parameters: &'static [u32],
+    pub(crate) name: &'static str,
+    pub(crate) parameters: &'static [u32],
     /// The type of each parameter that is an object.
-    types: &'static [Option<TypeOf>],
-    result: u32,
-    result_type: Option<TypeOf>,
-    flags: u32,
-    call: Call,
+    pub(crate) types: &'static [Option<TypeOf>],
+    pub(crate) result: u32,
+    pub(crate) result_type: Option<TypeOf>,
+    pub(crate) flags: u32,
+    pub(crate) call: Call,
 }
 
 /// What a library exports.
@@ -60,8 +60,10 @@ impl Module {
     ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
-    /// be borrowed from an object that it reads or changes. One that takes an object as `Object<T>` cannot have an `Option` or a `Vec`
-    /// or [`Exact`](crate::Exact) argument, but for an `Option` of a 64-bit integer. An object cannot be one of several results.
+    /// be borrowed from an object that it reads or changes. It returns an `Option<Object<T>>` for one that need not be there, but cannot take
+    /// one. One that takes an object as `Object<T>` cannot have an `Option`, a `Vec` or an [`Exact`](crate::Exact) argument, but for an
+    /// `Option` of a 64-bit integer. An object cannot be one of several results. For loops over an object there is
+    /// [`Methods::iterable`](crate::Methods::iterable).
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///
@@ -716,6 +718,119 @@ mod tests {
             assert_eq!(library.v2.types.count, 0);
         }
         assert_eq!(NeocFunction::from_name("cancel"), None);
+    }
+
+    struct Basket(Vec<String>);
+
+    impl<'a> IntoIterator for &'a Basket {
+        type Item = &'a String;
+        type IntoIter = std::slice::Iter<'a, String>;
+
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.iter()
+        }
+    }
+
+    impl ScriptObject for Basket {
+        const NAME: &'static str = "Basket";
+
+        fn methods(methods: Methods<Self>) -> Methods<Self> {
+            methods.iterable(String::clone)
+        }
+    }
+
+    struct Crates(Basket);
+
+    impl<'a> IntoIterator for &'a Crates {
+        type Item = &'a String;
+        type IntoIter = std::slice::Iter<'a, String>;
+
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.0.iter()
+        }
+    }
+
+    impl ScriptObject for Crates {
+        const NAME: &'static str = "Crates";
+
+        fn methods(methods: Methods<Self>) -> Methods<Self> {
+            methods.iterable(|_: &String| Object::new(Basket(Vec::new())))
+        }
+    }
+
+    /// The flags, and the kind and type of the parameter and of the result of a method that takes one value.
+    fn of_method(method: &v2::Function) -> (u32, (u32, u32), (u32, u32)) {
+        // SAFETY: the list is leaked.
+        let [parameter] = (unsafe { method.parameters.items() }) else {
+            panic!("one parameter");
+        };
+        (
+            method.flags,
+            kind_and_type(*parameter),
+            kind_and_type(method.result),
+        )
+    }
+
+    #[test]
+    fn an_iterable_type_has_the_two_methods_of_a_loop_and_a_type_of_iterators() {
+        fn open() -> Object<Crates> {
+            Object::new(Crates(Basket(Vec::new())))
+        }
+        let library = Module::new().function("open", open).into_libraries();
+        // SAFETY: just made, and never freed.
+        unsafe {
+            let types = library.v2.types.items();
+            let names: Vec<_> = types.iter().map(|object| object.name.items()).collect();
+            // The entries are objects, whose type has a loop of its own.
+            assert_eq!(
+                names,
+                [
+                    &b"Crates"[..],
+                    b"Crates iterator",
+                    b"Basket",
+                    b"Basket iterator"
+                ]
+            );
+            let methods: Vec<_> = types
+                .iter()
+                .map(|object| {
+                    assert_eq!(object.flags, 0);
+                    let [method] = object.methods.items() else {
+                        panic!("one method");
+                    };
+                    of_method(method)
+                })
+                .collect();
+            assert_eq!(
+                methods,
+                [
+                    (flag::STARTS_LOOP, (kind::OBJECT, 0), (kind::OBJECT, 1)),
+                    (flag::NEXT, (kind::OBJECT_TO_CHANGE, 1), (kind::OBJECT, 2)),
+                    (flag::STARTS_LOOP, (kind::OBJECT, 2), (kind::OBJECT, 3)),
+                    (flag::NEXT, (kind::OBJECT_TO_CHANGE, 3), (kind::TEXT, 0)),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_interface_says_what_makes_neoc_refuse_it() {
+        fn find() -> Option<Object<Basket>> {
+            None
+        }
+        let library = Module::new().function("find", find).into_libraries();
+        // SAFETY: just made, and never freed.
+        unsafe {
+            let [v1] = library.v1.functions.items() else {
+                panic!("one function");
+            };
+            // v1 has no types, so a `neoc` that only knows it refuses these kinds.
+            assert_eq!((v1.result, v1.flags), (kind::OPTIONAL_OBJECT, 0));
+            let [v2] = library.v2.module.functions.items() else {
+                panic!("one function");
+            };
+            assert_eq!(kind_and_type(v2.result), (kind::OPTIONAL_OBJECT, 0));
+        }
     }
 
     #[test]
