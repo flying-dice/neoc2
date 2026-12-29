@@ -118,6 +118,7 @@ Feature: Make a native module from a crate
       pub fn stamp() -> Stamp { Stamp }
       pub struct Bag<S = u8>(S);
       impl Bag { pub fn new() -> Self { Bag(0) } }
+      pub fn large_bag() -> Bag<u16> { Bag(0) }
       pub struct Stock<T>(Vec<T>);
       impl<T> Stock<T> {
           pub fn size(&self) -> usize { self.0.len() }
@@ -130,8 +131,27 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- struct `stall::Stamp`: not available: a native module has no function in it, but scripts can hold its values"
     And `out/native.md` has the line "- function `stall::pick`: not available: a native module cannot return `Option<Basket>`"
     And `out/native.md` has the line "- associated function `stall::Bag::new`: offered as `() -> Bag`"
+    And `out/native.md` has the line "- function `stall::large_bag`: not available: it gives `Bag<u16>`"
     And `out/native.md` has the line "- method `stall::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has"
     And `out/native.md` has the line "- function `stall::unpacked`: not available: a native module cannot return `stall::back::Crate`: the crate has no public name for the type"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: The library of a crate with the name of its wrapper compiles
+    Given a Rust crate `Held` containing:
+      """
+      pub fn count() -> u32 { 1 }
+      pub struct Basket;
+      impl Basket {
+          pub fn new() -> Self { Basket }
+          pub fn into_count(self) -> u32 { 1 }
+          pub fn is_empty(&self) -> bool { true }
+      }
+      """
+    And a package that uses `Held`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out Held` in this folder
+    Then `out/native.md` has the line "- function `Held::count`: offered as `() -> u32`"
+    And `out/native.md` has the line "- method `Held::Basket::into_count`: offered as `(Basket) -> u32`"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The standard library of Rust is planned as any other crate

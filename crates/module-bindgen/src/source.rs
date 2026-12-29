@@ -2,7 +2,7 @@
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type};
+use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type, names_in};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -17,16 +17,29 @@ pub struct Alternatives {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Host {
     Embedded,
-    Native,
+    /// The library has this name for the type that its values of other crates' types are inside.
+    Native {
+        wrapper: &'static str,
+    },
 }
 
 impl Host {
+    /// For the native module of this crate. The wrapper has another name than the crate, because the library names both in one place.
+    pub fn native(crate_name: &str) -> Self {
+        let wrapper = if crate_name == "Held" {
+            "Holder"
+        } else {
+            "Held"
+        };
+        Self::Native { wrapper }
+    }
+
     /// What makes of a borrowed text one that the result can be.
     fn copy_of_text(self) -> &'static str {
         match self {
             Self::Embedded => "::luau_vm::copied",
             // A result of a native module cannot point into what the function borrows from elsewhere, so it owns it.
-            Self::Native => "::std::borrow::ToOwned::to_owned",
+            Self::Native { .. } => "::std::borrow::ToOwned::to_owned",
         }
     }
 
@@ -34,16 +47,16 @@ impl Host {
     fn crate_name(self) -> &'static str {
         match self {
             Self::Embedded => "::luau_vm",
-            Self::Native => "::neoc_module",
+            Self::Native { .. } => "::neoc_module",
         }
     }
 
     /// The type of the objects that hold a value of this one. A native module cannot implement a trait of `neoc-module` for a
-    /// type of another crate, so its values are inside [`WRAPPER`].
+    /// type of another crate, so its values are inside the wrapper.
     pub fn held(self, of: &str) -> String {
         match self {
             Self::Embedded => of.to_owned(),
-            Self::Native => format!("{WRAPPER}<{of}>"),
+            Self::Native { wrapper } => format!("{wrapper}<{of}>"),
         }
     }
 
@@ -51,7 +64,7 @@ impl Host {
     fn unwrapped(self, held: &str) -> String {
         match self {
             Self::Embedded => held.to_owned(),
-            Self::Native => format!("{held}.0"),
+            Self::Native { .. } => format!("{held}.0"),
         }
     }
 
@@ -60,7 +73,7 @@ impl Host {
     fn coding_closures(self, code: &str) -> [String; 2] {
         let coded = match self {
             Self::Embedded => "::luau_vm::Coded",
-            Self::Native => "::neoc_module::Coded",
+            Self::Native { .. } => "::neoc_module::Coded",
         };
         [
             format!(
@@ -71,15 +84,12 @@ impl Host {
     }
 }
 
-/// The type in a native module that its values of other crates' types are inside.
-pub const WRAPPER: &str = "Held";
-
 /// A native module that uses `neoc-module` as the generated functions do, but calls no crate. What rustc says against it,
 /// no function is the reason for.
-pub fn native_module_without_calls() -> String {
+pub fn native_module_without_calls(host: Host) -> String {
     // An error of Rust itself, which has a `kind()`.
     let failed = "<::std::primitive::u8 as ::std::str::FromStr>::from_str(\"\")";
-    let functions = Host::Native.coding_closures("error").map(|coded| {
+    let functions = host.coding_closures("error").map(|coded| {
         format!(".function(\"\", || ::std::result::Result::map_err({failed}, {coded}))")
     });
     format!("::neoc_module::Module::new(){}", functions.concat())
@@ -183,12 +193,12 @@ impl Passed {
             Self::AsItIs(_) => name.to_owned(),
             Self::Borrowed { is_mutable, .. } => match (host, is_mutable) {
                 (Host::Embedded, _) => name.to_owned(),
-                (Host::Native, false) => format!("&{}", host.unwrapped(name)),
-                (Host::Native, true) => format!("&mut {}", host.unwrapped(name)),
+                (Host::Native { .. }, false) => format!("&{}", host.unwrapped(name)),
+                (Host::Native { .. }, true) => format!("&mut {}", host.unwrapped(name)),
             },
             Self::Copied(_) => match host {
                 Host::Embedded => format!("*{name}"),
-                Host::Native => host.unwrapped(name),
+                Host::Native { .. } => host.unwrapped(name),
             },
             Self::Taken(_) => host.unwrapped(&format!("{name}.into_inner()")),
             Self::Chosen {
@@ -289,7 +299,7 @@ impl Returns {
         let constructor = Self::constructor(of, host);
         match host {
             Host::Embedded => format!("{constructor}({value})"),
-            Host::Native => format!("{constructor}({WRAPPER}({value}))"),
+            Host::Native { wrapper } => format!("{constructor}({wrapper}({value}))"),
         }
     }
 
@@ -340,7 +350,7 @@ impl Returns {
             Self::Text => host.copy_of_text().to_owned(),
             Self::Object(of) => match host {
                 Host::Embedded => Self::constructor(of, host),
-                Host::Native => format!("|object| {}", Self::object(of, "object", host)),
+                Host::Native { .. } => format!("|object| {}", Self::object(of, "object", host)),
             },
             Self::Borrowed(inside) if inside.is_as_it_is() => CLONE.to_owned(),
             Self::Borrowed(_) | Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
@@ -353,7 +363,9 @@ impl Returns {
 impl Fitting<'_> {
     /// `luau-vm` takes most functions as they are. The others need a closure around the call.
     pub fn bindings(&self) -> Alternatives {
-        let closures = [Host::Embedded, Host::Native].map(|host| (host, self.closure_for(host)));
+        let crate_name = names_in(self.path).next().unwrap_or_default();
+        let hosts = [Host::Embedded, Host::native(crate_name)];
+        let closures = hosts.map(|host| (host, self.closure_for(host)));
         match &self.code {
             Some(code) => self.for_fallible_result(closures, code),
             None => self.for_plain_result(closures),

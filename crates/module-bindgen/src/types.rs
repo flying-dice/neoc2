@@ -113,7 +113,7 @@ impl Plan {
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
-        if host == Host::Native {
+        if let Host::Native { .. } = host {
             self.write_object_of_library(text, of, held_on, functions.as_ref(), printer);
             return;
         }

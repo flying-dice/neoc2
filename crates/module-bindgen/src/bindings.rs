@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::{
     NEOC_MODULE,
     plan::{Binding, HeldType, Plan},
-    source::{Host, WRAPPER},
+    source::Host,
     systems::{Systems, condition},
     tree::{Entry, INDENTATION},
     types::methods_in,
@@ -50,14 +50,16 @@ impl Plan {
         let (root, held_types) = self.root_and_held_types();
         write_native_module(&mut text, "", &root);
         text += ");\n";
+        let host = Host::native(name);
         if !held_types.is_empty() {
             text += &format!(
                 "\n/// A value of a type of another crate, for which this library cannot implement a trait of `neoc-module` itself.\n\
-                 struct {WRAPPER}<T>(T);\n"
+                 struct {}(T);\n",
+                host.held("T")
             );
         }
         for (of, held_on) in &held_types {
-            self.write_object_type(&mut text, of, held_on, &root);
+            self.write_object_type(&mut text, of, held_on, &root, host);
         }
         text
     }
@@ -69,12 +71,13 @@ impl Plan {
         of: &HeldType,
         held_on: &Systems,
         root: &Entry<'_>,
+        host: Host,
     ) {
         let table = self.functions_of(of, held_on, root);
         let methods = table
             .map(|table| methods_in(&table, of))
             .unwrap_or_default();
-        let held = Host::Native.held(&of.in_source());
+        let held = host.held(&of.in_source());
         *text += &format!(
             "\n#[rustfmt::skip]\nimpl ::neoc_module::ScriptObject for {held} {{\n\
              {INDENTATION}const NAME: &'static str = {:?};\n",

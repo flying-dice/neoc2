@@ -56,7 +56,10 @@ impl NativePlan {
     pub fn files(&self) -> [(&'static str, String); 3] {
         [
             ("native.rs", self.plan.native_source()),
-            ("native.luau", self.plan.types_for(Host::Native)),
+            (
+                "native.luau",
+                self.plan.types_for(Host::native(&self.plan.crate_name)),
+            ),
             (Self::REPORT, self.plan.to_string()),
         ]
     }
