@@ -165,7 +165,7 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 
 ### Say what the types are
 
-At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return, also [to an editor](use-an-editor.md). Nothing checks yet that this is true:
 
 ```luau
 return (nil :: any) :: {
