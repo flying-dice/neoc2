@@ -69,10 +69,23 @@ return {
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
-    fail_with_a_number = function(number, is_refused)
-        -- A text as long as that of the number stays, so that with each call a page of such texts is fuller.
-        table.insert(kept, string.format('%05d', #kept))
-        if is_refused then refuse_after(0) end
+    fail_with_a_number = function(number) error(number, 0) end,
+    fail_with_no_room_for_its_text = function(number)
+        local texts, made = table.create(4000), 0
+        local function make(last)
+            while made < last do
+                made += 1
+                texts[made] = string.format('%05d', made)
+            end
+        end
+        -- So many that the table in which Luau keeps each text once has room for all that follow.
+        make(2500)
+        -- So that no collection soon frees the room of a text.
+        collect()
+        -- Texts as long as that of the number, until one needs memory: then there is no room for another.
+        refuse_after(0)
+        assert(not pcall(make, 4000), 'no text needed memory')
+        refuse_after(0)
         error(number, 0)
     end,
     hold = hold,
@@ -470,39 +483,26 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     result.unwrap();
 }
 
-/// Luau makes a text of the number for the caller. It asks for memory for many small texts at once, so it is refused only for the call that finds
-/// no room, which `fail_with_a_number` brings about. The test has a thread of its own, so that a caller that is left waiting fails it instead of
-/// holding it up.
+/// Luau makes a text of the number for the caller, for which `fail_with_no_room_for_its_text` leaves no memory. A collection at the wrong moment
+/// would make room again, so there is more than one attempt. The test has a thread of its own, so that a caller that is left waiting fails it
+/// instead of holding it up.
 #[test]
 fn a_number_reaches_the_caller_or_that_there_was_no_memory_for_it() {
     static IS_OVER: AtomicBool = AtomicBool::new(false);
     let source = "
-        local function open()
+        for attempt = 1, 3 do
             local shop = create('./shop')
             -- So that the other VM does not soon collect a call that nothing goes on with, which would answer it.
             shop.keep_running()
-            return shop
-        end
-        local shop, refused = open(), 0
-        for number = 20000, 23000 do
-            local is_ok, problem = pcall(shop.fail_with_a_number, number, true)
+            local is_ok, problem = pcall(shop.fail_with_no_room_for_its_text, 12345)
             assert(not is_ok)
-            if problem ~= tostring(number) then
-                assert(problem == 'not enough memory', `{number}: {problem}`)
-                refused += 1
+            if problem == 'not enough memory' then
+                assert(shop.same(5) == 5)
+                return
             end
-            -- If nothing was refused yet, this or the call of it can be.
-            pcall(shop.refuse_after, 1000000)
-            local is_usable, value = pcall(shop.same, 5)
-            if is_usable then
-                assert(value == 5, `{number}: {value}`)
-            else
-                -- What was refused was for the other VM itself, which has ended with that.
-                assert(value == 'nothing in the other VM goes on with this call', `{number}: {value}`)
-                shop = open()
-            end
+            assert(problem == '12345', problem)
         end
-        assert(refused > 0, 'nothing was refused')";
+        error('nothing was refused')";
 
     let (done, is_done) = mpsc::channel();
     let caller = thread::Builder::new().stack_size(Vm::STACK_SIZE);
