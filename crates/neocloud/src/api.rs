@@ -7,7 +7,7 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Request, State},
     http::{
         StatusCode,
@@ -19,6 +19,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
 
 use crate::{
     app::Name,
@@ -29,12 +30,16 @@ use crate::{
 
 /// More than a request to an app has, because only operators send these.
 const LONGEST_UPLOAD: Duration = Duration::from_secs(300);
+/// In bytes, of all uploads that are not deployed yet. No app takes of it, so none holds up a deployment.
+const ROOM_FOR_UPLOADS: usize = 64 << 20;
 
 pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Router {
+    let room_for_uploads = Arc::new(Semaphore::new(ROOM_FOR_UPLOADS));
     Router::new()
         .route("/api/apps", get(list))
         .route("/api/apps/{app}", delete(remove))
         .route("/api/apps/{app}/deployments", post(deploy))
+        .layer(Extension(room_for_uploads))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
 }
@@ -122,10 +127,12 @@ async fn list<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<
 async fn deploy<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
     request: Request,
 ) -> Result<Response, Refusal> {
     let name = name_of(&app)?;
-    let archive = read_body(request.into_body(), LONGEST_UPLOAD).await?;
+    let no_room = "the server has no room for the upload now";
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, no_room).await?;
     let answer = view(&name, RUNNING);
     to_its_end(async move { Ok(deployments.deploy(name, archive).await?) }).await?;
     Ok((StatusCode::CREATED, Json(answer)).into_response())
