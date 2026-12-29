@@ -23,3 +23,5 @@ orchard = { path = "../orchard" }
 
 [dev-dependencies]
 libloading = "0.9"
+neoc-disk = { path = "../neoc-disk" }
+tempfile = "3"

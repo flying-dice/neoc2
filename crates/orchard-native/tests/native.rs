@@ -6,7 +6,9 @@ mod bindings;
 use std::{
     collections::BTreeMap,
     env::consts::{DLL_PREFIX, DLL_SUFFIX},
+    ffi::CString,
     fmt::Debug,
+    fs,
     io::{self, ErrorKind},
     mem::ManuallyDrop,
     path::{Path, PathBuf},
@@ -15,10 +17,12 @@ use std::{
 };
 
 use libloading::Library;
-use luau_vm::{ErrorCode, Everything, Files, NativeLibrary, NativeModule, Vm};
+use luau_vm::{ErrorCode, Everything, Vm};
+use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use neoc_module::interface::{ENTRY, Entry, Module, kind};
+use tempfile::TempDir;
 
-const GENERATED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/generated");
+const TYPES: &str = include_str!("../generated/native.luau");
 
 /// The library that cargo builds of the generated source. A test does not have it built by itself.
 static LIBRARY: LazyLock<PathBuf> = LazyLock::new(|| {
@@ -45,58 +49,26 @@ fn entry() -> Entry {
     }
 }
 
-/// The folder with `native.luau`, where the library of this build takes its place.
-struct Generated;
-
-impl Files for Generated {
-    fn locate(&self, name: &Path) -> Option<PathBuf> {
-        Some(Path::new(GENERATED).join(name))
-    }
-
-    fn name(&self, file: &Path) -> PathBuf {
-        file.to_owned()
-    }
-
-    fn real_path(&self, file: &Path) -> Option<PathBuf> {
-        let types = Path::new(GENERATED).join("native.luau");
-        (file.components().eq(types.components())).then_some(types)
-    }
-
-    fn is_directory(&self, path: &Path) -> bool {
-        path.components().eq(Path::new(GENERATED).components())
-    }
-
-    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-        Err(ErrorKind::Unsupported.into())
-    }
-
-    fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
-        Ok(Some(NativeLibrary {
-            path: LIBRARY.clone(),
-            module_to_allow: "orchard".to_owned(),
-            origin: file.display().to_string(),
-        }))
-    }
-
-    fn load_native(&self, _: &Path) -> Result<NativeModule, String> {
-        // SAFETY: `export!` keeps the promises of the interface.
-        unsafe { NativeModule::new(entry()()) }
-    }
-
-    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
-        None
-    }
-}
-
-/// Runs a script that has the bindings as `bound` and the native module as `native`.
+/// Runs a script that has the bindings as `bound` and the native module as `native`, which it finds on the disk as with `neoc`.
 fn run(script: &str) {
-    let mut vm = Vm::new().unwrap();
-    vm.add_require(Generated, &[bindings::MODULE], Everything)
-        .unwrap();
+    let folder = TempDir::new().unwrap();
+    let package = folder.path().join("orchard");
+    fs::create_dir(&package).unwrap();
+    fs::write(package.join("native.luau"), TYPES).unwrap();
+    fs::copy(&*LIBRARY, package.join(format!("native{DLL_SUFFIX}"))).unwrap();
+    let file = folder.path().join("main.luau");
     let script = format!(
-        "local bound = require(\"@rust/orchard\")\nlocal native = require(\"./native\")\n{script}"
+        "local bound = require(\"@rust/orchard\")\nlocal native = require(\"./orchard/native\")\n{script}"
     );
-    vm.run(c"@main.luau", script.as_bytes()).unwrap();
+    fs::write(&file, &script).unwrap();
+
+    let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
+    let name = disk.name_of_script(&file).unwrap();
+    let name = CString::new([b"@", name.as_os_str().as_encoded_bytes()].concat()).unwrap();
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(disk, &[bindings::MODULE], Everything)
+        .unwrap();
+    vm.run(&name, script.as_bytes()).unwrap();
 }
 
 #[test]
@@ -140,8 +112,7 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<u32>) {
 
 /// Those of the table at the end of `native.luau`, which has one line for each function.
 fn declared() -> Functions<String> {
-    let types = include_str!("../generated/native.luau");
-    let (_, table) = types.split_once("\nreturn (nil :: any) :: {\n").unwrap();
+    let (_, table) = TYPES.split_once("\nreturn (nil :: any) :: {\n").unwrap();
     let mut all = Functions::new();
     let mut path: Vec<String> = Vec::new();
     for line in table.lines().map(str::trim) {

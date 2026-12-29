@@ -2023,8 +2023,10 @@ version = "0.0.1"
 dependencies = [
  "libloading",
  "luau-vm",
+ "neoc-disk",
  "neoc-module",
  "orchard",
+ "tempfile",
 ]
 
 [[package]]
