@@ -601,13 +601,37 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     ) -> Result<(), String> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         for ((&input, &written), (_, passed)) in inputs.zip(parameters) {
-            let is_as_it_is = matches!(passed, Passed::AsItIs(_));
-            if !(is_as_it_is && self.implements(traits.argument, input)) {
+            let refused = |why: &str| {
                 let of = self.short(input, written);
-                return Err(format!("a native module cannot take `{of}`"));
+                format!("a native module cannot take `{of}`{why}")
+            };
+            match passed {
+                Passed::AsItIs(_) if self.implements(traits.argument, input) => {}
+                Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_) => {
+                    // Not `builtin_deref`, which also leads into a `Box` that the function takes.
+                    let held = match *input.kind() {
+                        ty::Ref(_, to, _) => to,
+                        _ => input,
+                    };
+                    self.native_object(held)
+                        .map_err(|why| refused(&format!(": {why}")))?;
+                }
+                Passed::AsItIs(_) | Passed::Chosen { .. } => return Err(refused("")),
             }
         }
         Ok(())
+    }
+
+    /// Why a native module cannot have values of this held type as objects.
+    fn native_object(&self, of: Ty<'tcx>) -> Result<(), &'static str> {
+        let held = self.held_type(of).expect("only a held type is an object");
+        if !held.hidden_on.is_empty() {
+            Err("the crate has no public name for the type")
+        } else if !held.parameters.is_empty() {
+            Err("what is in it has a type of `luau-vm`, which no library has")
+        } else {
+            Ok(())
+        }
     }
 
     /// Why a native module cannot return what the function gives, if it cannot.
@@ -618,15 +642,24 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         written: Ty<'tcx>,
         returns: &Returns,
     ) -> Result<(), String> {
+        let refused = |why: &str| {
+            let of = self.short(value, written);
+            format!("a native module cannot return `{of}`{why}")
+        };
+        if let Some(held) = object_in(value, returns) {
+            return self
+                .native_object(held)
+                .map_err(|why| refused(&format!(": {why}")));
+        }
         let given = self.native_type(value, returns);
         if given.is_some_and(|given| self.implements(traits.value, given)) {
             return Ok(());
         }
-        let of = self.short(value, written);
-        Err(format!("a native module cannot return `{of}`"))
+        Err(refused(""))
     }
 
-    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an object.
+    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an `Option` of an
+    /// object.
     fn native_type(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
@@ -1177,12 +1210,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if !self.implements(self.calls.argument, input) {
             return None;
         }
-        Some(Passed::AsItIs(match *input.kind() {
+        Some(match *input.kind() {
             ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
-                format!("{}{path}", mutability.ref_prefix_str())
+                Passed::Borrowed {
+                    of: path,
+                    is_mutable: mutability.is_mut(),
+                }
             }
-            _ => in_source(self.tcx.erase_and_anonymize_regions(input)),
-        }))
+            _ => Passed::AsItIs(in_source(self.tcx.erase_and_anonymize_regions(input))),
+        })
     }
 
     /// Whether the script chooses it: an `Item` or a `&Item`.
@@ -1583,6 +1619,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let shows_inferred = !inferred.has_non_region_infer() && !self.has_choice(inferred);
         let of = if shows_inferred { inferred } else { written };
         self.tcx.erase_and_anonymize_regions(of)
+    }
+}
+
+/// The type of the value, if the result is one object: itself, or a clone of what a reference leads to.
+fn object_in<'tcx>(value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
+    match returns {
+        Returns::Object(_) => Some(value),
+        Returns::Borrowed(inside) => object_in(value.builtin_deref(true)?, inside),
+        _ => None,
     }
 }
 

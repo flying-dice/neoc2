@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 
 use crate::{
     NEOC_MODULE,
-    plan::{Binding, Plan},
+    plan::{Binding, HeldType, Plan},
+    source::{Host, WRAPPER},
     systems::{Systems, condition},
     tree::{Entry, INDENTATION},
+    types::methods_in,
 };
 
 /// What a file of bindings begins with. rustc still refuses what it denies by default, such as `mem::discriminant` for a type
@@ -45,8 +47,53 @@ impl Plan {
              #[rustfmt::skip]\n\
              ::neoc_module::export!(|| "
         );
-        write_native_module(&mut text, "", &self.root());
-        text + ");\n"
+        let (root, held_types) = self.root_and_held_types();
+        write_native_module(&mut text, "", &root);
+        text += ");\n";
+        if !held_types.is_empty() {
+            text += &format!(
+                "\n/// A value of a type of another crate, for which this library cannot implement a trait of `neoc-module` itself.\n\
+                 struct {WRAPPER}<T>(T);\n"
+            );
+        }
+        for (of, held_on) in &held_types {
+            self.write_object_type(&mut text, of, held_on, &root);
+        }
+        text
+    }
+
+    /// What `neoc-module` needs to have the values of this type as objects.
+    fn write_object_type(
+        &self,
+        text: &mut String,
+        of: &HeldType,
+        held_on: &Systems,
+        root: &Entry<'_>,
+    ) {
+        let table = self.functions_of(of, held_on, root);
+        let methods = table
+            .map(|table| methods_in(&table, of))
+            .unwrap_or_default();
+        let held = Host::Native.held(&of.in_source());
+        *text += &format!(
+            "\n#[rustfmt::skip]\nimpl ::neoc_module::ScriptObject for {held} {{\n\
+             {INDENTATION}const NAME: &'static str = {:?};\n",
+            of.name_in_definition()
+        );
+        if !methods.is_empty() {
+            let deeper = format!("{INDENTATION}{INDENTATION}");
+            *text += &format!(
+                "\n{INDENTATION}fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {{\n\
+                 {deeper}methods"
+            );
+            for (name, functions) in &methods {
+                for binding in functions.iter().flat_map(|(_, bindings)| bindings) {
+                    *text += &format!("\n{deeper}{INDENTATION}.add({name:?}, {})", binding.source);
+                }
+            }
+            *text += &format!("\n{INDENTATION}}}\n");
+        }
+        *text += "}\n";
     }
 }
 

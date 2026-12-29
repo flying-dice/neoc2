@@ -6,6 +6,7 @@ use std::error::Error;
 use crate::{
     plan::{Answer, Binding, Item, Loop, Offer, Plan},
     rustc::Rustc,
+    source::Host,
 };
 
 /// What rustc calls the items that are functions, also if scripts cannot have them.
@@ -55,7 +56,7 @@ impl NativePlan {
     pub fn files(&self) -> [(&'static str, String); 3] {
         [
             ("native.rs", self.plan.native_source()),
-            ("native.luau", self.plan.luau_types()),
+            ("native.luau", self.plan.types_for(Host::Native)),
             (Self::REPORT, self.plan.to_string()),
         ]
     }
@@ -114,9 +115,19 @@ fn leave_out_empty_tables(plan: &mut Plan) {
     };
     let items = plan.items.iter().enumerate();
     let empty = items.filter(|(_, item)| is_empty_table(item));
-    let empty: Vec<_> = empty.map(|(place, _)| place).collect();
-    for place in empty {
-        let reason = "a native module has no function in it".to_owned();
+    let held_types = plan.held_types();
+    let empty = empty.map(|(place, item)| {
+        // The name is not there, but a function outside can take or give the values.
+        let is_held = held_types.keys().any(|of| of.path == item.path);
+        let reason = if is_held {
+            "a native module has no function in it, but scripts can hold its values"
+        } else {
+            "a native module has no function in it"
+        };
+        (place, reason.to_owned())
+    });
+    let empty: Vec<_> = empty.collect();
+    for (place, reason) in empty {
         plan.items[place].answer = Answer::NotAvailable(reason);
     }
 }

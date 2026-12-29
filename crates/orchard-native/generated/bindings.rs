@@ -30,25 +30,95 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"next_u64", ::orchard::next_u64),
         ::luau_vm::Offer::new(c"next_u8", ::orchard::next_u8),
         ::luau_vm::Offer::new(c"next_usize", ::orchard::next_usize),
+        ::luau_vm::Offer::new(c"packed", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::orchard::packed(a0), ::luau_vm::Object::<::orchard::Basket>::new), |error| ::luau_vm::Coded::new(&error, "rotten"))),
+        ::luau_vm::Offer::new(c"pick", |a0: &str| ::std::option::Option::map(::orchard::pick(a0), ::luau_vm::Object::<::orchard::Basket>::new)),
         ::luau_vm::Offer::new(c"rest", ::orchard::rest),
         ::luau_vm::Offer::new(c"reversed", ::orchard::reversed),
         ::luau_vm::Offer::new_async(c"ripen", ::orchard::ripen),
+        ::luau_vm::Offer::new(c"season", |a0: u8| ::luau_vm::Object::<::orchard::Season>::new(::orchard::season(a0))),
         ::luau_vm::Offer::new(c"smaller", |a0: &str, a1: &str| ::luau_vm::copied(::orchard::smaller(a0, a1))),
+        ::luau_vm::Offer::new(c"stamp", || ::luau_vm::Object::<::orchard::Stamp>::new(::orchard::stamp())),
         ::luau_vm::Offer::new(c"stem", ::orchard::stem),
         ::luau_vm::Offer::new(c"variety", ::orchard::variety),
         ::luau_vm::Offer::new(c"weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::luau_vm::Coded::new(&error, "rotten"))),
         ::luau_vm::Offer::new(c"words", ::orchard::words),
+        ::luau_vm::Offer::new(c"worm", || ::luau_vm::Object::<_>::new(::orchard::worm())),
     ],
     methods_of: ::std::option::Option::None,
     modules: || ::std::vec![
         ::luau_vm::Module {
             name: c"Basket",
             functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"add_all", ::orchard::Basket::add_all),
                 ::luau_vm::Offer::new(c"count", ::orchard::Basket::count),
+                ::luau_vm::Offer::new(c"into_fruits", |a0: ::luau_vm::Object<::orchard::Basket>| -> ::std::vec::Vec<std::string::String> { ::orchard::Basket::into_fruits(a0.into_inner()) }),
                 ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Basket>::new(::orchard::Basket::new())),
                 ::luau_vm::Offer::new(c"put", ::orchard::Basket::put),
+                ::luau_vm::Offer::new(c"top", ::orchard::Basket::top),
             ],
-            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Basket>()),
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Basket, _, _>(::luau_vm::copied)),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Ripeness",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"days", |a0: &::orchard::Ripeness| -> u32 { ::orchard::Ripeness::days(*a0) }),
+                ::luau_vm::Offer::new(c"new", |a0: u32| ::luau_vm::Object::<::orchard::Ripeness>::new(::orchard::Ripeness::new(a0))),
+                ::luau_vm::Offer::new(c"ripen", ::orchard::Ripeness::ripen),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Ripeness>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Season",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"name", ::orchard::Season::name),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Season>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+                ::luau_vm::Refused { reason: "scripts only get functions", names: "Autumn Spring" },
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Seed",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"generation", ::orchard::Seed::generation),
+                ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Seed>::new(::orchard::Seed::new())),
+                ::luau_vm::Offer::new(c"sprout", |a0: ::luau_vm::Object<::orchard::Seed>| ::luau_vm::Object::<::orchard::Tree>::new(::orchard::Seed::sprout(a0.into_inner()))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Seed>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Stock",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"empty", || ::luau_vm::Object::<::orchard::Stock<::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::orchard::Stock::empty() })),
+                ::luau_vm::Offer::new(c"size", |a0: &::orchard::Stock<::luau_vm::Item>| -> usize { ::orchard::Stock::size(a0) }),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Stock<::luau_vm::Item>>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Tree",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"ripeness", |a0: &::orchard::Tree| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(::orchard::Tree::ripeness(a0)))),
+                ::luau_vm::Offer::new(c"seed", |a0: &::orchard::Tree| ::luau_vm::Object::<::orchard::Seed>::new(::orchard::Tree::seed(a0))),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Tree>()),
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -89,6 +159,6 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         },
     ],
     refused: || ::std::vec![
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Rotten" },
+        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Rotten Stamp" },
     ],
 };
