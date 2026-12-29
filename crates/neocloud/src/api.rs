@@ -10,12 +10,12 @@ use axum::{
     Extension, Json, Router,
     extract::{Path, Request, State},
     http::{
-        StatusCode,
+        Method, StatusCode, Uri,
         header::{AUTHORIZATION, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{any, delete, get, post},
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
@@ -41,6 +41,11 @@ pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Rout
         .route("/api/apps/{app}", delete(remove))
         .route("/api/apps/{app}/deployments", get(versions).post(deploy))
         .route("/api/apps/{app}/rollback", post(roll_back))
+        // Otherwise the apps would answer for these.
+        .route("/api/", any(no_such_path))
+        .route("/api/{*rest}", any(no_such_path))
+        // Before the layers, so that they are around it too.
+        .method_not_allowed_fallback(no_such_method)
         .layer(Extension(room_for_uploads))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
@@ -105,6 +110,21 @@ async fn check_token(State(token): State<Arc<str>>, request: Request, next: Next
     let problem = "this needs the token of the server".to_owned();
     let refusal = Refusal(StatusCode::UNAUTHORIZED, problem);
     ([(WWW_AUTHENTICATE, "Bearer")], refusal).into_response()
+}
+
+/// Its `code` tells a client that this server is too old or too new for it, not that something is missing.
+fn unsupported(status: StatusCode, method: &Method, uri: &Uri) -> Response {
+    let problem = format!("this server has no `{method} {}`", uri.path());
+    let body = json!({ "code": "unsupported", "error": problem });
+    (status, Json(body)).into_response()
+}
+
+async fn no_such_path(method: Method, uri: Uri) -> Response {
+    unsupported(StatusCode::NOT_FOUND, &method, &uri)
+}
+
+async fn no_such_method(method: Method, uri: Uri) -> Response {
+    unsupported(StatusCode::METHOD_NOT_ALLOWED, &method, &uri)
 }
 
 fn name_of(app: &str) -> Result<Name, Refusal> {

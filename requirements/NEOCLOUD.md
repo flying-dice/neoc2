@@ -36,6 +36,9 @@ curl -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deplo
 curl --fail-with-body --json '{"version": 3}' -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/rollback
 ```
 
+[Write a client for NeoCloud](../docs/neocloud-api.md) is the contract of this API, with its refusals and what to do when a server lacks an operation. [From the NeoCloud before this one](../docs/neocloud-parity.md)
+says what has changed since, and what is still to come.
+
 **Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
 
 The apps of one server are [kept apart as it runs](features/028-host-many-apps.feature): a broken one does not take down the rest.
