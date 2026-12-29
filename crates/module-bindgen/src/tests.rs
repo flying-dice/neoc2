@@ -670,3 +670,78 @@ fn a_type_can_have_its_loop_on_one_system_only() {
         "{bindings}"
     );
 }
+
+#[test]
+fn a_type_parameter_is_not_printed_with_the_name_of_something_else() {
+    let chosen = |name: &str| LuauType::Chosen(name.to_owned());
+    let mut plan = plan_with_types("linux", &[("shop::price", "shop::Value", "::Value")]);
+    let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+        unreachable!()
+    };
+    // `Value_` would be free for `Value`, if the function did not have it already.
+    let parameters = ["Value", "Value_", "item", "string"].map(|name| Parameter {
+        name: None,
+        of: Type {
+            rust: "_".to_owned(),
+            luau: chosen(name),
+        },
+    });
+    bindings[0].parameters = parameters.to_vec();
+    let types = plan.luau_types();
+    assert!(
+        types.contains(
+            "price: <Value_, Value__, item_, string_>(Value_ & item, Value__ & item, item_ & item, string_ & item) -> Value,"
+        ),
+        "{types}"
+    );
+}
+
+/// As with `impl<A> Stock<A>` for a `struct Stock<T>`, and a method with parameters of its own with those names.
+#[test]
+fn a_method_keeps_its_own_type_parameters_apart_from_those_of_the_type() {
+    let chosen = |name: &str| LuauType::Chosen(name.to_owned());
+    let mut plan = plan_with_types("linux", &[("shop::Stock::mix", "shop::Stock", "::Stock")]);
+    for of in plan.each_held_type_mut() {
+        of.parameters = vec!["T".to_owned()];
+        // Only a type of the crate itself has its methods in the file.
+        let (mut definition, systems) = of.definitions.pop_first().unwrap();
+        definition.crate_name = "shop".to_owned();
+        of.definitions.insert(definition, systems);
+    }
+    let Answer::Offered(Offer::Function(bindings)) = &mut plan.items[0].answer else {
+        unreachable!()
+    };
+    let LuauType::Held(of, choices) = &mut bindings[0].result.luau else {
+        unreachable!()
+    };
+    choices.push(chosen("A"));
+    let itself = LuauType::Held(of.clone(), vec![chosen("A")]);
+    let parameters = [itself, chosen("T"), chosen("T_")].map(|luau| Parameter {
+        name: None,
+        of: Type {
+            rust: "_".to_owned(),
+            luau,
+        },
+    });
+    bindings[0].parameters = parameters.to_vec();
+    let types = plan.luau_types();
+    let method = "mix: <T__, T_>(Stock<T>, T__ & item, T_ & item) -> Stock<T>,";
+    assert!(types.contains(method), "{types}");
+}
+
+#[test]
+fn a_module_keeps_its_modules_where_its_path_is_a_type_with_parameters_elsewhere() {
+    let mut on_linux = plan_with_types("linux", &[("shop::open", "shop::Handle", "::Handle")]);
+    for of in on_linux.each_held_type_mut() {
+        of.parameters = vec!["T".to_owned()];
+    }
+    let on_windows = plan(
+        "windows",
+        &["shop::Handle", "shop::Handle::inner"],
+        &["shop::Handle::inner::list"],
+    );
+    let types = Plan::merge([on_linux, on_windows]).unwrap().luau_types();
+    let (of_type, of_crate) = types.split_once("\nreturn ").unwrap();
+    assert!(!of_type.contains("list"), "{types}");
+    assert!(of_crate.contains("            list: () -> (),"), "{types}");
+}

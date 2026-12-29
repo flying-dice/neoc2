@@ -139,16 +139,18 @@ impl<'a> Entry<'a> {
         }
     }
 
-    /// The same table with other bindings for its functions, and only with those. What is a table in it goes too.
+    /// The same table with other bindings for its functions. A function without one is not in it, but a table stays.
     pub fn with_functions(&self, functions: &'a FunctionsByName<'a>) -> Self {
         let mut table = self.only_on(&self.table_on);
-        table.members.retain(|name, _| functions.contains_key(name));
         for (name, entry) in &mut table.members {
-            let bindings = functions[name].iter();
+            let bindings = functions.get(name).into_iter().flatten();
             entry.functions = bindings
                 .map(|(systems, bindings)| (systems.clone(), &bindings[..]))
                 .collect();
         }
+        table
+            .members
+            .retain(|_, entry| !entry.functions.is_empty() || entry.is_table());
         table
     }
 

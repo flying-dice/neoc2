@@ -22,7 +22,10 @@ use rustc_middle::ty::{
 use rustc_span::{DUMMY_SP, Ident, Symbol, kw, sym};
 use rustc_trait_selection::{
     infer::InferCtxtExt,
-    traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
+    traits::{
+        FulfillmentError, ImplSource, Obligation, ObligationCause, ObligationCtxt,
+        SelectionContext, TraitErrors,
+    },
 };
 
 use crate::{
@@ -816,7 +819,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let of = self.held_type(value)?;
         let entry = self.entry_of(value, self.env)?;
         let written = tcx.type_of(self.id).instantiate(tcx, written_arguments);
-        let written = self.entry_of(written.skip_norm_wip(), tcx.param_env(self.id));
+        let written = self.entry_in_parameters(value, written.skip_norm_wip());
         let written = written.unwrap_or(entry);
         let refused = |problem: &str| {
             let entry = self.short(entry, written);
@@ -842,6 +845,42 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             },
             otherwise: None,
         }))
+    }
+
+    /// What a loop over `value` gives, in the parameters that the type has in `written`. The impl of the loop can demand more of
+    /// them than the type does, so rustc only knows the entries with the bounds of that impl.
+    fn entry_in_parameters(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let tcx = self.tcx;
+        let impl_id = self.impl_of_loop(value)?;
+        let in_impl = tcx.impl_trait_ref(impl_id);
+        let borrowed = in_impl.instantiate_identity().skip_norm_wip().self_ty();
+        let ty::Ref(_, of_impl, _) = *borrowed.kind() else {
+            return None;
+        };
+        let entry = self.entry_of(of_impl, tcx.param_env(impl_id))?;
+        // The parameters of the impl are those for which it is about `written`.
+        let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, impl_id);
+        let pattern = in_impl.instantiate(tcx, arguments).skip_norm_wip();
+        let borrowed = Ty::new_imm_ref(tcx, self.during, written);
+        self.ocx
+            .eq(&self.cause, self.env, pattern.self_ty(), borrowed)
+            .ok()?;
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let entry = ty::EarlyBinder::bind(tcx, entry).instantiate(tcx, arguments);
+        let entry = entry.skip_norm_wip();
+        (!entry.has_non_region_infer()).then_some(entry)
+    }
+
+    /// The impl of `IntoIterator` for a reference to such a value.
+    fn impl_of_loop(&self, value: Ty<'tcx>) -> Option<DefId> {
+        let into_iterator = self.tcx.get_diagnostic_item(sym::IntoIterator)?;
+        let borrowed = Ty::new_imm_ref(self.tcx, self.during, value);
+        let trait_ref = ty::TraitRef::new(self.tcx, into_iterator, [borrowed]);
+        let obligation = Obligation::new(self.tcx, self.cause.clone(), self.env, trait_ref);
+        match SelectionContext::new(self.infcx).select(&obligation) {
+            Ok(Some(ImplSource::UserDefined(found))) => Some(found.impl_def_id),
+            _ => None,
+        }
     }
 
     /// What Rust's iterator over a reference to such a value gives, if there is one.

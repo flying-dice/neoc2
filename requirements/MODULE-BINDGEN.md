@@ -266,6 +266,8 @@ functions from the program that offers them, and nothing from here. A project ha
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
 - The names of parameters come from the crate. One that Luau does not take, such as `end`, is left out.
+- A type parameter has the name that the crate has for it. If the file has a type with that name, as `Value`, it gets a `_` behind it, so that Luau
+  does not read the type as the parameter.
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
 - Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both
