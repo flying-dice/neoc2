@@ -190,7 +190,9 @@ impl<S: Store> Deployments<S> {
         let Some(Live { version, .. }) = self.apps.get(name) else {
             return Ok(None);
         };
-        Ok(Some((version, self.store.versions(name).await?)))
+        let kept = self.store.versions(name).await?;
+        // Without any, it is being removed. This does not wait for `changing`, so that operators can look while a deployment runs.
+        Ok((!kept.is_empty()).then_some((version, kept)))
     }
 
     /// `false` if there is none.
@@ -309,7 +311,11 @@ mod tests {
         }
 
         async fn versions(&self, _: &Name) -> Result<Vec<KeptVersion>, AnyError> {
-            Ok(Vec::new())
+            Ok(vec![KeptVersion {
+                version: version(3),
+                deployed_at: String::new(),
+                live_at: String::new(),
+            }])
         }
 
         async fn remove(&self, _: &Name) -> Result<(), NotStored> {

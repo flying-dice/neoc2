@@ -163,6 +163,7 @@ async fn from_before_versions(world: &mut World, app: String) {
     world.server = None;
     let mut connection = connect(world).await;
     let change = "
+        DROP VIEW neocloud.app_files;
         CREATE TABLE neocloud.app_files (
             app text NOT NULL,
             path text NOT NULL,
@@ -180,6 +181,24 @@ async fn from_before_versions(world: &mut World, app: String) {
         .await
         .unwrap();
     assert_eq!(apps, [app]);
+}
+
+/// What such a server does first, in its own words.
+#[then("a server from before there were versions finds no database that it can use")]
+async fn older_server_fails(world: &mut World) {
+    let mut connection = connect(world).await;
+    let table = "
+        CREATE SCHEMA IF NOT EXISTS neocloud;
+        CREATE TABLE IF NOT EXISTS neocloud.app_files (
+            app text NOT NULL,
+            path text NOT NULL,
+            content bytea NOT NULL,
+            PRIMARY KEY (app, path)
+        )";
+    sqlx::raw_sql(table).execute(&mut connection).await.unwrap();
+    let names = "SELECT DISTINCT app FROM neocloud.app_files ORDER BY app";
+    let names = sqlx::raw_sql(names).execute(&mut connection).await;
+    assert!(names.is_err(), "it would start without the apps");
 }
 
 #[when(

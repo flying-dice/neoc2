@@ -27,10 +27,12 @@ Feature: Release and roll back an app
   Limits:
   - The data of an app stays as it is, also in a rollback. Both versions use it at the same time for a while, and `main.luau` of the earlier one runs again. So change tables in
     steps: add what is new in one release, and remove what is old only in a later one. Then the version before still works. One from longer ago may start, and fail later.
-    Only a backup brings data back.
+    What a version writes stays, also what its `main.luau` writes as it starts, and also if it then fails to start. Only a backup brings data back.
   - Nothing holds a rollback: the next deployment is live again, also one from CI.
   - Changes come one after the other, for all apps of the server. The one that arrives last counts. An operator who goes back while a deployment runs waits for its end.
   - No earlier version stays in memory, so a rollback takes as long as the app needs to start.
+  - A server from before there were versions cannot use the database any more once this one has started with it: it stops with `cannot use the database`. The change is made as
+    a whole or not at all. The only way back to such a server is a backup of the database from before, so make one first.
   - An app that is removed loses all its versions. If it is deployed again, that is version 1.
 
   Background:
@@ -63,6 +65,14 @@ Feature: Release and roll back an app
     When I go back to version 1 of `shop`
     And I deploy the folder `new` as `shop`
     Then the versions of `shop` are `3 (live), 2, 1`
+
+  Scenario: Going back twice to the same version stays there
+    Given I deploy the folder `new` as `shop`
+    And I go back to version 1 of `shop`
+    When I go back to version 1 of `shop`
+    Then the API answers 200 with `{"name":"shop","path":"/apps/shop/","state":"running","version":1}`
+    And `GET /apps/shop/` answers 200 with "old"
+    And the versions of `shop` are `2, 1 (live)`
 
   Scenario: The version that was live before is kept, however old it is
     Given I deploy the folder `new` as `shop` 19 times
@@ -154,6 +164,9 @@ Feature: Release and roll back an app
     Then the API answers 422
     And `GET /apps/notes/` answers 200 with "second Ada"
     And the versions of `notes` are `2 (live), 1`
+    When the server starts again
+    Then `GET /apps/notes/` answers 200 with "second Ada"
+    And the versions of `notes` are `2 (live), 1`
 
   Scenario: A rollback that PostgreSQL does not keep changes nothing
     Given I deploy the folder `new` as `shop`
@@ -184,6 +197,11 @@ Feature: Release and roll back an app
     When the server starts again
     Then `GET /apps/shop/` answers 200 with "old"
     And the versions of `shop` are `1 (live)`
+    When I deploy the folder `new` as `shop`
+    And the server starts again
+    Then `GET /apps/shop/` answers 200 with "new"
+    And the versions of `shop` are `2 (live), 1`
+    And a server from before there were versions finds no database that it can use
 
   Scenario Outline: What cannot be gone back to is refused
     When I send `<request>` with the token and the body `<body>`

@@ -25,7 +25,8 @@ const VERSIONS_KEPT: i64 = 20;
 /// time, because clocks go back.
 ///
 /// A database from before there were versions has `app_files`, whose apps become version 1. It is changed in place, because a copy of all files could take
-/// longer than a step may.
+/// longer than a step may. The view takes the name of that table, so that a server from then fails when it starts. It would find no apps otherwise, and
+/// keep new ones where this server does not look.
 const TABLES: &str = "
     CREATE SCHEMA IF NOT EXISTS neocloud;
     CREATE TABLE IF NOT EXISTS neocloud.versions (
@@ -38,7 +39,7 @@ const TABLES: &str = "
     );
     DO $$
     BEGIN
-        IF to_regclass('neocloud.app_files') IS NOT NULL AND to_regclass('neocloud.version_files') IS NULL THEN
+        IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'neocloud' AND tablename = 'app_files') THEN
             ALTER TABLE neocloud.app_files RENAME TO version_files;
             ALTER TABLE neocloud.version_files ADD COLUMN version bigint NOT NULL DEFAULT 1;
             ALTER TABLE neocloud.version_files
@@ -57,7 +58,8 @@ const TABLES: &str = "
         content bytea NOT NULL,
         PRIMARY KEY (app, version, path),
         FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE
-    )";
+    );
+    CREATE OR REPLACE VIEW neocloud.app_files AS SELECT 'this database needs a newer NeoCloud' AS problem";
 
 /// Each use makes a connection of its own. There are few, and none is left that something has gone wrong with.
 pub struct Postgres(PgConnectOptions);

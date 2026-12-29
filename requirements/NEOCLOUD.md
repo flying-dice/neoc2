@@ -36,6 +36,8 @@ curl -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deplo
 curl --fail-with-body --json '{"version": 3}' -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/rollback
 ```
 
+**Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
+
 The apps of one server are [kept apart as it runs](features/028-host-many-apps.feature): a broken one does not take down the rest.
 
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, an app has [a database](features/026-store-data-in-an-app.feature) that [no other app can read](features/023-keep-an-apps-data-private.feature), and
