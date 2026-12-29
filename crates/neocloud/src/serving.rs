@@ -75,8 +75,6 @@ pub enum NoAnswer {
     NoRoom,
 }
 
-/// Of all answers that clients have not read yet, for the whole server.
-static ROOM_FOR_ANSWERS: Semaphore = Semaphore::const_new(256 << 20);
 /// In bytes, with the names of the headers.
 const LARGEST_HEAD: usize = 64 << 10;
 const MOST_HEADERS: usize = 1000;
@@ -86,6 +84,8 @@ struct Connection {
     requests: Arc<Queue<Request>>,
     /// Of the server, for scripts that want to know theirs.
     port: u16,
+    /// For answers that clients have not read yet. The app has it, also for its other VMs.
+    room_for_answers: Arc<Semaphore>,
     on_serve: Box<dyn Fn()>,
     /// That the script has open.
     open: Option<Listening>,
@@ -134,12 +134,14 @@ thread_local! {
 pub fn connect<R>(
     requests: Arc<Queue<Request>>,
     port: u16,
+    room_for_answers: Arc<Semaphore>,
     on_serve: impl Fn() + 'static,
     run: impl FnOnce() -> R,
 ) -> R {
     let connection = Connection {
         requests,
         port,
+        room_for_answers,
         on_serve: Box::new(on_serve),
         open: None,
         waiting: Unanswered::default(),
@@ -247,21 +249,28 @@ fn request(
 
 /// `headers` has each name with its value behind it. Nothing happens if nobody waits any more.
 fn respond(number: usize, status: &[u8], headers: Vec<&[u8]>, body: &[u8]) {
-    let waiting = with_connection(|connection| connection.waiting.requests.remove(&number));
-    let Some(Waiting { answer, .. }) = waiting.flatten() else {
+    let waiting = with_connection(|connection| {
+        let waiting = connection.waiting.requests.remove(&number)?;
+        Some((waiting.answer, connection.room_for_answers.clone()))
+    });
+    let Some((answer, room)) = waiting.flatten() else {
         return;
     };
-    let _ = answer.send(copy_answer(status, &headers, body));
+    let _ = answer.send(copy_answer(Body::new(room), status, &headers, body));
 }
 
 /// Out of the VM, whose limit does not count it any more. A few bytes there can be the value of many headers, so this looks at the size before it copies.
-fn copy_answer(status: &[u8], headers: &[&[u8]], body: &[u8]) -> Result<Answer, NoAnswer> {
+fn copy_answer(
+    mut copy: Body,
+    status: &[u8],
+    headers: &[&[u8]],
+    body: &[u8],
+) -> Result<Answer, NoAnswer> {
     let size = status.len() + headers.iter().map(|text| text.len()).sum::<usize>();
     let (headers, _) = headers.as_chunks();
     if size > LARGEST_HEAD || headers.len() > MOST_HEADERS {
         return Err(NoAnswer::LargeHead);
     }
-    let mut copy = Body::new(&ROOM_FOR_ANSWERS);
     copy.add(body).ok_or(NoAnswer::NoRoom)?;
     let headers = headers
         .iter()

@@ -38,8 +38,6 @@ const APPS: &str = "/apps/";
 /// In bytes, as Lute has it for a whole head. Reading a query can copy a value once for each time that its name comes, before the limit of a VM counts it.
 const LONGEST_URL: usize = 4 << 10;
 const LARGEST_BODY: usize = 8 << 20;
-/// Of all requests that no VM has taken yet, for the whole server.
-static ROOM_FOR_BODIES: Semaphore = Semaphore::const_new(256 << 20);
 /// Until the whole head has come, also of the next request on a connection.
 const LONGEST_HEAD: Duration = Duration::from_secs(10);
 /// For an app that starts with the server.
@@ -136,7 +134,9 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         query,
         headers: headers.collect(),
     };
-    let body = read_body(body, LONGEST_BODY).await?;
+    let room = app.rooms.bodies.clone();
+    let no_room = "the app has no room for the body now";
+    let body = read_body(body, LONGEST_BODY, room, no_room).await?;
     let answer = app.answer(head, body).await.map_err(|problem| {
         let (status, problem) = match problem {
             NoAnswer::Stopped => (
@@ -157,7 +157,7 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
             ),
             NoAnswer::NoRoom => (
                 StatusCode::SERVICE_UNAVAILABLE,
-                "the server has no room for the answer now",
+                "the app has no room for the answer now",
             ),
         };
         (status, problem.to_owned())
@@ -168,15 +168,21 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
     })
 }
 
-pub async fn read_body(body: body::Body, longest: Duration) -> Result<Body, Refusal> {
-    let body = timeout(longest, read_all(body)).await;
+/// `no_room` is what to say if the body finds no room in `room`.
+pub async fn read_body(
+    body: body::Body,
+    longest: Duration,
+    room: Arc<Semaphore>,
+    no_room: &str,
+) -> Result<Body, Refusal> {
+    let body = timeout(longest, read_all(body, Body::new(room), no_room)).await;
     body.unwrap_or_else(|_| {
         let problem = "the body did not come in time".to_owned();
         Err((StatusCode::REQUEST_TIMEOUT, problem))
     })
 }
 
-async fn read_all(mut body: body::Body) -> Result<Body, Refusal> {
+async fn read_all(mut body: body::Body, mut read: Body, no_room: &str) -> Result<Body, Refusal> {
     let too_large = || {
         let problem = format!("the body has more than {} MiB", LARGEST_BODY >> 20);
         (StatusCode::PAYLOAD_TOO_LARGE, problem)
@@ -185,7 +191,6 @@ async fn read_all(mut body: body::Body) -> Result<Body, Refusal> {
         // Before it comes, if the head says it.
         return Err(too_large());
     }
-    let mut read = Body::new(&ROOM_FOR_BODIES);
     while let Some(frame) = poll_fn(|context| Pin::new(&mut body).poll_frame(context)).await {
         let frame = frame.map_err(|_| {
             let problem = "the body did not come to its end".to_owned();
@@ -199,10 +204,8 @@ async fn read_all(mut body: body::Body) -> Result<Body, Refusal> {
             return Err(too_large());
         }
         // Waiting could last forever, if all of the others wait for the rest of theirs too.
-        read.add(&bytes).ok_or_else(|| {
-            let problem = "the server has no room for the body now".to_owned();
-            (StatusCode::SERVICE_UNAVAILABLE, problem)
-        })?;
+        read.add(&bytes)
+            .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, no_room.to_owned()))?;
     }
     // It has grown in steps, and may wait for long.
     read.content.shrink_to_fit();

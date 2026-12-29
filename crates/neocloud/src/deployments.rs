@@ -142,7 +142,9 @@ mod tests {
         serving::Head,
     };
 
-    static ROOM: Semaphore = Semaphore::const_new(1 << 20);
+    fn body() -> Body {
+        Body::new(Arc::new(Semaphore::new(1 << 20)))
+    }
 
     /// A catalogue in memory. Its changes do nothing, so that only [`Deployments`] keeps a late load from undoing them.
     #[derive(Default)]
@@ -246,7 +248,7 @@ mod tests {
         archive
             .append_data(&mut header, MAIN, script.as_slice())
             .unwrap();
-        let mut body = Body::new(&ROOM);
+        let mut body = body();
         body.add(&archive.into_inner().unwrap().finish().unwrap())
             .unwrap();
         let deployed = deployments.deploy(Name::new(name).unwrap(), body).await;
@@ -274,7 +276,7 @@ mod tests {
             query: String::new(),
             headers: Vec::new(),
         };
-        let answer = app.answer(head, Body::new(&ROOM)).await;
+        let answer = app.answer(head, body()).await;
         answer.ok().expect("no answer").body.content
     }
 

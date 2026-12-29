@@ -16,13 +16,13 @@ use std::{
 use luau_vm::{Limits, SharedThreads, StopHandle, Vm};
 use sqlx_module::Pool;
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{Semaphore, mpsc, oneshot},
     time::timeout,
 };
 
 use crate::{
     app::{App, MAIN},
-    body::Body,
+    body::{Body, Rooms},
     database,
     queue::{Queue, Refused},
     sandbox::{Allowed, FilesOfApp, MODULES},
@@ -40,6 +40,8 @@ const TIME_PER_START: Duration = Duration::from_secs(1);
 
 /// Its VMs are stopped when this is dropped, also what they do in the background. Whoever waits for an answer holds this, so nobody does then.
 pub struct RunningApp {
+    /// Those of the app's name, which other versions of it share.
+    pub rooms: Rooms,
     requests: Arc<Queue<Request>>,
     stops: Arc<VmStops>,
 }
@@ -56,12 +58,14 @@ impl RunningApp {
     /// Returns once the app serves in each VM. `port` is the one of the server, and `database` the app's own, which closes after its last VM.
     pub async fn start(
         app: Arc<App>,
+        rooms: Rooms,
         vms: usize,
         port: u16,
         database: Option<Arc<Pool>>,
     ) -> Result<Self, String> {
         // If the start fails, dropping this stops the VMs.
         let running = Self {
+            rooms,
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
             stops: Arc::default(),
         };
@@ -76,6 +80,7 @@ impl RunningApp {
                 let vm = AppVm {
                     app: app.clone(),
                     requests: running.requests.clone(),
+                    room_for_answers: running.rooms.answers.clone(),
                     stops: running.stops.clone(),
                     port,
                     database: database.clone(),
@@ -170,6 +175,7 @@ impl VmStops {
 struct AppVm {
     app: Arc<App>,
     requests: Arc<Queue<Request>>,
+    room_for_answers: Arc<Semaphore>,
     stops: Arc<VmStops>,
     port: u16,
     database: Option<Arc<Pool>>,
@@ -224,7 +230,9 @@ impl AppVm {
             return Ok(());
         }
         database::connect(self.database.clone(), || {
-            serving::connect(self.requests.clone(), self.port, on_serve, || {
+            let requests = self.requests.clone();
+            let room = self.room_for_answers.clone();
+            serving::connect(requests, self.port, room, on_serve, || {
                 vm.run(&name, source)
             })
         })

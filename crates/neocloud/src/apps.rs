@@ -4,7 +4,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     fmt::{self, Display, Formatter},
-    sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
     time::Duration,
 };
 
@@ -14,6 +14,7 @@ use tokio::{sync::Notify, time::timeout};
 
 use crate::{
     app::{App, Name},
+    body::Rooms,
     running::RunningApp,
 };
 
@@ -34,6 +35,8 @@ pub struct Apps {
     /// Each app gets one of its own, if there is a PostgreSQL.
     databases: Option<AppDatabases>,
     by_name: RwLock<BTreeMap<Name, State>>,
+    /// Also of apps that are gone, while something still holds their room.
+    rooms: Mutex<BTreeMap<Name, Rooms>>,
     /// Wakes all who wait in [`Self::once_started`].
     changed: Notify,
 }
@@ -70,6 +73,7 @@ impl Apps {
             port,
             databases,
             by_name: RwLock::default(),
+            rooms: Mutex::default(),
             changed: Notify::new(),
         }
     }
@@ -78,9 +82,19 @@ impl Apps {
     pub async fn start(&self, app: Arc<App>) -> Result<State, NotStarted> {
         let database = self.open_database(&app.name).await;
         let database = database.map_err(|error| NotStarted::Database(app.name.clone(), error))?;
-        let running = RunningApp::start(app, self.vms, self.port, database).await;
+        let rooms = self.rooms_of(&app.name);
+        let running = RunningApp::start(app, rooms, self.vms, self.port, database).await;
         let running = running.map_err(NotStarted::App)?;
         Ok(State::Running(Arc::new(running)))
+    }
+
+    /// The same for all versions of an app, also one that is removed and deployed again, as long as something holds them. So a new version does not add to
+    /// what an app may hold.
+    fn rooms_of(&self, app: &Name) -> Rooms {
+        // Nothing panics while it is locked.
+        let mut rooms = self.rooms.lock().unwrap_or_else(PoisonError::into_inner);
+        rooms.retain(|_, rooms| rooms.are_held());
+        rooms.entry(app.clone()).or_default().clone()
     }
 
     /// Each start has a pool of its own, which closes after the last VM that uses it.
@@ -143,5 +157,31 @@ impl Apps {
 
     fn change(&self) -> RwLockWriteGuard<'_, BTreeMap<Name, State>> {
         self.by_name.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::body::{Body, ROOM_FOR_ANSWERS};
+
+    #[test]
+    fn an_app_keeps_its_rooms_while_something_holds_them() {
+        let apps = Apps::new(1, 0, None);
+        let [shop, blog] = ["shop", "blog"].map(|name| Name::new(name).unwrap());
+        let running = apps.rooms_of(&shop);
+        assert!(Arc::ptr_eq(&apps.rooms_of(&shop).bodies, &running.bodies));
+        assert!(!Arc::ptr_eq(&apps.rooms_of(&blog).bodies, &running.bodies));
+
+        let mut unread = Body::new(running.answers.clone());
+        unread.add(b"pears").unwrap();
+        drop(running);
+        let next = apps.rooms_of(&shop);
+        assert_eq!(next.answers.available_permits(), ROOM_FOR_ANSWERS - 5);
+
+        drop((next, unread));
+        apps.rooms_of(&blog);
+        let rooms = apps.rooms.lock().unwrap();
+        assert_eq!(rooms.keys().collect::<Vec<_>>(), [&blog]);
     }
 }

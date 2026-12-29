@@ -14,7 +14,8 @@ mod postgresql;
 use std::{
     collections::HashSet,
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
+    net::TcpStream,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
@@ -24,7 +25,7 @@ use std::{
 use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use tempfile::TempDir;
 
-use client::{Response, request};
+use client::{Response, open, request};
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 
@@ -38,6 +39,8 @@ struct World {
     database_url: String,
     last_response: Option<Response>,
     under_way: Option<JoinHandle<Response>>,
+    /// Connections whose requests the server holds on to.
+    holding: Vec<TcpStream>,
     #[cfg(unix)]
     clients: Option<neighbours::Clients>,
     #[cfg(unix)]
@@ -54,6 +57,7 @@ impl World {
             database_url: String::new(),
             last_response: None,
             under_way: None,
+            holding: Vec::new(),
             #[cfg(unix)]
             clients: None,
             #[cfg(unix)]
@@ -413,6 +417,94 @@ fn under_way_answered(world: &mut World, status: u16, body: String) {
     let response = world.under_way.take().expect("none was sent");
     let response = response.join().unwrap();
     assert_eq!((response.status, response.body), (status, body));
+}
+
+/// Sends 8 MiB of a body, the most that one can have, and not its end. So the server holds it.
+fn send_body_without_end(address: &str, path: &str) -> TcpStream {
+    const SIZE: usize = 8 << 20;
+
+    let mut stream = open(address, "POST", path, "Transfer-Encoding: chunked\r\n");
+    let mut chunk = format!("{SIZE:x}\r\n").into_bytes();
+    chunk.resize(chunk.len() + SIZE, b'x');
+    chunk.extend_from_slice(b"\r\n");
+    // The server may refuse it while it comes.
+    let _ = stream.write_all(&chunk);
+    stream.set_nonblocking(true).unwrap();
+    stream
+}
+
+#[when(regex = "^([0-9]+) clients send 8 MiB of a body to `(.+)` and not its end$")]
+fn hold_bodies(world: &mut World, count: usize, path: String) {
+    let address = world.server().address();
+    let held = (0..count).map(|_| send_body_without_end(&address, &path));
+    world.holding = held.collect();
+}
+
+#[then(regex = "^soon a body sent to `(.+)` is refused with \"(.+)\"$")]
+fn soon_refuses_body(world: &mut World, path: String, problem: String) {
+    /// Less than the 30 seconds that the server waits for the end of a body.
+    const LONGEST_WAIT: Duration = Duration::from_secs(20);
+
+    let address = world.server().address();
+    let start = Instant::now();
+    loop {
+        for held in &mut world.holding {
+            // One that was refused, because a byte of an earlier try took its room, is sent again.
+            let answered = held.peek(&mut [0]);
+            if !answered.is_err_and(|error| error.kind() == ErrorKind::WouldBlock) {
+                *held = send_body_without_end(&address, &path);
+            }
+        }
+        // The server may not have read all of the others yet.
+        let response = request(&address, "POST", &path, "Content-Length: 1\r\n", b"x");
+        if response.status == 503 {
+            assert_eq!(response.body, problem);
+            return;
+        }
+        assert!(start.elapsed() < LONGEST_WAIT, "{response:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[when(regex = "^([0-9]+) clients ask for `(.+)` and read only the start of the answer$")]
+fn hold_answers(world: &mut World, count: usize, path: String) {
+    let address = world.server().address();
+    for _ in 0..count {
+        let mut stream = open(&address, "GET", &path, "");
+        let mut start = [0; 12];
+        // With this the server has the whole answer, and has taken room for it.
+        stream.read_exact(&mut start).unwrap();
+        assert_eq!(&start, b"HTTP/1.1 200");
+        world.holding.push(stream);
+    }
+}
+
+#[when("those clients go away")]
+fn clients_go_away(world: &mut World) {
+    world.holding.clear();
+}
+
+#[then(regex = "^soon `(GET|POST) (.+)` with a body of 1 byte answers 200$")]
+fn soon_takes_a_body(world: &mut World, method: String, path: String) {
+    /// Less than the server holds on to a client that stays.
+    const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
+    let address = world.server().address();
+    let start = Instant::now();
+    // The server may not have heard of it yet.
+    loop {
+        let response = request(&address, &method, &path, "Content-Length: 1\r\n", b"x");
+        if response.status == 200 {
+            return;
+        }
+        assert!(start.elapsed() < LONGEST_WAIT, "{response:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[then(regex = "^`GET (.+)` answers ([0-9]+) with ([0-9]+) MiB$")]
+fn answers_with_much(world: &mut World, path: String, status: u16, size: usize) {
+    assert_eq!(world.check("GET", &path, "", "", status).len(), size << 20);
 }
 
 #[tokio::main]
