@@ -176,7 +176,8 @@ impl Module {
     }
 
     /// Adds a function of `neoc`, which scripts get here under its [name](NeocFunction::name). The library has no code for it and calls
-    /// nothing: it only says which one it wants, and `neoc` puts its own there. A `neoc` that does not know it refuses the library.
+    /// nothing: it only says which one it wants, and `neoc` puts its own there. A `neoc` that does not know it refuses the library, and so does
+    /// another host that does not offer it.
     ///
     /// ```
     /// # use neoc_module::{Module, NeocFunction};

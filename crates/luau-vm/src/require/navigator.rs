@@ -18,7 +18,10 @@ use super::{
     module_path::{self, ModulePath},
     relative_path::RelativePath,
 };
-use crate::{native::NativeModule, permissions::Permissions};
+use crate::{
+    native::{NativeModule, NativeOffer},
+    permissions::Permissions,
+};
 
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
@@ -628,9 +631,14 @@ impl Navigator {
         library.map_err(|error| could_not_load(&self.name(file), &error))
     }
 
-    /// Only for a library that scripts are allowed to load.
-    pub(super) fn load_native(&self, library: &NativeLibrary) -> Result<NativeModule, String> {
+    /// Only for a library that scripts are allowed to load. Fails if it wants a function of neoc that is not in `offers`.
+    pub(super) fn load_native(
+        &self,
+        library: &NativeLibrary,
+        offers: &[NativeOffer],
+    ) -> Result<NativeModule, String> {
         let module = self.files.load_native(&library.path);
+        let module = module.and_then(|module| module.expect_offered(offers).map(|()| module));
         module.map_err(|error| {
             let name = match &self.found {
                 Found::File(file) => self.name(file),

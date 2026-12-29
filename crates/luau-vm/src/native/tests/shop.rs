@@ -13,7 +13,7 @@ use neoc_module::{
 };
 
 use super::{TASK, keep, keep_all, module_of, no_call};
-use crate::{Everything, Files, NativeLibrary, NativeModule, Vm};
+use crate::{Everything, Files, NativeLibrary, NativeModule, NativeOffer, Vm};
 
 /// The interface by which a test loads a library.
 #[derive(Clone, Copy)]
@@ -98,7 +98,14 @@ thread_local! {
     pub(super) static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
+/// With every function of neoc for them.
 pub(super) fn vm_with(libraries: Vec<(&'static str, Load)>) -> Vm {
+    let mut vm = vm_without_offers(libraries);
+    vm.offer_to_native_modules(NativeOffer::ALL);
+    vm
+}
+
+pub(super) fn vm_without_offers(libraries: Vec<(&'static str, Load)>) -> Vm {
     let mut vm = Vm::new().unwrap();
     vm.add_require(Shop(libraries), &[TASK, REQUESTS, VMS], Everything)
         .unwrap();
