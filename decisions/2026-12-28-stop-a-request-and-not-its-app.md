@@ -24,6 +24,7 @@ a deadline of its own, waiting included. The others go on when one is stopped. T
   the same thing, and must not pay for each other then.
 - **A late request is stopped as a late script is:** each loop turn, call and return raises again. That ends with the coroutines of the request. Once none runs, the rest is
   dropped: its turns, timers and calls. Its coroutines are closed, so that no other request can wake them.
+  Then they hold nothing any more, also if the script keeps them. What the script has put elsewhere itself stays.
   Those that wait when its time is up fail at that moment, so nothing can resume them or run what they have left for their end. Luau's `interrupt` only marks them, which is safe in native code, and the loop closes them later.
 - **`on_stopped` gets the reason in a turn of its own**, outside the request, so that the server can answer it. What the request itself does then would be stopped too.
 - **Work outside a request may wait for ever, but not be busy for longer than the same time without a wait.** This is what an app does while it loads, and what a finished request has left running. Otherwise an

@@ -231,6 +231,61 @@ fn the_other_limits_still_end_the_whole_script() {
     }
 }
 
+/// Each request holds 1 MiB in locals of coroutines that the script keeps, and together they hold more than the memory limit.
+#[test]
+fn a_stopped_coroutine_that_the_script_keeps_holds_nothing() {
+    let mut vm = vm();
+    vm.limit(Limits {
+        memory: Some(4 << 20),
+        request: Some(LIMIT),
+        ..Limits::default()
+    });
+    for (handler, then) in [
+        // It is busy.
+        (
+            "local held = buffer.create(1048576) while buffer.len(held) > 0 do end",
+            "",
+        ),
+        // A coroutine inside it is busy.
+        (
+            "local outer = buffer.create(524288)
+            local busy = coroutine.create(function() local inner = buffer.create(524288) while buffer.len(inner) > 0 do end end)
+            table.insert(kept, busy)
+            coroutine.resume(busy)
+            note(buffer.len(outer))",
+            "",
+        ),
+        // It waits.
+        (
+            "local held = buffer.create(1048576) task.wait(60) note(buffer.len(held))",
+            "",
+        ),
+        // Background work has resumed it.
+        (
+            "local held = buffer.create(1048576) coroutine.yield() while buffer.len(held) > 0 do end",
+            "coroutine.resume(kept[#kept])",
+        ),
+    ] {
+        let source = format!(
+            "local kept = {{}}
+            for i = 1, 6 do
+                local over = false
+                requests.spawn(function() table.insert(kept, coroutine.running()) {handler} end, function() over = true end)
+                {then}
+                repeat task.wait() until over
+            end
+            for _, stopped in kept do assert(coroutine.status(stopped) == 'dead') end
+            note('all stopped')"
+        );
+        let (notes, result) = run(&mut vm, &source);
+        assert_eq!(
+            (&*notes, result),
+            ("all stopped", Ok(())),
+            "{handler}{then}"
+        );
+    }
+}
+
 /// The alarm of one that is over comes while a later one runs.
 #[test]
 fn alarms_for_what_is_over_stop_nobody() {

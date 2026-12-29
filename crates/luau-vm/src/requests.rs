@@ -13,7 +13,9 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     ffi::{c_int, c_void},
-    io, mem, ptr,
+    io, mem,
+    ops::Bound,
+    ptr,
     sync::atomic::AtomicPtr,
     time::{Duration, Instant},
 };
@@ -446,27 +448,39 @@ impl Requests {
         unsafe { number_of(coroutine) }
     }
 
-    /// Closes the coroutines of a request that do not run, so that nothing can resume them. As with Luau's `coroutine.close`, but what they have left for their end does not run.
+    /// Closes the coroutines of a request that do not run, so that nothing can resume them. As with Luau's `coroutine.close`, but what they have left for their end does not run. Those that run stay in
+    /// the list, so that the loop closes them once nothing of the request runs. Otherwise a script that keeps one would keep all that is on its stack.
     ///
     /// # Safety
     /// `l` must be running a call, or have just stopped.
     pub unsafe fn close_coroutines(&self, l: *mut lua_State, number: Number) {
         // One after the other, because Luau may collect meanwhile, and then takes what it frees out of the list.
-        while let Some(coroutine) = self.any_coroutine(number) {
-            // SAFETY: as above. It is not freed, as it was still in the list, and nothing here collects until it is closed.
+        let mut next = self.coroutine_after(number, Bound::Unbounded);
+        while let Some(coroutine) = next {
+            // SAFETY: as above. It is not freed, as it was just in the list, and nothing here collects until it is closed.
             unsafe {
-                self.leave(coroutine);
-                if is_about_to_be_freed(coroutine) == 0
-                    && matches!(lua_costatus(l, coroutine), LUA_COSUS | LUA_COERR)
-                {
-                    lua_resetthread(coroutine);
+                let status = lua_costatus(l, coroutine);
+                if !matches!(status, LUA_CORUN | LUA_CONOR) {
+                    self.leave(coroutine);
+                    if is_about_to_be_freed(coroutine) == 0
+                        && matches!(status, LUA_COSUS | LUA_COERR)
+                    {
+                        lua_resetthread(coroutine);
+                    }
                 }
             }
+            // Only its place in the order counts, also if Luau has freed it meanwhile.
+            next = self.coroutine_after(number, Bound::Excluded(coroutine));
         }
     }
 
-    fn any_coroutine(&self, number: Number) -> Option<Coroutine> {
-        self.open.borrow().get(&number)?.coroutines.first().copied()
+    fn coroutine_after(&self, number: Number, start: Bound<Coroutine>) -> Option<Coroutine> {
+        let open = self.open.borrow();
+        let mut rest = open
+            .get(&number)?
+            .coroutines
+            .range((start, Bound::Unbounded));
+        rest.next().copied()
     }
 
     /// The caller releases the reference.
