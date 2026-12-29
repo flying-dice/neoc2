@@ -157,22 +157,26 @@ async fn has_script(world: &mut World, version: i64, app: String, script: String
 }
 
 /// The one table that there was, as the server made it then.
+const OLDER_TABLE: &str = "
+    CREATE SCHEMA IF NOT EXISTS neocloud;
+    CREATE TABLE IF NOT EXISTS neocloud.app_files (
+        app text NOT NULL,
+        path text NOT NULL,
+        content bytea NOT NULL,
+        PRIMARY KEY (app, path)
+    );";
+
 #[given(regex = "^the database is one from before there were versions, with `(.+)` in it$")]
 async fn from_before_versions(world: &mut World, app: String) {
     // It must not use the tables while they change.
     world.server = None;
     let mut connection = connect(world).await;
-    let change = "
-        DROP VIEW neocloud.app_files;
-        CREATE TABLE neocloud.app_files (
-            app text NOT NULL,
-            path text NOT NULL,
-            content bytea NOT NULL,
-            PRIMARY KEY (app, path)
-        );
+    let change = format!(
+        "DROP VIEW neocloud.app_files; {OLDER_TABLE}
         INSERT INTO neocloud.app_files SELECT app, path, content FROM neocloud.version_files;
-        DROP TABLE neocloud.version_files, neocloud.versions";
-    sqlx::raw_sql(change)
+        DROP TABLE neocloud.version_files, neocloud.versions"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(change))
         .execute(&mut connection)
         .await
         .unwrap();
@@ -183,19 +187,52 @@ async fn from_before_versions(world: &mut World, app: String) {
     assert_eq!(apps, [app]);
 }
 
+/// The table of such a server beside the versions, as if it had run in between.
+#[given(regex = "^an older server has made its table, with (no app|`.+`) in it$")]
+async fn older_table(world: &mut World, app: String) {
+    let mut connection = connect(world).await;
+    let table = format!("DROP VIEW neocloud.app_files; {OLDER_TABLE}");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(table))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    if app == "no app" {
+        return;
+    }
+    sqlx::query("INSERT INTO neocloud.app_files VALUES ($1, 'main.luau', 'older')")
+        .bind(app.trim_matches('`'))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+}
+
+#[then(regex = "^the older server's table still has `(.+)`$")]
+async fn older_table_has(world: &mut World, app: String) {
+    let mut connection = connect(world).await;
+    let apps: Vec<String> = sqlx::query_scalar("SELECT app FROM neocloud.app_files")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(apps, [app]);
+}
+
+#[when(regex = "^I run `(ALTER TABLE .+)` in the database$")]
+async fn run_in_database(world: &mut World, statement: String) {
+    let mut connection = connect(world).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+}
+
 /// What such a server does first, in its own words.
 #[then("a server from before there were versions finds no database that it can use")]
 async fn older_server_fails(world: &mut World) {
     let mut connection = connect(world).await;
-    let table = "
-        CREATE SCHEMA IF NOT EXISTS neocloud;
-        CREATE TABLE IF NOT EXISTS neocloud.app_files (
-            app text NOT NULL,
-            path text NOT NULL,
-            content bytea NOT NULL,
-            PRIMARY KEY (app, path)
-        )";
-    sqlx::raw_sql(table).execute(&mut connection).await.unwrap();
+    sqlx::raw_sql(OLDER_TABLE)
+        .execute(&mut connection)
+        .await
+        .unwrap();
     let names = "SELECT DISTINCT app FROM neocloud.app_files ORDER BY app";
     let names = sqlx::raw_sql(names).execute(&mut connection).await;
     assert!(names.is_err(), "it would start without the apps");

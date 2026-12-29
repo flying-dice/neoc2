@@ -28,3 +28,5 @@ kept all versions for ever, by a digest of their content.
 - An app that is removed and deployed again starts at 1.
 - A database from before this is changed when the server starts, in one transaction. A server from before this then refuses to start with it, so the way back to such a server is a backup
   from before. If it started, it would find no apps, and keep new ones where a newer server does not look.
+- If there are apps of an older server beside the versions all the same, the server does not start and changes nothing. Only the operator knows which ones count.
+- The list of versions waits for a change that runs, so that it never mixes two states. An operator who looks during a deployment waits for its end.

@@ -29,10 +29,11 @@ Feature: Release and roll back an app
     steps: add what is new in one release, and remove what is old only in a later one. Then the version before still works. One from longer ago may start, and fail later.
     What a version writes stays, also what its `main.luau` writes as it starts, and also if it then fails to start. Only a backup brings data back.
   - Nothing holds a rollback: the next deployment is live again, also one from CI.
-  - Changes come one after the other, for all apps of the server. The one that arrives last counts. An operator who goes back while a deployment runs waits for its end.
+  - Changes come one after the other, for all apps of the server. The one that arrives last counts. An operator who goes back or lists the versions while a deployment runs waits for its end.
   - No earlier version stays in memory, so a rollback takes as long as the app needs to start.
   - A server from before there were versions cannot use the database any more once this one has started with it: it stops with `cannot use the database`. The change is made as
     a whole or not at all. The only way back to such a server is a backup of the database from before, so make one first.
+  - Should the database have apps of such a server beside the versions all the same, this one does not start, changes nothing, and says what to do. It does not choose between them.
   - An app that is removed loses all its versions. If it is deployed again, that is version 1.
 
   Background:
@@ -201,6 +202,22 @@ Feature: Release and roll back an app
     And the server starts again
     Then `GET /apps/shop/` answers 200 with "new"
     And the versions of `shop` are `2 (live), 1`
+    And a server from before there were versions finds no database that it can use
+
+  Scenario: Apps of an older server beside the versions are the operator's to sort out
+    Given an older server has made its table, with `blog` in it
+    When I try to start the server again
+    Then it fails with "an older server has kept apps in neocloud.app_files, beside the versions of this one. Nothing has changed."
+    And the older server's table still has `blog`
+    When I run `ALTER TABLE neocloud.app_files RENAME TO older_app_files` in the database
+    And the server starts again
+    Then `GET /apps/shop/` answers 200 with "old"
+    And the versions of `shop` are `1 (live)`
+
+  Scenario: An empty table of an older server is no reason not to start
+    Given an older server has made its table, with no app in it
+    When the server starts again
+    Then the versions of `shop` are `1 (live)`
     And a server from before there were versions finds no database that it can use
 
   Scenario Outline: What cannot be gone back to is refused

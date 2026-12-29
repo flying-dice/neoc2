@@ -186,12 +186,13 @@ impl<S: Store> Deployments<S> {
         &self,
         name: &Name,
     ) -> Result<Option<(Version, Vec<KeptVersion>)>, AnyError> {
-        // Before the store is read: what a change adds meanwhile is then not the live one yet, and this one is still kept.
+        // So that no change comes between the two that this reads.
+        let _changing = self.changing.lock().await;
         let Some(Live { version, .. }) = self.apps.get(name) else {
             return Ok(None);
         };
         let kept = self.store.versions(name).await?;
-        // Without any, it is being removed. This does not wait for `changing`, so that operators can look while a deployment runs.
+        // Without any, it was removed, and the store has not confirmed that.
         Ok((!kept.is_empty()).then_some((version, kept)))
     }
 
@@ -482,6 +483,14 @@ mod tests {
         state_of(&deployments, "last").await;
         assert_eq!(answer_of(&deployments, "shop").await, b"kept 3");
         assert_eq!(live_version(&deployments), Some(3));
+    }
+
+    #[tokio::test]
+    async fn the_list_of_versions_waits_for_a_change() {
+        let deployments = restoring(&["shop"], "shop").await;
+        let shop = Name::new("shop").unwrap();
+        let versions = during_a_load(&deployments, deployments.versions(&shop)).await;
+        assert!(matches!(versions, Ok(Some((Version::FIRST, _)))));
     }
 
     #[tokio::test]

@@ -26,7 +26,7 @@ const VERSIONS_KEPT: i64 = 20;
 ///
 /// A database from before there were versions has `app_files`, whose apps become version 1. It is changed in place, because a copy of all files could take
 /// longer than a step may. The view takes the name of that table, so that a server from then fails when it starts. It would find no apps otherwise, and
-/// keep new ones where this server does not look.
+/// keep new ones where this server does not look. If there are such apps all the same, only the operator knows which ones count, so this server does not start.
 const TABLES: &str = "
     CREATE SCHEMA IF NOT EXISTS neocloud;
     CREATE TABLE IF NOT EXISTS neocloud.versions (
@@ -39,7 +39,10 @@ const TABLES: &str = "
     );
     DO $$
     BEGIN
-        IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'neocloud' AND tablename = 'app_files') THEN
+        IF NOT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'neocloud' AND tablename = 'app_files') THEN
+            RETURN;
+        END IF;
+        IF to_regclass('neocloud.version_files') IS NULL THEN
             ALTER TABLE neocloud.app_files RENAME TO version_files;
             ALTER TABLE neocloud.version_files ADD COLUMN version bigint NOT NULL DEFAULT 1;
             ALTER TABLE neocloud.version_files
@@ -49,6 +52,10 @@ const TABLES: &str = "
             INSERT INTO neocloud.versions (app, number, live_order) SELECT DISTINCT app, 1, 1 FROM neocloud.version_files;
             ALTER TABLE neocloud.version_files
                 ADD FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE;
+        ELSIF EXISTS (SELECT FROM neocloud.app_files) THEN
+            RAISE EXCEPTION 'an older server has kept apps in neocloud.app_files, beside the versions of this one. Nothing has changed. To start with the versions, run `ALTER TABLE neocloud.app_files RENAME TO older_app_files`, and then deploy again what you need from there';
+        ELSE
+            DROP TABLE neocloud.app_files;
         END IF;
     END $$;
     CREATE TABLE IF NOT EXISTS neocloud.version_files (

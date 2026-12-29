@@ -59,6 +59,13 @@ fn starts_again(world: &mut World) {
     world.serve();
 }
 
+#[when("I try to start the server again")]
+fn tries_to_start_again(world: &mut World) {
+    // The one before has to end first.
+    world.server = None;
+    world.server = Some(Server::run(world.serve_command()));
+}
+
 #[given(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
 #[when(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
 fn deploy(world: &mut World, folder: String, name: String) {
