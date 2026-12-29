@@ -225,11 +225,18 @@ Feature: Make a native module from a crate
       pub struct Store;
       impl Store {
           pub fn new() -> Self { Store }
+          pub fn row(&self) -> Row { Row(Tags::new()) }
       }
       impl<'a> IntoIterator for &'a Store {
           type Item = back::Crate;
           type IntoIter = std::option::IntoIter<back::Crate>;
           fn into_iter(self) -> Self::IntoIter { Some(back::Crate).into_iter() }
+      }
+      pub struct Row(Tags);
+      impl<'a> IntoIterator for &'a Row {
+          type Item = (&'a str, usize);
+          type IntoIter = <&'a Tags as IntoIterator>::IntoIter;
+          fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
       }
       """
     And a package that uses `stall`, `luau-vm` and `neoc-module`
@@ -237,6 +244,7 @@ Feature: Make a native module from a crate
     When I run `module-bindgen --native out stall` in this folder
     Then `out/native.md` has the line "- struct `stall::Tags`: a table, without loops over a value: a native module cannot give several results for each entry"
     And `out/native.md` has the line "- struct `stall::Store`: a table, without loops over a value: a native module cannot give `stall::back::Crate`: the crate has no public name for the type"
+    And `out/native.md` has the line "- struct `stall::Row`: not available: a native module has no function in it, but scripts can hold its values. Without loops over a value: a native module cannot give several results for each entry"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The report says which values a native module cannot hold

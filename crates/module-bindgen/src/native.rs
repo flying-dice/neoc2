@@ -206,7 +206,12 @@ fn leave_out_empty_tables(plan: &mut Plan) {
         } else {
             "a native module has no function in it"
         };
-        (place, reason.to_owned())
+        let mut reason = reason.to_owned();
+        // Or else nothing would say why there is no loop.
+        if let Answer::Offered(Offer::Table(Some(Loop::NotAvailable(against)))) = &item.answer {
+            reason += &format!(". Without loops over a value: {against}");
+        }
+        (place, reason)
     });
     let empty: Vec<_> = empty.collect();
     for (place, reason) in empty {

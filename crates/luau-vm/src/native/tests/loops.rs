@@ -733,6 +733,11 @@ fn no_other_flag_goes_with_one_of_a_loop() {
         for (other, problem) in [
             (flag::FROM_NEOC, "needs a newer version of neoc"),
             (flag::ON_THREAD, "has flags that do not go together"),
+            (
+                flag::ON_THREAD | flag::CAN_ASK,
+                "has flags that do not go together",
+            ),
+            (flag::CAN_ASK, "needs a newer version of neoc"),
             (other_of_loop, "has flags that do not go together"),
             (unknown, "needs a newer version of neoc"),
         ] {
