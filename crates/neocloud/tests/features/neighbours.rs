@@ -81,7 +81,7 @@ fn keep_asking(world: &mut World, clients: String, path: String) {
 
 /// Goes on for longer than `times`, if the clients do not have their answers by then.
 #[then(
-    regex = "^`GET (.+)` answers \"(.*)\" ([0-9]+) times within ([0-9]+) seconds each, while those clients (wait for their first answer|get at least ([0-9]+) answers)$"
+    regex = "^`GET (.+)` answers \"(.*)\" ([0-9]+) times within ([0-9]+) seconds each, while those clients (wait for their first answer|get at least ([0-9]+) more answers)$"
 )]
 fn answers_beside(
     world: &mut World,
@@ -98,10 +98,13 @@ fn answers_beside(
     // Empty if they are to wait.
     let least: Option<usize> = least.parse().ok();
     let answered = clients(world).answered.clone();
+    // Some may have come before the first request here.
+    let before = answered.load(Relaxed);
+    let since = || answered.load(Relaxed) - before;
     let address = world.server().address();
     let start = Instant::now();
     let mut asked = 0;
-    while asked < times || least.is_some_and(|least| answered.load(Relaxed) < least) {
+    while asked < times || least.is_some_and(|least| since() < least) {
         let sent = Instant::now();
         let response = request(&address, "GET", &path, "", b"");
         let time = sent.elapsed();
@@ -111,7 +114,7 @@ fn answers_beside(
         assert!(
             start.elapsed() < LONGEST_WAIT,
             "only {asked} answers, and {} of the clients",
-            answered.load(Relaxed)
+            since()
         );
     }
     if least.is_none() {

@@ -10,8 +10,11 @@ Feature: Host many apps on one server
   Limits:
   - All apps share one process. A fault in native code would end the whole server, which is why apps cannot load native modules.
   - Processor time is shared by the system, which takes turns between the threads. It is not limited for each app.
-  - Memory is limited for each VM, and not for all apps together. So a server needs 64 MiB for each app on each core, if all of them use what they may.
-  - The queries of all apps share 512 threads, and an app uses 10 of them at most. So more than 50 apps whose queries all wait at the same time could hold up those of others.
+  - Memory is limited for each app, and not for all together. A server needs 64 MiB for each app on each core for the VMs, if they use what they may. The rows of queries
+    come on top, with up to 16 MiB for each of an app's 10 connections, and so does what waits [outside of the VMs](024-open-an-app-at-a-url.feature).
+  - PostgreSQL takes 100 connections for all apps, unless its settings say otherwise, and an app uses up to 10. So about 10 apps whose queries all wait could hold up those of others.
+    With more connections, the next limit is that all queries of a server share 512 threads, with up to 10 for each app.
+  - While an old version of an app still answers, it has its VMs, connections and threads beside those of the new one.
 
   Background:
     Given a file `shop/main.luau` containing:
@@ -64,7 +67,7 @@ Feature: Host many apps on one server
   @serial
   Scenario Outline: An app keeps answering beside one whose VMs end
     Given as many clients as there are cores keep asking `/apps/blog/<path>`
-    Then `GET /apps/shop/` answers "neocloud_app_shop" 100 times within 3 seconds each, while those clients get at least 20 answers
+    Then `GET /apps/shop/` answers "neocloud_app_shop" 100 times within 3 seconds each, while those clients get at least 10 more answers
     And all that those clients get is <status>
     And stderr contains "blog: <report>"
     And NeoCloud reports nothing about `shop`
