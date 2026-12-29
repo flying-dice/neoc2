@@ -1,0 +1,16 @@
+[package]
+name = "neoc-spike"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[[bin]]
+name = "neoc-spike"
+path = "main.rs"
+
+[dependencies]
+libloading = "0.9"
+luau-vm = { path = "../crates/luau-vm" }
+neoc-module = { path = "../crates/neoc-module" }
+neoc-packages = { path = "../crates/neoc-packages" }
+rustix = { version = "1", features = ["fs"] }

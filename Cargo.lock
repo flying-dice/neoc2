@@ -1771,6 +1771,17 @@ name = "neoc-packages"
 version = "0.0.1"
 
 [[package]]
+name = "neoc-spike"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "luau-vm",
+ "neoc-module",
+ "neoc-packages",
+ "rustix",
+]
+
+[[package]]
 name = "neocloud"
 version = "0.0.1"
 dependencies = [
