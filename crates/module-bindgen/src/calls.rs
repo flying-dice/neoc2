@@ -605,6 +605,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     ) -> Result<Vec<bool>, NotNative> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         let own = self.calls.written(self.id).inputs();
+        let fixed = self.fixed_by_objects(own, parameters);
         let mut exact = Vec::new();
         for (((&input, &written), &own), (_, passed)) in inputs.zip(own).zip(parameters) {
             let refused = |why: &str| {
@@ -613,7 +614,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             };
             match passed {
                 Passed::AsItIs(_) if self.implements(traits.argument, input) => {
-                    let is_exact = self.must_be_exact(input, own, arguments);
+                    let is_exact = self.must_be_exact(input, own, arguments, &fixed);
                     exact.push(is_exact);
                     continue;
                 }
@@ -637,14 +638,29 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Ok(exact)
     }
 
+    /// The type parameters, by their places, that are in the type of an object that the function gets. Such a value has its type already, so
+    /// Rust's caller cannot choose another for the arguments beside it.
+    fn fixed_by_objects(&self, own: &[Ty<'tcx>], parameters: &[(Parameter, Passed)]) -> Vec<u32> {
+        let objects = own.iter().zip(parameters).filter(|(_, (_, passed))| {
+            matches!(
+                passed,
+                Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_)
+            )
+        });
+        objects
+            .flat_map(|(&own, _)| self.parameters_in(own))
+            .collect()
+    }
+
     /// Whether `neoc` must not convert between a number and a text for this argument: its type comes from a type parameter for
-    /// which a number or a text was chosen, and the function takes the other sort there too. An `Option` or a list goes
+    /// which a number or a text was chosen, which is not `fixed`, and the function takes the other sort there too. An `Option` or a list goes
     /// through plain data anyway, which converts nothing, and `neoc` converts no text to a 64-bit integer.
     fn must_be_exact(
         &self,
         input: Ty<'tcx>,
         own: Ty<'tcx>,
         arguments: GenericArgsRef<'tcx>,
+        fixed: &[u32],
     ) -> bool {
         if self.is_list(input)
             || self.inside_option(input).is_some()
@@ -653,10 +669,12 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return false;
         }
         let known = self.infcx.deeply_resolve_ignoring_regions(arguments);
-        self.parameters_in(own).into_iter().any(|parameter| {
+        let open = self.parameters_in(own).into_iter();
+        let mut open = open.filter(|parameter| !fixed.contains(parameter));
+        open.any(|parameter| {
             let chosen = known.type_at(parameter as usize);
             let mut others = self.other_sort(chosen).into_iter();
-            others.any(|other| self.fits_bounds(parameter, other))
+            others.any(|other| self.fits_bounds(parameter, other, arguments, fixed))
         })
     }
 
@@ -1383,24 +1401,37 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
         let with = self.calls.without_order;
-        let is_needed = self.with_type_for(parameter, with, Some(arguments), |call| {
-            let errors = call.ocx.try_evaluate_obligations();
-            errors.into_iter().any(|error| {
-                let bound = error.obligation.predicate.as_trait_clause();
-                bound.is_some_and(|bound| {
-                    let names = ["Ord", "PartialOrd", "Hash"];
-                    call.calls.is_known_as(bound.def_id(), &names)
+        let is_needed = self.with_type_for(
+            parameter,
+            with,
+            arguments,
+            |_| true,
+            |call| {
+                let errors = call.ocx.try_evaluate_obligations();
+                errors.into_iter().any(|error| {
+                    let bound = error.obligation.predicate.as_trait_clause();
+                    bound.is_some_and(|bound| {
+                        let names = ["Ord", "PartialOrd", "Hash"];
+                        call.calls.is_known_as(bound.def_id(), &names)
+                    })
                 })
-            })
-        });
+            },
+        );
         // If rustc gives up, NaN is an error rather than a wrong place in a map.
         is_needed.unwrap_or(true)
     }
 
     /// Whether the bounds of the function can hold with this type for one type parameter. The others can then differ from what was
-    /// chosen, such as a result that depends on this one, so rustc infers them all. A bound that it cannot decide holds.
-    fn fits_bounds(&self, parameter: u32, of: Ty<'tcx>) -> bool {
-        let fits = self.with_type_for(parameter, of, None, |call| {
+    /// chosen, such as a result that depends on this one, so rustc infers all that are not `fixed`. A bound that it cannot decide holds.
+    fn fits_bounds(
+        &self,
+        parameter: u32,
+        of: Ty<'tcx>,
+        arguments: GenericArgsRef<'tcx>,
+        fixed: &[u32],
+    ) -> bool {
+        let is_fixed = |other| fixed.contains(&other);
+        let fits = self.with_type_for(parameter, of, arguments, is_fixed, |call| {
             let errors = call.ocx.try_evaluate_obligations();
             errors.into_iter().next().is_none()
         });
@@ -1408,28 +1439,30 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         fits.unwrap_or(true)
     }
 
-    /// What `look` finds out about the bounds of the function with this type for one type parameter. The others are
-    /// as in `known`, and rustc infers what is not known. `None` if it gives up.
+    /// What `look` finds out about the bounds of the function with this type for one type parameter. Of the others,
+    /// those that `is_kept` says are as in `arguments`, and rustc infers the rest. `None` if it gives up.
     fn with_type_for<T>(
         &self,
         parameter: u32,
         of: Ty<'tcx>,
-        known: Option<GenericArgsRef<'tcx>>,
+        arguments: GenericArgsRef<'tcx>,
+        is_kept: impl Fn(u32) -> bool,
         look: impl Fn(&Call<'_, 'tcx>) -> T,
     ) -> Option<T> {
-        let known = known.map(|known| {
-            let known = self.infcx.deeply_resolve_ignoring_regions(known);
-            self.tcx.erase_and_anonymize_regions(known)
-        });
+        let known = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let known = self.tcx.erase_and_anonymize_regions(known);
         solve(self.tcx, |infcx| {
             let call = Call::new(self.calls, infcx, self.id, self.path);
             let open = infcx.fresh_args_for_item(DUMMY_SP, self.id);
-            let arguments = open.iter().enumerate().map(|(place, open)| {
-                if place == parameter as usize {
-                    return of.into();
+            let arguments = (0..).zip(known.iter().zip(open));
+            let arguments = arguments.map(|(place, (known, open))| {
+                if place == parameter {
+                    of.into()
+                } else if is_kept(place) && !known.has_infer() {
+                    known
+                } else {
+                    open
                 }
-                let known = known.map(|known| known[place]);
-                known.filter(|known| !known.has_infer()).unwrap_or(open)
             });
             call.register_bounds(self.tcx.mk_args_from_iter(arguments));
             look(&call)

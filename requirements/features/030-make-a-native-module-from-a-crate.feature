@@ -20,7 +20,7 @@ Feature: Make a native module from a crate
 
   A native module converts no number to a text, and no text to a number, where Rust's caller could pass either. A function can
   demand only an order of a type, which texts and whole numbers have, and scripts only get the signature for texts. `max(10, 9)`
-  is an error then, and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do.
+  is an error then, and not `"9"`. The type of an object is not open any more, so a number for its `u32` can still be a text. A function that takes only a text in Rust takes a number too, as Luau's own functions do.
 
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
   type parameters has a default. Their methods are the functions in the table of the type that take such a value first.
@@ -87,6 +87,12 @@ Feature: Make a native module from a crate
       impl Caption for &str { fn caption(self) -> String { self.to_owned() } }
       impl Caption for f32 { fn caption(self) -> String { "a number".to_owned() } }
       pub fn caption<T: Caption>(value: T) -> String { value.caption() }
+      pub struct Span<T = u32>(T);
+      impl<T> Span<T> {
+          pub fn up_to(last: T) -> Self { Self(last) }
+          pub fn with_last(self, last: T) -> Self { Self(last) }
+      }
+      impl Span<u32> { pub fn last(&self) -> u32 { self.0 } }
       pub trait Inspect { type Found; fn inspect(self) -> Self::Found; }
       impl Inspect for &str { type Found = bool; fn inspect(self) -> bool { true } }
       impl Inspect for f64 { type Found = (u32, bool); fn inspect(self) -> (u32, bool) { (1, true) } }
@@ -99,7 +105,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 25, not in it: 13."
+    And it says on stderr "functions of `shop` in the native module: 28, not in it: 13."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -159,6 +165,8 @@ Feature: Make a native module from a crate
       try(shop.digest, 12)
       try(shop.caption, 12)
       try(shop.caption, "12")
+      try(shop.Span.up_to, "12")
+      print(shop.Span.up_to(1):with_last("12"):last())
       try(shop.inspect, 12)
       try(shop.inspect, "12")
       try(shop.parsed, "0012")
@@ -188,6 +196,8 @@ Feature: Make a native module from a crate
       number	1
       string	caption: invalid argument #1 (string expected, got number)
       string	12
+      string	up_to: invalid argument #1 (number expected, got string)
+      12
       string	inspect: invalid argument #1 (string expected, got number)
       boolean	true
       string	parsed: invalid argument #1 (number expected, got string)
