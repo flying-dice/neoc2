@@ -173,7 +173,7 @@ impl Arguments {
         let takes_folder = match name.to_str() {
             Some("dev") => true,
             Some("serve") => false,
-            Some(flag) if flag == "--listen" || flag.starts_with("--listen=") => {
+            _ if name == "--listen" || is_joined_listen(&name) => {
                 return Err("--listen comes behind `dev` or `serve`".into());
             }
             _ if is_flag(&name) => {
@@ -187,17 +187,12 @@ impl Arguments {
             if let Some(command) = Command::of_flag(&argument) {
                 return about(command);
             }
-            let joined = argument
-                .to_str()
-                .and_then(|it| it.strip_prefix("--listen="));
-            if argument == "--listen" || joined.is_some() {
-                let address = match joined {
-                    Some(address) => Some(address.to_owned()),
-                    None => arguments.next().and_then(|next| next.into_string().ok()),
-                };
-                let is_address = |text: &String| !text.is_empty() && !text.starts_with('-');
-                let address = address.filter(is_address);
+            if argument == "--listen" {
+                let address = arguments.next().filter(|address| !is_flag(address));
+                let address = address.and_then(|address| address.into_string().ok());
                 listen = Some(address.ok_or("--listen needs an ADDRESS")?);
+            } else if is_joined_listen(&argument) {
+                return Err("write the address as `--listen ADDRESS`".into());
             } else if is_flag(&argument) {
                 return Err(no_option(&argument));
             } else if takes_folder && folder.is_none() {
@@ -224,6 +219,11 @@ fn no_option(argument: &OsStr) -> String {
         Some((name, _)) => format!("there is no option `{name}=…`"),
         None => format!("there is no option `{argument}`"),
     }
+}
+
+/// As in `--listen=ADDRESS`, which is not the way to write it.
+fn is_joined_listen(argument: &OsStr) -> bool {
+    argument.to_string_lossy().starts_with("--listen=")
 }
 
 fn is_flag(argument: &OsStr) -> bool {
@@ -300,8 +300,7 @@ mod tests {
             listen: Some("[::1]:80".into()),
             command: Command::Dev("shop".into()),
         };
-        assert_eq!(parse("dev shop --listen [::1]:80").as_ref(), Ok(&expected));
-        assert_eq!(parse("dev --listen=[::1]:80 shop"), Ok(expected));
+        assert_eq!(parse("dev shop --listen [::1]:80"), Ok(expected));
     }
 
     #[test]
@@ -329,7 +328,10 @@ mod tests {
             ("dev a b", "`dev` takes only one FOLDER"),
             ("dev --port 1 a", "there is no option `--port`"),
             ("dev a --listen", "--listen needs an ADDRESS"),
-            ("dev a --listen=", "--listen needs an ADDRESS"),
+            (
+                "dev a --listen=[::1]:80",
+                "write the address as `--listen ADDRESS`",
+            ),
             ("dev a --listen --port", "--listen needs an ADDRESS"),
             ("serve a", "`serve` takes only options"),
             ("--api-token=secret", "there is no option `--api-token=…`"),

@@ -51,6 +51,7 @@ Feature: Rely on the neocloud command line
       | serve a          | `serve` takes only options             |
       | serve --port 1   | there is no option `--port`            |
       | serve --api-token=secret | there is no option `--api-token=…` |
+      | serve --listen=0.0.0.0:80 | write the address as `--listen ADDRESS` |
       | serve --listen   | --listen needs an ADDRESS              |
 
   Scenario: A server that cannot start says why, without the usage
