@@ -28,7 +28,7 @@ impl Files for Disk {
         true
     }
     fn locate(&self, name: &Path) -> Option<PathBuf> {
-        Some(self.0.path().join(name))
+        self.0.locate(name)
     }
     fn name(&self, file: &Path) -> PathBuf {
         file.into()
@@ -64,7 +64,10 @@ impl Files for Disk {
 struct Allow(String);
 impl Permissions for Allow {
     fn is_allowed(&self, name: &str) -> bool {
-        self.0.split(',').any(|n| !n.is_empty() && n == name)
+        self.0
+            .split(',')
+            .map(str::trim)
+            .any(|n| !n.is_empty() && n == name)
     }
     fn ask(&self, name: &str, _: Option<&str>, _: &str) -> Result<(), String> {
         Err(format!("permission denied for {name}"))
@@ -77,11 +80,19 @@ fn main() -> Outcome<ExitCode> {
     if file == "install" {
         return install::run(args, Some(""));
     }
-    let path = fs::canonicalize(file)?;
-    let source = fs::read(&path)?;
+    std::thread::Builder::new()
+        .stack_size(Vm::STACK_SIZE)
+        .spawn(move || run(Path::new(&file)))?
+        .join()
+        .map_err(|_| "VM thread panicked")?
+}
+
+fn run(file: &Path) -> Outcome<ExitCode> {
+    let disk = Disk(StartDirectory::of_process(), Default::default());
+    let path = disk.0.path_of_script(file).ok_or("cannot locate script")?;
+    let source = fs::read(file)?;
     let name = CString::new([b"@", path.as_os_str().as_encoded_bytes()].concat())?;
     let mut vm = Vm::new()?;
-    let disk = Disk(StartDirectory::of_process(), Default::default());
     vm.add_require(disk, &[], Allow(env::var("NEOC_ALLOW").unwrap_or_default()))?;
     vm.run(&name, &source).map_err(|e| format!("{e:?}"))?;
     Ok(ExitCode::SUCCESS)

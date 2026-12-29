@@ -29,7 +29,7 @@ The SHA-256 of the executable was unchanged across cases. Rebuilds may have a di
 | Artifact | Bytes |
 | --- | ---: |
 | Existing CLI at the start of the experiment | 22,658,408 |
-| Spike host | 3,924,888 |
+| Spike host | 3,946,032 |
 | std sample | 345,040 |
 | Lute sample | 7,349,440 |
 | counter sample | 341,112 |

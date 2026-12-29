@@ -61,7 +61,7 @@ def check(root, mirror, packages):
         script.write_text(f'require("{imports[name]}")')
         run(script, denied=True)
     # Permit even the absent packages so a denial cannot masquerade as absence.
-    env["NEOC_ALLOW"] = ",".join(imports)
+    env["NEOC_ALLOW"] = ", ".join(imports)
     tests = ['assert(1 + 1 == 2)']
     for name, path in imports.items():
         if name not in packages:
@@ -78,7 +78,21 @@ def check(root, mirror, packages):
                   'a.advance(add) a.advance(add) b.advance(add)', 'assert(total == 4)']
     script.write_text("\n".join(tests + ['print("passed")']))
     assert run(script).strip() == "passed"
+    if not packages:
+        env["HOME"] = str(root)
+        (root / "shared.luau").write_text("return 42")
+        (project / ".luaurc").write_text('{"aliases":{"shared":"~/shared"}}')
+        script.write_text('assert(require("shared") == 42)')
+        run(script)
+        script.write_text("local function f() " * 2000)
+        deep = subprocess.run(["sh", "-c", 'ulimit -s 512 && exec "$0" main.luau', host],
+                              cwd=project, env=env, capture_output=True, text=True, timeout=30)
+        assert deep.returncode == 1 and "main.luau:1" in deep.stderr, deep
     if packages == ["std", "lute"]:
+        linked = root / "linked.luau"
+        script.rename(linked)
+        script.symlink_to(linked)
+        assert run(script).strip() == "passed"
         # A new process must be able to run with just the remaining library.
         std = next(project.glob("neoc_packages/**/std/native.so")).parent
         std.rename(project / "detached")

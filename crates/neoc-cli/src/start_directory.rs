@@ -4,7 +4,7 @@ use std::{
     env,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
+    path::{self, Component, Path, PathBuf},
 };
 
 #[cfg(unix)]
@@ -31,6 +31,75 @@ pub struct StartDirectory {
     /// `None` if the system does not open it.
     #[cfg(unix)]
     opened: Option<Arc<Opened>>,
+}
+
+impl StartDirectory {
+    /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
+    /// directory was deleted.
+    ///
+    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..` can lead
+    /// out of the folder behind a link, to where the path without it does not lead.
+    pub fn path_of_script(&self, file: &Path) -> Option<PathBuf> {
+        // On Windows this leaves no `..`, because that system does not look at links first.
+        let mut result = PathBuf::new();
+        for part in path::absolute(file).ok()?.components() {
+            if part != Component::ParentDir {
+                result.push(part);
+                continue;
+            }
+            let parent_by_name = result.parent().unwrap_or(&result);
+            let parent_by_system = result.join(part);
+            result = if self.are_one_folder(parent_by_name, &parent_by_system) {
+                parent_by_name.to_owned()
+            } else {
+                self.keep_links(&result, &parent_by_system)?
+            };
+        }
+        Some(result)
+    }
+
+    /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
+    fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
+        let real_path = |path| self.real_path(path).ok();
+        let real_folder = real_path(folder)?;
+        path.ancestors().find_map(|around| {
+            let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
+            Some(around.join(rest))
+        })
+    }
+
+    pub fn locate(&self, name: &Path) -> Option<PathBuf> {
+        let name = match name.strip_prefix("~") {
+            // On Windows, the part of `~/D:/shop` behind the `~` alone would lead to another drive.
+            Ok(rest) if matches!(rest.components().next(), Some(Component::Prefix(_))) => {
+                return None;
+            }
+            Ok(rest) => home_folder()?.join(rest),
+            Err(_) => name.to_owned(),
+        };
+        // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
+        let path = without_parents(&self.path().join(name));
+        path.is_absolute().then_some(path)
+    }
+}
+
+/// `None` also for an empty or relative `HOME`, which would lead into the current directory.
+fn home_folder() -> Option<PathBuf> {
+    env::home_dir().filter(|home| home.is_absolute())
+}
+
+/// The path without any `..`, which leads out of the folder before it, also if that is a link. Above a root it stays
+/// in it, as for the system and in Lute, so `/../shop` is `/shop`.
+fn without_parents(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            result.pop();
+        } else {
+            result.push(part);
+        }
+    }
+    result
 }
 
 /// Every path that these get must be absolute.
