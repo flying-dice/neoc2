@@ -23,8 +23,8 @@ use crate::{
     vm::load_source,
 };
 
-/// Files that are only in memory, of which each has its path and content.
-struct Memory(Vec<(PathBuf, String)>);
+/// Files that are only in memory, of which each has its path and content. And whether it has bare packages.
+struct Memory(Vec<(PathBuf, String)>, bool);
 
 impl Memory {
     fn new(files: &[(&str, &str)]) -> Self {
@@ -33,7 +33,13 @@ impl Memory {
             files
                 .map(|(path, content)| (path.into(), (*content).to_owned()))
                 .collect(),
+            false,
         )
+    }
+
+    fn with_bare_packages(mut self, has_bare_packages: bool) -> Self {
+        self.1 = has_bare_packages;
+        self
     }
 
     fn paths(&self) -> impl Iterator<Item = &PathBuf> {
@@ -81,6 +87,10 @@ impl Files for Memory {
 
     fn module_to_allow(&self, file: &Path) -> Option<String> {
         (file == "/home/shop/secret.luau").then(|| "secret".to_owned())
+    }
+
+    fn has_bare_packages(&self) -> bool {
+        self.1
     }
 
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
@@ -1643,4 +1653,264 @@ fn a_value_has_its_methods_once_the_script_has_the_module_with_its_type() {
     };
     run(would_allow, &source.replace("EXPECTED", "true"));
     run(Host::default(), &source.replace("EXPECTED", "false"));
+}
+
+/// Runs the source as `main.luau`, with these files and with bare packages or without. `ran()` counts the runs of a file.
+fn run_bare(has_bare_packages: bool, files: &[(&str, &str)], source: &str) -> u32 {
+    thread_local! {
+        static RUNS: Cell<u32> = const { Cell::new(0) };
+    }
+    RUNS.set(0);
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"ran", || RUNS.set(RUNS.get() + 1)).unwrap();
+    let files = Memory::new(files).with_bare_packages(has_bare_packages);
+    vm.add_require(files, &[], Everything).unwrap();
+    vm.run(c"@main.luau", source.as_bytes()).unwrap();
+    RUNS.get()
+}
+
+const NO_PREFIX: &str = "require path must start with a valid prefix: ./, ../, or @";
+
+#[test]
+fn a_bare_name_is_an_error_without_bare_packages() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./fruit" } }"#,
+        ),
+        ("/home/shop/fruit.luau", "return 3"),
+    ];
+    let source = format!(
+        r#"local loaded, problem = pcall(require, 'pears')
+        assert(not loaded and problem == 'error requiring module "pears": {NO_PREFIX}', problem)
+        assert(require('@pears') == 3)"#
+    );
+    run_bare(false, &files, &source);
+}
+
+#[test]
+fn a_bare_name_and_its_alias_get_one_module() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./fruit" } }"#,
+        ),
+        ("/home/shop/fruit.luau", "ran() return {}"),
+    ];
+    for (first, second) in [
+        ("pears", "@pears"),
+        ("@pears", "pears"),
+        ("PEARS", "@pears"),
+        ("pears", "@Pears"),
+    ] {
+        let source = format!(
+            "local pears = require('{first}')
+            assert(rawequal(pears, require('{second}')))
+            assert(rawequal(pears, require(('x{first}'):sub(2))))
+            assert(rawequal(pears, require('{first}', 2, {{}})))"
+        );
+        assert_eq!(run_bare(true, &files, &source), 1, "{first} {second}");
+    }
+}
+
+#[test]
+fn a_bare_name_can_have_dashes_underscores_and_dots() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "-red": "./fruit", "_red": "./fruit", ".red": "./fruit", "r-e_d.2": "./fruit" } }"#,
+        ),
+        ("/home/shop/fruit.luau", "return {}"),
+    ];
+    let source = "for _, name in { '-red', '_red', '.red', 'r-e_d.2', 'R-E_D.2' } do
+            assert(rawequal(require(name), require('@' .. name)), name)
+        end";
+    run_bare(true, &files, source);
+}
+
+#[test]
+fn what_is_no_bare_name_is_as_without_bare_packages() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./fruit", "5": "./fruit" } }"#,
+        ),
+        ("/home/shop/fruit/basket.luau", "return 3"),
+    ];
+    let source = format!(
+        r#"for _, name in {{ 'pears/basket', 'my pears', 'pears ', 'p\xc3\xa9ars', 'pears\\basket', '', '.', '..', '...' }} do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and problem == `error requiring module "{{name}}": {NO_PREFIX}`, problem)
+        end
+        local function answer(...)
+            return select(2, pcall(require, ...))
+        end
+        assert(answer('pears\0') == 'the path of a module cannot have a zero byte', answer('pears\0'))
+        assert(answer() == "invalid argument #1 to 'require' (string expected, got nil)", answer())
+        assert(answer({{}}) == "invalid argument #1 to 'require' (string expected, got table)", answer({{}}))
+        assert(answer(5) == 'error requiring module "5": {NO_PREFIX}', answer(5))"#
+    );
+    for has_bare_packages in [false, true] {
+        run_bare(has_bare_packages, &files, &source);
+    }
+}
+
+#[test]
+fn a_bare_name_goes_to_the_alias_of_a_configuration_or_of_the_host() {
+    let stand = [("/stand/init.luau", "return 'of the host'")];
+    for (configuration, content) in [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./fruit", "stand": "./fruit" } }"#,
+        ),
+        (
+            "/home/shop/.config.luau",
+            "return { luau = { aliases = { pears = './fruit', stand = './fruit' } } }",
+        ),
+    ] {
+        let fruit = ("/home/shop/fruit.luau", "return 'of the project'");
+        let files = [(configuration, content), fruit, stand[0]];
+        let source = "for _, at in { '', '@' } do
+                assert(require(at .. 'pears') == 'of the project')
+                assert(require(at .. 'stand') == 'of the host')
+            end";
+        run_bare(true, &files, source);
+    }
+}
+
+#[test]
+fn aliases_that_only_differ_in_case_are_the_same_for_a_bare_name() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "Pears": "./red", "pears": "./yellow" } }"#,
+        ),
+        ("/home/shop/red.luau", "return 'red'"),
+        ("/home/shop/yellow.luau", "return 'yellow'"),
+    ];
+    let source = "for _, name in { 'pears', 'Pears', 'PEARS' } do
+            local bare = { pcall(require, name) }
+            local alias = { pcall(require, '@' .. name) }
+            assert(bare[1] == alias[1] and bare[2] == alias[2], name)
+        end";
+    run_bare(true, &files, source);
+}
+
+#[test]
+fn bare_packages_leave_other_paths_as_they_are() {
+    let files = [
+        (
+            "/home/shop/src/init.luau",
+            "return require('@self/pears') + require('./apples')",
+        ),
+        ("/home/shop/src/pears.luau", "return 3"),
+        ("/home/shop/apples.luau", "return 5"),
+        ("/home/shop/pears.luau", "return 7"),
+    ];
+    let source = "assert(require('./pears') == 7)
+        assert(require('./src') == 8)
+        for _, name in { 'pears', 'apples' } do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and string.find(problem, `@{name} is not a valid alias`, 1, true), problem)
+        end";
+    run_bare(true, &files, source);
+}
+
+#[test]
+fn a_package_gets_its_own_dependencies_by_bare_name() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./packages/pears/src", "plums": "./plums", "figs": "./figs" } }"#,
+        ),
+        ("/home/shop/plums.luau", "return 'of the project'"),
+        ("/home/shop/figs.luau", "return 'figs'"),
+        (
+            "/home/shop/packages/pears/.luaurc",
+            r#"{ "aliases": { "plums": "../plums/plums" } }"#,
+        ),
+        (
+            "/home/shop/packages/pears/src/init.luau",
+            "local found, problem = pcall(require, 'figs')
+            assert(not found and string.find(problem, '@figs is not a valid alias'), problem)
+            return { plums = require('plums'), seeds = require('@self/helper') }",
+        ),
+        (
+            "/home/shop/packages/pears/src/helper.luau",
+            "return require('./seeds')",
+        ),
+        ("/home/shop/packages/pears/src/seeds.luau", "return 'seeds'"),
+        ("/home/shop/packages/plums/plums.luau", "return 'of pears'"),
+    ];
+    let source = "local pears = require('pears')
+        assert(pears.plums == 'of pears' and pears.seeds == 'seeds')
+        assert(require('plums') == 'of the project' and require('figs') == 'figs')";
+    run_bare(true, &files, source);
+}
+
+#[test]
+fn a_bare_name_needs_the_same_permission_as_its_alias() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "hidden": "./secret" } }"#,
+        ),
+        ("/home/shop/secret.luau", "return 3"),
+    ];
+    for would_allow in [&["secret"][..], &[]] {
+        let [bare, alias] = ["hidden", "@hidden"].map(|name| {
+            let host = Host {
+                would_allow,
+                ..Host::default()
+            };
+            let mut vm = Vm::new().unwrap();
+            let files = Memory::new(&files).with_bare_packages(true);
+            vm.add_require(files, &[], host.clone()).unwrap();
+            let source = format!("assert(require('{name}') == 3)");
+            let ended = vm.run(c"@main.luau", source.as_bytes());
+            (
+                ended.map_err(|error| error.to_string()),
+                host.questions.take(),
+            )
+        });
+        assert_eq!(bare, alias);
+        assert_eq!(bare.0.is_ok(), !would_allow.is_empty(), "{bare:?}");
+        assert_eq!(bare.1, ["secret at main.luau:1"]);
+    }
+}
+
+#[test]
+fn a_file_loaded_by_bare_name_cannot_yield() {
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "pears": "./fruit" } }"#,
+        ),
+        ("/home/shop/fruit.luau", "coroutine.yield()"),
+    ];
+    let source = "for _, name in { 'pears', '@pears' } do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and string.find(problem, 'can not yield'), problem)
+        end";
+    run_bare(true, &files, source);
+}
+
+/// The name is so long that Luau has to ask for memory to put the `@` before it.
+#[test]
+fn a_bare_name_without_memory_is_an_error() {
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"refuse_one", || ALLOCATIONS_LEFT.set(Some(0)))
+        .unwrap();
+    vm.offer(c"refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+        .unwrap();
+    let files = Memory::new(&[]).with_bare_packages(true);
+    vm.add_require(files, &[], Everything).unwrap();
+    let source = b"local name = string.rep('p', 5000)
+        refuse_one()
+        local loaded, problem = pcall(require, name)
+        refuse_no_more()
+        assert(not loaded and problem == 'not enough memory', problem)
+        local _, problem = pcall(require, name)
+        assert(string.find(problem, 'is not a valid alias', 1, true), problem)";
+    vm.run(c"@main.luau", source).unwrap();
 }
