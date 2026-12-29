@@ -646,11 +646,11 @@ const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
 const ASK_IF_LATE: *mut () = ask_if_late as *mut ();
 
-/// Once this is set, Luau calls it at each turn of a loop, call and return, before its C code starts a
-/// C function while a script runs, and before and after each step of a collection. It is set while a collection is due, and from when a script is to stop
+/// Once this is set, Luau calls it at each turn of a loop, call and return, before its C code or a metamethod
+/// starts a function while a script runs, and before and after each step of a collection. It is set while a collection is due, and from when a script is to stop
 /// until it has ended. So a script that catches the error gets it again at once.
 ///
-/// `phase` is negative at a turn, call, return or start of a C function, and otherwise as in
+/// `phase` is negative at a turn, call, return or start of a function, and otherwise as in
 /// [`at_collection_step`](Limiter::at_collection_step).
 ///
 /// At all but a step of a collection an error is possible, but native code relies on it that nothing in the VM
@@ -674,7 +674,7 @@ unsafe fn raise_stop(l: *mut lua_State) -> ! {
     // SAFETY: as above.
     unsafe {
         lua_rawcheckstack(l, 1);
-        // The reason goes to the host. Only an error handler of the script could see this value.
+        // The reason goes to the host, so a script that catches this gets nothing.
         lua_pushnil(l);
         lua_error(l)
     }

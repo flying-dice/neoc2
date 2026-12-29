@@ -17,7 +17,8 @@ use luau_sys::{
 
 use super::configuration;
 use crate::{
-    Error, Everything, Files, Limits, Module, Object, ObjectType, Offer, Permissions, Refused, Vm,
+    Error, Everything, Files, Limits, Module, Object, ObjectType, Offer, Permissions, Refused,
+    StopHandle, Vm,
     limits::Limiter,
     tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
@@ -220,6 +221,48 @@ fn what_a_stopped_script_put_in_a_module_is_gone() {
         assert_eq!(ended.is_err(), must_stop, "{ended:?}");
         vm.run(c"@main.luau", b"local large = buffer.create(12e6)")
             .unwrap();
+    }
+}
+
+/// Also what only Rust can release, also while the VM stays open.
+#[test]
+fn what_a_module_held_is_dropped_after_a_stop() {
+    thread_local! {
+        static DROPPED: Cell<usize> = const { Cell::new(0) };
+        static HANDLE: Cell<Option<StopHandle>> = const { Cell::new(None) };
+    }
+    struct Held;
+    impl Drop for Held {
+        fn drop(&mut self) {
+            DROPPED.set(DROPPED.get() + 1);
+        }
+    }
+    fn open() -> Vm {
+        let files = Memory::new(&[("/home/shop/shelf.luau", "return {}")]);
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[], Everything).unwrap();
+        vm.offer(c"held", || Object::new(Held)).unwrap();
+        vm
+    }
+    let source = b"table.insert(require('./shelf'), held()) stop() while true do end";
+
+    let mut stopped = open();
+    HANDLE.set(Some(stopped.stop_handle()));
+    stopped
+        .offer(c"stop", || HANDLE.take().unwrap().stop())
+        .unwrap();
+    let mut late = open();
+    late.limit(time_limit(Duration::from_secs(60)));
+    late.register(c"stop", |state| {
+        // SAFETY: a script with a limit of the time calls this.
+        unsafe { state.end_time() };
+        state.return_nothing()
+    })
+    .unwrap();
+
+    for (dropped, vm) in [&mut stopped, &mut late].into_iter().enumerate() {
+        vm.run(c"@main.luau", source).unwrap_err();
+        assert_eq!(DROPPED.get(), dropped + 1);
     }
 }
 

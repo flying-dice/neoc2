@@ -68,6 +68,7 @@ return {
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
+    fail_with_a_number = function() error(12345, 0) end,
     hold = hold,
     hold_and_wait_in_another = function()
         hold()
@@ -700,6 +701,17 @@ fn create_needs_a_script_that_calls_it() {
             local is_ok, problem = call(create, './shop')
             assert(not is_ok and problem == 'Failed to spawn, target module error: require is not supported in this context\\nstacktrace:\\n', problem)
         end",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_error_that_is_a_number_arrives_as_its_text() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local is_ok, problem = pcall(shop.fail_with_a_number)
+        assert(not is_ok and problem == '12345', problem)",
     )
     .unwrap();
 }

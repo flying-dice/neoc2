@@ -2,6 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    ffi::c_int,
     future::pending,
     io,
     path::{Path, PathBuf},
@@ -9,6 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use luau_sys::{
+    LUA_REGISTRYINDEX, lua_State, lua_rawgetfield, lua_rawgeti, lua_settop, lua_toboolean,
+    lua_unref,
+};
 use tokio::time::sleep;
 
 use crate::{
@@ -1230,6 +1235,90 @@ const CALLED_BY_C_CODE: [&str; 17] = [
     "local p = newproxy(true) getmetatable(p).__index = mark
     local c = coroutine.create(function() end) coroutine.finally(c, function() local _ = p.missing end) coroutine.finally(c, stop) task.defer(c)",
 ];
+
+/// Each starts a function of the script that does `{change}`, which calls nothing: it must not get that far.
+const FUNCTIONS_OF_THE_SCRIPT: [&str; 11] = [
+    "local c = coroutine.create(function() end) coroutine.finally(c, function() {change} end) coroutine.finally(c, stop)
+    coroutine.resume(c)",
+    "local c = coroutine.create(stop) coroutine.finally(c, function() {change} end) coroutine.resume(c)",
+    "local c = coroutine.create(stop) coroutine.finally(c, function() {change} end) task.defer(c)",
+    "task.defer(stop) task.defer(function() {change} end)",
+    "xpcall(function() stop() while true do end end, function() {change} end)",
+    "xpcall(function() stop() error() end, function() {change} end)",
+    "local t = setmetatable({}, { __index = function() {change} end }) stop() local _ = t.missing",
+    "local t = setmetatable({}, { __newindex = function() {change} end }) stop() t.missing = 1",
+    "local p = newproxy(true) getmetatable(p).__index = function() {change} end stop() local _ = p.missing",
+    "local p = newproxy(true) getmetatable(p).__newindex = function() {change} end stop() p.missing = 1",
+    "local t = setmetatable({}, { __iter = function() {change} return next, {} end }) stop() for _ in t do end",
+];
+
+thread_local! {
+    static SHARED: Cell<Option<(*mut lua_State, c_int)>> = const { Cell::new(None) };
+}
+
+/// Runs a script that has a table `shared`, and returns whether anything has put `changed` into it.
+fn changes_what_is_shared(vm: &mut Vm, source: &str) -> (bool, Result<(), Error>) {
+    vm.register(c"keep", |state| {
+        SHARED.set(Some(state.keep_first()));
+        state.return_nothing()
+    })
+    .unwrap();
+    let (_, result) = run_in(vm, &format!("local shared = {{}} keep(shared) {source}"));
+    let (main, reference) = SHARED.take().unwrap();
+    // SAFETY: the VM is open and idle, and nothing here raises: the text of the field is there already.
+    let is_changed = unsafe {
+        lua_rawgeti(main, LUA_REGISTRYINDEX, reference);
+        lua_rawgetfield(main, -1, c"changed".as_ptr());
+        let is_changed = lua_toboolean(main, -1) != 0;
+        lua_settop(main, 0);
+        lua_unref(main, reference);
+        is_changed
+    };
+    (is_changed, result)
+}
+
+/// The same scripts with each way to change the table.
+fn functions_of_the_script() -> impl Iterator<Item = String> {
+    ["shared.changed = true", "rawset(shared, 'changed', true)"]
+        .into_iter()
+        .flat_map(|change| FUNCTIONS_OF_THE_SCRIPT.map(|source| source.replace("{change}", change)))
+}
+
+#[test]
+fn no_function_of_the_script_starts_once_the_host_has_stopped_it() {
+    for source in functions_of_the_script() {
+        let mut vm = vm();
+        HANDLE.set(Some(vm.stop_handle()));
+        offer_marks(&mut vm, |_| HANDLE.take().unwrap().stop());
+        let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
+        let error = result.unwrap_err();
+        assert!(
+            error.ends_with("the host has stopped the script"),
+            "{source}: {error}"
+        );
+        assert!(!is_changed, "{source}");
+    }
+}
+
+#[test]
+fn no_function_of_the_script_starts_once_the_time_is_up() {
+    for source in functions_of_the_script() {
+        let mut vm = vm();
+        vm.limit(Limits {
+            time: Some(HOUR),
+            ..Limits::default()
+        });
+        // SAFETY: a script with a limit of the time calls this.
+        offer_marks(&mut vm, |state| unsafe { state.end_time() });
+        let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
+        let error = result.unwrap_err();
+        assert!(
+            error.ends_with("the script takes longer than its limit of 3600s"),
+            "{source}: {error}"
+        );
+        assert!(!is_changed, "{source}");
+    }
+}
 
 /// Gives scripts `mark`, which must never run, and `stop_then_mark`, which calls `end` first and is `mark` from then on.
 pub(crate) fn offer_marks(vm: &mut Vm, end: impl Fn(&State<'_>) + Copy + 'static) {

@@ -56,9 +56,9 @@ fn main() {
             if file.ends_with("Unifiable.cpp") {
                 build.file(copies_in("checker").join("Unifiable.cpp"));
             } else if is_vm && file.ends_with("lvmexecute.cpp") {
-                build.file(copy_that_asks_before(&file, CALL_BY_C_CODE));
+                build.file(copy_that_asks(&file, IN_PRECALL));
             } else if is_vm && file.ends_with("lvmutils.cpp") {
-                build.file(copy_that_asks_before(&file, CALL_OF_METAMETHOD));
+                build.file(copy_that_asks(&file, IN_METAMETHOD_CALLS));
             } else if file.extension().is_some_and(|extension| extension == "cpp") {
                 build.file(file);
             }
@@ -109,30 +109,51 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
     copies
 }
 
-/// Where `luau_precall` starts a C function, for C code of Luau or as the body of a coroutine. A script's ordinary call has a branch of its own, which is
-/// indented more.
-const CALL_BY_C_CODE: &str = "        lua_CFunction func = ccl->c.f;
-        int n = func(L);";
-
-/// Where `luaV_callTM` starts a metamethod in C, mostly one of a userdata.
-const CALL_OF_METAMETHOD: &str = "    lua_CFunction func = clvalue(fun)->c.f;
-    int n = func(L);";
-
-/// A copy of one of the VM's files that asks `interrupt` before this call of a C function.
-///
-/// Luau itself asks only before the calls that a script makes. So a stopped script could still reach a Rust function as an error handler, as a metamethod,
-/// from `table.sort` or from `coroutine.finally`: decisions/2026-12-25-stop-a-script-at-its-limits.md
-fn copy_that_asks_before(original: &Path, call: &str) -> PathBuf {
-    // A state that is not active runs no script: there the host makes calls of its own, to clean up after a stop.
-    let question = "
-    void (*interrupt)(lua_State*, int) = L->global->cb.interrupt;
+/// What [`copy_that_asks`] adds. A state that is not active runs no script: there the host makes calls of its own, to clean up after a stop.
+const QUESTION: &str = "    void (*interrupt)(lua_State*, int) = L->global->cb.interrupt;
     if (LUAU_UNLIKELY(!!interrupt) && L->isactive)
         interrupt(L, -1);
 ";
-    let (function, start) = call.split_once('\n').unwrap();
-    let new = format!("{function}\n{question}{start}");
+
+/// Where `luau_precall` starts a function, for C code of Luau or as the body of a coroutine: a C function, and a Luau function once its frame is
+/// complete, so that an error names its line. Each is the lines before and after the question. A script's ordinary call has branches of its own,
+/// which are indented more.
+const IN_PRECALL: [(&str, &str); 2] = [
+    (
+        "        lua_CFunction func = ccl->c.f;\n",
+        "        int n = func(L);",
+    ),
+    (
+        "            ci->flags = LUA_CALLINFO_NATIVE;\n",
+        "\n        return PCRLUA;",
+    ),
+];
+
+/// Where `lvmutils.cpp` starts a metamethod itself: in `luaV_callTM` one in C, mostly of a userdata, and in `callTMluau` one in Luau.
+const IN_METAMETHOD_CALLS: [(&str, &str); 2] = [
+    (
+        "    lua_CFunction func = clvalue(fun)->c.f;\n",
+        "    int n = func(L);",
+    ),
+    (
+        "        ci->flags |= LUA_CALLINFO_NATIVE;\n\n",
+        "    luau_execute(L);",
+    ),
+];
+
+/// A copy of one of the VM's files that asks `interrupt` in these places.
+///
+/// Luau itself asks before the calls that a script makes, and at the loops and returns of a function. So a stopped script could still start a
+/// function as an error handler, as a metamethod, from `table.sort` or from `coroutine.finally`, which could change things before it first asks:
+/// decisions/2026-12-25-stop-a-script-at-its-limits.md
+fn copy_that_asks(original: &Path, places: [(&str, &str); 2]) -> PathBuf {
+    let mut text = read(original);
+    for (before, after) in places {
+        let old = [before, after].concat();
+        text = replaced(&text, &old, &[before, QUESTION, after].concat());
+    }
     let copy = copies_in("vm").join(original.file_name().unwrap());
-    fs::write(&copy, read_with(original, call, &new)).unwrap();
+    fs::write(&copy, text).unwrap();
     copy
 }
 
@@ -186,7 +207,16 @@ fn checker_for_many_threads(checker: &Path) -> PathBuf {
 
 /// The text of the file, with `new` in the only place where it has `old`.
 fn read_with(file: &Path, old: &str, new: &str) -> String {
-    let text = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
+    replaced(&read(file), old, new)
+}
+
+/// The text of the file, with the line ends of Unix.
+fn read(file: &Path) -> String {
+    fs::read_to_string(file).unwrap().replace("\r\n", "\n")
+}
+
+/// The text, with `new` in the only place where it has `old`.
+fn replaced(text: &str, old: &str, new: &str) -> String {
     assert_eq!(text.matches(old).count(), 1, "`{old}` has changed");
     text.replace(old, new)
 }
