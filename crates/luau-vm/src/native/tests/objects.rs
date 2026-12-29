@@ -276,6 +276,7 @@ fn a_type_is_the_same_only_within_one_library() {
         for _, call in { native.together, native.take_both } do
             local _, problem = pcall(call, theirs, native.open())
             assert(string.find(problem, "invalid argument #1", 1, true), problem)
+            assert(string.find(problem, "(this Shelf is of another module, which has a type of its own. Convert it by its value)", 1, true), problem)
         end
         "#,
     )
@@ -516,12 +517,12 @@ unsafe extern "C" fn never_freed(_: *mut c_void) {
     unreachable!("there is no object to free")
 }
 
-fn value(kind: u32, object: u32) -> v2::Value {
+pub(super) fn value(kind: u32, object: u32) -> v2::Value {
     v2::Value { kind, object }
 }
 
 /// A function `f` with this signature.
-fn function_of(
+pub(super) fn function_of(
     parameters: &'static [v2::Value],
     result: v2::Value,
     flags: u32,
@@ -536,7 +537,11 @@ fn function_of(
     }
 }
 
-fn type_of(name: &'static [u8], methods: &'static [v2::Function], flags: u32) -> v2::ObjectType {
+pub(super) fn type_of(
+    name: &'static [u8],
+    methods: &'static [v2::Function],
+    flags: u32,
+) -> v2::ObjectType {
     v2::ObjectType {
         name: List::new(name),
         methods: List::new(methods),
@@ -545,7 +550,10 @@ fn type_of(name: &'static [u8], methods: &'static [v2::Function], flags: u32) ->
     }
 }
 
-fn library_of(functions: Vec<v2::Function>, types: Vec<v2::ObjectType>) -> &'static v2::Library {
+pub(super) fn library_of(
+    functions: Vec<v2::Function>,
+    types: Vec<v2::ObjectType>,
+) -> &'static v2::Library {
     keep(v2::Library {
         module: v2::Module {
             name: List::new(b""),
@@ -557,7 +565,7 @@ fn library_of(functions: Vec<v2::Function>, types: Vec<v2::ObjectType>) -> &'sta
 }
 
 /// The error of loading it.
-fn refused(library: &'static v2::Library) -> String {
+pub(super) fn refused(library: &'static v2::Library) -> String {
     // SAFETY: it is as the interface says, apart from what must be refused.
     let result = unsafe { NativeModule::new_v2(library) };
     result.err().expect("it is refused")
@@ -596,7 +604,7 @@ fn what_this_program_does_not_know_in_a_library_with_objects_is_refused() {
         (&[value(kind::LIST_OF_TEXT, 0)], none, 0),
         (&[value(kind::F64, 1)], none, 0),
         (&[], value(kind::F64, 1), 0),
-        (&[], none, 2),
+        (&[], none, 8),
     ] {
         let parameters = keep_all(parameters.to_vec());
         let function = function_of(parameters, result, flags, no_call);

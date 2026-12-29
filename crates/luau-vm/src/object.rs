@@ -618,16 +618,23 @@ pub(crate) fn borrow_shared<'call, T: 'static>(
     .unwrap_or_else(|content| refuse_taken(state, argument, &content))
 }
 
-/// Raises an error if there is no memory for the name of the function, which the loops keep.
+/// Ends the loops over a value that the running function is to change or take. Raises an error if there is no memory for the name of
+/// the function, which the loops keep.
+#[cold]
+pub(crate) fn end_loops_of(state: &State<'_>, loops: &Loops) {
+    if !has_room_for_parts() {
+        state.raise(NO_MEMORY);
+    }
+    loops.end_all(Some(&state.function_name()));
+}
+
 #[cold]
 fn end_loops_and_borrow<'call, T>(
     state: &State<'_>,
     owned: &'call Owned<T>,
 ) -> Result<RefMut<'call, Content<T>>, BorrowMutError> {
-    if !has_room_for_parts() {
-        state.raise(NO_MEMORY);
-    }
-    owned.end_loops_and_borrow(&state.function_name())
+    end_loops_of(state, &owned.loops);
+    owned.content.try_borrow_mut()
 }
 
 /// As [`borrow_shared`], but nobody else can use the value at all, and loops over it end. The result is always `Here`, because a value that is gone

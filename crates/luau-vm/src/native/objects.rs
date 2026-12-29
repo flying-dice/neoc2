@@ -8,30 +8,54 @@ use std::{
     ffi::{c_int, c_void},
     mem,
     ptr::{self, NonNull},
+    rc::Rc,
 };
 
 use luau_sys::*;
 use neoc_module::interface::{
-    MAX_PARAMETERS, Payload, kind,
-    v2::{Library, ObjectType, Value},
+    MAX_PARAMETERS, Payload, flag, kind,
+    v2::{Function, Library, ObjectType, Value},
 };
 
-use super::{c_text, refuse_result, set_functions, utf8};
+use super::{
+    Arguments, Callee, c_text, called_function, give_or_raise, refuse_result, set_functions, utf8,
+};
 use crate::{
-    loops::Loops,
-    object::{self, Content, Slot, Taker, about_taken, about_used},
-    state::{self, State},
+    loops::{Loops, Progress, about_ended, begin},
+    object::{self, Content, Slot, Taker, about_taken, about_used, end_loops_of},
+    state::{self, State, c_function},
     tags,
+    typed::catch_or_raise,
 };
 
 /// What [`State::data`](State) has for a function of a library with objects, after the function: the library.
 pub(super) const LIBRARY_DATA: c_int = 1;
 
-pub(super) fn is_object_kind(kind: u32) -> bool {
+/// The kinds that a parameter with an object can have.
+pub(super) fn is_object_argument(kind: u32) -> bool {
     matches!(
         kind,
         kind::OBJECT | kind::OBJECT_TO_CHANGE | kind::OBJECT_TO_TAKE
     )
+}
+
+/// The kinds that a result with an object can have.
+pub(super) fn is_object_result(kind: u32) -> bool {
+    matches!(kind, kind::OBJECT | kind::OPTIONAL_OBJECT)
+}
+
+/// Whether a value of this kind names a type.
+pub(super) fn has_type(kind: u32) -> bool {
+    is_object_argument(kind) || is_object_result(kind)
+}
+
+/// Whether the type is the iterator of a loop. `Check` refuses one that has other methods beside the one for the next entry.
+///
+/// # Safety
+/// The type must come from a library as the interface says.
+pub(super) unsafe fn is_iterator(of: &'static ObjectType) -> bool {
+    // SAFETY: as above.
+    matches!(unsafe { of.methods.items() }, [method] if method.flags & flag::NEXT != 0)
 }
 
 /// A value in a library. Dropping this frees it.
@@ -59,13 +83,16 @@ impl Drop for NativeValue {
 struct NativeObject {
     of: &'static ObjectType,
     content: RefCell<Content<NativeValue>>,
-    /// None yet: scripts cannot loop over these.
     loops: Loops,
 }
 
 impl Slot for NativeObject {
     fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, Cow<'static, str>> {
         let content = self.content.try_borrow_mut();
+        let content = content.or_else(|_| {
+            self.loops.end_all(Some(&function_name));
+            self.content.try_borrow_mut()
+        });
         object::taker_of(content, function_name, || type_name(self.of))
     }
 
@@ -100,7 +127,7 @@ pub(super) unsafe fn prepare_types(l: *mut lua_State, library: &'static Library)
             if !is_new {
                 continue;
             }
-            lua_createtable(l, 0, 2);
+            lua_createtable(l, 0, 3);
             lua_pushstring(l, c_text(&of.name).as_ptr());
             lua_setfield(l, -2, c"__type".as_ptr());
             let methods = of.methods.items();
@@ -108,9 +135,132 @@ pub(super) unsafe fn prepare_types(l: *mut lua_State, library: &'static Library)
             set_functions(l, methods, Some(ptr::from_ref(library).cast()));
             lua_setreadonly(l, -1, 1);
             lua_setfield(l, -2, c"__index".as_ptr());
+            if let Some(start) = methods
+                .iter()
+                .find(|method| method.flags & flag::STARTS_LOOP != 0)
+            {
+                push_loop(l, library, start);
+                lua_setfield(l, -2, c"__iter".as_ptr());
+            }
             lua_setreadonly(l, -1, 1);
             lua_rawsetptagged(l, LUA_REGISTRYINDEX, key(of), tags::light::NATIVE_TYPE_KEY);
         }
+    }
+}
+
+/// Pushes `__iter` of a type, for a method that starts a loop. It finds the method and the library as a method that scripts call does.
+///
+/// # Safety
+/// As for [`prepare_types`], with a method of a type of the library.
+unsafe fn push_loop(l: *mut lua_State, library: &'static Library, method: &'static Function) {
+    // SAFETY: as above.
+    unsafe {
+        // The name for `State::function_name`.
+        lua_pushstring(l, c"for".as_ptr());
+        for pointer in [
+            ptr::from_ref(method).cast::<c_void>(),
+            ptr::from_ref(library).cast(),
+        ] {
+            lua_pushlightuserdatatagged(l, pointer.cast_mut(), 0);
+        }
+        let start = c_function(start_loop).call;
+        lua_pushcclosurek(l, Some(start), c"__iter".as_ptr(), 3, None);
+    }
+}
+
+/// A loop over an object, which its function for each step has.
+struct NativeLoop {
+    progress: Rc<RefCell<Progress<Running>>>,
+    /// Of the object.
+    of: &'static ObjectType,
+    /// The method of the iterator.
+    next: &'static Function,
+    /// Those of the library, for entries that are objects.
+    types: &'static [ObjectType],
+}
+
+/// Rust drops these in this order: the iterator is freed while nothing can change the object that it points into.
+struct Running {
+    iterator: NativeValue,
+    _borrow: Ref<'static, Content<NativeValue>>,
+}
+
+fn start_loop(state: State<'_>) -> state::Returned<'_> {
+    let method: &'static Function = called_function(&state);
+    let types = Function::types(&state);
+    // SAFETY: the library is there forever, and `Check` has found that the method takes its object, of a type that is there.
+    let of = &types[unsafe { method.parameters.items() }[0].object as usize];
+    let object = object_of_type(&state, 1, of);
+    let Ok(borrow) = object.content.try_borrow() else {
+        state.refuse(1, about_used(|| type_name(of)))
+    };
+    let pointer = pointer_of(&state, 1, of, &borrow);
+    // SAFETY: only the lifetime changes. Nothing uses the object or the `Ref` after it has ended: `Stored` ends all loops in the list
+    // before it drops the object, which stays in its place until then. The loop is in the list as soon as there is one. If something
+    // fails before that, the `Ref` goes while the script's argument still keeps the object.
+    let borrow = unsafe {
+        mem::transmute::<Ref<'_, Content<NativeValue>>, Ref<'static, Content<NativeValue>>>(borrow)
+    };
+    let answer = Arguments::of_object(pointer).pass_to(method);
+    if answer.returned.kind != kind::OBJECT {
+        // An error, a panic or a wrong kind, all of which this raises.
+        // SAFETY: the method has returned this, and it is there until `answer` is dropped.
+        return unsafe {
+            give_or_raise::<Function, Held<'_>>(state, method, &answer.returned, |_| types)
+        };
+    }
+    // SAFETY: the kind says which field it is.
+    let Some(pointer) = NonNull::new(unsafe { answer.returned.payload.object }) else {
+        refuse_result(&state)
+    };
+    let iterator_type = &types[method.result.object as usize];
+    // Declared after `borrow`, so it is freed first if anything fails.
+    let iterator = NativeValue {
+        pointer,
+        free: iterator_type.free,
+    };
+    drop(answer);
+    // SAFETY: as above. `Check` has found that the iterator's type has one method, the one for the next entry.
+    let next = &unsafe { iterator_type.methods.items() }[0];
+    let running = Running {
+        iterator,
+        _borrow: borrow,
+    };
+    let progress = catch_or_raise(&state, || begin(&object.loops, running));
+    let kept = NativeLoop {
+        progress,
+        of,
+        next,
+        types,
+    };
+    state.return_step(c_function(step).call, kept)
+}
+
+fn step(state: State<'_>) -> state::Returned<'_> {
+    let content = state.kept_for_step::<NativeLoop>().content().borrow();
+    let Content::Here(this) = &*content else {
+        unreachable!("no function takes it")
+    };
+    // Held until the entry is copied, so that nothing can free the iterator that it can point into.
+    let mut progress = this.progress.borrow_mut();
+    match &mut *progress {
+        Progress::Runs(running) => {
+            let answer = Arguments::of_object(running.iterator.pointer.as_ptr()).pass_to(this.next);
+            if answer.returned.kind == kind::NOTHING {
+                // It can point into the iterator, which this frees.
+                drop(answer);
+                *progress = Progress::Finished;
+                return state.return_nil();
+            }
+            // SAFETY: the method has returned this, and it is there until `answer` is dropped.
+            unsafe {
+                give_or_raise::<Function, Held<'_>>(state, this.next, &answer.returned, |_| {
+                    this.types
+                })
+            }
+        }
+        Progress::Finished => state.return_nil(),
+        Progress::EndedBy(function) => state.raise(about_ended(function, type_name(this.of))),
     }
 }
 
@@ -148,6 +298,35 @@ pub(super) fn give<'call>(
 fn native_object<'call>(state: &State<'call>, argument: c_int) -> Option<&'call NativeObject> {
     // SAFETY: only `give` stores with this id, and it stores this type.
     unsafe { state.stored(argument)?.slot(TypeId::of::<NativeObject>()) }
+}
+
+/// Raises an error in the script if the argument is not an object of this type.
+fn object_of_type<'call>(
+    state: &State<'call>,
+    argument: c_int,
+    of: &'static ObjectType,
+) -> &'call NativeObject {
+    let object = native_object(state, argument).filter(|object| ptr::eq(object.of, of));
+    let Some(object) = object else {
+        // SAFETY: `Check` has passed the name.
+        state.refuse_type(argument, &unsafe { c_text(&of.name) })
+    };
+    object
+}
+
+/// Raises an error in the script if the object is gone.
+fn pointer_of(
+    state: &State<'_>,
+    argument: c_int,
+    of: &'static ObjectType,
+    content: &Content<NativeValue>,
+) -> *mut c_void {
+    match content {
+        Content::Here(value) => value.pointer.as_ptr(),
+        Content::TakenBy(function) => {
+            state.refuse(argument, about_taken(|| type_name(of), function))
+        }
+    }
 }
 
 /// What keeps the objects of one call, from when they are read until the result, which can point into them, is copied.
@@ -221,18 +400,9 @@ impl<'call> Objects<'call> for Held<'call> {
         types: &'static [ObjectType],
     ) -> Payload {
         let of = &types[value.object as usize];
-        let object = native_object(state, argument).filter(|object| ptr::eq(object.of, of));
-        let Some(object) = object else {
-            // SAFETY: `Check` has passed the name.
-            state.refuse_type(argument, &unsafe { c_text(&of.name) })
-        };
+        let object = object_of_type(state, argument, of);
         let refuse_used = || state.refuse(argument, about_used(|| type_name(of)));
-        let pointer_of = |content: &Content<NativeValue>| match content {
-            Content::Here(value) => value.pointer.as_ptr(),
-            Content::TakenBy(function) => {
-                state.refuse(argument, about_taken(|| type_name(of), function))
-            }
-        };
+        let pointer_of = |content: &Content<NativeValue>| pointer_of(state, argument, of, content);
         let (used, pointer) = if value.kind == kind::OBJECT {
             let Ok(borrow) = object.content.try_borrow() else {
                 refuse_used()
@@ -240,9 +410,12 @@ impl<'call> Objects<'call> for Held<'call> {
             let pointer = pointer_of(&borrow);
             (Use::Read { _borrow: borrow }, pointer)
         } else {
-            let Ok(borrow) = object.content.try_borrow_mut() else {
-                refuse_used()
-            };
+            let borrow = object.content.try_borrow_mut().or_else(|_| {
+                // If only loops use it, they end.
+                end_loops_of(state, &object.loops);
+                object.content.try_borrow_mut()
+            });
+            let Ok(borrow) = borrow else { refuse_used() };
             let pointer = pointer_of(&borrow);
             let used = if value.kind == kind::OBJECT_TO_TAKE {
                 self.takes_any = true;

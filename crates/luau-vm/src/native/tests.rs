@@ -24,6 +24,7 @@ use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 mod asking;
 mod from_neoc;
+mod loops;
 mod objects;
 mod shop;
 mod waits;
