@@ -520,8 +520,6 @@ unsafe fn tell_creator(l: *mut lua_State, names: Result<Values, Failure>) {
 /// then the caller gets an error. It is in an `Rc` because [`answer_when_done`] still uses it when its place on the stack is gone.
 struct AcceptedCall {
     arguments: Cell<Option<Values>>,
-    /// Whether its function has raised an error.
-    has_failed: Cell<bool>,
     answer: Cell<Option<oneshot::Sender<Answer>>>,
 }
 
@@ -588,7 +586,6 @@ unsafe fn push_request(l: *mut lua_State, request: Request) -> c_int {
         let memory = lua_newuserdatatagged(l, size_of::<Rc<AcceptedCall>>(), CALL);
         let call = Rc::new(AcceptedCall {
             arguments: Cell::new(Some(request.arguments)),
-            has_failed: Cell::new(false),
             answer: Cell::new(Some(request.answer)),
         });
         memory.cast::<Rc<AcceptedCall>>().write(call.clone());
@@ -646,21 +643,30 @@ unsafe extern "C-unwind" fn answer_when_done(l: *mut lua_State, status: c_int) -
     // SAFETY: called by Luau, for `run_call`. The results are in the place of the function. An error is the last value, and others can be below it.
     abort_on_panic(|| unsafe {
         let call = accepted_call(l, ACCEPTED);
-        call.has_failed.set(status != LUA_OK);
-        // What failed can have left so much below its error that there is no room for more.
-        if status != LUA_OK && lua_gettop(l) > FUNCTION {
+        // Where the error is.
+        let mut error = lua_gettop(l);
+        if status == LUA_OK {
+            // With all that is behind `answer_call`.
+            if lua_pcall(l, error - ANSWER_CALL, 0, 0) == LUA_OK {
+                return 0;
+            }
+            error = lua_gettop(l);
+        } else if error > FUNCTION {
+            // What failed can have left so much below its error that there is no room for more.
             lua_replace(l, FUNCTION);
             lua_settop(l, FUNCTION);
+            error = FUNCTION;
         }
-        // With all that is behind `answer_call`.
-        if lua_pcall(l, lua_gettop(l) - ANSWER_CALL, 0, 0) != LUA_OK {
-            call.answer(Err(text_of_error(l, 1).unwrap_or_default()));
-        }
+        // Not with `answer_call`: if this VM is stopped, for lack of memory for one, no C function starts in it.
+        // Lute's words.
+        call.answer(Err(
+            text_of_error(l, error).unwrap_or_else(|| "cross-VM call failed".into())
+        ));
         0
     })
 }
 
-/// `answer_call(call, ...)` answers with the results, or with an error that is the only one of these. If this raises an error, there is no answer yet.
+/// `answer_call(call, ...)` answers with the results. If this raises an error, there is no answer yet.
 unsafe extern "C-unwind" fn answer_call(l: *mut lua_State) -> c_int {
     // SAFETY: called by Luau.
     abort_on_panic(|| unsafe {
@@ -668,13 +674,8 @@ unsafe extern "C-unwind" fn answer_call(l: *mut lua_State) -> c_int {
         if !call.is_wanted() {
             return 0;
         }
-        call.answer(if call.has_failed.get() {
-            // Lute's words.
-            Err(text_of_error(l, 2).unwrap_or_else(|| "cross-VM call failed".into()))
-        } else {
-            let results = Values::read(l, 2, &|| call.is_wanted());
-            results.map_err(|_| CannotCopy::TEXT.into())
-        });
+        let results = Values::read(l, 2, &|| call.is_wanted());
+        call.answer(results.map_err(|_| CannotCopy::TEXT.into()));
         0
     })
 }

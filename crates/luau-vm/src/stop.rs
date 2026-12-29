@@ -15,7 +15,8 @@ use tokio::sync::Notify;
 pub struct StopHandle(Arc<Stop>);
 
 impl StopHandle {
-    /// Ends the script as a [limit](crate::Vm::limit) does: it cannot catch that, a Rust function or one of Luau's own runs to its end first, and
+    /// Ends the script as a [limit](crate::Vm::limit) does: it cannot catch that, a Rust function or one of Luau's own that runs goes on to its end
+    /// first, none starts after that, and
     /// [`run`](crate::Vm::run) returns an error. This does not wait for it. It is for good: each later script of the VM ends before it begins.
     pub fn stop(&self) {
         let interrupt = self.0.interrupt();

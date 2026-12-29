@@ -50,10 +50,15 @@ fn main() {
         } else {
             build.include(part.join("include"));
         }
+        let is_vm = part.ends_with("VM");
         for entry in fs::read_dir(part.join("src")).expect("run `git submodule update --init`") {
             let file = entry.unwrap().path();
             if file.ends_with("Unifiable.cpp") {
                 build.file(copies_in("checker").join("Unifiable.cpp"));
+            } else if is_vm && file.ends_with("lvmexecute.cpp") {
+                build.file(copy_that_asks_before(&file, CALL_BY_C_CODE));
+            } else if is_vm && file.ends_with("lvmutils.cpp") {
+                build.file(copy_that_asks_before(&file, CALL_OF_METAMETHOD));
             } else if file.extension().is_some_and(|extension| extension == "cpp") {
                 build.file(file);
             }
@@ -102,6 +107,33 @@ fn headers_with_atomic_interrupt(headers: &Path) -> PathBuf {
     fs::write(copies.join("lua.h"), format!("#include \"{own}\"\n{lua}")).unwrap();
     write_contents(&Path::new("src").join(own), &copies);
     copies
+}
+
+/// Where `luau_precall` starts a C function, for C code of Luau or as the body of a coroutine. A script's ordinary call has a branch of its own, which is
+/// indented more.
+const CALL_BY_C_CODE: &str = "        lua_CFunction func = ccl->c.f;
+        int n = func(L);";
+
+/// Where `luaV_callTM` starts a metamethod in C, mostly one of a userdata.
+const CALL_OF_METAMETHOD: &str = "    lua_CFunction func = clvalue(fun)->c.f;
+    int n = func(L);";
+
+/// A copy of one of the VM's files that asks `interrupt` before this call of a C function.
+///
+/// Luau itself asks only before the calls that a script makes. So a stopped script could still reach a Rust function as an error handler, as a metamethod,
+/// from `table.sort` or from `coroutine.finally`: decisions/2026-12-25-stop-a-script-at-its-limits.md
+fn copy_that_asks_before(original: &Path, call: &str) -> PathBuf {
+    // A state that is not active runs no script: there the host makes calls of its own, to clean up after a stop.
+    let question = "
+    void (*interrupt)(lua_State*, int) = L->global->cb.interrupt;
+    if (LUAU_UNLIKELY(!!interrupt) && L->isactive)
+        interrupt(L, -1);
+";
+    let (function, start) = call.split_once('\n').unwrap();
+    let new = format!("{function}\n{question}{start}");
+    let copy = copies_in("vm").join(original.file_name().unwrap());
+    fs::write(&copy, read_with(original, call, &new)).unwrap();
+    copy
 }
 
 /// Copies of three files of the type checker, for the folder of headers that this returns to come first. In these:

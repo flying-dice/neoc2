@@ -15,8 +15,8 @@ Feature: Keep a script within limits
 
   A script that goes over a limit that the program has set stops for good at its next loop turn, call or return. The time starts with the run. When it is up, a thread that
   watches it stops the script, so the script can go on for as long as the operating system takes to wake that thread.
-  It gets no time to clean up, while destructors in Rust run. Until it stops, a Rust function that is an error handler or a metamethod of the script
-  may still run. A script that ends by itself, but after its time, has failed too.
+  It gets no time to clean up, while destructors in Rust run. No Rust function and none of Luau's own starts for it any more, also not as an error handler,
+  a metamethod or what `coroutine.finally` has left. A script that ends by itself, but after its time, has failed too.
 
   A server runs one script for many requests, so it sets a time for each request instead of one for the whole run. A Luau file of the program starts each request with
   a function to call if that takes too long, and how long the request has waited already. The time includes waiting, also before that. A request that takes longer is stopped, busy or not,
@@ -65,6 +65,7 @@ Feature: Keep a script within limits
       | while true do pcall(function() while true do end end) end                                   |
       | xpcall(function() while true do end end, function() while true do end end) print("on")      |
       | coroutine.resume(coroutine.create(function() while true do end end)) print("on")            |
+      | xpcall(function() while true do end end, print)                                             |
 
   Scenario: A script that waits is stopped too
     Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`

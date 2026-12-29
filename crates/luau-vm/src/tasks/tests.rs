@@ -12,7 +12,8 @@ use std::{
 use tokio::time::sleep;
 
 use crate::{
-    Coded, Error, Everything, Files, Module, Object, StopHandle, Vm, hash_functions,
+    Coded, Error, Everything, Files, Module, Object, Returned, State, StopHandle, Vm,
+    hash_functions,
     limits::Limits,
     request_functions, task_functions,
     tests::{ALLOCATIONS_LEFT, PanicsWhenDropped, memory_limit},
@@ -1206,10 +1207,59 @@ fn a_host_can_stop_a_script() {
     }
 }
 
+/// What Luau's C code calls, it calls without one of these too.
+const CALLED_BY_C_CODE: [&str; 17] = [
+    // What is left for the end of a coroutine runs last-registered first, so `mark` is next when `stop` has run.
+    "local c = coroutine.create(function() end) coroutine.finally(c, mark) coroutine.finally(c, stop) coroutine.resume(c)",
+    "local c = coroutine.create(error) coroutine.finally(c, mark) coroutine.finally(c, stop) coroutine.resume(c)",
+    "local c = coroutine.create(error) coroutine.finally(c, mark) coroutine.finally(c, stop) coroutine.close(c)",
+    "local c = coroutine.create(function() end) coroutine.finally(c, mark) coroutine.finally(c, stop) task.defer(c)",
+    "local c = coroutine.create(function() error('failed') end) coroutine.finally(c, mark) coroutine.finally(c, stop)
+    task.defer(c)",
+    "local c = coroutine.create(error) coroutine.finally(c, mark) coroutine.finally(c, stop) task.defer(coroutine.close, c)",
+    "xpcall(function() stop() while true do end end, mark)",
+    "xpcall(function() stop() error() end, mark)",
+    "xpcall(function() xpcall(function() stop() while true do end end, mark) end, mark)",
+    "table.sort({ 3, 2, 1 }, stop_then_mark)",
+    "string.gsub('abc', '.', stop_then_mark)",
+    "local t = setmetatable({}, { __index = mark }) stop() local _ = t.missing",
+    "local t = setmetatable({}, { __newindex = mark }) stop() t.missing = 1",
+    "local p = newproxy(true) getmetatable(p).__index = mark stop() local _ = p.missing",
+    "local p = newproxy(true) getmetatable(p).__newindex = mark stop() p.missing = 1",
+    "local p = newproxy(true) getmetatable(p).__unm = mark stop() local _ = -p",
+    "local p = newproxy(true) getmetatable(p).__index = mark
+    local c = coroutine.create(function() end) coroutine.finally(c, function() local _ = p.missing end) coroutine.finally(c, stop) task.defer(c)",
+];
+
+/// Gives scripts `mark`, which must never run, and `stop_then_mark`, which calls `end` first and is `mark` from then on.
+pub(crate) fn offer_marks(vm: &mut Vm, end: impl Fn(&State<'_>) + Copy + 'static) {
+    let mark = || NOTES.with_borrow_mut(|notes| notes.push("never".into()));
+    vm.register(c"stop", move |state| {
+        end(&state);
+        state.return_nothing()
+    })
+    .unwrap();
+    vm.register(c"mark", move |state| {
+        mark();
+        state.return_nothing()
+    })
+    .unwrap();
+    MAY_END.set(false);
+    vm.register(c"stop_then_mark", move |state| {
+        if MAY_END.replace(true) {
+            mark();
+        } else {
+            end(&state);
+        }
+        state.return_nothing()
+    })
+    .unwrap();
+}
+
 /// Such functions start without a turn of a loop, a call or a return in Luau.
 #[test]
 fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
-    for source in [
+    let of_tasks = [
         "task.defer(stop) task.defer(mark) task.delay(0, mark)",
         "coroutine.finally(coroutine.running(), mark) stop() while true do end",
         "local inner = coroutine.create(function() stop() while true do end end)
@@ -1217,12 +1267,62 @@ fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
         "local inner = coroutine.create(stop) coroutine.finally(inner, mark) task.defer(inner)",
         "local inner = coroutine.create(stop) coroutine.finally(inner, mark) coroutine.resume(inner)",
         "task.spawn(stop_and_go_on) task.spawn(stop_and_go_on)",
-    ] {
-        // A limit for requests needs the same callback of Luau.
+        "stop() pcall(mark)",
+    ];
+    for source in of_tasks.into_iter().chain(CALLED_BY_C_CODE) {
+        // A limit for requests needs callbacks of Luau as well.
         for limits in [&[][..], &[Some(HOUR)], &[Some(HOUR), None]] {
             no_rust_function_starts_after_a_stop(source, limits);
         }
     }
+}
+
+#[test]
+fn no_rust_function_starts_once_the_time_is_up() {
+    for source in CALLED_BY_C_CODE {
+        let mut vm = vm();
+        vm.limit(Limits {
+            time: Some(HOUR),
+            ..Limits::default()
+        });
+        // SAFETY: a script with a limit of the time calls this.
+        offer_marks(&mut vm, |state| unsafe { state.end_time() });
+        let (notes, result) = run_in(&mut vm, source);
+        let error = result.unwrap_err();
+        assert!(
+            error.ends_with("the script takes longer than its limit of 3600s"),
+            "{source}: {error}"
+        );
+        // The loop may still tell of a task that failed.
+        assert!(!notes.contains("never"), "{source}: {notes}");
+    }
+}
+
+fn notes_number<const NUMBER: u8>(state: State<'_>) -> Returned<'_> {
+    NOTES.with_borrow_mut(|notes| notes.push(NUMBER.to_string()));
+    state.return_nothing()
+}
+
+/// A host that only could stop the script changes nothing.
+#[test]
+fn what_c_code_calls_runs_if_nothing_stops_the_script() {
+    let mut vm = vm();
+    let _unused = vm.stop_handle();
+    vm.register(c"first", notes_number::<1>).unwrap();
+    vm.register(c"second", notes_number::<2>).unwrap();
+    vm.register(c"third", notes_number::<3>).unwrap();
+    for end in ["coroutine.resume(c)", "coroutine.close(c)", "task.defer(c)"] {
+        let source = format!(
+            "local c = coroutine.create(function() end)
+            coroutine.finally(c, first) coroutine.finally(c, second) coroutine.finally(c, third) {end}"
+        );
+        let (notes, result) = run_in(&mut vm, &source);
+        result.unwrap();
+        assert_eq!(notes, "3 2 1", "{end}");
+    }
+    let (notes, result) = run_in(&mut vm, "xpcall(error, first)");
+    result.unwrap();
+    assert_eq!(notes, "1");
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -1238,11 +1338,7 @@ fn no_rust_function_starts_after_a_stop(source: &str, limits: &[Option<Duration>
             ..Limits::default()
         });
     }
-    vm.offer(c"stop", || HANDLE.take().unwrap().stop()).unwrap();
-    vm.offer(c"mark", || {
-        NOTES.with_borrow_mut(|notes| notes.push("never".into()))
-    })
-    .unwrap();
+    offer_marks(&mut vm, |_| HANDLE.take().unwrap().stop());
     // Both go on in the same round, and the first of them stops the script.
     vm.offer_async(c"stop_and_go_on", async || {
         sleep(Duration::from_millis(1)).await;
@@ -1258,7 +1354,8 @@ fn no_rust_function_starts_after_a_stop(source: &str, limits: &[Option<Duration>
             .unwrap_err()
             .ends_with("the host has stopped the script")
     );
-    assert_eq!(notes, "", "{source}");
+    // The loop may still tell of a task that failed.
+    assert!(!notes.contains("never"), "{source}: {notes}");
 }
 
 /// Before the script, after it, and once the VM is gone.
