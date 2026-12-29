@@ -16,7 +16,7 @@ use luau_sys::*;
 
 use crate::{
     place::line_prefix,
-    requests::{self, Requests},
+    requests::Requests,
     stop::{Stop, StopHandle},
     vm::Error,
     watchdog::Alarm,
@@ -173,7 +173,6 @@ impl Limiter {
             // SAFETY: it is attached, and idle between two scripts.
             unsafe {
                 self.requests.set_limit(main, limits.request);
-                self.follow_resumes(limits.request.is_some() || self.stop.get().is_some());
             }
         }
     }
@@ -190,22 +189,8 @@ impl Limiter {
     /// A main state must be [attached](Self::attach).
     pub unsafe fn stop_handle(&self) -> StopHandle {
         // SAFETY: as above. `detach` closes it before the VM is closed.
-        let new = || unsafe {
-            self.follow_resumes(true);
-            Stop::new(interrupt_of(self.main.get()), TIME_IS_UP)
-        };
+        let new = || unsafe { Stop::new(interrupt_of(self.main.get()), TIME_IS_UP) };
         self.stop.get_or_init(new).handle()
-    }
-
-    /// Requests and a [`StopHandle`] both need this, so neither may take it away from the other.
-    ///
-    /// # Safety
-    /// A main state must be [attached](Self::attach).
-    unsafe fn follow_resumes(&self, is_needed: bool) {
-        // SAFETY: as above.
-        unsafe {
-            (*lua_callbacks(self.main.get())).postresume = is_needed.then_some(after_resume);
-        }
     }
 
     pub fn stop(&self) -> Option<&Arc<Stop>> {
@@ -661,14 +646,14 @@ const INTERRUPT: *mut () = interrupt as *mut ();
 const TIME_IS_UP: *mut () = time_is_up as *mut ();
 const ASK_IF_LATE: *mut () = ask_if_late as *mut ();
 
-/// Once this is set, Luau calls it at each turn of a loop, call and return, and before and after
-/// each step of a collection. It is set while a collection is due, and from when a script is to stop
+/// Once this is set, Luau calls it at each turn of a loop, call and return, before its C code or a metamethod
+/// starts a function while a script runs, and before and after each step of a collection. It is set while a collection is due, and from when a script is to stop
 /// until it has ended. So a script that catches the error gets it again at once.
 ///
-/// `phase` is negative at a turn, call or return, and otherwise as in
+/// `phase` is negative at a turn, call, return or start of a function, and otherwise as in
 /// [`at_collection_step`](Limiter::at_collection_step).
 ///
-/// At a turn, call or return an error is possible, but native code relies on it that nothing in the VM
+/// At all but a step of a collection an error is possible, but native code relies on it that nothing in the VM
 /// changes. So a collection waits for a step of Luau's own, however long a script goes on without
 /// making something, and one large piece can be refused before that, while there is garbage.
 unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
@@ -683,28 +668,13 @@ unsafe extern "C-unwind" fn interrupt(l: *mut lua_State, phase: c_int) {
     }
 }
 
-/// Luau calls this once a coroutine waits or has ended, whoever has resumed it. If the host has stopped the script, what the coroutine has left for its end must not run: a Rust function starts without any of the
-/// places where [`interrupt`] could prevent that.
-unsafe extern "C-unwind" fn after_resume(coroutine: *mut lua_State) {
-    // SAFETY: called by Luau with a coroutine that is alive, and only a limiter sets this.
-    unsafe {
-        let limiter = limiter_of(coroutine);
-        if limiter.is_stopped_by_host() {
-            drop_finalizers(coroutine);
-        }
-        if limiter.requests.has_limit() {
-            requests::after_resume(limiter, coroutine);
-        }
-    }
-}
-
 /// # Safety
-/// As for [`interrupt`], at a turn, call or return.
+/// As for [`interrupt`], where `phase` is negative.
 unsafe fn raise_stop(l: *mut lua_State) -> ! {
     // SAFETY: as above.
     unsafe {
         lua_rawcheckstack(l, 1);
-        // The reason goes to the host. Only an error handler of the script could see this value.
+        // The reason goes to the host, so a script that catches this gets nothing.
         lua_pushnil(l);
         lua_error(l)
     }

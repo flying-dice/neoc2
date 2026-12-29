@@ -44,6 +44,12 @@ and goes on. Three things differ:
 - **Luau reads `interrupt` atomically.** For C++ its ordinary read would be a data race, whatever `lua.h` allows. Luau
   [does not want to change it](https://github.com/luau-lang/luau/issues/3057), so our build gives the field an atomic type in a copy of `lua.h`. The build stops if that line of
   Luau has changed.
+- **No function starts in a stopped script.** Luau asks `interrupt` before a call that a script makes, but not when its C code or a metamethod starts
+  a function, such as an error handler. Our build adds that question where these start a C function or a Luau function, in copies of `lvmexecute.cpp`
+  and `lvmutils.cpp`, and stops if one of these places has changed. A script's ordinary call, `LOP_CALL`, is not touched. What already runs goes on to
+  its next loop turn, call or return. Luau's compiler turns some calls of its own library, such as `rawset`, into instructions that are no call, and a
+  running function can still do these until then. To ask there as well would slow down what is optimised, in the interpreter and in native code, and
+  [none of the six consultants](../.journal/2026-12-29-consult-stopping-callbacks.md) would do it.
 - **We collect garbage before the limit is reached.** It counts until then. When half of what was free is used up, we have Luau call
   `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use.
   Luau goes on to collect by itself too. Between two of our own collections, a script must use at least a sixteenth of the limit, so that a script
@@ -69,7 +75,6 @@ and goes on. Three things differ:
 - Stopping a script in native code is safe as far as we have tested, on x86-64: a test stops one at many places, and Valgrind finds nothing wrong. To
   *pause* a script there is another matter, which we have not tested. It belongs to
   [#5](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/5).
-- Until its next loop turn, call or return, a stopped script may still reach a Rust function as an error handler or metamethod.
 - The time to compile counts, but nothing stops the compiler: a script that takes too long to compile fails as it starts. The same goes for a
   Rust function until it returns, and for a `.config.luau`, which has up to 2 seconds of its own.
 - The memory limit counts only what these hold: Luau's allocator, the parser, compiler and type checker for a script, and those copies. [The feature](../requirements/features/018-keep-a-script-within-limits.feature) lists

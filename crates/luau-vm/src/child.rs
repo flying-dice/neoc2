@@ -652,9 +652,20 @@ unsafe extern "C-unwind" fn answer_when_done(l: *mut lua_State, status: c_int) -
             lua_replace(l, FUNCTION);
             lua_settop(l, FUNCTION);
         }
+        // Where the error is, if there is one. If it is a text, no memory of Luau is needed to read it, and so this needs neither `lua_pcall` nor
+        // `answer_call`, which a stopped VM does not start: one that is out of memory says so this way.
+        let error = lua_gettop(l);
+        if status != LUA_OK && lua_type(l, error) == LUA_TSTRING {
+            call.answer(Err(text_of_error(l, error).unwrap_or_default()));
         // With all that is behind `answer_call`.
-        if lua_pcall(l, lua_gettop(l) - ANSWER_CALL, 0, 0) != LUA_OK {
-            call.answer(Err(text_of_error(l, 1).unwrap_or_default()));
+        } else if lua_pcall(l, error - ANSWER_CALL, 0, 0) != LUA_OK {
+            // What `answer_call` has raised is the only value from there on. To make a text of anything else could fail too.
+            let why =
+                (lua_type(l, ANSWER_CALL) == LUA_TSTRING).then(|| text_of_error(l, ANSWER_CALL));
+            // Lute's words.
+            call.answer(Err(why
+                .flatten()
+                .unwrap_or_else(|| "cross-VM call failed".into())));
         }
         0
     })

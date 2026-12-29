@@ -8,6 +8,7 @@ use std::{
     sync::{
         Barrier, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -68,6 +69,25 @@ return {
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
+    fail_with_a_number = function(number) error(number, 0) end,
+    fail_with_no_room_for_its_text = function(number)
+        local texts, made = table.create(4000), 0
+        local function make(last)
+            while made < last do
+                made += 1
+                texts[made] = string.format('%05d', made)
+            end
+        end
+        -- So many that the table in which Luau keeps each text once has room for all that follow.
+        make(2500)
+        -- So that no collection soon frees the room of a text.
+        collect()
+        -- Texts as long as that of the number, until one needs memory: then there is no room for another.
+        refuse_after(0)
+        assert(not pcall(make, 4000), 'no text needed memory')
+        refuse_after(0)
+        error(number, 0)
+    end,
     hold = hold,
     hold_and_wait_in_another = function()
         hold()
@@ -463,6 +483,51 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     result.unwrap();
 }
 
+/// Luau makes a text of the number for the caller, for which `fail_with_no_room_for_its_text` leaves no memory. A collection at the wrong moment
+/// would make room again, so there is more than one attempt. The test has a thread of its own, so that a caller that is left waiting fails it
+/// instead of holding it up.
+#[test]
+fn a_number_reaches_the_caller_or_that_there_was_no_memory_for_it() {
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+    let source = "
+        for attempt = 1, 3 do
+            local shop = create('./shop')
+            -- So that the other VM does not soon collect a call that nothing goes on with, which would answer it.
+            shop.keep_running()
+            local is_ok, problem = pcall(shop.fail_with_no_room_for_its_text, 12345)
+            assert(not is_ok)
+            if problem == 'not enough memory' then
+                assert(shop.same(5) == 5)
+                return
+            end
+            assert(problem == '12345', problem)
+        end
+        error('nothing was refused')";
+
+    let (done, is_done) = mpsc::channel();
+    let caller = thread::Builder::new().stack_size(Vm::STACK_SIZE);
+    let started = caller.spawn(move || {
+        let mut vm = vm();
+        vm.add_child_vms(|| {
+            let mut vm = self::vm();
+            vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
+            vm.offer(c"refuse_after", |allocations: u32| {
+                ALLOCATIONS_LEFT.set(Some(allocations));
+            })?;
+            vm.report_failed_tasks(|_| ());
+            Ok(vm)
+        });
+        let result = run(&mut vm, source);
+        // Also if it has failed, or else the end of the VM would wait for the others.
+        IS_OVER.store(true, Ordering::Relaxed);
+        drop(vm);
+        done.send(result).unwrap();
+    });
+    started.unwrap();
+    let result = is_done.recv_timeout(Duration::from_secs(120));
+    result.expect("the caller did not end").unwrap();
+}
+
 /// One holds what the other waits for, and Luau can collect them in any order.
 #[test]
 fn vms_that_wait_for_each_other_can_be_collected() {
@@ -700,6 +765,17 @@ fn create_needs_a_script_that_calls_it() {
             local is_ok, problem = call(create, './shop')
             assert(not is_ok and problem == 'Failed to spawn, target module error: require is not supported in this context\\nstacktrace:\\n', problem)
         end",
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_error_that_is_a_number_arrives_as_its_text() {
+    run(
+        &mut vm_with_children(),
+        "local shop = create('./shop')
+        local is_ok, problem = pcall(shop.fail_with_a_number, 12345)
+        assert(not is_ok and problem == '12345', problem)",
     )
     .unwrap();
 }
