@@ -57,13 +57,31 @@ pub fn luau_functions() -> Vec<Offer> {
             Offer::without_integers(c"parse", function(parse)),
             Offer::without_integers(c"parseExpr", function(parse_expression)),
             Offer::without_integers(c"create", function(lute_create_span)),
-            Offer::without_integers(c"compile", function(compile)),
-            Offer::without_integers(c"load", function(load)),
-            Offer::without_integers(c"resolveModule", function(resolve_module)),
-            Offer::without_integers(c"typeofModule", function(typeof_module)),
+            Offer::without_integers(c"compile", COMPILE),
+            Offer::without_integers(c"load", LOAD),
+            Offer::without_integers(c"resolveModule", RESOLVE_MODULE),
+            Offer::without_integers(c"typeofModule", TYPEOF_MODULE),
         ]
     }
 }
+
+// These are also what native modules get under their names. Any script may call them.
+pub(crate) const COMPILE: NativeFunction = NativeFunction {
+    call: compile,
+    resume: None,
+};
+pub(crate) const LOAD: NativeFunction = NativeFunction {
+    call: load,
+    resume: None,
+};
+pub(crate) const RESOLVE_MODULE: NativeFunction = NativeFunction {
+    call: resolve_module,
+    resume: None,
+};
+pub(crate) const TYPEOF_MODULE: NativeFunction = NativeFunction {
+    call: typeof_module,
+    resume: None,
+};
 
 unsafe extern "C-unwind" fn parse(l: *mut lua_State) -> c_int {
     // SAFETY: called by a script, whose arguments it checks.

@@ -22,6 +22,7 @@ use tokio::sync::Semaphore;
 use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments, SharedThreads};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
+mod from_neoc;
 mod objects;
 mod several;
 mod shop;
@@ -452,7 +453,7 @@ fn a_flag_that_this_program_does_not_know_is_refused() {
         name: List::new(b"f"),
         parameters: List::new(&[]),
         result: kind::NOTHING,
-        flags: 2,
+        flags: 4,
         call: no_call,
     }]);
     let error = run(module_of(functions), "").unwrap_err();

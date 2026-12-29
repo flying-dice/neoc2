@@ -268,7 +268,7 @@ single signature. On the others, the name is an error such as "unix is not avail
 
 ## The Luau types
 
-The Luau types are a file for Luau's checker and for editors, which find it through `require`. Those of `@rust/std` come
+The Luau types are a file for Luau's checker and for editors, which find it through `require`: [set one up](../docs/use-an-editor.md). Those of `@rust/std` come
 [as a package](features/009-install-packages.feature), which `neoc install` puts into a project, once it is published. For a crate of your own, do it
 by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
 

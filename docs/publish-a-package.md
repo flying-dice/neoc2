@@ -165,9 +165,35 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 - **After a cancel, a connection can still get the answer.** Do not give it to the next operation: number them, or close the connection.
 - A ticket must be hard to guess, because it works for whoever has it. Keep it inside of the package.
 
+### Use functions of neoc
+
+Some things only `neoc` can do: give a function a turn of its own, create a VM, or compile Luau. A library names the functions that it needs, and `neoc` puts its own there:
+
+```rust
+use neoc_module::{Module, NeocFunction};
+
+neoc_module::export!(|| Module::new()
+    .from_neoc(NeocFunction::Spawn)
+    .from_neoc(NeocFunction::Wait));
+```
+
+The Luau files of the package then have `native.spawn` and `native.wait`. The library cannot call them. [`NeocFunction`](../crates/neoc-module/src/neoc_function.rs) has all of them, and what each does.
+[This example](../crates/neoc-module/examples/nursery.rs) and [its Luau file](../crates/neoc-module/examples/nursery.luau) use them.
+
+- **Build the rest in Luau.** A callback is a call, and Lute's `task.deferSelf` is `native.defer(coroutine.running())` and a `coroutine.yield()`.
+- **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until a local variable says that it is over. The package's own sets that in one turn and resumes it in the next, with two calls of `defer`. Otherwise a script that resumes its coroutine early gives it
+  a wrong result, and one that was closed still gets the error of the call that it waits for. Check `coroutine.isyieldable()` before you start anything.
+- **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
+  decides the exit status. Once a host stops a request, no Luau runs at all, so keep a time limit for each operation.
+- **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
+- **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
+- **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
+- Whoever allows your module allows this too, and `neoc` does not ask again. Another VM has the permissions of the script.
+- A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".
+
 ### Say what the types are
 
-At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return, also [to an editor](use-an-editor.md). Nothing checks yet that this is true:
 
 ```luau
 return (nil :: any) :: {

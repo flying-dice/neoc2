@@ -107,15 +107,33 @@ pub fn task_functions() -> Vec<Offer> {
     // SAFETY: any script may call these.
     unsafe {
         vec![
-            Offer::without_integers(c"spawn", function(spawn)),
-            Offer::without_integers(c"defer", function(defer)),
+            Offer::without_integers(c"spawn", SPAWN),
+            Offer::without_integers(c"defer", DEFER),
             Offer::without_integers(c"resume", function(resume)),
             Offer::without_integers(c"deferSelf", function(defer_self)),
-            Offer::without_integers(c"delay", function(delay)),
-            Offer::without_integers(c"wait", function(wait)),
+            Offer::without_integers(c"delay", DELAY),
+            Offer::without_integers(c"wait", WAIT),
         ]
     }
 }
+
+// These are also what native modules get under their names. Any script may call them.
+pub(crate) const SPAWN: NativeFunction = NativeFunction {
+    call: spawn,
+    resume: None,
+};
+pub(crate) const DEFER: NativeFunction = NativeFunction {
+    call: defer,
+    resume: None,
+};
+pub(crate) const DELAY: NativeFunction = NativeFunction {
+    call: delay,
+    resume: None,
+};
+pub(crate) const WAIT: NativeFunction = NativeFunction {
+    call: wait,
+    resume: None,
+};
 
 /// # Safety
 /// `l` must be running a protected call in a VM with Luau's libraries where nothing has run, and `tasks` must live as long as the VM. From now on,

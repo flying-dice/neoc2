@@ -24,6 +24,7 @@ mod data;
 pub mod files;
 pub mod interface;
 mod module;
+mod neoc_function;
 mod object;
 mod typed;
 
@@ -34,6 +35,7 @@ pub use data::{KeptData, too_deep};
 pub use module::Module;
 #[doc(hidden)]
 pub use module::{Libraries, make_once};
+pub use neoc_function::NeocFunction;
 #[doc(hidden)]
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};

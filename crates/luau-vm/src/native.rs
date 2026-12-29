@@ -18,7 +18,7 @@ mod tests;
 use copies::{Copies, NoRoom};
 use luau_sys::*;
 use neoc_module::{
-    KeptData,
+    KeptData, NeocFunction,
     interface::{
         self, DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
         MOST_NAME_BYTES, Module, NamedData, OptionalInteger, Payload, Returned, Text, flag, kind,
@@ -33,11 +33,16 @@ use tokio::{
 };
 
 use crate::{
+    child,
     integer::add_types,
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
+    luau,
     schedule::{Call, Finish},
-    state::{self, State, async_c_function, c_function, set_function_with_data},
-    tasks::with_tasks,
+    state::{
+        self, NativeFunction, State, async_c_function, c_function, set_function,
+        set_function_with_data,
+    },
+    tasks::{self, with_tasks},
     typed::{Argument, Value, catch_panic, raise_panic_message},
     vm::Vm,
 };
@@ -149,7 +154,24 @@ kinds! {
     ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
 }
 
-const KNOWN_FLAGS: u32 = flag::ON_THREAD;
+const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC;
+
+/// What a function with [`flag::FROM_NEOC`] is in Luau: what the module of neoc that offers it has. Nothing for a name that this program does
+/// not know.
+fn function_of_neoc(name: &str) -> Option<NativeFunction> {
+    Some(match NeocFunction::from_name(name)? {
+        NeocFunction::Spawn => tasks::SPAWN,
+        NeocFunction::Defer => tasks::DEFER,
+        NeocFunction::Delay => tasks::DELAY,
+        NeocFunction::Wait => tasks::WAIT,
+        NeocFunction::CreateVm => child::CREATE,
+        NeocFunction::Compile => luau::COMPILE,
+        NeocFunction::Load => luau::LOAD,
+        NeocFunction::ResolveModule => luau::RESOLVE_MODULE,
+        NeocFunction::TypeOfModule => luau::TYPEOF_MODULE,
+        _ => return None,
+    })
+}
 
 fn optional(bits: Option<u64>) -> Payload {
     Payload {
@@ -481,6 +503,14 @@ impl Check {
             // For other kinds, a newer interface could give the number a meaning.
             && values.all(|value| value.object == 0 || is_object_kind(value.kind))
             && function.flags() & !KNOWN_FLAGS == 0;
+        // It has only its name, and one that this program knows.
+        let is_known = is_known
+            && (function.flags() & flag::FROM_NEOC == 0
+                || function.flags() == flag::FROM_NEOC
+                    && function.parameters().len() == 0
+                    && result.kind == kind::NOTHING
+                    && result.object == 0
+                    && function_of_neoc(name).is_some());
         if !is_known {
             return Err(needs_newer_version(name));
         }
@@ -513,6 +543,10 @@ impl Check {
                 self.count(methods.len())?;
                 for method in methods {
                     let method_name = self.function(method, types.len())?;
+                    // What neoc offers takes no object.
+                    if method.flags() & flag::FROM_NEOC != 0 {
+                        return Err(needs_newer_version(method_name));
+                    }
                     let first = method.parameters().next();
                     if !first.is_some_and(|it| is_object_kind(it.kind) && it.object == place) {
                         return Err(format!(
@@ -590,6 +624,12 @@ unsafe fn set_functions<F: Callee>(
             add_types(l);
         }
         for function in functions {
+            let name = c_text(function.name());
+            if function.flags() & flag::FROM_NEOC != 0 {
+                let native = name.to_str().ok().and_then(function_of_neoc);
+                set_function(l, -2, &name, native.expect("`Check` has found it"));
+                continue;
+            }
             let data = (&raw const *function).cast();
             // Chosen here, so that a call without objects does not pay for them.
             let native = if function.flags() & flag::ON_THREAD != 0 {
@@ -599,7 +639,6 @@ unsafe fn set_functions<F: Callee>(
             } else {
                 c_function(call::<F, Held<'static>>)
             };
-            let name = c_text(function.name());
             let data = [data, library.unwrap_or(ptr::null())];
             let count = 1 + usize::from(library.is_some());
             set_function_with_data(l, -2, &name, &data[..count], native);
