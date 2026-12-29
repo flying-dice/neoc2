@@ -235,6 +235,7 @@ Feature: Check scripts against a crate
             pub fn count<Q: Ord + ?Sized>(&self, name: &Q) -> Option<&Count> where Name: Borrow<Q> { self.0.get(name) }
             pub fn first(&self) -> Option<(&Name, &Count)> { self.0.first_key_value() }
             pub fn pour(&mut self, other: Self) { self.0.extend(other.0) }
+            pub fn names(&self) -> Vec<Name> where Name: Clone { self.0.keys().cloned().collect() }
         }
         impl<'a, K, V> IntoIterator for &'a Stock<K, V> {
             type Item = (&'a K, &'a V);
@@ -250,6 +251,7 @@ Feature: Check scripts against a crate
         }
         pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
         pub fn close<T>(_: T) {}
+        pub fn total<T>(of: Vec<T>) -> usize { of.len() }
 
         pub struct Value(());
         impl Value { pub fn size(&self) -> u32 { 1 } }
@@ -319,6 +321,7 @@ Feature: Check scripts against a crate
         for day in shop.Days.new() do print(day + 1) end
         shop.close({})
         shop.close(mine)
+        print(shop.total({ "pears", "apples" }) + shop.total(mine:names()))
         local shelf: shop.Shelf<string> = shop.Shelf.new()
         shelf:add("pear")
         local label: shop.Value = shelf:label()
@@ -363,6 +366,8 @@ Feature: Check scripts against a crate
         | print(mine, shop.Shelf.new():label():upper())              |
         | print(mine) local _, tag = shop.tag("pear") tag:upper()    |
         | print(mine, shop.keep({}))                                 |
+        | print(mine, shop.total(5))                                 |
+        | print(shop.total(mine))                                    |
 
   Rule: A type of another crate is the same one in the types of both
 

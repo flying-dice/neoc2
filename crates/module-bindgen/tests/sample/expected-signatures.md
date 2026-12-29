@@ -358,7 +358,7 @@
 - function `signatures::offered::text_through_an_alias`: offered as `(&str) -> String`
 - function `signatures::offered::yes_or_no`: offered as `(bool) -> bool`
 - module `signatures::optional_and_lists`: a table
-- function `signatures::optional_and_lists::any_list`: offered as `(Vec<&str>) -> ()`
+- function `signatures::optional_and_lists::any_list`: offered as `(Vec<&str>) -> ()` or `(Vec<T>) -> ()`
 - function `signatures::optional_and_lists::any_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
 - function `signatures::optional_and_lists::bytes`: offered as `(Vec<&[u8]>) -> ()`
 - function `signatures::optional_and_lists::is_there`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
