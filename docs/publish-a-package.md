@@ -198,6 +198,8 @@ next to it gives scripts its functions with `return require("@self/native")`, an
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
+`neoc install` takes the library for the exact name of the system that it was built for, so one for `-gnu` and one for `-musl` are apart, and
+a package with only one of them is refused on the other.
 
 Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.
@@ -225,7 +227,8 @@ crate, run it again. The diff then shows each function that has come, changed or
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
 parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
-the whole module, also its other functions.
+the whole module, also its other functions. A package cannot say yet which `neoc` it needs, so that is only refused when a script loads
+the module, not when it is installed.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
 
@@ -241,7 +244,7 @@ module-bindgen --native . --target x86_64-unknown-linux-gnu --target aarch64-app
 One `native.rs` and one `native.luau` are for all of them, and the documentation in the latter says which system has what.
 `native.rs` has a `#[cfg(..)]` where they differ. A function or a method that only some have is on the others too, and a call there is
 an error such as "frost: scripts only get it on linux". The command tells systems apart by their system and processor, so
-it takes only one of two that differ in the C library.
+it takes only one of two that differ in the C library: one `native.rs` cannot be for both `x86_64-unknown-linux-gnu` and `-musl`.
 
 The command builds no library. What is still yours to do:
 

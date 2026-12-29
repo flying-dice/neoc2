@@ -22,6 +22,7 @@
 | `crates/app-databases`, `crates/neoc-install`, `crates/neoc-packages`, `crates/neoc-module`, `crates/neocloud`, `crates/sqlx-module` | `cargo test -p` that crate |
 | `crates/neoc-disk` | `cargo test -p neoc-disk`, and as for `crates/neoc-cli` |
 | `crates/orchard`, `crates/orchard-native` | `cargo test -p orchard-native`, and `cargo test -p module-bindgen --test committed` |
+| `crates/native-release`, `.github/workflows/native-packages.yml` | `cargo test -p native-release`, and `cargo test -p neoc-install --test generated_package` |
 | `vendor/sqlx-postgres` | `cargo test -p sqlx-module`, and `cargo test -p neocloud` |
 | A `.feature` file | its scenarios |
 | `docs/neocloud-api.md`, whose examples are a test | the scenarios with `examples of the contract` in their name |

@@ -1,0 +1,202 @@
+//! What a library is, from its file, and what its functions take and give, from loading it.
+
+use std::path::Path;
+
+use libloading::Library;
+use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, kind, v2};
+use object::{
+    Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
+};
+
+/// The newest kind that `neoc-module` has. A test compares it with its source.
+pub const NEWEST_KIND: u32 = kind::OBJECT_TO_TAKE;
+
+/// Refuses a library that the system cannot load as a native module. Returns the oldest glibc that loads it, for a
+/// system with glibc.
+///
+/// Limits: the format stands for the system, so ELF passes for Linux and Mach-O for macOS. Only 64-bit libraries for
+/// one processor pass.
+pub fn check(content: &[u8], system: &str) -> Result<Option<String>, String> {
+    let file = File::parse(content).map_err(|error| format!("it is no library: {error}"))?;
+    let processor = match system.split('-').next() {
+        Some("x86_64") => Architecture::X86_64,
+        Some("aarch64") => Architecture::Aarch64,
+        _ => return Err("neoc does not know the processor of this system".to_owned()),
+    };
+    let is_format = if system.contains("-linux-") {
+        matches!(file, File::Elf64(_))
+    } else if system.ends_with("-apple-darwin") {
+        matches!(file, File::MachO64(_))
+    } else if system.contains("-windows-") {
+        matches!(file, File::Pe64(_))
+    } else {
+        return Err("neoc does not know the libraries of this system".to_owned());
+    };
+    if !is_format || file.kind() != ObjectKind::Dynamic {
+        return Err("it is not a library of this system".to_owned());
+    }
+    if file.architecture() != processor {
+        return Err(format!(
+            "it is for the processor {:?}, not {processor:?}",
+            file.architecture()
+        ));
+    }
+    let glibc = match &file {
+        File::Elf64(elf) => check_c_library(elf, system)?,
+        _ => None,
+    };
+    let exports = file.exports().map_err(|error| error.to_string())?;
+    let mut has_entry = false;
+    for export in exports {
+        let export = export.map_err(|error| error.to_string())?;
+        // Mach-O puts a `_` before each name.
+        let prefix: &[u8] = match file {
+            File::MachO64(_) => b"_",
+            _ => b"",
+        };
+        let name = export.name();
+        let name = name.name().and_then(|name| name.strip_prefix(prefix));
+        has_entry |= name == Some(ENTRY.as_bytes());
+    }
+    if !has_entry {
+        return Err(format!("it has no symbol `{ENTRY}`"));
+    }
+    Ok(glibc)
+}
+
+/// Which C library it needs, by the libraries that it names. Returns the highest version of glibc that it asks for.
+fn check_c_library(
+    elf: &ElfFile64<'_, Endianness>,
+    system: &str,
+) -> Result<Option<String>, String> {
+    let failed = |error: object::Error| error.to_string();
+    let table = elf.elf_dynamic_table().map_err(failed)?;
+    let needed = table.iter().filter(|entry| entry.tag == DT_NEEDED);
+    let needed: Vec<_> = needed
+        .filter_map(|entry| entry.string(table.strings()).ok())
+        .collect();
+    let is_glibc = needed.contains(&&b"libc.so.6"[..]);
+    let is_musl = needed
+        .iter()
+        .any(|&name| name == b"libc.so" || name.starts_with(b"libc.musl-"));
+    let found = match (is_glibc, is_musl) {
+        (true, false) => "gnu",
+        (false, true) => "musl",
+        _ => return Err("it does not say which C library it needs".to_owned()),
+    };
+    if !system.ends_with(found) {
+        return Err(format!("it needs the C library of `{found}`"));
+    }
+    if found != "gnu" {
+        return Ok(None);
+    }
+    highest_glibc(elf).map_err(failed)
+}
+
+fn highest_glibc(elf: &ElfFile64<'_, Endianness>) -> object::Result<Option<String>> {
+    let (endian, data) = (elf.endian(), elf.data());
+    let sections = elf.elf_section_table();
+    let Some((mut needs, link)) = sections.gnu_verneed(endian, data)? else {
+        return Ok(None);
+    };
+    let strings = sections.strings(endian, data, link)?;
+    let mut highest: Option<(Vec<u32>, &str)> = None;
+    while let Some((_, mut versions)) = needs.next()? {
+        while let Some(version) = versions.next()? {
+            let name = version.name(endian, strings)?;
+            let name = str::from_utf8(name).ok();
+            let Some(number) = name.and_then(|name| name.strip_prefix("GLIBC_")) else {
+                continue;
+            };
+            let parts: Result<Vec<u32>, _> = number.split('.').map(str::parse).collect();
+            // Without names such as `GLIBC_PRIVATE`.
+            if let Ok(parts) = parts
+                && highest.as_ref().is_none_or(|(most, _)| parts > *most)
+            {
+                highest = Some((parts, number));
+            }
+        }
+    }
+    Ok(highest.map(|(_, number)| number.to_owned()))
+}
+
+/// Whether the library has objects, and the highest kind of its functions, in both interfaces. It loads the library.
+pub fn kinds(path: &Path) -> Result<(bool, u32), String> {
+    let mut kinds = Vec::new();
+    // SAFETY: the caller has built the library, which keeps the promises of the interface, as `export!` does. It is
+    // never unloaded.
+    unsafe {
+        let library = Library::new(path).map_err(|error| error.to_string())?;
+        let library = std::mem::ManuallyDrop::new(library);
+        let entry = library
+            .get::<Entry>(ENTRY)
+            .map_err(|error| error.to_string())?;
+        let module = entry().as_ref().ok_or("its module is null")?;
+        first_interface(module, 1, &mut kinds)?;
+        if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
+            let second = entry().as_ref().ok_or("its module is null")?;
+            second_interface(&second.module, 1, &mut kinds)?;
+            for of in second.types.items() {
+                values(of.methods.items(), &mut kinds);
+            }
+        }
+    }
+    let objects = kind::OBJECT..=kind::OBJECT_TO_TAKE;
+    let needs_v2 = kinds.iter().any(|kind| objects.contains(kind));
+    let highest = kinds.into_iter().max().unwrap_or(kind::NOTHING);
+    Ok((needs_v2, highest))
+}
+
+/// # Safety
+/// The module must come from a library that is loaded.
+unsafe fn first_interface(
+    module: &Module,
+    depth: usize,
+    kinds: &mut Vec<u32>,
+) -> Result<(), String> {
+    if depth > DEEPEST_MODULE {
+        return Err("its modules are too deep".to_owned());
+    }
+    // SAFETY: as above, so the lists are there.
+    unsafe {
+        for function in module.functions.items() {
+            kinds.extend_from_slice(function.parameters.items());
+            kinds.push(function.result);
+        }
+        for inner in module.modules.items() {
+            first_interface(inner, depth + 1, kinds)?;
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// As for [`first_interface`].
+unsafe fn second_interface(
+    module: &v2::Module,
+    depth: usize,
+    kinds: &mut Vec<u32>,
+) -> Result<(), String> {
+    if depth > DEEPEST_MODULE {
+        return Err("its modules are too deep".to_owned());
+    }
+    // SAFETY: as above.
+    unsafe {
+        values(module.functions.items(), kinds);
+        for inner in module.modules.items() {
+            second_interface(inner, depth + 1, kinds)?;
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// As for [`first_interface`].
+unsafe fn values(functions: &[v2::Function], kinds: &mut Vec<u32>) {
+    for function in functions {
+        // SAFETY: as above.
+        let parameters = unsafe { function.parameters.items() };
+        kinds.extend(parameters.iter().map(|value| value.kind));
+        kinds.push(function.result.kind);
+    }
+}

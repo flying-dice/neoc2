@@ -1,0 +1,25 @@
+[package]
+name = "native-release"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Their tests would be those of `neoc-install`, whose files this has.
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "native-release"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+libloading = "0.9"
+neoc-module = { path = "../neoc-module" }
+neoc-packages = { path = "../neoc-packages" }
+object = { version = "0.41", default-features = false, features = ["elf", "macho", "pe", "read_core", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"

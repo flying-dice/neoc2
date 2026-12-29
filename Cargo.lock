@@ -1719,6 +1719,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-release"
+version = "0.0.1"
+dependencies = [
+ "libloading",
+ "neoc-module",
+ "neoc-packages",
+ "object",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "neoc-cli"
 version = "0.0.1"
 dependencies = [
@@ -1760,11 +1774,13 @@ dependencies = [
  "flate2",
  "futures",
  "jsonc-parser",
+ "native-release",
  "neoc-module",
  "neoc-packages",
  "rustls",
  "same-file",
  "semver",
+ "serde_json",
  "sha2",
  "tar",
  "tempfile",
@@ -1941,6 +1957,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7216bd11cbda54ccabcab84d523dc93b858ec75ecfb3a7d89513fa22464da396"
 dependencies = [
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
