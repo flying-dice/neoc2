@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// Files that are only in memory, of which each has its path and content.
-struct Memory(Vec<(PathBuf, String)>);
+struct Memory(Vec<(PathBuf, String)>, bool);
 
 impl Memory {
     fn new(files: &[(&str, &str)]) -> Self {
@@ -33,6 +33,7 @@ impl Memory {
             files
                 .map(|(path, content)| (path.into(), (*content).to_owned()))
                 .collect(),
+            false,
         )
     }
 
@@ -42,6 +43,10 @@ impl Memory {
 }
 
 impl Files for Memory {
+    fn bare_packages(&self) -> bool {
+        self.1
+    }
+
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         Some(Path::new("/home/shop").join(name))
     }
@@ -1643,4 +1648,29 @@ fn a_value_has_its_methods_once_the_script_has_the_module_with_its_type() {
     };
     run(would_allow, &source.replace("EXPECTED", "true"));
     run(Host::default(), &source.replace("EXPECTED", "false"));
+}
+
+#[test]
+fn bare_packages_are_opt_in_and_share_the_alias_cache() {
+    for enabled in [false, true] {
+        let mut files = Memory::new(&[
+            ("/stand/init.luau", "return {}"),
+            ("/home/shop/local.luau", "return 17"),
+        ]);
+        files.1 = enabled;
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[], Everything).unwrap();
+        let source = format!(
+            r#"
+            local ok, pkg=pcall(require,"stand")
+            assert(ok == {enabled})
+            if ok then assert(pkg == require("@stand")) end
+            assert(require("./local")==17)
+            assert(not pcall(require,"missing"))
+            assert(not pcall(require))
+            assert(not pcall(require, {{}}))
+        "#
+        );
+        vm.run(c"@main.luau", source.as_bytes()).unwrap();
+    }
 }
