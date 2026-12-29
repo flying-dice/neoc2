@@ -134,6 +134,13 @@ pub mod flag {
     /// It can take long. `neoc` calls it on another thread, and the script's other coroutines go on. If something stops the script, the
     /// function goes on, but one that has not started is not called any more. The end of `neoc` ends it wherever it is. `neoc` may call `free` of the result on yet another thread.
     pub const ON_THREAD: u32 = 1;
+    /// The function has no code of its own: its [`name`](super::Function::name) says which function of `neoc` takes its place in the script's
+    /// table, one of those in [`NeocFunction`](crate::NeocFunction). The library still calls nothing: it only says which ones it wants. Such a
+    /// function has no parameters, the result [`kind::NOTHING`](super::kind::NOTHING) with the object 0, and no other flag. `neoc` refuses
+    /// any other, a name that it does not know, and a method with this flag. It never calls [`call`](super::Function::call), which still must
+    /// not be null: a stub that returns [`kind::PANIC`](super::kind::PANIC) will do. The meaning of a name never changes: a behaviour that is
+    /// changed gets a new name.
+    pub const FROM_NEOC: u32 = 2;
 }
 
 /// What a value is. A number that has a meaning here keeps it.

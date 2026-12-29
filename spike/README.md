@@ -42,6 +42,10 @@ These are release-profile file sizes as produced by Cargo, without the separate 
 The host depends directly on neoc-disk, luau-vm, neoc-module and neoc-packages. It uses the shared disk resolver from !127, including the open-directory fallback.
 The shipping CLI includes lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
 The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
+After !142, the Linux release host grew from 3,994,760 bytes to 9,878,040 bytes. Even without packages installed,
+`nm -C` shows `lute_type_of_module`, `Luau::TypeChecker` and `luau_vm::child::create`. The loader references all nine
+operations even though the Lute sample requests only scheduling. #59 tracks separating optional code. The dependency
+check alone cannot demonstrate that the host omits these operations.
 Binary sizes include differences in CLI features and cannot isolate a library's cost.
 
 The installer reserved `std` and `lute` even for the empty host. The host now uses `neoc_packages::installer::run(args, "")` from !126.
@@ -51,6 +55,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 ## What crosses the native interface
 
 - The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max, a Duration method and both outcomes of checked byte addition. See the [std](../crates/rust-std/generated/native-gaps.md) and [Lute](../crates/lute-library/native-gaps.md) reports for signatures missing across targets.
+- `@lute/task` uses !142 to request four scheduling operations. The matrix checks deferred execution and verifies that the alias disappears without Lute.
 - `@lute/fs` calls the existing Rust async implementation of `exists`. Native workers share a module-owned Tokio runtime across calls, following !138. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
 - The counter uses !134's native objects. Closing one invalidates it while the second still advances. Callbacks stay in Luau. The compile-fail tests cover four unsupported direct signatures.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.

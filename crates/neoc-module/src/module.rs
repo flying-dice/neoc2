@@ -5,7 +5,8 @@ use std::{
 };
 
 use crate::{
-    interface::{self, Call, DEEPEST_MODULE, List, Text, flag, v2},
+    NeocFunction,
+    interface::{self, Call, DEEPEST_MODULE, List, Payload, Returned, Text, flag, kind, v2},
     object::{DescribedType, TypeOf},
     typed::{self, Function, drop_panic},
 };
@@ -131,6 +132,26 @@ impl Module {
             );
         }
         self.function_with_flags(name, function, flag::ON_THREAD)
+    }
+
+    /// Adds a function of `neoc`, which scripts get here under its [name](NeocFunction::name). The library has no code for it and calls
+    /// nothing: it only says which one it wants, and `neoc` puts its own there. A `neoc` that does not know it refuses the library.
+    ///
+    /// ```
+    /// # use neoc_module::{Module, NeocFunction};
+    /// let tasks = Module::new().from_neoc(NeocFunction::Spawn).from_neoc(NeocFunction::Wait);
+    /// ```
+    pub fn from_neoc(mut self, function: NeocFunction) -> Self {
+        self.functions.push(Described {
+            name: function.name(),
+            parameters: &[],
+            types: &[],
+            result: kind::NOTHING,
+            result_type: None,
+            flags: flag::FROM_NEOC,
+            call: of_neoc,
+        });
+        self
     }
 
     fn function_with_flags<F, Arguments, R>(
@@ -299,6 +320,22 @@ impl Described {
     }
 }
 
+/// What [`Module::from_neoc`] has in place of code. `neoc` never calls it.
+unsafe extern "C" fn of_neoc(_: *const Payload, result: *mut Returned) {
+    let message = "this function is one of neoc, which the library cannot run";
+    // SAFETY: the caller has room for the result there.
+    unsafe {
+        result.write(Returned {
+            kind: kind::PANIC,
+            payload: Payload {
+                text: text(message),
+            },
+            free: None,
+            owner: std::ptr::null_mut(),
+        });
+    }
+}
+
 /// Adds the types of objects that the functions use, each once.
 fn add_types(types: &mut Vec<DescribedType>, functions: &[Described]) {
     for used in functions.iter().flat_map(Described::types_used) {
@@ -369,10 +406,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{
-        Methods, Object, ScriptObject,
-        interface::{Payload, Returned, kind},
-    };
+    use crate::{Methods, Object, ScriptObject};
 
     /// An author can have names like those that the macro uses.
     #[allow(dead_code, unused_imports)]
@@ -584,6 +618,43 @@ mod tests {
             (library.v2.types.items()[0].free)(result.payload.object);
         }
         assert_eq!(DROPPED.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn both_interfaces_say_which_function_of_neoc_they_want() {
+        let inner = NeocFunction::ALL
+            .iter()
+            .fold(Module::new(), |module, function| {
+                module.from_neoc(*function)
+            });
+        let library = Module::new().module("neoc", inner).into_libraries();
+        // SAFETY: just made, and never freed. The stub has no arguments to read.
+        unsafe {
+            let v1 = library.v1.modules.items()[0].functions.items();
+            let v2 = library.v2.module.modules.items()[0].functions.items();
+            assert_eq!((v1.len(), v2.len()), (9, 9));
+            for ((v1, v2), function) in v1.iter().zip(v2).zip(NeocFunction::ALL) {
+                let name = function.name().as_bytes();
+                assert_eq!((v1.name.items(), v2.name.items()), (name, name));
+                assert_eq!(NeocFunction::from_name(function.name()), Some(*function));
+                assert_eq!((v1.flags, v2.flags), (flag::FROM_NEOC, flag::FROM_NEOC));
+                assert_eq!(v1.parameters.count + v2.parameters.count, 0);
+                assert_eq!(v1.result, kind::NOTHING);
+                assert_eq!(kind_and_type(v2.result), (kind::NOTHING, 0));
+                for call in [v1.call, v2.call] {
+                    let mut result = Returned {
+                        kind: kind::NOTHING,
+                        payload: Payload { unsigned: 0 },
+                        free: None,
+                        owner: ptr::null_mut(),
+                    };
+                    call(ptr::null(), &mut result);
+                    assert_eq!(result.kind, kind::PANIC);
+                }
+            }
+            assert_eq!(library.v2.types.count, 0);
+        }
+        assert_eq!(NeocFunction::from_name("cancel"), None);
     }
 
     #[test]

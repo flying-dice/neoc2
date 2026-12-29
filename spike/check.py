@@ -77,7 +77,12 @@ def check(root, mirror, packages):
                   'assert(s.cmp.max("a","z") == "z" and s.cmp.min("a","z") == "a")']
     if "lute" in packages:
         tests += ['local fs = require("@lute/fs")',
-                  'assert(fs.exists("main.luau") and not fs.exists("missing"))']
+                  'assert(fs.exists("main.luau") and not fs.exists("missing"))',
+                  'local task = require("@lute/task")', 'local ran = false',
+                  'task.defer(function() ran = true end)', 'assert(not ran)',
+                  'task.defer(coroutine.running())', 'coroutine.yield()', 'assert(ran)']
+    else:
+        tests.append('assert(not pcall(require, "@lute/task"))')
     if "counter" in packages:
         tests += ['local c = require("counter")', 'local a, b = c.new(), c.new()',
                   'local total = 0', 'local function add(n) total += n end',
