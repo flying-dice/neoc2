@@ -15,6 +15,20 @@ end)
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
 
+`neocloud serve` answers with [all apps that are deployed to it](features/027-deploy-an-app.feature) through its API, and [keeps them in PostgreSQL](../decisions/2026-12-28-keep-deployed-apps-in-postgresql.md):
+
+```sh
+export NEOCLOUD_DATABASE_URL=postgres://USER:PASSWORD@localhost/neocloud NEOCLOUD_API_TOKEN=TOKEN
+neocloud serve
+```
+
+Once it says where it is, this deploys the folder `hello`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
+
+```sh
+tar -czf hello.tar.gz -C hello . &&
+  curl --fail-with-body --data-binary @hello.tar.gz -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/deployments
+```
+
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, an app has [a database](features/026-store-data-in-an-app.feature) that [no other app can read](features/023-keep-an-apps-data-private.feature), and
 [queries it](features/025-query-postgresql.feature) as with `neoc`:
 
@@ -26,5 +40,4 @@ local row = sqlx.query("SELECT name FROM users WHERE id = $1"):bind(7):fetch_one
 
 ## Next
 
-- Deploy apps to a running server through an API with a token, and keep them in PostgreSQL ([#10](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/10))
 - Limit the size of one value that a query returns, before the server holds all of it ([#13](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/13))

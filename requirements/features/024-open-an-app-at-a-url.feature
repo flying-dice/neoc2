@@ -16,10 +16,11 @@ Feature: Open an app at a URL
   are refused too, because each call takes 1 GiB.
 
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
-  once a second. A request has 10 seconds to get its answer. Then the client gets a 504, and the request is stopped, also while it waits. The others of its VM go on. Its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
+  once a second. A request has 10 seconds to get its answer. Then the client gets a 504, and the request is stopped, also while it waits. The others of its VM go on. Its URL
+  may have 4 KiB, its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
   headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. All bodies that wait for a VM may take 256 MiB of the server, and so may all
-  answers that wait for their clients. What has no room then is refused with 503. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count, and
-  hidden folders are left out.
+  answers that wait for their clients. What has no room then is refused with 503. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
+  Other hidden files and folders are left out, and an app with a link is refused.
 
   Limits:
   - A request that calculates without a pause holds up all others of its VM until its 10 seconds are over. Their time goes on meanwhile.
@@ -128,6 +129,8 @@ Feature: Open an app at a URL
   Scenario: A request that is too large is refused
     When I run `neocloud dev hello`
     Then `POST /apps/hello/sent` with a body of 9 MiB answers 413
+    And `GET /apps/hello/` with a query that makes its URL 4096 bytes long answers 200
+    And `GET /apps/hello/` with a query that makes its URL 4097 bytes long answers 414
 
   Scenario Outline: An app only gets modules that reach nothing else
     Given a file `reach/main.luau` containing:

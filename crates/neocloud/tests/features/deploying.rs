@@ -1,0 +1,111 @@
+//! Steps for a server with a database.
+
+use std::process::Command;
+
+use cucumber::{given, then, when};
+use flate2::{Compression, write::GzEncoder};
+use sqlx::{Connection, PgConnection};
+
+use crate::{Server, World, a_postgresql, client::request};
+
+const TOKEN: &str = "secret";
+
+impl World {
+    fn serve(&mut self) {
+        // The one before has to end first.
+        self.server = None;
+        self.server = Some(Server::run(self.serve_command()));
+        self.server().address();
+    }
+
+    fn serve_command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_neocloud"));
+        command
+            .arg("serve")
+            .env("NEOCLOUD_DATABASE_URL", &self.database_url)
+            .env("NEOCLOUD_API_TOKEN", TOKEN);
+        command
+    }
+
+    /// `request` is a method and a path.
+    fn send(&mut self, sent: &str, header: &str, body: &[u8]) {
+        let (method, path) = sent.split_once(' ').unwrap();
+        let head = format!("{header}\r\nContent-Length: {}\r\n", body.len());
+        let response = request(&self.server().address(), method, path, &head, body);
+        self.last_response = Some(response);
+    }
+}
+
+fn with_token() -> String {
+    format!("Authorization: Bearer {TOKEN}")
+}
+
+#[given("a server with a database")]
+fn a_server(world: &mut World) {
+    a_postgresql(world);
+    world.serve();
+}
+
+#[when("the server starts again")]
+fn starts_again(world: &mut World) {
+    world.serve();
+}
+
+#[given(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
+#[when(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
+fn deploy(world: &mut World, folder: String, name: String) {
+    let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    archive
+        .append_dir_all(".", world.dir.path().join(folder))
+        .unwrap();
+    let archive = archive.into_inner().unwrap().finish().unwrap();
+    let path = format!("POST /api/apps/{name}/deployments");
+    world.send(&path, &with_token(), &archive);
+}
+
+async fn connect(world: &World) -> PgConnection {
+    PgConnection::connect(&world.database_url).await.unwrap()
+}
+
+#[given("something else has locked the database")]
+async fn is_locked(world: &mut World) {
+    let mut connection = connect(world).await;
+    let lock = "BEGIN; LOCK TABLE neocloud.app_files";
+    sqlx::raw_sql(lock).execute(&mut connection).await.unwrap();
+    // Until the scenario ends.
+    world.holds_lock = Some(connection);
+}
+
+#[given(regex = "^the database has an app `(.+)` with the script `(.+)`$")]
+async fn has_app(world: &mut World, name: String, script: String) {
+    let mut connection = connect(world).await;
+    sqlx::query("INSERT INTO neocloud.app_files VALUES ($1, 'main.luau', $2)")
+        .bind(name)
+        .bind(script.into_bytes())
+        .execute(&mut connection)
+        .await
+        .unwrap();
+}
+
+#[when(regex = "^I send `([A-Z]+ [^ ]+)`$")]
+fn send(world: &mut World, sent: String) {
+    world.send(&sent, &with_token(), b"");
+}
+
+#[when(regex = "^I send `(.+)` with the header `(.+)`$")]
+fn send_with_header(world: &mut World, sent: String, header: String) {
+    world.send(&sent, &header, b"");
+}
+
+#[when(regex = "^I start the server without `(.+)`$")]
+fn start_without(world: &mut World, variable: String) {
+    let mut command = world.serve_command();
+    command.env_remove(variable);
+    world.server = Some(Server::run(command));
+}
+
+#[then(regex = "^the API answers ([0-9]+) with `(.*)`$")]
+fn api_answers(world: &mut World, status: u16, body: String) {
+    let response = world.last_response.as_ref().unwrap();
+    assert_eq!((response.status, &response.body), (status, &body));
+}
