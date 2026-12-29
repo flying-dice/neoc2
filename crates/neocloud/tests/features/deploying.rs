@@ -6,7 +6,10 @@ use cucumber::{given, then, when};
 use flate2::{Compression, write::GzEncoder};
 use sqlx::{Connection, PgConnection};
 
-use crate::{Server, World, a_postgresql, client::request};
+use crate::{
+    Server, World, a_postgresql,
+    client::{Response, request},
+};
 
 const TOKEN: &str = "secret";
 
@@ -27,16 +30,21 @@ impl World {
         command
     }
 
-    /// `request` is a method and a path.
-    fn send(&mut self, sent: &str, header: &str, body: &[u8]) {
-        let (method, path) = sent.split_once(' ').unwrap();
-        let head = format!("{header}\r\nContent-Length: {}\r\n", body.len());
-        let response = request(&self.server().address(), method, path, &head, body);
+    /// `sent` is a method and a path.
+    pub fn send(&mut self, sent: &str, header: &str, body: &[u8]) {
+        let response = call(&self.server().address(), sent, header, body);
         self.last_response = Some(response);
     }
 }
 
-fn with_token() -> String {
+/// `sent` is a method and a path.
+pub fn call(address: &str, sent: &str, header: &str, body: &[u8]) -> Response {
+    let (method, path) = sent.split_once(' ').unwrap();
+    let head = format!("{header}\r\nContent-Length: {}\r\n", body.len());
+    request(address, method, path, &head, body)
+}
+
+pub fn with_token() -> String {
     format!("Authorization: Bearer {TOKEN}")
 }
 
@@ -51,26 +59,39 @@ fn starts_again(world: &mut World) {
     world.serve();
 }
 
+#[when("I try to start the server again")]
+fn tries_to_start_again(world: &mut World) {
+    // The one before has to end first.
+    world.server = None;
+    world.server = Some(Server::run(world.serve_command()));
+}
+
 #[given(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
 #[when(regex = "^I deploy the folder `(.+)` as `(.+)`$")]
 fn deploy(world: &mut World, folder: String, name: String) {
+    let archive = archive_of(world, &folder);
+    let path = format!("POST /api/apps/{name}/deployments");
+    world.change(&path, &archive);
+}
+
+/// The `.tar.gz` of a folder.
+pub fn archive_of(world: &World, folder: &str) -> Vec<u8> {
     let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     archive
         .append_dir_all(".", world.dir.path().join(folder))
         .unwrap();
-    let archive = archive.into_inner().unwrap().finish().unwrap();
-    let path = format!("POST /api/apps/{name}/deployments");
-    world.send(&path, &with_token(), &archive);
+    archive.into_inner().unwrap().finish().unwrap()
 }
 
-async fn connect(world: &World) -> PgConnection {
+pub async fn connect(world: &World) -> PgConnection {
     PgConnection::connect(&world.database_url).await.unwrap()
 }
 
 #[given("something else has locked the database")]
 async fn is_locked(world: &mut World) {
     let mut connection = connect(world).await;
-    let lock = "BEGIN; LOCK TABLE neocloud.app_files";
+    // Others can still read it.
+    let lock = "BEGIN; LOCK TABLE neocloud.versions IN SHARE MODE";
     sqlx::raw_sql(lock).execute(&mut connection).await.unwrap();
     // Until the scenario ends.
     world.holds_lock = Some(connection);
@@ -79,7 +100,12 @@ async fn is_locked(world: &mut World) {
 #[given(regex = "^the database has an app `(.+)` with the script `(.+)`$")]
 async fn has_app(world: &mut World, name: String, script: String) {
     let mut connection = connect(world).await;
-    sqlx::query("INSERT INTO neocloud.app_files VALUES ($1, 'main.luau', $2)")
+    sqlx::query("INSERT INTO neocloud.versions (app, number, live_order) VALUES ($1, 1, 1)")
+        .bind(&name)
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO neocloud.version_files VALUES ($1, 1, 'main.luau', $2)")
         .bind(name)
         .bind(script.into_bytes())
         .execute(&mut connection)

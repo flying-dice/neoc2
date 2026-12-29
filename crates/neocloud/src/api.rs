@@ -22,9 +22,9 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
 use crate::{
-    app::Name,
-    apps,
-    deployments::{Deployments, NotDeployed, NotStored, Store},
+    app::{Name, Version},
+    apps::{self, AnyError},
+    deployments::{Deployments, NotDeployed, NotRolledBack, NotStored, Store},
     http::{path_of, read_body},
 };
 
@@ -32,13 +32,15 @@ use crate::{
 const LONGEST_UPLOAD: Duration = Duration::from_secs(300);
 /// In bytes, of all uploads that are not deployed yet. No app takes of it, so none holds up a deployment.
 const ROOM_FOR_UPLOADS: usize = 64 << 20;
+const NO_ROOM: &str = "the server has no room for the upload now";
 
 pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Router {
     let room_for_uploads = Arc::new(Semaphore::new(ROOM_FOR_UPLOADS));
     Router::new()
         .route("/api/apps", get(list))
         .route("/api/apps/{app}", delete(remove))
-        .route("/api/apps/{app}/deployments", post(deploy))
+        .route("/api/apps/{app}/deployments", get(versions).post(deploy))
+        .route("/api/apps/{app}/rollback", post(roll_back))
         .layer(Extension(room_for_uploads))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
@@ -52,8 +54,14 @@ impl From<(StatusCode, String)> for Refusal {
     }
 }
 
+/// The details are for whoever has the server.
+fn database_failed(error: &AnyError, problem: &str) -> Refusal {
+    // Goes on if nobody can read it.
+    let _ = writeln!(io::stderr(), "database: {error}");
+    Refusal(StatusCode::INTERNAL_SERVER_ERROR, problem.to_owned())
+}
+
 impl From<NotStored> for Refusal {
-    /// The details are for whoever has the server.
     fn from(problem: NotStored) -> Self {
         let (error, problem) = match problem {
             NotStored::Failed(error) => (
@@ -62,12 +70,10 @@ impl From<NotStored> for Refusal {
             ),
             NotStored::Unsure(error) => (
                 error,
-                "the database of the server did not confirm the change: deploy or remove the app again",
+                "the database of the server did not confirm the change: send it again",
             ),
         };
-        // Goes on if nobody can read it.
-        let _ = writeln!(io::stderr(), "database: {error}");
-        Self(StatusCode::INTERNAL_SERVER_ERROR, problem.to_owned())
+        database_failed(&error, problem)
     }
 }
 
@@ -105,21 +111,26 @@ fn name_of(app: &str) -> Result<Name, Refusal> {
     Name::new(app).map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))
 }
 
-fn view(name: &Name, state: &str) -> Value {
-    json!({ "name": name.to_string(), "path": path_of(name), "state": state })
+fn no_app(name: &Name) -> Refusal {
+    Refusal(StatusCode::NOT_FOUND, format!("there is no app `{name}`"))
+}
+
+fn view(name: &Name, state: &str, version: Version) -> Value {
+    let path = path_of(name);
+    json!({ "name": name.to_string(), "path": path, "state": state, "version": version.number() })
 }
 
 const RUNNING: &str = "running";
 
 async fn list<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<Value> {
     let apps = deployments.apps.list();
-    let apps = apps.iter().map(|(name, state)| {
-        let state = match state {
+    let apps = apps.iter().map(|(name, live)| {
+        let state = match live.state {
             apps::State::Starting => "starting",
             apps::State::Running(_) => RUNNING,
             apps::State::Failed => "failed",
         };
-        view(name, state)
+        view(name, state, live.version)
     });
     Json(json!({ "apps": apps.collect::<Vec<_>>() }))
 }
@@ -131,11 +142,67 @@ async fn deploy<S: Store>(
     request: Request,
 ) -> Result<Response, Refusal> {
     let name = name_of(&app)?;
-    let no_room = "the server has no room for the upload now";
-    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, no_room).await?;
-    let answer = view(&name, RUNNING);
-    to_its_end(async move { Ok(deployments.deploy(name, archive).await?) }).await?;
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let deployed = name.clone();
+    let version = to_its_end(async move { Ok(deployments.deploy(deployed, archive).await?) });
+    let answer = view(&name, RUNNING, version.await?);
     Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+async fn versions<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let versions = deployments.versions(&name).await.map_err(|error| {
+        let problem = "the database of the server fails: it cannot give the versions now";
+        database_failed(&error, problem)
+    })?;
+    let (live, kept) = versions.ok_or_else(|| no_app(&name))?;
+    let kept = kept.iter().map(|kept| {
+        json!({
+            "version": kept.version.number(),
+            "live": kept.version == live,
+            "deployed_at": kept.deployed_at,
+            "live_at": kept.live_at,
+        })
+    });
+    Ok(Json(json!({ "deployments": kept.collect::<Vec<_>>() })))
+}
+
+/// The `version` of a body such as `{"version":3}`.
+fn version_in(body: &[u8]) -> Option<Version> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let number = body.get("version")?.as_u64()?;
+    Version::new(u32::try_from(number).ok()?)
+}
+
+async fn roll_back<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let version = version_in(body.as_ref()).ok_or_else(|| {
+        let problem = r#"the body has to name a version, such as `{"version":3}`"#;
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })?;
+    let answer = view(&name, RUNNING, version);
+    to_its_end(async move {
+        let rolled_back = deployments.roll_back(&name, version).await;
+        rolled_back.map_err(|problem| match problem {
+            NotRolledBack::NoApp => no_app(&name),
+            NotRolledBack::NoVersion => {
+                let problem = format!("there is no version {version} of `{name}`");
+                Refusal(StatusCode::NOT_FOUND, problem)
+            }
+            NotRolledBack::NotDeployed(problem) => problem.into(),
+        })
+    })
+    .await?;
+    Ok(Json(answer))
 }
 
 async fn remove<S: Store>(
@@ -143,10 +210,10 @@ async fn remove<S: Store>(
     Path(app): Path<String>,
 ) -> Result<StatusCode, Refusal> {
     let name = name_of(&app)?;
-    let removed = to_its_end(async move { Ok(deployments.remove(&name).await?) });
+    let removed = name.clone();
+    let removed = to_its_end(async move { Ok(deployments.remove(&removed).await?) });
     if !removed.await? {
-        let problem = format!("there is no app `{app}`");
-        return Err(Refusal(StatusCode::NOT_FOUND, problem));
+        return Err(no_app(&name));
     }
     Ok(StatusCode::NO_CONTENT)
 }

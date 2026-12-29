@@ -17,24 +17,25 @@ use crate::{World, client::request, cores};
 #[derive(Debug)]
 pub struct Clients {
     stop: Arc<AtomicBool>,
-    answered: Arc<AtomicUsize>,
-    threads: Vec<JoinHandle<Vec<u16>>>,
+    pub answered: Arc<AtomicUsize>,
+    threads: Vec<JoinHandle<Vec<(u16, String)>>>,
 }
 
 impl Clients {
-    fn start(count: usize, address: &str, path: &str) -> Self {
+    pub fn start(count: usize, address: &str, path: &str) -> Self {
         let stop = Arc::<AtomicBool>::default();
         let answered = Arc::<AtomicUsize>::default();
         let threads = (0..count).map(|_| {
             let (stop, answered) = (stop.clone(), answered.clone());
             let (address, path) = (address.to_owned(), path.to_owned());
             thread::spawn(move || {
-                let mut statuses = Vec::new();
+                let mut answers = Vec::new();
                 while !stop.load(Relaxed) {
-                    statuses.push(request(&address, "GET", &path, "", b"").status);
+                    let response = request(&address, "GET", &path, "", b"");
+                    answers.push((response.status, response.body));
                     answered.fetch_add(1, Relaxed);
                 }
-                statuses
+                answers
             })
         });
         let threads = threads.collect();
@@ -45,8 +46,8 @@ impl Clients {
         }
     }
 
-    /// The statuses of all answers, also of the requests that are still under way.
-    fn stop(&mut self) -> Vec<u16> {
+    /// The status and body of all answers, also of the requests that are still under way.
+    pub fn stop(&mut self) -> Vec<(u16, String)> {
         self.stop.store(true, Relaxed);
         let threads = self.threads.drain(..);
         threads.flat_map(|thread| thread.join().unwrap()).collect()
@@ -59,7 +60,7 @@ impl Drop for Clients {
     }
 }
 
-fn clients(world: &mut World) -> &mut Clients {
+pub fn clients(world: &mut World) -> &mut Clients {
     world.clients.as_mut().expect("no clients ask")
 }
 
@@ -124,10 +125,10 @@ fn answers_beside(
 
 #[then(regex = "^all that those clients get is ([0-9]+)$")]
 fn clients_get(world: &mut World, status: u16) {
-    let statuses = clients(world).stop();
+    let answers = clients(world).stop();
     assert!(
-        statuses.iter().all(|other| *other == status),
-        "{statuses:?}"
+        answers.iter().all(|(other, _)| *other == status),
+        "{answers:?}"
     );
 }
 

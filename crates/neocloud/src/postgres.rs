@@ -2,12 +2,12 @@
 
 use std::{collections::BTreeMap, error::Error, time::Duration};
 
-use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
+use sqlx::{Connection, PgConnection, Transaction, postgres::PgConnectOptions};
 use tokio::time::timeout;
 
 use crate::{
-    app::{App, AppFiles, Name},
-    deployments::{NotStored, Store},
+    app::{App, AppFiles, Name, Version},
+    deployments::{KeptVersion, NotStored, Store},
 };
 
 type Outcome<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -18,11 +18,61 @@ const LONGEST_STEP: Duration = Duration::from_secs(10);
 /// The lock in PostgreSQL that each change holds until its end. Any number does that nothing else in the database uses.
 const CHANGES: i64 = 0x6e65_6f63_6c6f_7564;
 
+/// Of each app, counted by when they were last live.
+const VERSIONS_KEPT: i64 = 20;
+
+/// A schema of its own, because the database can have tables of others. The live version of an app is the one with the highest `live_order`: an order and no
+/// time, because clocks go back.
+///
+/// A database from before there were versions has `app_files`, whose apps become version 1. It is changed in place, because a copy of all files could take
+/// longer than a step may. The view takes the name of that table, so that a server from then fails when it starts. It would find no apps otherwise, and
+/// keep new ones where this server does not look. If there are such apps all the same, only the operator knows which ones count, so this server does not start.
+const TABLES: &str = "
+    CREATE SCHEMA IF NOT EXISTS neocloud;
+    CREATE TABLE IF NOT EXISTS neocloud.versions (
+        app text NOT NULL,
+        number bigint NOT NULL,
+        live_order bigint NOT NULL,
+        deployed_at timestamptz NOT NULL DEFAULT now(),
+        live_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (app, number)
+    );
+    DO $$
+    BEGIN
+        IF NOT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'neocloud' AND tablename = 'app_files') THEN
+            RETURN;
+        END IF;
+        IF to_regclass('neocloud.version_files') IS NULL THEN
+            ALTER TABLE neocloud.app_files RENAME TO version_files;
+            ALTER TABLE neocloud.version_files ADD COLUMN version bigint NOT NULL DEFAULT 1;
+            ALTER TABLE neocloud.version_files
+                ALTER COLUMN version DROP DEFAULT,
+                DROP CONSTRAINT app_files_pkey,
+                ADD PRIMARY KEY (app, version, path);
+            INSERT INTO neocloud.versions (app, number, live_order) SELECT DISTINCT app, 1, 1 FROM neocloud.version_files;
+            ALTER TABLE neocloud.version_files
+                ADD FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE;
+        ELSIF EXISTS (SELECT FROM neocloud.app_files) THEN
+            RAISE EXCEPTION 'an older server has kept apps in neocloud.app_files, beside the versions of this one. Nothing has changed. To start with the versions, run `ALTER TABLE neocloud.app_files RENAME TO older_app_files`, and then deploy again what you need from there';
+        ELSE
+            DROP TABLE neocloud.app_files;
+        END IF;
+    END $$;
+    CREATE TABLE IF NOT EXISTS neocloud.version_files (
+        app text NOT NULL,
+        version bigint NOT NULL,
+        path text NOT NULL,
+        content bytea NOT NULL,
+        PRIMARY KEY (app, version, path),
+        FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE
+    );
+    CREATE OR REPLACE VIEW neocloud.app_files AS SELECT 'this database needs a newer NeoCloud' AS problem";
+
 /// Each use makes a connection of its own. There are few, and none is left that something has gone wrong with.
 pub struct Postgres(PgConnectOptions);
 
 impl Postgres {
-    /// Makes its table if that is not there.
+    /// Makes its tables if they are not there.
     pub async fn new(database: PgConnectOptions) -> Outcome<Self> {
         // PostgreSQL then gives up too, and does not go on with something that nobody waits for.
         let limit = LONGEST_STEP.as_millis().to_string();
@@ -31,17 +81,13 @@ impl Postgres {
             // Of a connection that was lost. It would hold the lock of all changes.
             ("idle_in_transaction_session_timeout", limit),
         ]));
-        // A schema of its own, because the database can have tables of others.
-        let tables = "
-            CREATE SCHEMA IF NOT EXISTS neocloud;
-            CREATE TABLE IF NOT EXISTS neocloud.app_files (
-                app text NOT NULL,
-                path text NOT NULL,
-                content bytea NOT NULL,
-                PRIMARY KEY (app, path)
-            )";
         let mut connection = postgres.connect().await?;
-        in_time(sqlx::raw_sql(tables).execute(&mut connection)).await?;
+        in_time(async {
+            let mut transaction = begin_change(&mut connection).await?;
+            sqlx::raw_sql(TABLES).execute(&mut *transaction).await?;
+            transaction.commit().await
+        })
+        .await?;
         Ok(postgres)
     }
 
@@ -49,39 +95,30 @@ impl Postgres {
         in_time(PgConnection::connect_with(&self.0)).await
     }
 
-    /// `None` leaves it without files, and so removes it.
-    async fn replace(&self, name: &Name, files: Option<&AppFiles>) -> Result<(), NotStored> {
-        let name = name.to_string();
-        let mut connection = self.connect().await.map_err(NotStored::Failed)?;
-        let change = async {
-            let mut transaction = connection.begin().await?;
-            // A change that did not answer in time can still go on in PostgreSQL. This waits for its end, so that the next statement sees what it did.
-            sqlx::query("SELECT pg_advisory_xact_lock($1)")
-                .bind(CHANGES)
-                .execute(&mut *transaction)
-                .await?;
-            sqlx::query("DELETE FROM neocloud.app_files WHERE app = $1")
-                .bind(&name)
-                .execute(&mut *transaction)
-                .await?;
-            if let Some(files) = files {
-                let (paths, contents): (Vec<_>, Vec<_>) = files.iter().unzip();
-                let insert = "INSERT INTO neocloud.app_files SELECT $1, * FROM unnest($2::text[], $3::bytea[])";
-                sqlx::query(insert)
-                    .bind(&name)
-                    .bind(paths)
-                    .bind(contents)
-                    .execute(&mut *transaction)
-                    .await?;
-            }
-            Ok(transaction)
-        };
-        // PostgreSQL undoes what has no `COMMIT`.
-        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
-        in_time(transaction.commit())
-            .await
-            .map_err(NotStored::Unsure)
+    /// For a change, which has to start with [`begin_change`].
+    async fn connect_to_change(&self) -> Result<PgConnection, NotStored> {
+        self.connect().await.map_err(NotStored::Failed)
     }
+}
+
+/// A transaction that no other change runs beside.
+async fn begin_change(
+    connection: &mut PgConnection,
+) -> sqlx::Result<Transaction<'_, sqlx::Postgres>> {
+    let mut transaction = connection.begin().await?;
+    // A change that did not answer in time can still go on in PostgreSQL. This waits for its end, so that the next statement sees what it did.
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(CHANGES)
+        .execute(&mut *transaction)
+        .await?;
+    Ok(transaction)
+}
+
+/// PostgreSQL undoes what has no `COMMIT`, so only a failure from here on can leave the change made.
+async fn commit(transaction: Transaction<'_, sqlx::Postgres>) -> Result<(), NotStored> {
+    in_time(transaction.commit())
+        .await
+        .map_err(NotStored::Unsure)
 }
 
 async fn in_time<T>(step: impl Future<Output = sqlx::Result<T>>) -> Outcome<T> {
@@ -89,23 +126,95 @@ async fn in_time<T>(step: impl Future<Output = sqlx::Result<T>>) -> Outcome<T> {
     Ok(done.map_err(|_| "PostgreSQL does not answer")??)
 }
 
+/// Fails for a number that this has not written.
+fn version_of(number: i64) -> Outcome<Version> {
+    let version = u32::try_from(number).ok().and_then(Version::new);
+    Ok(version.ok_or_else(|| format!("{number} is no version"))?)
+}
+
 impl Store for Postgres {
-    async fn save(&self, app: &App) -> Result<(), NotStored> {
-        self.replace(&app.name, Some(&app.files)).await
+    async fn save(&self, app: &App) -> Result<Version, NotStored> {
+        let name = app.name.to_string();
+        let (paths, contents): (Vec<_>, Vec<_>) = app.files.iter().unzip();
+        let mut connection = self.connect_to_change().await?;
+        let change = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            let insert = "
+                INSERT INTO neocloud.versions (app, number, live_order)
+                SELECT $1, coalesce(max(number), 0) + 1, coalesce(max(live_order), 0) + 1 FROM neocloud.versions WHERE app = $1
+                RETURNING number";
+            let number: i64 = sqlx::query_scalar(insert)
+                .bind(&name)
+                .fetch_one(&mut *transaction)
+                .await?;
+            let insert = "
+                INSERT INTO neocloud.version_files (app, version, path, content)
+                SELECT $1, $2, * FROM unnest($3::text[], $4::bytea[])";
+            sqlx::query(insert)
+                .bind(&name)
+                .bind(number)
+                .bind(paths)
+                .bind(contents)
+                .execute(&mut *transaction)
+                .await?;
+            // Their files go with them.
+            let delete = "
+                DELETE FROM neocloud.versions WHERE app = $1 AND number NOT IN
+                (SELECT number FROM neocloud.versions WHERE app = $1 ORDER BY live_order DESC LIMIT $2)";
+            sqlx::query(delete)
+                .bind(&name)
+                .bind(VERSIONS_KEPT)
+                .execute(&mut *transaction)
+                .await?;
+            Ok((transaction, number))
+        };
+        let (transaction, number) = in_time(change).await.map_err(NotStored::Failed)?;
+        let version = version_of(number).map_err(NotStored::Failed)?;
+        commit(transaction).await?;
+        Ok(version)
     }
 
-    async fn names(&self) -> Outcome<Vec<Name>> {
-        let mut connection = self.connect().await?;
-        let names = sqlx::query_scalar("SELECT DISTINCT app FROM neocloud.app_files ORDER BY app");
-        let names: Vec<String> = in_time(names.fetch_all(&mut connection)).await?;
-        let names = names.iter().map(|name| Ok(Name::new(name)?));
-        names.collect()
+    async fn make_live(&self, name: &Name, version: Version) -> Result<(), NotStored> {
+        let mut connection = self.connect_to_change().await?;
+        let change = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            let update = "
+                UPDATE neocloud.versions SET live_at = now(),
+                    live_order = (SELECT max(live_order) + 1 FROM neocloud.versions WHERE app = $1)
+                WHERE app = $1 AND number = $2";
+            let updated = sqlx::query(update)
+                .bind(name.to_string())
+                .bind(i64::from(version.number()))
+                .execute(&mut *transaction)
+                .await?;
+            Ok((transaction, updated.rows_affected()))
+        };
+        let (transaction, updated) = in_time(change).await.map_err(NotStored::Failed)?;
+        if updated == 0 {
+            let problem = format!("version {version} of `{name}` is not there");
+            return Err(NotStored::Failed(problem.into()));
+        }
+        commit(transaction).await
     }
 
-    async fn load(&self, name: &Name) -> Outcome<Option<App>> {
+    async fn live(&self) -> Outcome<Vec<(Name, Version)>> {
         let mut connection = self.connect().await?;
-        let files = sqlx::query_as("SELECT path, content FROM neocloud.app_files WHERE app = $1")
-            .bind(name.to_string());
+        let live = sqlx::query_as(
+            "SELECT DISTINCT ON (app) app, number FROM neocloud.versions ORDER BY app, live_order DESC",
+        );
+        let live: Vec<(String, i64)> = in_time(live.fetch_all(&mut connection)).await?;
+        let live = live.into_iter();
+        live.map(|(name, number)| Ok((Name::new(&name)?, version_of(number)?)))
+            .collect()
+    }
+
+    async fn load(&self, name: &Name, version: Version) -> Outcome<Option<App>> {
+        let mut connection = self.connect().await?;
+        let files = sqlx::query_as(
+            "SELECT path, content FROM neocloud.version_files WHERE app = $1 AND version = $2",
+        )
+        .bind(name.to_string())
+        .bind(i64::from(version.number()));
         let files: Vec<(String, Vec<u8>)> = in_time(files.fetch_all(&mut connection)).await?;
         // An app that is kept has `main.luau` at least.
         Ok((!files.is_empty()).then(|| App {
@@ -114,7 +223,41 @@ impl Store for Postgres {
         }))
     }
 
+    async fn versions(&self, name: &Name) -> Outcome<Vec<KeptVersion>> {
+        let mut connection = self.connect().await?;
+        let versions = sqlx::query_as(
+            r#"SELECT number,
+                to_char(deployed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                to_char(live_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+            FROM neocloud.versions WHERE app = $1 ORDER BY number DESC"#,
+        )
+        .bind(name.to_string());
+        let versions: Vec<(i64, String, String)> =
+            in_time(versions.fetch_all(&mut connection)).await?;
+        let versions = versions.into_iter();
+        versions
+            .map(|(number, deployed_at, live_at)| {
+                Ok(KeptVersion {
+                    version: version_of(number)?,
+                    deployed_at,
+                    live_at,
+                })
+            })
+            .collect()
+    }
+
     async fn remove(&self, name: &Name) -> Result<(), NotStored> {
-        self.replace(name, None).await
+        let mut connection = self.connect_to_change().await?;
+        let change = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            // Their files go with them.
+            sqlx::query("DELETE FROM neocloud.versions WHERE app = $1")
+                .bind(name.to_string())
+                .execute(&mut *transaction)
+                .await?;
+            Ok(transaction)
+        };
+        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
+        commit(transaction).await
     }
 }
