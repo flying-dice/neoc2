@@ -26,9 +26,9 @@ Packages do it as the example [`oven`](../crates/neoc-module/examples/oven.rs) d
 
 - **The library has one async runtime for the process.** The resource lives in it. A runtime for each call would end the resource with the first call.
 - **The object is only a handle.** A method starts an operation, does not wait, and returns a ticket: a text that nobody can guess.
-- **A function on another thread waits for the ticket,** for half a second at most, and says if there is no result yet. So it never has an object.
+- **A function on another thread waits for the ticket,** for half a second at most once it runs, and says if there is no result yet. So it never has an object.
 - **A Luau file joins the two.** It asks again until there is a result, holds the object meanwhile, and calls the script's callbacks itself. So a library needs no way into Luau.
-- **Freeing the object ends its operations** and closes the resource, without waiting for either. Who waits gets an error. This is the same for a close, the collector and the end of the VM.
+- **Freeing the object ends its operations** at once: from then on none of them can succeed, and who waits gets an error. The runtime closes the resource a moment later, and nobody waits for that. This is the same for a close, the collector and the end of the VM.
 - **To stop a script is not to cancel its work.** The operation goes on until it is done, until its own time limit, or until the object is freed. Nobody gets its
   result. A script that wants to end an operation cancels it.
 
@@ -57,7 +57,8 @@ Callbacks and child VMs need nothing: Luau calls a callback, and each VM opens w
 
 - An operation that a stopped request has left can still change something, such as write to a database. If the resource is shared by requests, the next ones wait for it. A short time limit for each operation keeps that small.
 - Each wait holds one of the 512 threads of the process, and takes one again each half second.
-- After a request is stopped, its thread is free within half a second. A script that closes a coroutine and then ends waits as long.
+- Once a request is stopped, a wait that runs gives its thread back within half a second, and one that has no thread yet is dropped. If a script only closes the coroutine, `neoc` still
+  makes the call before the script ends. That takes longer than half a second if all threads are taken, and as long as they are.
 - The collector does not know how large a resource is, so a script has to close it. The time limit and the number of operations only limit what is running.
 - A ticket is plain data. Whoever has it can fetch the result, also in another VM, so a package keeps it to itself.
-- A script that is busy for more than ten seconds after a result is there loses that result.
+- A result that nobody fetches for ten seconds makes room for the next operation, and is lost then. So a script that is busy for longer can lose one.

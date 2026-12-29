@@ -397,22 +397,20 @@ Feature: Use a native module
       Given a file `main.luau` containing:
         """
         local task = require("@lute/task")
-        local ovens = require("./oven")
-        local oven = ovens.open()
-        local loaves = {}
-        for _, name in { "pear", "plum" } do
-          task.spawn(function() table.insert(loaves, oven:bake(name, 20)) end)
-        end
-        local turns = 0
-        while #loaves < 2 do
-          turns += 1
-          task.wait(0.01)
-        end
-        table.sort(loaves, function(one, other) return string.sub(one, -1) < string.sub(other, -1) end)
-        print(table.concat(loaves, ", "), turns > 5)
+        local oven = require("./oven").open()
+        task.spawn(function()
+          print(oven:bake("pear", 20))
+          print(oven:bake("plum", 1))
+        end)
+        print("meanwhile")
         """
       When I run `neoc --allow oven main.luau`
-      Then stdout is "pear loaf 1, plum loaf 2	true"
+      Then stdout is:
+        """
+        meanwhile
+        pear loaf 1
+        plum loaf 2
+        """
 
     Scenario Outline: An operation that fails says why, and the oven goes on
       Given a file `main.luau` containing:
@@ -472,7 +470,10 @@ Feature: Use a native module
         end)
         task.wait(0.1)
         oven:close()
-        while native.closed() == 0 do task.wait(0.01) end
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          task.wait(0.01)
+        end
         print(native.closed(), native.baked())
         """
       When I run `neoc --allow oven main.luau`
@@ -487,9 +488,10 @@ Feature: Use a native module
         local ovens = require("./oven")
         local native = require("./oven/native")
         do ovens.open():bake("pear", 1) end
-        while native.closed() == 0 do
-          table.create(100)
-          task.wait()
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          for _ = 1, 1000 do table.create(100) end
+          task.wait(0.01)
         end
         for _ = 1, 1000 do table.create(1000) end
         print(native.closed())
@@ -511,9 +513,10 @@ Feature: Use a native module
         local vm = require("@lute/vm")
         local native = require("./oven/native")
         do vm.create("./kitchen").use() end
-        while native.closed() == 0 do
-          table.create(100)
-          task.wait()
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          for _ = 1, 1000 do table.create(100) end
+          task.wait(0.01)
         end
         print(native.closed(), native.baked())
         local oven = native.open()
@@ -588,7 +591,10 @@ Feature: Use a native module
           print("not here")
         end)
         coroutine.close(baking)
-        while native.baked() == 0 do task.wait(0.01) end
+        for _ = 1, 1000 do
+          if native.baked() > 0 then break end
+          task.wait(0.01)
+        end
         print(native.baked())
         oven:close()
         """

@@ -23,10 +23,20 @@ fn only_ovens() -> MutexGuard<'static, ()> {
     OVENS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// With a time limit, so that a script that waits for something in vain fails.
 fn vm() -> Vm {
+    vm_within(Limits {
+        time: Some(DEADLINE),
+        ..Limits::default()
+    })
+}
+
+fn vm_within(limits: Limits) -> Vm {
     static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
     let libraries = *LIBRARIES.get_or_init(|| oven::module().into_libraries());
-    vm_with(vec![("native", Load::V2(libraries.v2))])
+    let mut vm = vm_with(vec![("native", Load::V2(libraries.v2))]);
+    vm.limit(limits);
+    vm
 }
 
 /// What `closed` and `baked` of the module say now. It takes the notes.
@@ -51,49 +61,38 @@ fn wait_until_closed(expected: u32) {
 fn a_request_that_is_stopped_while_it_waits_does_not_stop_the_operation() {
     let _ovens = only_ovens();
     let (closed, baked) = counts();
-    let mut vm = vm();
-    vm.limit(Limits {
+    let mut vm = vm_within(Limits {
+        time: Some(DEADLINE),
         request: Some(Duration::from_secs(1)),
         ..Limits::default()
     });
-    // The loaf takes 4 seconds, so it is not there yet when the request is stopped.
+    // The pear waits for the plum, so it cannot be baked before the request is stopped.
     run_in(
         &mut vm,
         r#"
         local task = require('@lute/task')
         local requests = require('@neoc/requests')
         local oven = native.open()
-        local before, closed, turns, is_stopped = native.baked(), native.closed(), 0, false
+        local before, closed, is_stopped = native.baked(), native.closed(), false
+        local plum
         requests.spawn(function()
-            local ticket = oven:start('pear', 400, 100000)
-            repeat until native.wait(ticket)
+            plum = oven:start('plum', 100000, 1000000)
+            local pear = oven:start('pear', 1, 1000000)
+            repeat until native.wait(pear)
             note('after the wait')
         end, function()
             is_stopped = true
-            note(`stopped, {native.baked() - before} baked`)
+            note('stopped')
         end)
-        task.spawn(function()
-            while not is_stopped do
-                turns += 1
-                task.wait(0.01)
-            end
-        end)
+        while not is_stopped do task.wait(0.01) end
+        assert(native.cancel(plum), 'the stop has ended the operation')
         while native.baked() == before do task.wait(0.01) end
-        note(`turns meanwhile: {turns > 5}`)
         assert(native.closed() == closed)
-        -- The request that was stopped has not taken the oven with it.
-        local ticket = oven:start('plum', 1, 100000)
-        local loaf
-        repeat loaf = native.wait(ticket) until loaf
-        note(loaf)
         "#,
     )
     .unwrap();
-    assert_eq!(
-        NOTES.take(),
-        ["stopped, 0 baked", "turns meanwhile: true", "plum loaf 2"]
-    );
-    assert_eq!(counts(), (closed, baked + 2));
+    assert_eq!(NOTES.take(), ["stopped"]);
+    assert_eq!(counts(), (closed, baked + 1));
     drop(vm);
     wait_until_closed(closed + 1);
 }
@@ -104,12 +103,11 @@ fn a_script_that_is_stopped_while_it_waits_frees_the_oven_and_its_waiting_thread
     let (closed, baked) = counts();
     // With one thread for both, the second VM gets its turn only once the wait of the first has returned.
     let threads = SharedThreads::new(1);
-    let mut stopped = vm();
-    stopped.share_threads(threads.clone());
-    stopped.limit(Limits {
+    let mut stopped = vm_within(Limits {
         time: Some(Duration::from_secs(1)),
         ..Limits::default()
     });
+    stopped.share_threads(threads.clone());
     let error = run_in(
         &mut stopped,
         r#"
@@ -125,10 +123,6 @@ fn a_script_that_is_stopped_while_it_waits_frees_the_oven_and_its_waiting_thread
     drop(stopped);
     let mut next = vm();
     next.share_threads(threads);
-    next.limit(Limits {
-        time: Some(DEADLINE),
-        ..Limits::default()
-    });
     run_in(
         &mut next,
         "local _, problem = pcall(native.wait, 'none') assert(problem.code == 'gone')",
@@ -235,14 +229,28 @@ fn only_one_wait_gets_a_result() {
         for n = 1, 16 do tickets[n] = oven:start('pear', 100000, 1000000) end
         local _, problem = pcall(oven.start, oven, 'pear', 1, 10000)
         assert(problem.code == 'full', tostring(problem))
-        -- A canceled one makes room once its result is fetched.
-        assert(native.cancel(tickets[1]))
-        assert(not pcall(native.wait, tickets[1]))
-        while not pcall(oven.start, oven, 'pear', 1, 10000) do task.wait(0.01) end
+        -- Each makes room as soon as its result is fetched, and one that was canceled always says so.
+        for n = 1, 200 do
+            local place = n % 16 + 1
+            if n % 2 == 0 then task.wait() end
+            assert(native.cancel(tickets[place]))
+            local _, problem = pcall(native.wait, tickets[place])
+            assert(problem.code == 'canceled', tostring(problem))
+            tickets[place] = oven:start('pear', 100000, 1000000)
+        end
         oven:close()
+
+        -- One that is canceled as it finishes is either canceled or done.
+        local quick = native.open()
+        for _ = 1, 500 do
+            local ticket = quick:start('pear', 0, 10000)
+            local is_canceled = native.cancel(ticket)
+            local ok, result = pcall(native.wait, ticket)
+            assert(ok ~= is_canceled and (ok or result.code == 'canceled'), tostring(result))
+        end
         "#,
     )
     .unwrap();
     drop(vm);
-    wait_until_closed(closed + 1);
+    wait_until_closed(closed + 2);
 }

@@ -8,17 +8,16 @@ use std::{
     collections::HashMap,
     fmt, io, mem,
     sync::{
-        Arc, Condvar, LazyLock, Mutex, MutexGuard,
+        Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicU32, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use neoc_module::{ErrorCode, Methods, Module, Object, ScriptObject};
 use tokio::{
     runtime::{Builder, Handle, Runtime},
-    sync::Notify,
-    task::JoinSet,
+    task::AbortHandle,
     time::{self, Interval, MissedTickBehavior},
 };
 
@@ -39,7 +38,7 @@ static BAKED: AtomicU32 = AtomicU32::new(0);
 
 /// At one time, for one oven.
 const MOST_OPERATIONS: usize = 16;
-/// How long a result stays if nobody fetches it.
+/// After this, a result that nobody has fetched makes room for another operation.
 const KEPT: Duration = Duration::from_secs(10);
 /// How long one call of `wait` blocks its thread at most.
 const MOST_WAIT: Duration = Duration::from_millis(500);
@@ -71,8 +70,8 @@ struct Oven {
     runtime: Handle,
     /// An operation has it for itself while it bakes.
     heat: Arc<tokio::sync::Mutex<Heat>>,
-    /// Dropping the oven aborts them, without waiting.
-    operations: JoinSet<()>,
+    /// Those that have not ended, and those whose result nobody has fetched.
+    operations: Vec<(String, Arc<Operation>)>,
 }
 
 impl ScriptObject for Oven {
@@ -86,7 +85,7 @@ impl ScriptObject for Oven {
 impl Oven {
     /// Returns the ticket for the result.
     fn start(&mut self, name: &str, ticks: u32, milliseconds: u32) -> Result<String, BakeError> {
-        while self.operations.try_join_next().is_some() {}
+        self.forget_what_is_over();
         if self.operations.len() >= MOST_OPERATIONS {
             return Err(BakeError::Full);
         }
@@ -96,15 +95,40 @@ impl Oven {
         let ticket = format!("{:032x}", u128::from_ne_bytes(random));
 
         let operation = Arc::new(Operation::default());
-        operations().insert(ticket.clone(), operation.clone());
-        let pending = Pending {
-            ticket: ticket.clone(),
-            operation,
-        };
         let limit = Duration::from_millis(milliseconds.into());
-        let task = bake(pending, self.heat.clone(), name.to_owned(), ticks, limit);
-        self.operations.spawn_on(task, &self.runtime);
+        let task = bake(
+            Pending(operation.clone()),
+            self.heat.clone(),
+            name.to_owned(),
+            ticks,
+            limit,
+        );
+        let task = self.runtime.spawn(task).abort_handle();
+        operation.task.get_or_init(|| task);
+        operations().insert(ticket.clone(), operation.clone());
+        self.operations.push((ticket.clone(), operation));
         Ok(ticket)
+    }
+
+    fn forget_what_is_over(&mut self) {
+        self.operations.retain(|(ticket, operation)| {
+            let is_over = operation.is_over();
+            if is_over {
+                operations().remove(ticket);
+            }
+            !is_over
+        });
+    }
+}
+
+/// However the oven goes, by a close, the collector or the end of the VM. This waits for nothing: the runtime closes what was open once
+/// no task has it any more.
+impl Drop for Oven {
+    fn drop(&mut self) {
+        for (ticket, operation) in &self.operations {
+            operations().remove(ticket);
+            operation.end(BakeError::Gone);
+        }
     }
 }
 
@@ -119,51 +143,63 @@ fn open() -> Result<Object<Oven>, BakeError> {
     Ok(Object::new(Oven {
         runtime: runtime.handle().clone(),
         heat: Arc::new(tokio::sync::Mutex::new(Heat { interval, baked: 0 })),
-        operations: JoinSet::new(),
+        operations: Vec::new(),
     }))
 }
 
-/// What the task of an operation and those who wait for it share.
+/// What the task of an operation and those who wait for it share. The state alone says how it stands, and only its first result counts.
 #[derive(Default)]
 struct Operation {
     state: Mutex<State>,
     changed: Condvar,
-    /// Tells the task to stop what it does: baking, or keeping the result.
-    stop: Notify,
+    task: OnceLock<AbortHandle>,
 }
 
 #[derive(Default)]
 enum State {
     #[default]
     Baking,
-    Ready(Result<String, BakeError>),
+    Ready(Result<String, BakeError>, Instant),
     Taken,
 }
 
 impl Operation {
-    /// The first result wins. Only that one is made, and returns whether it is this one.
+    /// Makes the result only if there is none yet, and returns whether that was so.
     fn finish(&self, result: impl FnOnce() -> Result<String, BakeError>) -> bool {
         let mut state = self.state.lock().unwrap();
         let is_first = matches!(*state, State::Baking);
         if is_first {
-            *state = State::Ready(result());
+            *state = State::Ready(result(), Instant::now());
             self.changed.notify_all();
         }
         is_first
     }
+
+    /// Ends an operation that still runs with this error, and returns whether it did. The task cannot finish it after this, however long it
+    /// takes to stop.
+    fn end(&self, error: BakeError) -> bool {
+        let has_ended = self.finish(|| Err(error));
+        if has_ended && let Some(task) = self.task.get() {
+            task.abort();
+        }
+        has_ended
+    }
+
+    fn is_over(&self) -> bool {
+        match &*self.state.lock().unwrap() {
+            State::Baking => false,
+            State::Ready(_, since) => since.elapsed() > KEPT,
+            State::Taken => true,
+        }
+    }
 }
 
-/// An operation for as long as its task has it. However the task ends, also if it is aborted before it has run, whoever waits is woken
-/// and the ticket is gone.
-struct Pending {
-    ticket: String,
-    operation: Arc<Operation>,
-}
+/// What the task has of its operation. So nobody waits for ever, even if the task panics.
+struct Pending(Arc<Operation>);
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        self.operation.finish(|| Err(BakeError::Gone));
-        operations().remove(&self.ticket);
+        self.0.finish(|| Err(BakeError::Gone));
     }
 }
 
@@ -174,24 +210,18 @@ async fn bake(
     ticks: u32,
     limit: Duration,
 ) {
-    let operation = &pending.operation;
     // With the wait for the oven.
     let heated = time::timeout(limit, async {
         let mut heat = heat.lock().await;
+        heat.interval.reset();
         for _ in 0..ticks {
             heat.interval.tick().await;
         }
         heat
     });
-    tokio::select! {
-        // `cancel` has given the result.
-        () = operation.stop.notified() => {}
-        heated = heated => {
-            operation.finish(|| heated.map_err(|_| BakeError::TooLong)?.bake(&name));
-        }
-    }
-    // Until somebody has the result.
-    let _ = time::timeout(KEPT, operation.stop.notified()).await;
+    let heated = heated.await;
+    let result = || heated.map_err(|_| BakeError::TooLong)?.bake(&name);
+    pending.0.finish(result);
 }
 
 /// Nothing panics while it has this or the state of an operation, so neither lock is ever poisoned.
@@ -211,26 +241,18 @@ fn wait(ticket: &str) -> Result<Option<String>, BakeError> {
     if is_baking(&mut state) {
         return Ok(None);
     }
-    let State::Ready(result) = mem::replace(&mut *state, State::Taken) else {
+    let State::Ready(result, _) = mem::replace(&mut *state, State::Taken) else {
         return Err(BakeError::Gone);
     };
     drop(state);
     operations().remove(ticket);
-    operation.stop.notify_one();
     result.map(Some)
 }
 
 /// Whether this has ended an operation that still ran.
 fn cancel(ticket: &str) -> bool {
-    let Some(operation) = operations().get(ticket).cloned() else {
-        return false;
-    };
-    let is_canceled = operation.finish(|| Err(BakeError::Canceled));
-    if is_canceled {
-        // It is kept until the task asks for it, so it does not matter whether that has started.
-        operation.stop.notify_one();
-    }
-    is_canceled
+    let operation = operations().get(ticket).cloned();
+    operation.is_some_and(|operation| operation.end(BakeError::Canceled))
 }
 
 #[derive(Debug)]
