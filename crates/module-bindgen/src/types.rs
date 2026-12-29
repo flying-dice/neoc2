@@ -11,6 +11,7 @@ use crate::{
         Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, is_luau_name,
         names_in,
     },
+    source::Host,
     systems::{Systems, restriction},
     tree::{Entry, FunctionsByName, INDENTATION},
 };
@@ -25,6 +26,12 @@ const TYPES_OF_LUAU: [&str; 4] = ["any", "boolean", "number", "string"];
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
     pub fn luau_types(&self) -> String {
+        self.types_for(Host::Embedded)
+    }
+
+    /// The types of the module that a script gets from this host. The plan of a native module must be a
+    /// [`NativePlan`](crate::NativePlan)'s.
+    pub(crate) fn types_for(&self, host: Host) -> String {
         let (root, held_types) = self.root_and_held_types();
         let mut text = START.to_owned();
         let needs = self.needs(&root, &held_types);
@@ -34,7 +41,7 @@ impl Plan {
         }
         let printer = SignaturePrinter::new(&self.crate_name, needs);
         for of in in_order {
-            self.write_held_type(&mut text, of, &held_types[of], &root, &printer);
+            self.write_held_type(&mut text, of, &held_types[of], &root, &printer, host);
         }
         write_documentation(&mut text, "", root.documentation());
         text += "return (nil :: any) :: ";
@@ -43,7 +50,7 @@ impl Plan {
     }
 
     /// The table with the functions of a type, if scripts can have it.
-    fn functions_of<'a>(
+    pub(crate) fn functions_of<'a>(
         &self,
         of: &HeldType,
         held_on: &Systems,
@@ -92,6 +99,7 @@ impl Plan {
         held_on: &Systems,
         root: &Entry<'_>,
         printer: &SignaturePrinter<'_>,
+        host: Host,
     ) {
         let name = &printer.names[of];
         let functions = self.functions_of(of, held_on, root);
@@ -105,14 +113,51 @@ impl Plan {
             functions.write_table(text, "", held_on, printer);
             text.push('\n');
         }
+        if let Host::Native { .. } = host {
+            self.write_object_of_library(text, of, held_on, functions.as_ref(), printer);
+            return;
+        }
         let index = self.index_field(of, functions.is_some(), printer);
         let loops = self.loop_field(of, name, functions.as_ref(), printer);
         let loops = loops.map_or(String::new(), |field| format!(", {field}"));
-        let brand = brand(of);
+        let brand = brand(&of.identity());
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index}{loops} }}))\n\n"
         );
+    }
+
+    /// An object of a native module has only its methods, and no loop. It is another type than a value of the same type in
+    /// bindings, or in the library of another crate, since neither takes it. Two packages that are made from one crate give the
+    /// same types, although their libraries do not take each other's objects: the checker cannot tell them apart.
+    fn write_object_of_library(
+        &self,
+        text: &mut String,
+        of: &HeldType,
+        held_on: &Systems,
+        functions: Option<&Entry<'_>>,
+        printer: &SignaturePrinter<'_>,
+    ) {
+        let name = &printer.names[of];
+        let identity = format!(
+            "{} in the native module of {}",
+            of.identity(),
+            self.crate_name
+        );
+        *text += &format!(
+            "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n{INDENTATION}{},\n",
+            brand(&identity)
+        );
+        if let Some(functions) = functions {
+            let methods = methods_in(functions, of);
+            if !methods.is_empty() {
+                *text += &format!("{INDENTATION}__index: ");
+                let entry = functions.with_functions(&methods);
+                entry.write_table(text, INDENTATION, held_on, printer);
+                *text += ",\n";
+            }
+        }
+        *text += "}))\n\n";
     }
 
     /// What such a value has inside depends on the parameters, so its methods are part of the type. The table of the crate has
@@ -135,7 +180,7 @@ impl Plan {
             "export type {name}<{}> = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n",
             parameters.join(", ")
         );
-        *text += &format!("{INDENTATION}{},\n", brand(of));
+        *text += &format!("{INDENTATION}{},\n", brand(&of.identity()));
         for (in_rust, parameter) in of.parameters.iter().zip(&parameters) {
             // Otherwise the types for two choices would be the same without a method that has the parameter. The field has the
             // name of Rust, which is the same in the files of all crates.
@@ -223,8 +268,15 @@ impl Plan {
 }
 
 /// What makes this type another one than all that have the same functions. A script cannot read it there.
-fn brand(of: &HeldType) -> String {
-    format!("[\"@type\"]: \"{}\"", of.identity())
+fn brand(identity: &str) -> String {
+    format!("[\"@type\"]: \"{identity}\"")
+}
+
+/// The functions in the table of a type that take such a value first, so that a script can call them on it.
+pub(crate) fn methods_in<'a>(table: &Entry<'a>, of: &HeldType) -> FunctionsByName<'a> {
+    functions_with(table, |binding| {
+        choices_of_method(of, binding).map(|_| binding.clone())
+    })
 }
 
 /// The functions in the table by name, with what `change` makes of each binding, and without those for which it gives nothing.

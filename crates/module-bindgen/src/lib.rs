@@ -52,7 +52,7 @@ use names::{Named, Target};
 pub use native::NativePlan;
 use plan::{Answer, Binding, Item, Loop, Offer, Plan, System, Systems};
 use rustc::Rustc;
-use source::Alternatives;
+use source::{Alternatives, Host};
 
 const LUAU_VM: &str = "luau_vm";
 const NEOC_MODULE: &str = "neoc_module";
@@ -108,7 +108,8 @@ fn plan_for(
     let unbuilt = rustc.analyze(&crates, |tcx| {
         find_items(tcx, crate_name, has_native_module)
     })??;
-    let built = build::build(&rustc, &crates, unbuilt.calls, has_native_module)?;
+    let native_host = has_native_module.then(|| Host::native(crate_name));
+    let built = build::build(&rustc, &crates, unbuilt.calls, native_host)?;
     let mut built = built.into_iter();
     let systems = Systems::from([unbuilt.system]);
     let items = unbuilt.items.into_iter().map(|item| Item {
