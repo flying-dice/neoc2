@@ -32,7 +32,8 @@ use rustc_trait_selection::{
 use crate::{
     names::{Named, Target, Through},
     plan::{
-        Binding, Definition, HeldType, LuauType, Parameter, System, Systems, Type, is_luau_name,
+        Binding, Definition, HeldType, LuauType, NotNative, Parameter, System, Systems, Type,
+        is_luau_name,
     },
     rustc::{short, solve},
     source::{Alternatives, Fitting, Passed, Returns, Room},
@@ -555,13 +556,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let room = self.room(signature.inputs(), &parameters, value);
         let native = self.calls.native.as_ref().map(|traits| {
             if is_async {
-                return Err("a native module cannot run an `async` function".to_owned());
+                let reason = "a native module cannot run an `async` function";
+                return Err(NotNative::new(reason));
             }
             self.native_arguments(traits, signature, written, &parameters)?;
             self.native_result(traits, value, written_value, &result_in_source)?;
             if room.is_some() {
                 let reason = "a native module cannot ask for the memory that the call needs";
-                return Err(reason.to_owned());
+                return Err(NotNative::new(reason));
             }
             Ok(())
         });
@@ -598,7 +600,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
         parameters: &[(Parameter, Passed)],
-    ) -> Result<(), String> {
+    ) -> Result<(), NotNative> {
         let inputs = signature.inputs().iter().zip(written.inputs());
         for ((&input, &written), (_, passed)) in inputs.zip(parameters) {
             let refused = |why: &str| {
@@ -614,12 +616,41 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                         _ => input,
                     };
                     self.native_object(held)
-                        .map_err(|why| refused(&format!(": {why}")))?;
+                        .map_err(|why| NotNative::for_object(refused(&format!(": {why}"))))?;
                 }
-                Passed::AsItIs(_) | Passed::Chosen { .. } => return Err(refused("")),
+                Passed::AsItIs(_) | Passed::Chosen { .. } => {
+                    return Err(NotNative::new(refused("")));
+                }
             }
         }
-        Ok(())
+        self.native_taken(signature, written, parameters)
+    }
+
+    /// `neoc-module` does not compile a function that takes an object for itself and also has an argument that it can
+    /// refuse: the object is gone by then.
+    fn native_taken(
+        &self,
+        signature: FnSig<'tcx>,
+        written: FnSig<'tcx>,
+        parameters: &[(Parameter, Passed)],
+    ) -> Result<(), NotNative> {
+        let inputs = signature.inputs().iter().zip(written.inputs());
+        let all: Vec<_> = inputs.zip(parameters).collect();
+        let taken = all
+            .iter()
+            .find(|(_, (_, passed))| matches!(passed, Passed::Taken(_)));
+        // The values that the library checks itself.
+        let refusable = all
+            .iter()
+            .find(|&&((&of, _), _)| self.is_list(of) || self.inside_option(of).is_some());
+        let (Some(&((&taken, &of_taken), _)), Some(&((&other, &of_other), _))) = (taken, refusable)
+        else {
+            return Ok(());
+        };
+        let (taken, other) = (self.short(taken, of_taken), self.short(other, of_other));
+        Err(NotNative::for_object(format!(
+            "a native module cannot take `{taken}` for itself beside `{other}`: a wrong value there would destroy the object"
+        )))
     }
 
     /// Why a native module cannot have values of this held type as objects.
@@ -641,7 +672,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         value: Ty<'tcx>,
         written: Ty<'tcx>,
         returns: &Returns,
-    ) -> Result<(), String> {
+    ) -> Result<(), NotNative> {
         let refused = |why: &str| {
             let of = self.short(value, written);
             format!("a native module cannot return `{of}`{why}")
@@ -649,13 +680,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if let Some(held) = object_in(value, returns) {
             return self
                 .native_object(held)
-                .map_err(|why| refused(&format!(": {why}")));
+                .map_err(|why| NotNative::for_object(refused(&format!(": {why}"))));
         }
         let given = self.native_type(value, returns);
         if given.is_some_and(|given| self.implements(traits.value, given)) {
             return Ok(());
         }
-        Err(refused(""))
+        let reason = refused("");
+        Err(if returns.is_optional_object() {
+            NotNative::for_object(reason)
+        } else {
+            NotNative::new(reason)
+        })
     }
 
     /// The type that a binding for a native module returns for this value. `None` for what has none, such as an `Option` of an

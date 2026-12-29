@@ -1,12 +1,28 @@
 //! Prints a plan for people, as text that is also Markdown. The messages of rustc are not escaped, so one
 //! with special characters can look different when it is rendered.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::{self, Write},
+};
 
 use crate::{
-    plan::{Answer, Binding, CodeSource, Item, Loop, Offer, Plan},
-    systems::restriction,
+    plan::{Answer, Binding, CodeSource, Item, Loop, Needs, Offer, Plan, names_in},
+    systems::{Systems, restriction},
 };
+
+/// What the summary of the gaps says for each. `Other` is the last one of the enum, so its place gives the length.
+const NEEDS: [(Needs, &str); Needs::Other as usize + 1] = [
+    (Needs::Objects, "what it cannot do with objects"),
+    (Needs::SeveralResults, "several results"),
+    (
+        Needs::OptionalLargeInteger,
+        "a 64-bit integer in an `Option`",
+    ),
+    (Needs::Async, "`async`"),
+    (Needs::AnyValue, "a value of any type"),
+    (Needs::Other, "something else"),
+];
 
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -16,12 +32,76 @@ impl fmt::Display for Plan {
         self.items.iter().try_for_each(|item| {
             let suffix = restriction(&item.systems, &self.systems)
                 .map_or(String::new(), |on| format!(" (only {on})"));
-            writeln!(f, "- {item}{suffix}")
+            writeln!(f, "- {item}{suffix}")?;
+            // Without any signature, the reason of the item says why.
+            let missing = item
+                .missing
+                .iter()
+                .filter(|_| matches!(item.answer, Answer::Offered(_)));
+            for one in missing {
+                writeln!(f, "  - not `{}`: {}", one.signature, one.reason)?;
+            }
+            Ok(())
         })
     }
 }
 
 impl Plan {
+    /// The part of the report of a native module that lists each signature that the bindings have and the module has not,
+    /// after how many there are. A signature that the module has on some systems only
+    /// counts as in it and as not in it.
+    pub(crate) fn gaps(&self) -> String {
+        let mut of_bindings = BTreeSet::new();
+        let mut of_module = BTreeSet::new();
+        let mut missing: BTreeMap<_, Systems> = BTreeMap::new();
+        // What is not in the crate, such as a type without a name, is not in the bindings either.
+        let items = self
+            .items
+            .iter()
+            .filter(|item| names_in(&item.path).next() == Some(&self.crate_name));
+        for item in items {
+            let path = item.path_in_report();
+            if let Answer::Offered(Offer::Function(bindings)) = &item.answer {
+                for binding in bindings {
+                    let signature = (path.clone(), binding.to_string());
+                    of_bindings.insert(signature.clone());
+                    of_module.insert(signature);
+                }
+            }
+            for one in &item.missing {
+                of_bindings.insert((path.clone(), one.signature.clone()));
+                let systems = missing.entry((path.clone(), one)).or_default();
+                systems.extend(item.systems.iter().cloned());
+            }
+        }
+
+        let mut text = format!(
+            "## Signatures that a native module of `{}` does not have\n\n\
+             | signatures | count |\n|---|---|\n\
+             | of the bindings | {} |\n\
+             | of the native module | {} |\n",
+            self.crate_name,
+            of_bindings.len(),
+            of_module.len()
+        );
+        // Writing into a `String` does not fail.
+        for (needs, words) in NEEDS {
+            let of_these = missing.keys().filter(|(_, one)| one.needs == needs);
+            let of_these: BTreeSet<_> =
+                of_these.map(|(path, one)| (path, &one.signature)).collect();
+            let _ = writeln!(text, "| not in it, for {words} | {} |", of_these.len());
+        }
+        if !missing.is_empty() {
+            text.push('\n');
+        }
+        for ((path, one), systems) in &missing {
+            let on = restriction(systems, &self.systems);
+            let on = on.map_or(String::new(), |on| format!(" (only {on})"));
+            let _ = writeln!(text, "- `{path}` `{}`: {}{on}", one.signature, one.reason);
+        }
+        text
+    }
+
     fn write_totals(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut totals: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
         for item in &self.items {

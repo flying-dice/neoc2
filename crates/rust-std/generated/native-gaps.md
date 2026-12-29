@@ -1,0 +1,528 @@
+## Signatures that a native module of `std` does not have
+
+| signatures | count |
+|---|---|
+| of the bindings | 1906 |
+| of the native module | 1391 |
+| not in it, for what it cannot do with objects | 287 |
+| not in it, for several results | 170 |
+| not in it, for a 64-bit integer in an `Option` | 31 |
+| not in it, for `async` | 0 |
+| not in it, for a value of any type | 27 |
+| not in it, for something else | 0 |
+
+- `std::alloc::Layout::extend` `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`: a native module cannot return `(Layout, usize)`
+- `std::alloc::Layout::repeat` `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`: a native module cannot return `(Layout, usize)`
+- `std::arch::x86_64::__get_cpuid_max` `(u32) -> (u32, u32)`: a native module cannot return `(u32, u32)` (only on x86_64)
+- `std::boxed::Box::allocator` `(&Box<T>) -> &std::alloc::Global`: a native module cannot take `&Box<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::boxed::Box::into_non_null` `(Box<T>) -> NonNull<T>`: a native module cannot take `Box<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::boxed::Box::into_non_null_with_allocator` `(Box<T>) -> (NonNull<T>, std::alloc::Global)`: a native module cannot take `Box<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::boxed::Box::new` `(T) -> Box<T>`: a native module cannot take `T`
+- `std::boxed::Box::new_in` `(T, std::alloc::Global) -> Box<T>`: a native module cannot take `T`
+- `std::cell::Cell::into_inner` `(Cell<T>) -> T`: a native module cannot take `Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::Cell::new` `(T) -> Cell<T>`: a native module cannot take `T`
+- `std::cell::Cell::replace` `(&Cell<T>, T) -> T`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::Cell::set` `(&Cell<T>, T) -> ()`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::Cell::swap` `(&Cell<T>, &Cell<T>) -> ()`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::LazyCell::force` `(&LazyCell<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyCell<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::LazyCell::get` `(&LazyCell<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyCell<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::get` `(&OnceCell<T>) -> Option<&T>`: a native module cannot take `&OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::into_inner` `(OnceCell<T>) -> Option<T>`: a native module cannot take `OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::new` `() -> OnceCell<T>`: a native module cannot return `OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::take` `(&mut OnceCell<T>) -> Option<T>`: a native module cannot take `&mut OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::RefCell::into_inner` `(RefCell<T>) -> T`: a native module cannot take `RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::RefCell::new` `(T) -> RefCell<T>`: a native module cannot take `T`
+- `std::cell::RefCell::replace` `(&RefCell<T>, T) -> T`: a native module cannot take `&RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::RefCell::swap` `(&RefCell<T>, &RefCell<T>) -> ()`: a native module cannot take `&RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::UnsafeCell::into_inner` `(UnsafeCell<T>) -> T`: a native module cannot take `UnsafeCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::UnsafeCell::new` `(T) -> UnsafeCell<T>`: a native module cannot take `T`
+- `std::collections::BTreeMap::append` `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::clear` `(&mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::contains_key` `(&BTreeMap<K, V>, &Q) -> bool`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::first_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::get` `(&BTreeMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::get_key_value` `(&BTreeMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::insert` `(&mut BTreeMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::into_keys` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoKeys<K, V>`: a native module cannot take `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::into_values` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoValues<K, V>`: a native module cannot take `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::is_empty` `(&BTreeMap<K, V>) -> bool`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::last_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::len` `(&BTreeMap<K, V>) -> usize`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::new` `() -> BTreeMap<K, V>`: a native module cannot return `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::pop_first` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::pop_last` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::remove` `(&mut BTreeMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::remove_entry` `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::split_off` `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::append` `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::clear` `(&mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::contains` `(&BTreeSet<T>, &Q) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::first` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::get` `(&BTreeSet<T>, &Q) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::insert` `(&mut BTreeSet<T>, T) -> bool`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_disjoint` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_empty` `(&BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_subset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_superset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::last` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::len` `(&BTreeSet<T>) -> usize`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::new` `() -> BTreeSet<T>`: a native module cannot return `BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::pop_first` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::pop_last` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::remove` `(&mut BTreeSet<T>, &Q) -> bool`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::replace` `(&mut BTreeSet<T>, T) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::split_off` `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::take` `(&mut BTreeSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::append` `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::capacity` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::clear` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::into_sorted_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::into_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::is_empty` `(&BinaryHeap<T>) -> bool`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::len` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::new` `() -> BinaryHeap<T>`: a native module cannot return `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::peek` `(&BinaryHeap<T>) -> Option<&T>`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::pop` `(&mut BinaryHeap<T>) -> Option<T>`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::push` `(&mut BinaryHeap<T>, T) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::shrink_to` `(&mut BinaryHeap<T>, usize) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::shrink_to_fit` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::try_reserve` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::try_reserve_exact` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::capacity` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::clear` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::contains_key` `(&HashMap<K, V>, &Q) -> bool`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::get` `(&HashMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::get_key_value` `(&HashMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::insert` `(&mut HashMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::into_keys` `(HashMap<K, V>) -> std::collections::hash_map::IntoKeys<K, V>`: a native module cannot take `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::into_values` `(HashMap<K, V>) -> std::collections::hash_map::IntoValues<K, V>`: a native module cannot take `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::is_empty` `(&HashMap<K, V>) -> bool`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::len` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::new` `() -> HashMap<K, V>`: a native module cannot return `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::remove` `(&mut HashMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::remove_entry` `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::shrink_to` `(&mut HashMap<K, V>, usize) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::shrink_to_fit` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::try_reserve` `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::with_hasher` `(RandomState) -> HashMap<K, V>`: a native module cannot return `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::capacity` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::clear` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::contains` `(&HashSet<T>, &Q) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::get` `(&HashSet<T>, &Q) -> Option<&T>`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::insert` `(&mut HashSet<T>, T) -> bool`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_disjoint` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_empty` `(&HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_subset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_superset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::len` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::new` `() -> HashSet<T>`: a native module cannot return `HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::remove` `(&mut HashSet<T>, &Q) -> bool`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::replace` `(&mut HashSet<T>, T) -> Option<T>`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::shrink_to` `(&mut HashSet<T>, usize) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::shrink_to_fit` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::take` `(&mut HashSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::try_reserve` `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::with_hasher` `(RandomState) -> HashSet<T>`: a native module cannot return `HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::append` `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::back` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::clear` `(&mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::contains` `(&LinkedList<T>, &T) -> bool`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::front` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::is_empty` `(&LinkedList<T>) -> bool`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::len` `(&LinkedList<T>) -> usize`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::new` `() -> LinkedList<T>`: a native module cannot return `LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::pop_back` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::pop_front` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::push_back` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::push_front` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::split_off` `(&mut LinkedList<T>, usize) -> LinkedList<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::append` `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::back` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::capacity` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::clear` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::contains` `(&VecDeque<T>, &T) -> bool`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::front` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::get` `(&VecDeque<T>, usize) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::insert` `(&mut VecDeque<T>, usize, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::is_empty` `(&VecDeque<T>) -> bool`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::len` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::new` `() -> VecDeque<T>`: a native module cannot return `VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::pop_back` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::pop_front` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::push_back` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::push_front` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::remove` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::retain_back` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::rotate_left` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::rotate_right` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::shrink_to` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::shrink_to_fit` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::split_off` `(&mut VecDeque<T>, usize) -> VecDeque<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap` `(&mut VecDeque<T>, usize, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap_remove_back` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap_remove_front` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::truncate` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::try_reserve` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::try_reserve_exact` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::env::home_dir` `() -> Option<PathBuf>`: a native module cannot return `Option<PathBuf>`
+- `std::env::var_os` `(&str) -> Option<OsString>`: a native module cannot return `Option<OsString>`
+- `std::future::Ready::into_inner` `(std::future::Ready<T>) -> T`: a native module cannot take `std::future::Ready<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::future::pending` `() -> std::future::Pending<T>`: a native module cannot return `std::future::Pending<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::future::ready` `(T) -> std::future::Ready<T>`: a native module cannot take `T`
+- `std::hash::BuildHasherDefault::new` `() -> BuildHasherDefault<H>`: a native module cannot return `BuildHasherDefault<H>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::buffer` `(&BufReader<R>) -> &[u8]`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::capacity` `(&BufReader<R>) -> usize`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::get_ref` `(&BufReader<R>) -> &R`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::into_inner` `(BufReader<R>) -> R`: a native module cannot take `BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Chain::get_ref` `(&std::io::Chain<T, U>) -> (&T, &U)`: a native module cannot take `&std::io::Chain<T, U>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Chain::into_inner` `(std::io::Chain<T, U>) -> (T, U)`: a native module cannot take `std::io::Chain<T, U>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::get_ref` `(&std::io::Cursor<T>) -> &T`: a native module cannot take `&std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::into_inner` `(std::io::Cursor<T>) -> T`: a native module cannot take `std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::new` `(T) -> std::io::Cursor<T>`: a native module cannot take `T`
+- `std::io::Cursor::position` `(&std::io::Cursor<T>) -> u64`: a native module cannot take `&std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::set_position` `(&mut std::io::Cursor<T>, u64) -> ()`: a native module cannot take `&mut std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_error` `(IntoInnerError<W>) -> std::io::Error`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_inner` `(IntoInnerError<W>) -> W`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_parts` `(IntoInnerError<W>) -> (std::io::Error, W)`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::get_ref` `(&std::io::Take<T>) -> &T`: a native module cannot take `&std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::into_inner` `(std::io::Take<T>) -> T`: a native module cannot take `std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::limit` `(&std::io::Take<T>) -> u64`: a native module cannot take `&std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::set_limit` `(&mut std::io::Take<T>, u64) -> ()`: a native module cannot take `&mut std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::pipe` `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`: a native module cannot return `(PipeReader, PipeWriter)`
+- `std::iter::empty` `() -> std::iter::Empty<T>`: a native module cannot return `std::iter::Empty<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::iter::once` `(T) -> std::iter::Once<T>`: a native module cannot take `T`
+- `std::iter::repeat` `(T) -> std::iter::Repeat<T>`: a native module cannot take `T`
+- `std::iter::repeat_n` `(T, usize) -> RepeatN<T>`: a native module cannot take `T`
+- `std::mem::ManuallyDrop::into_inner` `(ManuallyDrop<T>) -> T`: a native module cannot take `ManuallyDrop<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::mem::ManuallyDrop::new` `(T) -> ManuallyDrop<T>`: a native module cannot take `T`
+- `std::mem::MaybeUninit::new` `(T) -> MaybeUninit<T>`: a native module cannot take `T`
+- `std::mem::MaybeUninit::uninit` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::mem::MaybeUninit::zeroed` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::mem::drop` `(T) -> ()`: a native module cannot take `T`
+- `std::mem::forget` `(T) -> ()`: a native module cannot take `T`
+- `std::net::Ipv6Addr::to_ipv4` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
+- `std::net::Ipv6Addr::to_ipv4_mapped` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
+- `std::net::TcpListener::accept` `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(TcpStream, std::net::SocketAddr)`
+- `std::net::TcpListener::take_error` `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::TcpStream::read_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::TcpStream::take_error` `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::TcpStream::write_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::UdpSocket::read_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::UdpSocket::take_error` `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::UdpSocket::write_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::ops::Bound::Excluded` `(T) -> Bound<T>`: a native module cannot take `T`
+- `std::ops::Bound::Included` `(T) -> Bound<T>`: a native module cannot take `T`
+- `std::ops::ControlFlow::Break` `(B) -> ControlFlow<B>`: a native module cannot take `B`
+- `std::ops::ControlFlow::break_value` `(ControlFlow<B>) -> Option<B>`: a native module cannot take `ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::ControlFlow::is_break` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::ControlFlow::is_continue` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::Range::contains` `(&std::ops::Range<Idx>, &U) -> bool`: a native module cannot take `&std::ops::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::Range::is_empty` `(&std::ops::Range<Idx>) -> bool`: a native module cannot take `&std::ops::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeFrom::contains` `(&std::ops::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeFrom<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::contains` `(&std::ops::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::end` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::into_inner` `(std::ops::RangeInclusive<Idx>) -> (Idx, Idx)`: a native module cannot take `std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::is_empty` `(&std::ops::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::new` `(Idx, Idx) -> std::ops::RangeInclusive<Idx>`: a native module cannot take `Idx`
+- `std::ops::RangeInclusive::start` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeTo::contains` `(&RangeTo<Idx>, &U) -> bool`: a native module cannot take `&RangeTo<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeToInclusive::contains` `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeToInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::os::unix::net::UnixDatagram::pair` `() -> (UnixDatagram, UnixDatagram), or an error by its kind, else 'error'`: a native module cannot return `(UnixDatagram, UnixDatagram)` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::read_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::take_error` `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::write_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixListener::accept` `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, std::os::unix::net::SocketAddr)` (only on linux and macos)
+- `std::os::unix::net::UnixListener::take_error` `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
+- `std::os::unix::net::UnixStream::pair` `() -> (UnixStream, UnixStream), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, UnixStream)` (only on linux and macos)
+- `std::os::unix::net::UnixStream::read_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixStream::take_error` `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
+- `std::os::unix::net::UnixStream::write_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::primitive::f64::sin_cos` `(f64) -> (f64, f64)`: a native module cannot return `(f64, f64)`
+- `std::primitive::i16::overflowing_abs` `(i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_add` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_add_unsigned` `(i16, u16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_div` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_div_euclid` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_mul` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_neg` `(i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_pow` `(i16, u32) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_rem` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_rem_euclid` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_shl` `(i16, u32) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_shr` `(i16, u32) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_sub` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i16::overflowing_sub_unsigned` `(i16, u16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
+- `std::primitive::i32::overflowing_abs` `(i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_add` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_add_unsigned` `(i32, u32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_div` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_div_euclid` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_mul` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_neg` `(i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_pow` `(i32, u32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_rem` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_rem_euclid` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_shl` `(i32, u32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_shr` `(i32, u32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_sub` `(i32, i32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i32::overflowing_sub_unsigned` `(i32, u32) -> (i32, bool)`: a native module cannot return `(i32, bool)`
+- `std::primitive::i64::checked_abs` `(i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_add` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_add_unsigned` `(i64, u64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_div` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_div_euclid` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_isqrt` `(i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_mul` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_neg` `(i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_pow` `(i64, u32) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_rem` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_rem_euclid` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_shl` `(i64, u32) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_shr` `(i64, u32) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_sub` `(i64, i64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::checked_sub_unsigned` `(i64, u64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::i64::overflowing_abs` `(i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_add` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_add_unsigned` `(i64, u64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_div` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_div_euclid` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_mul` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_neg` `(i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_pow` `(i64, u32) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_rem` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_rem_euclid` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_shl` `(i64, u32) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_shr` `(i64, u32) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_sub` `(i64, i64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i64::overflowing_sub_unsigned` `(i64, u64) -> (i64, bool)`: a native module cannot return `(i64, bool)`
+- `std::primitive::i8::overflowing_abs` `(i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_add` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_add_unsigned` `(i8, u8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_div` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_div_euclid` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_mul` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_neg` `(i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_pow` `(i8, u32) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_rem` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_rem_euclid` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_shl` `(i8, u32) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_shr` `(i8, u32) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_sub` `(i8, i8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::i8::overflowing_sub_unsigned` `(i8, u8) -> (i8, bool)`: a native module cannot return `(i8, bool)`
+- `std::primitive::isize::overflowing_abs` `(isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_add` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_add_unsigned` `(isize, usize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_div` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_div_euclid` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_mul` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_neg` `(isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_pow` `(isize, u32) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_rem` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_rem_euclid` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_shl` `(isize, u32) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_shr` `(isize, u32) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_sub` `(isize, isize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::isize::overflowing_sub_unsigned` `(isize, usize) -> (isize, bool)`: a native module cannot return `(isize, bool)`
+- `std::primitive::str::rsplit_once` `(&str, &str) -> Option<(&str, &str)>`: a native module cannot return `Option<(&str, &str)>`
+- `std::primitive::str::split_at` `(&str, usize) -> (&str, &str)`: a native module cannot return `(&str, &str)`
+- `std::primitive::str::split_at_checked` `(&str, usize) -> Option<(&str, &str)>`: a native module cannot return `Option<(&str, &str)>`
+- `std::primitive::str::split_once` `(&str, &str) -> Option<(&str, &str)>`: a native module cannot return `Option<(&str, &str)>`
+- `std::primitive::u16::borrowing_sub` `(u16, u16, bool) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::carrying_add` `(u16, u16, bool) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::carrying_mul` `(u16, u16, u16) -> (u16, u16)`: a native module cannot return `(u16, u16)`
+- `std::primitive::u16::carrying_mul_add` `(u16, u16, u16, u16) -> (u16, u16)`: a native module cannot return `(u16, u16)`
+- `std::primitive::u16::overflowing_add` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_add_signed` `(u16, i16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_div` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_div_euclid` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_mul` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_neg` `(u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_pow` `(u16, u32) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_rem` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_rem_euclid` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_shl` `(u16, u32) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_shr` `(u16, u32) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_sub` `(u16, u16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u16::overflowing_sub_signed` `(u16, i16) -> (u16, bool)`: a native module cannot return `(u16, bool)`
+- `std::primitive::u32::borrowing_sub` `(u32, u32, bool) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::carrying_add` `(u32, u32, bool) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::carrying_mul` `(u32, u32, u32) -> (u32, u32)`: a native module cannot return `(u32, u32)`
+- `std::primitive::u32::carrying_mul_add` `(u32, u32, u32, u32) -> (u32, u32)`: a native module cannot return `(u32, u32)`
+- `std::primitive::u32::overflowing_add` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_add_signed` `(u32, i32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_div` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_div_euclid` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_mul` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_neg` `(u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_pow` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_rem` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_rem_euclid` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_shl` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_shr` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_sub` `(u32, u32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u32::overflowing_sub_signed` `(u32, i32) -> (u32, bool)`: a native module cannot return `(u32, bool)`
+- `std::primitive::u64::borrowing_sub` `(u64, u64, bool) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::carrying_add` `(u64, u64, bool) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::carrying_mul` `(u64, u64, u64) -> (u64, u64)`: a native module cannot return `(u64, u64)`
+- `std::primitive::u64::carrying_mul_add` `(u64, u64, u64, u64) -> (u64, u64)`: a native module cannot return `(u64, u64)`
+- `std::primitive::u64::checked_add` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_add_signed` `(u64, i64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_div` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_div_euclid` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_mul` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_neg` `(u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_next_multiple_of` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_next_power_of_two` `(u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_pow` `(u64, u32) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_rem` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_rem_euclid` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_shl` `(u64, u32) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_shr` `(u64, u32) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_signed_diff` `(u64, u64) -> Option<i64>`: a native module cannot return `Option<i64>`
+- `std::primitive::u64::checked_sub` `(u64, u64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::checked_sub_signed` `(u64, i64) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `std::primitive::u64::overflowing_add` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_add_signed` `(u64, i64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_div` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_div_euclid` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_mul` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_neg` `(u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_pow` `(u64, u32) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_rem` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_rem_euclid` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_shl` `(u64, u32) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_shr` `(u64, u32) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_sub` `(u64, u64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u64::overflowing_sub_signed` `(u64, i64) -> (u64, bool)`: a native module cannot return `(u64, bool)`
+- `std::primitive::u8::borrowing_sub` `(u8, u8, bool) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::carrying_add` `(u8, u8, bool) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::carrying_mul` `(u8, u8, u8) -> (u8, u8)`: a native module cannot return `(u8, u8)`
+- `std::primitive::u8::carrying_mul_add` `(u8, u8, u8, u8) -> (u8, u8)`: a native module cannot return `(u8, u8)`
+- `std::primitive::u8::overflowing_add` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_add_signed` `(u8, i8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_div` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_div_euclid` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_mul` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_neg` `(u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_pow` `(u8, u32) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_rem` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_rem_euclid` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_shl` `(u8, u32) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_shr` `(u8, u32) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_sub` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::u8::overflowing_sub_signed` `(u8, i8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
+- `std::primitive::usize::borrowing_sub` `(usize, usize, bool) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::carrying_add` `(usize, usize, bool) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::carrying_mul` `(usize, usize, usize) -> (usize, usize)`: a native module cannot return `(usize, usize)`
+- `std::primitive::usize::carrying_mul_add` `(usize, usize, usize, usize) -> (usize, usize)`: a native module cannot return `(usize, usize)`
+- `std::primitive::usize::overflowing_add` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_add_signed` `(usize, isize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_div` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_div_euclid` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_mul` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_neg` `(usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_pow` `(usize, u32) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_rem` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_rem_euclid` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_shl` `(usize, u32) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_shr` `(usize, u32) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_sub` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::primitive::usize::overflowing_sub_signed` `(usize, isize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
+- `std::process::Child::try_wait` `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`: a native module cannot return `Option<ExitStatus>`
+- `std::ptr::NonNull::align_offset` `(NonNull<T>, usize) -> usize`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ptr::NonNull::cast` `(NonNull<T>) -> NonNull<U>`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ptr::NonNull::dangling` `() -> NonNull<T>`: a native module cannot return `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ptr::NonNull::from_ref` `(&T) -> NonNull<T>`: a native module cannot take `&T`
+- `std::ptr::NonNull::is_aligned` `(NonNull<T>) -> bool`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::Range::contains` `(&std::range::Range<Idx>, &U) -> bool`: a native module cannot take `&std::range::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::Range::is_empty` `(&std::range::Range<Idx>) -> bool`: a native module cannot take `&std::range::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeFrom::contains` `(&std::range::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeFrom<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeInclusive::contains` `(&std::range::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeInclusive::is_empty` `(&std::range::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeToInclusive::contains` `(&std::range::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeToInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::downgrade` `(&Rc<T>) -> std::rc::Weak<T>`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::into_inner` `(Rc<T>) -> Option<T>`: a native module cannot take `Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::new` `(T) -> Rc<T>`: a native module cannot take `T`
+- `std::rc::Rc::ptr_eq` `(&Rc<T>, &Rc<T>) -> bool`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::strong_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::unwrap_or_clone` `(Rc<T>) -> T`: a native module cannot take `Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::weak_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::new` `() -> std::rc::Weak<T>`: a native module cannot return `std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::ptr_eq` `(&std::rc::Weak<T>, &std::rc::Weak<T>) -> bool`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::strong_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::upgrade` `(&std::rc::Weak<T>) -> Option<Rc<T>>`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::weak_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::downgrade` `(&Arc<T>) -> std::sync::Weak<T>`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::into_inner` `(Arc<T>) -> Option<T>`: a native module cannot take `Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::new` `(T) -> Arc<T>`: a native module cannot take `T`
+- `std::sync::Arc::ptr_eq` `(&Arc<T>, &Arc<T>) -> bool`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::strong_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::unwrap_or_clone` `(Arc<T>) -> T`: a native module cannot take `Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::weak_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::LazyLock::force` `(&LazyLock<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyLock<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::LazyLock::get` `(&LazyLock<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyLock<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::clear_poison` `(&std::sync::Mutex<T>) -> ()`: a native module cannot take `&std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::into_inner` `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::is_poisoned` `(&std::sync::Mutex<T>) -> bool`: a native module cannot take `&std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::new` `(T) -> std::sync::Mutex<T>`: a native module cannot take `T`
+- `std::sync::OnceLock::get` `(&OnceLock<T>) -> Option<&T>`: a native module cannot take `&OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::into_inner` `(OnceLock<T>) -> Option<T>`: a native module cannot take `OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::new` `() -> OnceLock<T>`: a native module cannot return `OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::take` `(&mut OnceLock<T>) -> Option<T>`: a native module cannot take `&mut OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::wait` `(&OnceLock<T>) -> &T`: a native module cannot take `&OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::PoisonError::get_ref` `(&PoisonError<T>) -> &T`: a native module cannot take `&PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::PoisonError::into_inner` `(PoisonError<T>) -> T`: a native module cannot take `PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::PoisonError::new` `(T) -> PoisonError<T>`: a native module cannot take `T`
+- `std::sync::RwLock::clear_poison` `(&std::sync::RwLock<T>) -> ()`: a native module cannot take `&std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::RwLock::into_inner` `(std::sync::RwLock<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::RwLock::is_poisoned` `(&std::sync::RwLock<T>) -> bool`: a native module cannot take `&std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::RwLock::new` `(T) -> std::sync::RwLock<T>`: a native module cannot take `T`
+- `std::sync::TryLockError::Poisoned` `(PoisonError<T>) -> std::sync::TryLockError<T>`: a native module cannot take `PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::new` `() -> std::sync::Weak<T>`: a native module cannot return `std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::ptr_eq` `(&std::sync::Weak<T>, &std::sync::Weak<T>) -> bool`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::strong_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::upgrade` `(&std::sync::Weak<T>) -> Option<Arc<T>>`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::weak_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::recv_timeout` `(&std::sync::mpsc::Receiver<T>, Duration) -> T, or the error 'recv_timeout_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::try_recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'try_recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Sender::send` `(&std::sync::mpsc::Sender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&std::sync::mpsc::Sender<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::SyncSender::send` `(&SyncSender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&SyncSender<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::SyncSender::try_send` `(&SyncSender<T>, T) -> (), or the error 'try_send_error'`: a native module cannot take `&SyncSender<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::TrySendError::Disconnected` `(T) -> TrySendError<T>`: a native module cannot take `T`
+- `std::sync::mpsc::TrySendError::Full` `(T) -> TrySendError<T>`: a native module cannot take `T`
+- `std::sync::mpsc::channel` `() -> (std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`: a native module cannot return `(std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`
+- `std::sync::mpsc::sync_channel` `(usize) -> (SyncSender<T>, std::sync::mpsc::Receiver<T>)`: a native module cannot return `(SyncSender<T>, std::sync::mpsc::Receiver<T>)`
+- `std::task::Poll::Ready` `(T) -> Poll<T>`: a native module cannot take `T`
+- `std::task::Poll::is_pending` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::task::Poll::is_ready` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::thread::JoinHandle::is_finished` `(&JoinHandle<T>) -> bool`: a native module cannot take `&JoinHandle<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::time::Duration::checked_add` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_div` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_mul` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_sub` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Instant::checked_add` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
+- `std::time::Instant::checked_duration_since` `(&Instant, Instant) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Instant::checked_sub` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
+- `std::time::SystemTime::checked_add` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
+- `std::time::SystemTime::checked_sub` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
+- `std::vec::Vec::allocator` `(&Vec<T>) -> &std::alloc::Global`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::append` `(&mut Vec<T>, &mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::capacity` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::clear` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::dedup` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::insert` `(&mut Vec<T>, usize, T) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::is_empty` `(&Vec<T>) -> bool`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::len` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::new` `() -> Vec<T>`: a native module cannot return `Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::new_in` `(std::alloc::Global) -> Vec<T>`: a native module cannot return `Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::pop` `(&mut Vec<T>) -> Option<T>`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::push` `(&mut Vec<T>, T) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::shrink_to` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::shrink_to_fit` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::split_off` `(&mut Vec<T>, usize) -> Vec<T>`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::swap_remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::truncate` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::try_reserve` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::try_reserve_exact` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has

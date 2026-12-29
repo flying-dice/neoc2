@@ -7,8 +7,8 @@ use std::{collections::BTreeMap, error::Error};
 use rustc_hir::def_id::DefPathHash;
 
 use crate::{
-    bindings::LINT_ATTRIBUTE,
-    plan::Binding,
+    bindings::{LINT_ATTRIBUTE, nest_native},
+    plan::{Answer, Binding, Item, NotNative, Offer},
     rustc::Rustc,
     source::{Alternatives, Host, native_module_without_calls},
 };
@@ -39,6 +39,85 @@ pub fn build(
     }
     let bindings = calls.into_iter().map(|call| call.map(|call| call.best));
     Ok(bindings.collect())
+}
+
+/// The bindings of a function that a native module can have, with their sources for it.
+pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
+    let with_native = bindings.iter().filter_map(|binding| {
+        let source = binding.native.as_ref()?.as_ref().ok()?;
+        Some(Binding {
+            source: source.clone(),
+            ..binding.clone()
+        })
+    });
+    with_native.collect()
+}
+
+/// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
+/// for each function with several. Where it refuses one, no signature of the function can be in the native module.
+pub fn build_native_functions(
+    rustc: &Rustc<'_>,
+    crates: &str,
+    items: &mut [Item],
+) -> Result<(), Box<dyn Error>> {
+    let builder = Builder {
+        rustc,
+        preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
+        to_build: BindingToBuild::of_native,
+    };
+    let mut places = Vec::new();
+    let mut functions = Vec::new();
+    for (place, item) in items.iter_mut().enumerate() {
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
+            continue;
+        };
+        let native = native_bindings(bindings);
+        let [first, _, ..] = &native[..] else {
+            continue;
+        };
+        // `neoc-module` has no `Either` with objects, and rustc would say so less clearly.
+        if native.iter().any(has_object) {
+            let reason = "a native module cannot have several signatures with objects";
+            refuse_native(bindings, &NotNative::for_object(reason));
+            continue;
+        }
+        places.push(place);
+        functions.push(Ok(Alternatives {
+            function: None,
+            best: Binding {
+                source: nest_native(&native),
+                ..first.clone()
+            },
+            otherwise: None,
+        }));
+    }
+    builder.settle(&[], &mut functions)?;
+    for (place, function) in places.into_iter().zip(functions) {
+        if let Err(message) = function
+            && let Answer::Offered(Offer::Function(bindings)) = &mut items[place].answer
+        {
+            refuse_native(bindings, &refused_by_rustc(&message));
+        }
+    }
+    Ok(())
+}
+
+fn has_object(binding: &Binding) -> bool {
+    binding.types().any(|of| !of.luau.held().is_empty())
+}
+
+/// Takes from a function each signature that the native module could have had. The others keep their own reason.
+fn refuse_native(bindings: &mut [Binding], against: &NotNative) {
+    let built = bindings
+        .iter_mut()
+        .filter(|binding| matches!(binding.native, Some(Ok(_))));
+    for binding in built {
+        binding.native = Some(Err(against.clone()));
+    }
+}
+
+fn refused_by_rustc(message: &str) -> NotNative {
+    NotNative::new(format!("rustc refuses it: {message}"))
 }
 
 /// What is left to try for a call, or what rustc says against the last binding.
@@ -144,7 +223,7 @@ impl Builder<'_> {
         self.settle(&[], &mut natives)?;
         for (place, native) in places.into_iter().zip(natives) {
             if let (Err(message), Ok(call)) = (native, &mut calls[place]) {
-                call.best.native = Some(Err(format!("rustc refuses it: {message}")));
+                call.best.native = Some(Err(refused_by_rustc(&message)));
             }
         }
         Ok(())

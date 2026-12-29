@@ -134,12 +134,21 @@ fn many_large_texts_go_through() {
     "#);
 }
 
-/// Paths of functions, with the parameters and the result of each.
-type Functions<T> = BTreeMap<String, (Vec<T>, T)>;
+/// Paths of functions, with what there is for each.
+type Functions<T> = BTreeMap<String, T>;
+
+/// The kinds of the parameters and of the result.
+type Kinds = (Vec<u32>, u32);
+
+/// The values of the parameters and of the result, as the second interface has them.
+type InValues = (Vec<InLibrary>, InLibrary);
+
+/// The types of the parameters and of the result, for each signature.
+type Signatures = Vec<(Vec<String>, String)>;
 
 /// # Safety
 /// The module must come from [`entry`].
-unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<u32>) {
+unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) {
     // SAFETY: as above, so the lists are there forever.
     unsafe {
         let name = |text: &neoc_module::interface::Text| {
@@ -170,7 +179,7 @@ unsafe fn described(
     functions: &[v2::Function],
     path: &str,
     types: &[v2::ObjectType],
-    all: &mut Functions<InLibrary>,
+    all: &mut Functions<InValues>,
 ) {
     // SAFETY: as above, so the lists are there forever.
     unsafe {
@@ -204,7 +213,7 @@ unsafe fn tables_of(
     module: &v2::Module,
     path: &str,
     types: &[v2::ObjectType],
-    all: &mut Functions<InLibrary>,
+    all: &mut Functions<InValues>,
 ) {
     // SAFETY: as above.
     unsafe {
@@ -219,16 +228,36 @@ unsafe fn tables_of(
 /// What `native.luau` says: the functions of the table at its end, and the methods of each type.
 #[derive(Default)]
 struct Declared {
-    functions: Functions<String>,
-    types: BTreeMap<String, Functions<String>>,
+    functions: Functions<Signatures>,
+    types: BTreeMap<String, Functions<Signatures>>,
+}
+
+/// A function with several signatures has each in parentheses, with `&` between them.
+fn signatures(of: &str) -> Signatures {
+    let all: Vec<&str> = if of.starts_with("((") {
+        let of = of.strip_prefix('(').and_then(|of| of.strip_suffix(')'));
+        of.expect("it ends with a parenthesis")
+            .split(") & (")
+            .collect()
+    } else {
+        vec![of]
+    };
+    let all = all.iter().map(|signature| {
+        let (parameters, result) = signature.split_once(" -> ").expect(of);
+        let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
+        let parameters = parameters.split(", ").filter(|one| !one.is_empty());
+        let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
+        (types.map(str::to_owned).collect(), result.to_owned())
+    });
+    all.collect()
 }
 
 /// The lines of a table up to its end, which has one line for each function. A table that has a name of its own is in `named`.
 fn declared_table<'a>(
     lines: &mut impl Iterator<Item = &'a str>,
     path: &str,
-    named: &BTreeMap<&str, Functions<String>>,
-    all: &mut Functions<String>,
+    named: &BTreeMap<&str, Functions<Signatures>>,
+    all: &mut Functions<Signatures>,
 ) {
     while let Some(line) = lines.next() {
         if line.starts_with("---") {
@@ -245,14 +274,9 @@ fn declared_table<'a>(
             declared_table(lines, &format!("{name}."), named, all);
         } else if let Some(table) = named.get(of) {
             let inside = table.iter();
-            all.extend(inside.map(|(one, signature)| (format!("{name}.{one}"), signature.clone())));
+            all.extend(inside.map(|(one, of)| (format!("{name}.{one}"), of.clone())));
         } else {
-            let (parameters, result) = of.split_once(" -> ").expect(line);
-            let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
-            let parameters = parameters.split(", ").filter(|one| !one.is_empty());
-            let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
-            let types = types.map(str::to_owned).collect();
-            all.insert(name, (types, result.to_owned()));
+            all.insert(name, signatures(of));
         }
     }
 }
@@ -299,7 +323,8 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         "()" => &[kind::NOTHING],
         "boolean" => &[kind::BOOL],
         "string" => &[kind::TEXT, kind::BYTES],
-        "{string}" => &[kind::LIST_OF_TEXT, kind::LIST_OF_BYTES],
+        // A list that a script passes is plain data.
+        "{string}" => &[kind::LIST_OF_TEXT, kind::LIST_OF_BYTES, kind::DATA],
         "number" => &[
             kind::F64,
             kind::U8,
@@ -314,39 +339,87 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         // A script can also pass a number for one of 64 bits.
         "u64" | "number | u64" => &[kind::U64],
         "i64" | "number | i64" => &[kind::I64],
-        "string?" => &[kind::DATA],
+        // What can be left out, and can be `nil`.
+        "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
         _ => &[],
     };
     kinds.contains(&of.kind)
 }
 
-/// Both have the same functions, with the same types.
-fn assert_same(declared: &Functions<String>, in_library: &Functions<InLibrary>, of: &str) {
+/// Whether this value is that of a place with these types, one for each signature. Where they differ, or one does not have
+/// the place, it is plain data.
+fn says_all(types: &[Option<&String>], of: &InLibrary) -> bool {
+    match types {
+        [Some(first), others @ ..] if others.iter().all(|other| *other == Some(*first)) => {
+            says(first, of)
+        }
+        _ => of.kind == kind::DATA,
+    }
+}
+
+/// The functions and methods that `orchard` has on some systems only, and not on this one.
+fn absent() -> Vec<&'static str> {
+    let of_some = [
+        ("drive_of", cfg!(windows)),
+        ("graft", cfg!(unix)),
+        ("pond.frogs", cfg!(target_os = "linux")),
+        ("Basket.lid", cfg!(windows)),
+        ("Basket:lid", cfg!(windows)),
+        ("Basket.shake", cfg!(unix)),
+        ("Basket:shake", cfg!(unix)),
+    ];
+    let absent = of_some.into_iter().filter(|(_, is_here)| !is_here);
+    absent.map(|(name, _)| name).collect()
+}
+
+/// Both have the same functions, with the same types. `of` is what the names are in.
+fn assert_same(declared: &Functions<Signatures>, in_library: &Functions<InValues>, of: &str) {
     let names = |all: Vec<&String>| all.into_iter().cloned().collect::<Vec<_>>();
     assert_eq!(
         names(in_library.keys().collect()),
         names(declared.keys().collect()),
         "{of}"
     );
-    for (name, (parameters, result)) in declared {
-        let (values, result_value) = &in_library[name];
-        assert_eq!(parameters.len(), values.len(), "{of}{name}");
-        for (parameter, value) in parameters.iter().zip(values) {
+    for (name, signatures) in declared {
+        let (values, result) = &in_library[name];
+        let name = format!("{of}{name}");
+        if absent().contains(&name.as_str()) {
+            // It only says where it is. A method still takes its object.
+            assert_eq!(result.kind, kind::NOTHING, "{name}");
+            assert_eq!(values.len(), usize::from(of.ends_with(':')), "{name}");
+            assert!(values.iter().all(|value| value.object.is_some()), "{name}");
+            continue;
+        }
+        let most = signatures.iter().map(|(parameters, _)| parameters.len());
+        assert_eq!(most.max(), Some(values.len()), "{name}");
+        for (place, value) in values.iter().enumerate() {
+            let types: Vec<_> = signatures
+                .iter()
+                .map(|(parameters, _)| parameters.get(place))
+                .collect();
             assert!(
-                says(parameter, value),
-                "{of}{name} takes {parameter}, not {value:?}"
+                says_all(&types, value),
+                "{name} takes {types:?}, not {value:?}"
             );
         }
+        let results: Vec<_> = signatures.iter().map(|(_, result)| Some(result)).collect();
         assert!(
-            says(result, result_value),
-            "{of}{name} gives {result}, not {result_value:?}"
+            says_all(&results, result),
+            "{name} gives {results:?}, not {result:?}"
         );
     }
 }
 
+/// `native.luau` has both signatures of `store`, and each system has one of them.
+fn keep_signature_of_this_system(functions: &mut Functions<Signatures>) {
+    let of_this_system = if cfg!(windows) { "string" } else { "number" };
+    let store = functions.get_mut("store").expect("`orchard` has it");
+    store.retain(|(parameters, _)| parameters[..] == [of_this_system]);
+}
+
 #[test]
 fn the_library_has_the_functions_that_native_luau_declares() {
-    let declared = declared();
+    let mut declared = declared();
     let mut functions = Functions::new();
     let mut types = BTreeMap::new();
     let mut in_first_interface = Functions::new();
@@ -362,6 +435,8 @@ fn the_library_has_the_functions_that_native_luau_declares() {
         }
         functions_of(&*entry::<Entry>(ENTRY)(), "", &mut in_first_interface);
     }
+    assert_eq!(declared.functions["same"].len(), 2);
+    keep_signature_of_this_system(&mut declared.functions);
     assert_same(&declared.functions, &functions, "");
     let names = |all: Vec<&String>| all.into_iter().cloned().collect::<Vec<_>>();
     assert_eq!(

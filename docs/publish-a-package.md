@@ -84,9 +84,10 @@ neoc_module::export!(|| Module::new().function("copies", copies));
 
 To offer a crate as it is, [generate the module](#generate-one-from-a-crate) instead of writing it.
 
-A function that takes a table, or an argument that can be left out, takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A table is either a list without gaps or a map with
-texts as names, and an empty one comes as a list. An
-`Option` of a text, an `f64`, a boolean or `Data` is `nil` in the script if it is `None`. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
+a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>` or `Option<&str>`, but not of a 64-bit integer. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
+texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
+of a number, a text, a list or `Data`, but not of a 64-bit integer. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -141,7 +142,8 @@ neoc_module::export!(|| Module::new().function("open", open));
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
   stays open, see [below](#wait-for-something-that-stays-open).
-- A function cannot take or return an `Option` of an object, and scripts cannot loop over one.
+- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one. A function that takes an `Object<T>` cannot also have an
+  argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
 - An object of one library is no object to another, also if both have the same Rust type.
 - A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
 
@@ -225,7 +227,31 @@ parameters has a default. Their methods are the functions in the table of the ty
 `basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
 the whole module, also its other functions.
 
-The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
-each system that you release. If the functions differ between them, write such a module by hand.
+Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
+
+#### One package for several systems
+
+Name each system that you release, by Rust's names:
+
+```sh
+rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc
+module-bindgen --native . --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin --target x86_64-pc-windows-msvc shop
+```
+
+One `native.rs` and one `native.luau` are for all of them, and the documentation in the latter says which system has what.
+`native.rs` has a `#[cfg(..)]` where they differ. A function or a method that only some have is on the others too, and a call there is
+an error such as "frost: scripts only get it on linux". The command tells systems apart by their system and processor, so
+it takes only one of two that differ in the C library.
+
+The command builds no library. What is still yours to do:
+
+- Build the library for each system that you named, on that system or with a C compiler and linker for it.
+- Try each one. The tool has rustc build the source for each, but links nothing and runs nothing.
+- Name the same systems in `loom.config.luau`, and add one library for each and `SHA256SUMS` to the release, as
+  [above](#write-a-native-module).
+- Run the command again with the same `--target`s after an update of the crate.
+
+`native.md` says at its end what a native module cannot carry. Two results and optional 64-bit integers are among it, since
+no `neoc` takes those from a native module yet.
 
 Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.

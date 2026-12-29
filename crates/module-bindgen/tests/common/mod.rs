@@ -15,7 +15,7 @@ const NEOC_CLI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-cli");
 
 /// The arguments with which rustc finds `luau-vm`. The first one who asks has cargo build it.
 pub static LUAU_VM: LazyLock<Vec<String>> =
-    LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI)).unwrap());
+    LazyLock::new(|| cargo::rustc_arguments(Path::new(NEOC_CLI), cargo::SYSTEM).unwrap());
 
 /// The folder of the rustc that cargo takes, with its programs in `bin`.
 pub static SYSROOT: LazyLock<PathBuf> = LazyLock::new(|| {

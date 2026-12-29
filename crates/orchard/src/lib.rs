@@ -182,6 +182,18 @@ impl Basket {
         self.0.last().map_or("", String::as_str)
     }
 
+    /// Only Linux and macOS have this.
+    #[cfg(unix)]
+    pub fn shake(&mut self) -> usize {
+        std::mem::take(&mut self.0).len()
+    }
+
+    /// Only Windows has this.
+    #[cfg(windows)]
+    pub fn lid(&self) -> usize {
+        self.0.len() / 2
+    }
+
     /// Takes the basket.
     pub fn into_fruits(self) -> Vec<String> {
         self.0
@@ -343,4 +355,111 @@ pub fn joined(words: Vec<&str>) -> String {
 
 pub async fn ripen(days: u32) -> u32 {
     days + 1
+}
+
+/// The script chooses the type, and gets one back.
+pub fn same<T>(value: T) -> T {
+    value
+}
+
+/// Two signatures, which both can fail.
+pub fn plant(seeds: impl ToString) -> Result<u32, ParseIntError> {
+    seeds.to_string().parse()
+}
+
+/// Two signatures that also take what can be left out.
+pub fn priced(price: impl ToString, unit: Option<&str>) -> String {
+    format!("{} {}", price.to_string(), unit.unwrap_or("each"))
+}
+
+/// Fails with an optional whole number as its result, and takes one.
+pub fn digits(text: &str, radix: Option<u32>) -> Result<Option<u32>, ParseIntError> {
+    let radix = radix.unwrap_or(10).clamp(2, 36);
+    (!text.is_empty())
+        .then(|| u32::from_str_radix(text, radix))
+        .transpose()
+}
+
+pub fn sorted_by(
+    weight: Option<f64>,
+    descending: Option<bool>,
+    name: Option<&str>,
+    mark: Option<&[u8]>,
+) -> String {
+    format!("{weight:?} {descending:?} {name:?} {mark:?}")
+}
+
+pub fn small(one: Option<u8>, two: Option<u16>, three: Option<i8>, four: Option<i16>) -> String {
+    format!("{one:?} {two:?} {three:?} {four:?}")
+}
+
+pub fn lower(number: Option<i32>) -> Option<i32> {
+    number.map(|number| number.saturating_sub(1))
+}
+
+pub fn further(position: Option<usize>) -> Option<usize> {
+    position.map(|position| position.saturating_add(1))
+}
+
+pub fn back(offset: Option<isize>) -> Option<isize> {
+    offset.map(|offset| offset.saturating_sub(1))
+}
+
+pub fn glued(parts: Vec<&[u8]>) -> Vec<u8> {
+    parts.concat()
+}
+
+pub fn labels(names: Option<Vec<&str>>, marks: Option<Vec<&[u8]>>) -> Option<Vec<String>> {
+    let marks = marks.map_or(0, |marks| marks.len());
+    names.map(|names| names.iter().map(|name| format!("{name} {marks}")).collect())
+}
+
+pub fn lines(bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let lines = bytes.split(|&byte| byte == b'\n').map(<[u8]>::to_vec);
+    (!bytes.is_empty()).then(|| lines.collect())
+}
+
+pub fn tail(bytes: &[u8]) -> Option<&[u8]> {
+    bytes.split_first().map(|(_, tail)| tail)
+}
+
+pub fn inked(text: &str) -> Option<Vec<u8>> {
+    (!text.is_empty()).then(|| text.as_bytes().to_vec())
+}
+
+/// A 64-bit integer that can be missing, which plain data cannot carry.
+pub fn seconds(days: u32) -> Option<u64> {
+    (days > 0).then(|| u64::from(days) * 86_400)
+}
+
+/// Only Windows has this.
+#[cfg(windows)]
+pub fn drive_of(path: &str) -> Option<String> {
+    path.split_once(':').map(|(drive, _)| drive.to_uppercase())
+}
+
+/// Only Linux and macOS have this.
+#[cfg(unix)]
+pub fn graft(twig: &str) -> String {
+    format!("{twig}, grafted")
+}
+
+/// Windows has another signature.
+#[cfg(not(windows))]
+pub fn store(jars: u32) -> u32 {
+    jars.wrapping_add(1)
+}
+
+/// Windows has another signature.
+#[cfg(windows)]
+pub fn store(shelf: &str) -> String {
+    format!("stored on {shelf}")
+}
+
+/// A table with a function that only Linux has.
+pub mod pond {
+    #[cfg(target_os = "linux")]
+    pub fn frogs() -> u32 {
+        7
+    }
 }

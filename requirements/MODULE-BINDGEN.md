@@ -78,14 +78,25 @@ trait `luau_vm::Permissions`, which says which modules they get. [Why it is by m
 
 For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
-carries less than bindings do, and the report says why for each item that it does not have. Scripts hold values of the crate's types as objects,
-with their methods, if the type has a public name and each type parameter has a default:
+carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
+crate's types as objects, with their methods, if the type has a public name and each type parameter has a default:
 
     module-bindgen --native generated shop
 
+With `--target`, once for each system, one module is for those systems, such as for Linux and Windows:
+
+    module-bindgen --native generated --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop
+
+rustc needs the std of each, which `rustup target add` installs. For a system other than the one you run it on, it needs
+no C++ compiler, since nothing is linked. The plans become one, as for std below: `native.rs` has a `#[cfg(..)]` where the
+systems differ, and a name that only some have, also a method, is on the others a function whose call is an error that says where it is.
+`native.md` ends with each signature that the bindings have and the module has not, with the reason, after how many there
+are and what they would need.
+
 All of them take the name that the package has for the crate. `std`, `core` and `alloc` are always there. If the package calls another crate `core`,
 only that one gets a report under this name, and so with `alloc`. The package must have the Rust version of our `rust-toolchain.toml`. It must not
-rename `luau-vm`, and must not call another crate `std`, because the bindings use both names. What it prints is about the system on which you run it.
+rename `luau-vm`, and must not call another crate `std`, because the bindings use both names. Without `--target`,
+what it prints and writes is about the system on which you run it.
 
 These are two programs. `module-bindgen` has cargo build the package, which also runs its build script and macros, and
 [asks cargo](../decisions/2026-12-24-ask-cargo-for-its-build-plan.md) which crates the package uses, where they are, and which rustc it takes. Then it
@@ -113,6 +124,7 @@ A line of the report says one of these:
   such a table or a `Vec` that it holds, which the function takes. Several such lists of one `T` are all tables or all a `Vec`.
   If the result or any other argument is a container with `T` in it, a script can only pass a `Vec` that it holds.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
+  In the report of a native module, a line below it names each signature that only bindings have, and why.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
   - "the crate has no name for the type that it is in": as in `impl dyn Shape`, or for what core adds to slices.
@@ -239,8 +251,9 @@ available yet, such as a `&Fruit` that Rust cannot copy, or the iterator of `map
 ## Rust's standard library and Lute
 
 [`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std, and `neoc` has the bindings of `lute`. All are
-[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). A test makes them again and fails if anything but the line endings
-differs. After a change that is meant, this writes the new ones, in seconds:
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). Beside them, `native-gaps.md` there and in
+[`crates/lute-library`](../crates/lute-library) lists what a native module of std or `lute` would not have. A test makes them again
+and fails if anything but the line endings differs. After a change that is meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 

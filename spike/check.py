@@ -71,6 +71,8 @@ def check(root, mirror, packages):
             tests.append(f'assert(not pcall(require, "{path}"))')
     if "std" in packages:
         tests += ['local s = require("std")', 'assert(s == require("@std"))',
+                  'local add = s.primitive.u8.checked_add',
+                  'assert(add(254, 1) == 255 and add(255, 1) == nil)',
                   'assert(s.time.Duration.from_secs_f64(1.25):as_secs_f64() == 1.25)',
                   'assert(s.cmp.max("a","z") == "z" and s.cmp.min("a","z") == "a")']
     if "lute" in packages:

@@ -648,6 +648,20 @@ Feature: Install packages
       And I run `neoc --allow orchard main.luau`
       Then stdout is "Hello, Ann!"
 
+    @unix
+    Scenario: A function of such a module that my system does not have says where it is
+      Given `example/orchard` has released `v1.0.0` with the native module that `module-bindgen` has made of a crate
+      And a file `main.luau` containing:
+        """
+        local orchard = require("@orchard")
+        print(orchard.graft("pear"))
+        print(select(2, pcall(function() return orchard.drive_of("c:pears") end)))
+        """
+      When I run `neoc install example/orchard`
+      And I run `neoc --allow orchard main.luau`
+      Then it prints a line containing "pear, grafted"
+      And it prints a line containing "drive_of: scripts only get it on windows"
+
     @next
     Scenario: A mistake is found before the script runs
       Given the release `v1.2.0` of `example/pears` has native modules for all its systems

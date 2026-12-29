@@ -50,7 +50,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 
 ## What crosses the native interface
 
-- The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max.
+- The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max, a Duration method and both outcomes of checked byte addition. See the [std](../crates/rust-std/generated/native-gaps.md) and [Lute](../crates/lute-library/native-gaps.md) reports for signatures missing across targets.
 - `@lute/fs` calls the existing Rust async implementation of `exists`. Native workers share a module-owned Tokio runtime across calls, following !138. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
 - The counter uses !134's native objects. Closing one invalidates it while the second still advances. Callbacks stay in Luau. The compile-fail tests cover four unsupported direct signatures.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.

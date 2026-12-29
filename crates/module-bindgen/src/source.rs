@@ -2,7 +2,7 @@
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::plan::{Binding, CodeSource, HeldType, LuauType, Parameter, Type, names_in};
+use crate::plan::{Binding, CodeSource, HeldType, LuauType, NotNative, Parameter, Type, names_in};
 
 /// The bindings for one choice of types.
 pub struct Alternatives {
@@ -110,7 +110,7 @@ pub struct Fitting<'a> {
     pub is_generic: bool,
     pub is_async: bool,
     /// Whether a native module can have the call too, or why not. `None` if none is planned.
-    pub native: Option<Result<(), String>>,
+    pub native: Option<Result<(), NotNative>>,
 }
 
 /// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
@@ -300,6 +300,24 @@ impl Returns {
         match host {
             Host::Embedded => format!("{constructor}({value})"),
             Host::Native { wrapper } => format!("{constructor}({wrapper}({value}))"),
+        }
+    }
+
+    /// Whether it is one object: itself, or a clone of what a reference leads to.
+    fn is_object(&self) -> bool {
+        match self {
+            Self::Object(_) => true,
+            Self::Borrowed(inside) => inside.is_object(),
+            _ => false,
+        }
+    }
+
+    /// Whether it is one object that can be missing.
+    pub fn is_optional_object(&self) -> bool {
+        match self {
+            Self::Optional(inside) => inside.is_object(),
+            Self::Borrowed(inside) => inside.is_optional_object(),
+            _ => false,
         }
     }
 

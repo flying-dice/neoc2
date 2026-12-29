@@ -5,14 +5,18 @@ use std::{
     collections::BTreeSet,
     env,
     error::Error,
+    fs,
     path::Path,
     process::{Command, Output, Stdio},
 };
 
 use serde_json::Value;
 
-/// The system that this program runs on. Crates for another one are of no use to it.
-const SYSTEM: &str = env!("SYSTEM");
+/// The system that this program runs on.
+pub const SYSTEM: &str = env!("SYSTEM");
+
+/// Stands between the arguments for rustc of two systems, where the driver gets those of several. rustc has no such option.
+pub const NEXT_SYSTEM: &str = "--next-system";
 
 /// A crate that the package uses, in cargo's plan.
 struct Dependency<'a> {
@@ -30,11 +34,11 @@ struct Library<'a> {
     is_for_target: bool,
 }
 
-/// Has cargo build the package in this folder, for this system. With the arguments, rustc finds the
+/// Has cargo build the package in this folder, for the system `target`. With the arguments, rustc finds the
 /// crates that the package uses, under the names that it has for them.
 ///
 /// It also gives them if the build fails. Then rustc says which crate is missing, if a plan needs it.
-pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+pub fn rustc_arguments(folder: &Path, target: &str) -> Result<Vec<String>, Box<dyn Error>> {
     // Without the dependencies, because other packages of the workspace can have some that are not here.
     let mut metadata = cargo(folder, "metadata");
     metadata.args(["--format-version=1", "--no-deps"]);
@@ -44,20 +48,26 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // An unstable setting also turns on what other packages of the workspace do. The plan would obey it,
     // but the build does not.
     let no_unification = "unstable.feature-unification=false";
-    let selection = [
+    let mut selection = vec![
         "--package",
         package,
         "--target",
-        SYSTEM,
+        target,
         "--config",
         no_unification,
     ];
+    // For another system, this computer may lack the C++ compiler that Luau needs. Nothing is linked to plan, so cargo can do
+    // without what the build script of `luau-sys` would make.
+    let without_luau = format!("target.{target}.luau.rustc-link-lib=[]");
+    if target != SYSTEM {
+        selection.extend(["--config", &without_luau]);
+    }
 
     // Settings can name a second folder, for the results, and one can lie in the other. With only one, we can
     // tell what is built for the system.
     let build_folder = metadata["build_directory"].as_str().unwrap_or_default();
     let mut build = cargo(folder, "build");
-    build.args(selection).args(["--target-dir", build_folder]);
+    build.args(&selection).args(["--target-dir", build_folder]);
     build.args(["--message-format=json-render-diagnostics", "--keep-going"]);
     // The package itself can fail, since its bindings can be what is missing. Cargo says what fails, and
     // rustc which crate is not there.
@@ -66,7 +76,26 @@ pub fn rustc_arguments(folder: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     // After the build, so that the versions in `Cargo.lock` are never the choice of an unstable setting.
     let plan = plan(folder, &selection)?;
     let dependencies = dependencies(&plan)?;
-    Ok(arguments_for(&messages, &dependencies, build_folder))
+    let mut arguments = arguments_for(&messages, &dependencies, build_folder, target);
+    if target != SYSTEM {
+        arguments.push(format!("--target={target}"));
+    }
+    Ok(arguments)
+}
+
+/// Whether the rustc that cargo takes in this folder has a std for the system.
+pub fn check_std(folder: &Path, target: &str) -> Result<(), Box<dyn Error>> {
+    let libraries = ask_rustc_of(folder, target, "--print=target-libdir")?;
+    let is_std = |name: &str| name.starts_with("libstd-") && name.ends_with(".rlib");
+    let has_std = fs::read_dir(libraries).is_ok_and(|files| {
+        files
+            .flatten()
+            .any(|file| file.file_name().to_str().is_some_and(is_std))
+    });
+    if has_std {
+        return Ok(());
+    }
+    Err(format!("there is no std for `{target}` here: run `rustup target add {target}`").into())
 }
 
 /// Of the package in this folder, which can be one of many in the metadata.
@@ -124,9 +153,14 @@ fn dependencies(plan: &Value) -> Result<Vec<Dependency<'_>>, Box<dyn Error>> {
 }
 
 /// Where rustc finds the crates that cargo has built.
-fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &str) -> Vec<String> {
+fn arguments_for(
+    messages: &[u8],
+    dependencies: &[Dependency],
+    build_folder: &str,
+    target: &str,
+) -> Vec<String> {
     let artifacts: Vec<_> = artifacts(messages).collect();
-    let libraries: Vec<_> = libraries(&artifacts, build_folder).collect();
+    let libraries: Vec<_> = libraries(&artifacts, build_folder, target).collect();
     // Without any file, rustc takes its own `core` if the package has this name for a crate that does not
     // compile. With one that is not there, it says so.
     let not_built = Path::new(build_folder).join("not-built");
@@ -158,6 +192,7 @@ fn arguments_for(messages: &[u8], dependencies: &[Dependency], build_folder: &st
 fn libraries<'a>(
     artifacts: &'a [Value],
     build_folder: &'a str,
+    target: &'a str,
 ) -> impl Iterator<Item = Library<'a>> {
     artifacts.iter().flat_map(move |artifact| {
         let files = list(&artifact["filenames"])
@@ -170,7 +205,7 @@ fn libraries<'a>(
                 Some(Library {
                     file,
                     package_id: artifact["package_id"].as_str()?,
-                    is_for_target: inside.starts_with(SYSTEM),
+                    is_for_target: inside.starts_with(target),
                 })
             })
     })
@@ -179,9 +214,14 @@ fn libraries<'a>(
 /// The first line of the answer that rustc gives. It is the rustc that cargo takes in this folder, which cargo's
 /// settings can name.
 pub fn ask_rustc(folder: &Path, question: &str) -> Result<String, Box<dyn Error>> {
+    ask_rustc_of(folder, SYSTEM, question)
+}
+
+/// As [`ask_rustc`], about a system.
+fn ask_rustc_of(folder: &Path, target: &str, question: &str) -> Result<String, Box<dyn Error>> {
     let mut rustc = unstable(folder, "rustc");
     // Cargo only starts it for a `--print`, and that answer comes after the one to our question.
-    rustc.args(["--target", SYSTEM, "--print=sysroot", "--", question]);
+    rustc.args(["--target", target, "--print=sysroot", "--", question]);
     let answers = String::from_utf8(checked_stdout(rustc)?)?;
     Ok(answers.lines().next().unwrap_or_default().to_owned())
 }
