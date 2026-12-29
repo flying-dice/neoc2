@@ -142,7 +142,10 @@ fn a_parent_behind_a_link_is_found_as_neoc_finds_it() {
 #[cfg(unix)]
 #[test]
 fn files_are_found_below_a_folder_that_the_user_may_not_search() {
-    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+    use std::os::unix::{
+        fs::{PermissionsExt, chown},
+        process::CommandExt,
+    };
 
     const NOBODY: u32 = 65534;
     const TEST: &str = "files_are_found_below_a_folder_that_the_user_may_not_search";
@@ -168,11 +171,14 @@ fn files_are_found_below_a_folder_that_the_user_may_not_search() {
         std::os::unix::fs::symlink("main.luau", project.join("start.luau")).unwrap();
         env::set_current_dir(&project).unwrap();
         fs::set_permissions(folder.join("locked"), permissions(0)).unwrap();
-        // Else this would show nothing.
-        let denied = fs::metadata(project.join("pears.luau")).unwrap_err();
+        let by_full_path = fs::metadata(project.join("pears.luau"));
+        let results = ["main.luau", "start.luau"].map(|script| run(script, ""));
+        // So that the folder can be removed.
+        fs::set_permissions(folder.join("locked"), permissions(0o700)).unwrap();
+        // Else the results would show nothing.
+        let denied = by_full_path.unwrap_err();
         assert_eq!(denied.kind(), std::io::ErrorKind::PermissionDenied);
-        run("main.luau", "").unwrap();
-        run("start.luau", "").unwrap();
+        assert_eq!(results, [Ok(()), Ok(())]);
         return;
     }
 
@@ -183,20 +189,18 @@ fn files_are_found_below_a_folder_that_the_user_may_not_search() {
     let copy;
     let as_nobody = rustix::process::geteuid().is_root();
     if as_nobody {
-        // `nobody` may not reach the folder that cargo builds into, and writes into the one of the test.
+        // `nobody` may not reach the folder that cargo builds into, and must own the one of the test.
         copy = TempDir::new().unwrap();
         fs::set_permissions(copy.path(), permissions(0o755)).unwrap();
         fs::copy(&program, copy.path().join("host")).unwrap();
         program = copy.path().join("host");
-        fs::set_permissions(folder, permissions(0o777)).unwrap();
+        chown(folder, Some(NOBODY), Some(NOBODY)).unwrap();
     }
     let mut command = Command::new(program);
     if as_nobody {
         command.uid(NOBODY).gid(NOBODY).env("TMPDIR", folder);
     }
     run_again(TEST, folder, command);
-    // So that it can be removed.
-    let _ = fs::set_permissions(folder.join("locked"), permissions(0o755));
 }
 
 /// The example `pears` of `neoc-module`, built as `neoc-cli` builds it for its features.
