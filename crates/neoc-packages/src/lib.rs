@@ -1,5 +1,7 @@
-//! Where packages are in a project. `neoc install` puts them there, and `neoc` must know a package when it loads one. It is a crate
-//! without dependencies, so that `neoc` does not start later for what only an installation needs.
+//! Where packages are in a project, and what a `neoc.json` asks to allow: what `neoc install` and `neoc` must both know. It is a
+//! small crate, so that `neoc` does not start later for what only an installation needs.
+
+pub mod allow_list;
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +15,17 @@ const HOST: &str = "github.com";
 const OTHER: &str = "other";
 /// Of what tells a package from others with its name, in hexadecimal digits.
 pub const ID_LENGTH: usize = 16;
+
+/// In bytes. A larger file could use up the memory, because each `1,` in it becomes a value.
+pub const LARGEST: usize = 1 << 20;
+
+/// Refuses a file that is too large to be parsed, as JSON or as Luau.
+pub fn check_parsable(file: &str) -> Result<(), String> {
+    if file.len() > LARGEST {
+        return Err(format!("it is larger than {LARGEST} bytes"));
+    }
+    Ok(())
+}
 
 /// The path to the folder for a release such as `example/pears@v1.2.0` from [`PACKAGES`], with `/` on every system.
 pub fn path_of_release(release: &str) -> String {
@@ -58,6 +71,13 @@ fn package_name(folder: &Path) -> Option<&str> {
     (is_in_packages && can_be_package(name) && is_version).then_some(name)
 }
 
+/// Whether this is the folder of a package that is a release on GitHub. All versions of one are of one source, unlike other
+/// packages with one name.
+pub fn is_release(folder: &Path) -> bool {
+    let host = folder.iter().rev().nth(2);
+    is_package(folder) && host.is_some_and(|host| host.eq_ignore_ascii_case(HOST))
+}
+
 /// Whether a repository with this name can be a package. neoc has files of its own next to the folder, which begin with a dot.
 pub fn can_be_package(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.')
@@ -93,6 +113,8 @@ mod tests {
     #[test]
     fn a_package_from_elsewhere_is_known_too() {
         let folder = from_project(&path_of_other("pears", "0123456789abcdef"));
+        assert!(!is_release(&folder));
+        assert!(is_release(&folder_of("example/pears@v1.2.0")));
         assert_eq!(folder.iter().count(), DEPTH + 1);
         assert!(is_package(&folder));
         for version in ["v1.2.0", "0123456789abcde", "0123456789abcdeg"] {

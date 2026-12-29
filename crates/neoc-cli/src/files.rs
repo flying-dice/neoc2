@@ -1,6 +1,6 @@
 use std::{
     env, io,
-    path::{self, Component, Path, PathBuf, is_separator},
+    path::{Component, Path, PathBuf, is_separator},
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
@@ -22,9 +22,13 @@ pub struct FilesAndLibrary {
 }
 
 impl FilesAndLibrary {
-    pub fn new(sources: Option<Sources>, native_origins: NativeOrigins) -> Self {
+    pub fn new(
+        start_directory: StartDirectory,
+        sources: Option<Sources>,
+        native_origins: NativeOrigins,
+    ) -> Self {
         Self {
-            start_directory: StartDirectory::of_process(),
+            start_directory,
             sources,
             native_origins,
         }
@@ -56,38 +60,11 @@ impl FilesAndLibrary {
     /// The name of the script that neoc runs, which must exist. As in Lute it is a relative path if `file` is one. `None` if the system does not say where
     /// it is, such as when the current directory was deleted.
     pub fn name_of_script(&self, file: &Path) -> Option<PathBuf> {
-        let path = self.path_of_script(file)?;
+        let path = self.start_directory.path_of_script(file)?;
         let relative = file.is_relative().then(|| relative_name(file));
         // A `..` behind a link leads to where the system says, but only from the whole path.
         let relative = relative.filter(|name| self.locate(name).as_ref() == Some(&path));
         Some(relative.unwrap_or_else(|| self.name(&path)))
-    }
-
-    /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
-    /// directory was deleted.
-    ///
-    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..` can lead
-    /// out of the folder behind a link, to where the path without it does not lead.
-    pub fn path_of_script(&self, file: &Path) -> Option<PathBuf> {
-        // On Windows this leaves no `..`, because that system does not look at links first.
-        let mut result = PathBuf::new();
-        for part in path::absolute(file).ok()?.components() {
-            if part != Component::ParentDir {
-                result.push(part);
-                continue;
-            }
-            let parent_by_name = result.parent().unwrap_or(&result);
-            let parent_by_system = result.join(part);
-            result = if self
-                .start_directory
-                .are_one_folder(parent_by_name, &parent_by_system)
-            {
-                parent_by_name.to_owned()
-            } else {
-                self.keep_links(&result, &parent_by_system)?
-            };
-        }
-        Some(result)
     }
 
     /// `None` for a file that is not in the directory in which neoc has started.
@@ -99,16 +76,6 @@ impl FilesAndLibrary {
         // On Windows, a path without links starts in another way than others, with `\\?\`.
         let start = cfg!(windows).then(|| self.start_directory.real_path(start))?;
         Some(file.strip_prefix(start.ok()?).ok()?.to_owned())
-    }
-
-    /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
-    fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
-        let real_path = |path| self.start_directory.real_path(path).ok();
-        let real_folder = real_path(folder)?;
-        path.ancestors().find_map(|around| {
-            let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
-            Some(around.join(rest))
-        })
     }
 
     /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.

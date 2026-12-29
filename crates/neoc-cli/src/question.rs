@@ -2,7 +2,10 @@
 //! written anything to the same terminal before. So the question looks the same however the script left the terminal, and
 //! what was typed before it is no answer.
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::{
+    io::{self, BufRead, BufReader, Write},
+    path::Path,
+};
 
 use luau_vm::flush_output;
 
@@ -40,14 +43,22 @@ const MARK: &str = "> ";
 const LONGEST_LINE: usize = 80;
 const LONGEST_PATH: usize = 160;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Answer {
+    No,
+    /// For the rest of this run.
+    Once,
+    /// For later runs too.
+    Always,
+}
+
 enum Reply {
-    Allow,
-    Deny,
+    Answered(Answer),
     /// With the note for the next try.
     AskAgain(&'static str),
 }
 
-/// Whether a script may load a module, for the rest of this run and however often it does.
+/// Whether a script may load a module, however often it does.
 pub struct Question<'a> {
     pub name: &'a str,
     /// Where a native module comes from.
@@ -56,40 +67,45 @@ pub struct Question<'a> {
     pub place: &'a str,
     /// What the script has there, if that is known.
     pub line: Option<&'a str>,
+    /// What the answer is for: `name`, or what the project lists, which includes it.
+    pub names: &'a [&'a str],
+    /// The `neoc.json` that lists them, if there is one.
+    pub list_file: Option<&'a Path>,
+    /// What `always` would hold for. `None` if neoc cannot keep it.
+    pub always_for: Option<String>,
 }
 
 impl Question<'_> {
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
-    pub fn ask(&self) -> bool {
+    pub fn ask(&self) -> Answer {
         // A script that reads already would get the answer.
         let Some(_input) = stdio::reserve_input() else {
             warn("neoc cannot ask while the script reads what is typed");
-            return false;
+            return Answer::No;
         };
         if lute::process::has_shared_input() {
             warn(
                 "neoc cannot ask, because a program that the script has started could read the answer",
             );
-            return false;
+            return Answer::No;
         }
         // What comes later could change what the question seems to say.
         if !stdio::finish_or_give_up() {
-            return false;
+            return Answer::No;
         }
         flush_output();
         if !errors::finish_or_give_up() {
-            return false;
+            return Answer::No;
         }
         let mut note = "";
         loop {
             match self.show_and_read(note) {
-                Ok(Reply::Allow) => return true,
-                Ok(Reply::Deny) => return false,
+                Ok(Reply::Answered(answer)) => return answer,
                 // The whole question comes again, because each try moves it up on the screen.
                 Ok(Reply::AskAgain(why)) => note = why,
                 Err(error) => {
                     warn(format_args!("neoc could not ask: {error}"));
-                    return false;
+                    return Answer::No;
                 }
             }
         }
@@ -111,9 +127,10 @@ impl Question<'_> {
         self.ensure_fits()?;
         let input = terminal.start_input()?;
         write!(output, "{MARK}")?;
-        Ok(match read_answer(BufReader::new(input))? {
+        let reply = read_answer(BufReader::new(input), self.always_for.is_some())?;
+        Ok(match reply {
             // Somebody can also change the size while neoc waits.
-            Reply::Allow if !self.fits()? => {
+            Reply::Answered(Answer::Once | Answer::Always) if !self.fits()? => {
                 Reply::AskAgain("The window has changed, so this asks again.\n")
             }
             reply => reply,
@@ -132,12 +149,9 @@ impl Question<'_> {
         Ok(size()?.is_none_or(|size| self.rows_to_see(size.columns) <= size.rows))
     }
 
-    /// Those of the last line, which has the name. For a native module, where it is from must be seen too, so all from there on.
+    /// Those of all but the first line: where the module is from, what else the answer is for, and what to answer.
     fn rows_to_see(&self, columns: usize) -> usize {
-        let mut to_see = self.last_line() + MARK;
-        if self.origin.is_some() {
-            to_see = self.where_from() + &to_see;
-        }
+        let to_see = self.after_first_line() + MARK;
         // One more, because some terminals go on in the next line as soon as one is full.
         let rows = |line: &str| (line.len() + 1).div_ceil(columns);
         to_see.lines().map(rows).sum()
@@ -146,7 +160,28 @@ impl Question<'_> {
     /// All but [`RESET`] in front of it and [`MARK`] behind it.
     fn text(&self) -> String {
         let first_line = format!("A script wants to load {}\n", visible(self.name));
-        first_line + &self.where_from() + &self.last_line()
+        first_line + &self.after_first_line()
+    }
+
+    fn after_first_line(&self) -> String {
+        self.where_from() + &self.what_for() + &self.last_line()
+    }
+
+    /// Lines for what else than the one module the answer is for, and how long `always` is.
+    fn what_for(&self) -> String {
+        let mut text = String::new();
+        if let Some(file) = self.list_file
+            && self.names != [self.name]
+        {
+            let names: Vec<_> = self.names.iter().map(|name| visible(name)).collect();
+            let file = visible(&file.to_string_lossy());
+            text += &format!("  {file} asks for: {}\n", names.join(", "));
+        }
+        if let Some(scope) = &self.always_for {
+            // All of it, because it says whose scripts get the module.
+            text += &format!("  always is for {}\n", visible(scope));
+        }
+        text
     }
 
     /// Lines that say where the module is from, and where the script asks for it.
@@ -172,7 +207,16 @@ impl Question<'_> {
     }
 
     fn last_line(&self) -> String {
-        format!("Allow {}? [n]o / allow [o]nce ", visible(self.name))
+        let what = match self.names {
+            [name] => visible(name),
+            names => format!("these {}", names.len()),
+        };
+        let always = if self.always_for.is_some() {
+            "/ allow [a]lways "
+        } else {
+            ""
+        };
+        format!("Allow {what}? [n]o / allow [o]nce {always}")
     }
 }
 
@@ -187,7 +231,7 @@ fn visible_end(path: &str) -> String {
 
 /// A script could write what a terminal obeys or does not show, and so make the question look like another one. So
 /// only ASCII stays as it is. To a terminal that does not read UTF-8, a part of any other letter can be a command.
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     visible_characters(text).collect()
 }
 
@@ -204,15 +248,16 @@ fn visible_characters(text: &str) -> impl Iterator<Item = char> {
 }
 
 /// The end of the input is a no, also right behind an answer without a line ending.
-fn read_answer(mut input: impl BufRead) -> io::Result<Reply> {
+fn read_answer(mut input: impl BufRead, offers_always: bool) -> io::Result<Reply> {
     let mut answer = String::new();
     input.read_line(&mut answer)?;
     if !answer.ends_with('\n') {
-        return Ok(Reply::Deny);
+        return Ok(Reply::Answered(Answer::No));
     }
     Ok(match answer.trim().to_ascii_lowercase().as_str() {
-        "" | "n" | "no" => Reply::Deny,
-        "o" | "once" => Reply::Allow,
+        "" | "n" | "no" => Reply::Answered(Answer::No),
+        "o" | "once" => Reply::Answered(Answer::Once),
+        "a" | "always" if offers_always => Reply::Answered(Answer::Always),
         _ => Reply::AskAgain("Please answer with one of the letters in brackets.\n"),
     })
 }
@@ -221,54 +266,79 @@ fn read_answer(mut input: impl BufRead) -> io::Result<Reply> {
 mod tests {
     use super::*;
 
+    /// About one module of neoc, which neoc can keep nothing for.
+    fn question<'a>(name: &'a &'a str, place: &'a str, line: Option<&'a str>) -> Question<'a> {
+        Question {
+            name,
+            origin: None,
+            place,
+            line,
+            names: std::slice::from_ref(name),
+            list_file: None,
+            always_for: None,
+        }
+    }
+
     #[test]
     fn only_a_clear_answer_allows() {
-        let answer_to = |input: &[u8]| read_answer(input).unwrap();
-        for no in ["", "\n", "n\n", "NO\n", "o", "yes"] {
-            assert!(matches!(answer_to(no.as_bytes()), Reply::Deny), "{no:?}");
+        let answer_to = |input: &[u8], offers_always| read_answer(input, offers_always).unwrap();
+        for no in ["", "\n", "n\n", "NO\n", "o", "a", "yes"] {
+            let reply = answer_to(no.as_bytes(), true);
+            assert!(matches!(reply, Reply::Answered(Answer::No)), "{no:?}");
         }
-        assert!(matches!(answer_to(b"Once\n"), Reply::Allow));
-        assert!(matches!(answer_to(b"yes\no\n"), Reply::AskAgain(_)));
+        let once = answer_to(b"Once\n", false);
+        assert!(matches!(once, Reply::Answered(Answer::Once)));
+        for always in ["a\n", "Always\n"] {
+            let reply = answer_to(always.as_bytes(), true);
+            assert!(matches!(reply, Reply::Answered(Answer::Always)));
+            let reply = answer_to(always.as_bytes(), false);
+            assert!(matches!(reply, Reply::AskAgain(_)));
+        }
+        assert!(matches!(answer_to(b"yes\no\n", true), Reply::AskAgain(_)));
     }
 
     #[test]
     fn a_long_place_and_line_are_shortened() {
-        let question = Question {
-            name: "@lute/fs",
-            origin: None,
-            place: &format!("{}/pears.luau:2", "/p".repeat(500)),
-            line: Some(&"p".repeat(500)),
-        };
+        let place = format!("{}/pears.luau:2", "/p".repeat(500));
+        let line = "p".repeat(500);
+        let question = question(&"@lute/fs", &place, Some(&line));
         let text = question.text();
         assert!(text.contains("/pears.luau:2   ppp"), "{text}");
         assert!(text.len() < 400, "{text}");
     }
 
     #[test]
-    fn a_question_must_show_where_a_native_module_is_from() {
-        let mut question = Question {
-            name: "pears",
-            origin: Some("pears/native.luau"),
-            place: "main.luau:1",
-            line: None,
-        };
-        // The lines from `  from` on have 24, 16 and 35 characters, and the cursor comes behind each.
+    fn all_but_the_first_line_must_be_seen() {
+        let mut question = question(&"pears", "main.luau:1", None);
+        question.origin = Some("pears/native.luau");
+        // The lines behind the first have 24, 16 and 35 characters, and the cursor comes behind each.
         assert_eq!(question.rows_to_see(80), 3);
         assert_eq!(question.rows_to_see(24), 5);
         question.origin = None;
-        assert_eq!(question.rows_to_see(80), 1);
-        assert_eq!(question.rows_to_see(35), 2);
+        assert_eq!(question.rows_to_see(80), 2);
+        question.always_for = Some("all of /shop".to_owned());
+        assert_eq!(question.rows_to_see(80), 3);
+    }
+
+    #[test]
+    fn a_question_about_a_list_names_all_of_it() {
+        let mut question = question(&"@lute/fs", "", None);
+        question.names = &["@lute/fs", "@lute/io"];
+        question.list_file = Some(Path::new("/shop/neoc.json"));
+        question.always_for = Some("all of /shop".to_owned());
+        let expected = "A script wants to load @lute/fs\n  /shop/neoc.json asks for: @lute/fs, @lute/io\n  \
+            always is for all of /shop\nAllow these 2? [n]o / allow [o]nce / allow [a]lways ";
+        assert_eq!(question.text(), expected);
+        // Nothing is said about a list for the module alone.
+        question.names = &["@lute/fs"];
+        assert!(!question.text().contains("asks for"));
     }
 
     #[test]
     fn a_long_origin_is_shown_with_its_start() {
         let origin = format!("example/{0}@v1.2.0/{0}/native.luau", "p".repeat(100));
-        let question = Question {
-            name: "pears",
-            origin: Some(&origin),
-            place: "",
-            line: None,
-        };
+        let mut question = question(&"pears", "", None);
+        question.origin = Some(&origin);
         assert!(question.text().contains(&origin));
         assert_eq!(question.rows_to_see(80), 4);
     }
@@ -276,18 +346,18 @@ mod tests {
     #[test]
     fn nobody_can_change_how_a_question_looks() {
         let odd = "a\u{1b}[2J\rb\u{61c}é";
-        let question = Question {
-            name: odd,
-            origin: Some(odd),
-            place: odd,
-            line: Some(odd),
-        };
+        let names = [odd, "b"];
+        let mut question = question(&odd, odd, Some(odd));
+        question.origin = Some(odd);
+        question.names = &names;
+        question.list_file = Some(Path::new(odd));
+        question.always_for = Some(odd.to_owned());
         let text = question.text();
         let is_plain = |letter: char| letter == '\n' || letter == ' ' || letter.is_ascii_graphic();
         assert!(text.chars().all(is_plain), "{text}");
         assert_eq!(
             text.matches("a\\u{1b}[2J\\u{d}b\\u{61c}\\u{e9}").count(),
-            5,
+            7,
             "{text}"
         );
     }

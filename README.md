@@ -35,7 +35,9 @@ local pears = require("@pears")
 
 A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of the script, such as files, as in
 `neoc --allow @lute/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository in
-lower case, whatever name your scripts use for it. At a terminal, neoc asks for it.
+lower case, whatever name your scripts use for it. At a terminal, neoc asks for it, and with the answer `always` it does not ask again in that project: the nearest folder
+with a `neoc.json`, or else only that script. A project can list what it needs there, as `{ "allow": ["@lute/fs"] }`, and neoc asks for all of it at once.
+`neoc --forget main.luau` takes your answers back.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 
 `cargo test` runs the unit tests, then the spec against release builds, and prints the times the spec limits.

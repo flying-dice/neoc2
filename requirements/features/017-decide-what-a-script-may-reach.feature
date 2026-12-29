@@ -166,8 +166,8 @@ Feature: Decide what a script may reach
 
   Rule: At a terminal, neoc asks
 
-    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, or `once` for all of this run. It keeps no answers yet, and
-    does not read what a project lists under `allow` in its `neoc.json`.
+    When a script loads a module that is not allowed yet, neoc asks for it once per run: `no`, `once` for all of this run, or `always` for all later runs
+    in this project too.
 
     Without a terminal nobody could answer, so neoc refuses at once. It also does that where the question could be hidden: if the terminal is too small,
     if stdin and stderr are different terminals, or if what a script prints goes through a pipe. And it does at a
@@ -178,12 +178,179 @@ Feature: Decide what a script may reach
     source with that name, the question says so and leaves the line out. After very many names of such sources, neoc no longer keeps
     them, and leaves the line out every time.
 
-    The last line of the question must fit on the terminal, and for a native module everything from the line with its origin on.
+    All but the first line of the question must fit on the terminal.
 
     Scenario: Without a terminal a script does not wait for an answer
       When I run `neoc main.luau`
       Then it exits with status 1
       And stderr does not contain "[n]o"
+
+  Rule: I answer once for a project
+
+    A project is the nearest folder with a `neoc.json`, from the one with the script outwards. `{}` in that file is enough. Without one, `always` is for that script only. The
+    question shows which of the two it is.
+
+    An answer is for one module. For a native module it is also for where that is from: all releases of a repository are one source, but a package from
+    anywhere else needs a new answer once its content has changed. An answer counts without a terminal too, and with `--no-prompt`.
+
+    Each answer is a small file in your own configuration: in `neoc/permissions` in the folder `$XDG_CONFIG_HOME` if that is a full path, else in `~/.config`,
+    and on Windows in `%APPDATA%`. Except on Windows, where neoc does not check it, answers do not count if the folder with those of the project belongs to somebody else, or others can write to it.
+
+    An answer is for a path: another project that is put there later has it too, and one that has moved is asked about again.
+
+    @unix
+    Scenario: I am not asked again after `always`
+      Given a file `neoc.json` containing:
+        """
+        {}
+        """
+      And a file `tools/main.luau` containing:
+        """
+        print(#require("@lute/process").args)
+        """
+      And I answered `always` at a terminal when I ran `neoc main.luau`
+      When I run `neoc tools/main.luau`
+      Then it exits with status 0
+      And stdout is "1"
+
+    @unix
+    Scenario: An answer is not for another module
+      Given a file `neoc.json` containing:
+        """
+        {}
+        """
+      And I answered `always` at a terminal when I ran `neoc main.luau`
+      And a file `main.luau` containing:
+        """
+        require("@lute/fs")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "--allow @lute/fs"
+
+    @unix
+    Scenario Outline: An answer is not for another project
+      Given a file `shop/neoc.json` containing:
+        """
+        {}
+        """
+      And a file `shop/main.luau` containing:
+        """
+        require("@lute/process")
+        """
+      And I answered `always` at a terminal when I ran `neoc shop/main.luau`
+      And a file `<other>/neoc.json` containing:
+        """
+        {}
+        """
+      And a file `<other>/main.luau` containing:
+        """
+        require("@lute/process")
+        """
+      When I run `neoc <script>` in the folder `shop`
+      Then it exits with status 1
+      And stderr contains "--allow @lute/process"
+
+      Examples:
+        | other        | script             |
+        | market       | ../market/main.luau |
+        | shop/plugins | plugins/main.luau  |
+
+    @unix
+    Scenario: Without a `neoc.json`, an answer is for one script
+      Given I answered `always` at a terminal when I ran `neoc main.luau`
+      And a file `other.luau` containing:
+        """
+        require("@lute/process")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 0
+      When I run `neoc other.luau`
+      Then it exits with status 1
+
+    @unix
+    Scenario: I take my answers for a project back
+      Given I answered `always` at a terminal when I ran `neoc main.luau`
+      When I run `neoc --forget main.luau`
+      Then it exits with status 0
+      And it prints a line containing "main.luau"
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "--allow @lute/process"
+
+    Scenario: To forget answers runs nothing
+      When I run `neoc --forget main.luau`
+      Then it exits with status 0
+      And it prints a line containing "no answers"
+
+  Rule: A project asks for what its scripts need
+
+    A project lists modules in its `neoc.json`, as `--allow` takes them. That is only a request, because somebody else can have written it. Once a script
+    loads one of them, neoc asks for all of them in one question. A native module is still asked for by itself, because the question must show where it is from. If a module is added to the list
+    later, neoc asks for that one. If one is taken off the list, your answer stays until you take it back.
+
+    Scenario: What a project lists does not count until I accept it
+      Given a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process"] }
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: permission denied for module `@lute/process`"
+      And stderr contains "neoc.json asks for it, but that only counts once you have accepted it at a terminal"
+
+    @unix
+    Scenario: I accept all that a project lists at once
+      Given a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process", "@lute/system"] }
+        """
+      And I answered `always` at a terminal when I ran `neoc main.luau`
+      And a file `main.luau` containing:
+        """
+        require("@std/path")
+        print("found")
+        """
+      When I run `neoc main.luau`
+      Then stdout is "found"
+
+    @unix
+    Scenario: What is added to the list later does not count
+      Given a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process"] }
+        """
+      And I answered `always` at a terminal when I ran `neoc main.luau`
+      And a file `neoc.json` containing:
+        """
+        { "allow": ["@lute/process", "@lute/fs"] }
+        """
+      And a file `main.luau` containing:
+        """
+        require("@lute/process")
+        require("@lute/fs")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: permission denied for module `@lute/fs`"
+      And stderr contains "neoc.json asks for it"
+
+    Scenario Outline: A list that neoc cannot use is a warning, and allows nothing
+      Given a file `neoc.json` containing:
+        """
+        <content>
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stdout is "open"
+      And stderr contains "warning: "
+      And stderr contains "<reason>"
+      And stderr contains "--allow @lute/process"
+
+      Examples:
+        | content                          | reason                                              |
+        | { "allow": "@lute/process" }     | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": ["@lute/proces"] }    | there is no module `@lute/proces` to allow          |
 
   Rule: A script cannot give itself permissions
 

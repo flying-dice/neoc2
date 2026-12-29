@@ -50,7 +50,7 @@ pub fn is_covered(module: &str, names: &BTreeSet<String>) -> bool {
 }
 
 /// The module itself, and those that it is inside of: `@rust/std` brings `@rust/std/fs`, but not the other way around.
-fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
+pub fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
     let around = module.match_indices('/').map(|(end, _)| &module[..end]);
     around.chain([module])
 }
