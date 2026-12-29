@@ -1,31 +1,62 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use neoc_packages::installer::NEOC_ALIASES;
+
 use crate::{Error, source::Source};
 
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
 pub type Dependencies = BTreeMap<String, Source>;
 
-/// The host passes its embedded aliases to the installer. Standalone invocations
-/// retain the shipping CLI defaults. Luau itself always owns @self.
-static HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// Luau has this alias itself, whatever the host has.
+const OF_LUAU: &str = "self";
 
-/// One installation per process. Tests that call the resolver directly use the standalone defaults.
-pub fn configure_host(aliases: String) {
-    HOST.get_or_init(|| aliases);
+/// The aliases that the host and Luau have themselves.
+pub struct ReservedAliases {
+    names: Vec<String>,
+    /// Whether the host is `neoc`, as errors say.
+    are_of_neoc: bool,
 }
 
-pub fn is_taken(name: &str) -> bool {
-    reserved(
-        name,
-        HOST.get().map_or("lute,neoc,rust,std", String::as_str),
-    )
-}
+impl ReservedAliases {
+    /// Reads names as [a host gives them](neoc_packages::installer::RESERVED_ALIASES).
+    pub fn parse(names: &str) -> Result<Self, Error> {
+        let of_host = names.split(',').filter(|_| !names.is_empty());
+        let reserved = of_host.chain([OF_LUAU]).map(|name| {
+            if !is_valid(name) {
+                return Err(cannot_be(name));
+            }
+            Ok(name.to_owned())
+        });
+        Ok(Self {
+            names: reserved.collect::<Result<_, _>>()?,
+            are_of_neoc: names == NEOC_ALIASES,
+        })
+    }
 
-fn reserved(name: &str, aliases: &str) -> bool {
-    name.eq_ignore_ascii_case("self")
-        || aliases
-            .split(',')
-            .any(|alias| !alias.is_empty() && alias.eq_ignore_ascii_case(name))
+    /// In upper or lower case.
+    pub fn has(&self, name: &str) -> bool {
+        self.names
+            .iter()
+            .any(|reserved| reserved.eq_ignore_ascii_case(name))
+    }
+
+    /// For a name that neoc chooses, which must become an alias.
+    pub fn check_free(&self, name: &str) -> Result<(), Error> {
+        if !is_valid(name) {
+            return Err(cannot_be(name));
+        }
+        if self.has(name) {
+            let reason = if self.are_of_neoc {
+                format!("neoc has an `@{name}` itself")
+            } else {
+                format!("`@{name}` is reserved")
+            };
+            return Err(format!(
+                "`{name}` cannot be the name of a package, because {reason}"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Whether Luau can find something by this name.
@@ -62,8 +93,8 @@ fn is_device(name: &str) -> bool {
 /// Checks names that somebody has chosen for packages, and puts those together. `Err` if a name is not valid, or is there twice in upper or lower
 /// case.
 ///
-/// A name can be [taken](is_taken), because packages for Lute do that. Then the package gets no alias, and `@lute` stays the
-/// one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
+/// A name can be [reserved](ReservedAliases), because packages for Lute do that. Then the package gets no alias, and `@lute`
+/// stays the one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
 pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Source), Error>>,
 ) -> Result<Dependencies, Error> {
@@ -89,30 +120,9 @@ fn cannot_be(name: &str) -> Error {
     )
 }
 
-/// For a name that neoc chooses, which must become an alias.
-pub fn check_free(name: &str) -> Result<(), Error> {
-    if !is_valid(name) {
-        return Err(cannot_be(name));
-    }
-    if is_taken(name) {
-        return Err(format!(
-            "`{name}` cannot be the name of a package, because neoc has an `@{name}` itself"
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_host_and_luau_reserve_aliases() {
-        assert!(reserved("SELF", ""));
-        assert!(!reserved("std", ""));
-        assert!(!reserved("lute", ""));
-        assert!(reserved("Custom", "other,custom"));
-    }
 
     #[test]
     fn a_name_must_be_one_for_luau() {
@@ -126,8 +136,10 @@ mod tests {
         assert!(collect(&["Lute", "lute"]).unwrap_err().contains("twice"));
         let error = collect(&["my pears"]).unwrap_err();
         assert!(error.contains("cannot be the name"));
+        let reserved = ReservedAliases::parse(NEOC_ALIASES).unwrap();
         assert!(
-            check_free("std")
+            reserved
+                .check_free("std")
                 .unwrap_err()
                 .contains("neoc has an `@std` itself")
         );

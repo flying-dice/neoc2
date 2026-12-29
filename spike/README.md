@@ -42,7 +42,7 @@ The shipping CLI also has lute, lute-library, rust-std and a direct Tokio depend
 The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
 Binary sizes include differences in CLI features and cannot isolate a library's cost.
 
-The installer reserved `std` and `lute` even for the empty host. The spike passes an empty embedded alias list to the installer through `NEOC_HOST_ALIASES`.
+The installer reserved `std` and `lute` even for the empty host. The host now uses `neoc_packages::installer::run(args, "")` from !126.
 Standalone installation keeps the shipping defaults, and Luau always owns `self`.
 The project alias `@std` is also used by Lute's support library today. Keep Lute's internal dependencies package-local before expanding either package.
 
@@ -51,7 +51,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 - The bindgen plan emits a nested native table for string min and max. A borrowed result becomes an owned String. The committed test compares the emitted Rust and the existing generated files.
 - `@lute/fs` calls the existing Rust async implementation of `exists`. A v1 worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
 - A third-party counter keeps two independent objects and callbacks in Luau. Rust sees only a number. The compile-fail tests exercise the four signatures that v1 cannot directly carry.
-- The files provider opts into bare identifiers by resolving them as Luau aliases. Existing hosts stay unchanged. The analyser still expects normal Luau paths.
+- The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. The analyser still expects normal Luau paths.
 - NeoCloud explicitly provisions its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
 
 ## Implementation sequence from a fresh main

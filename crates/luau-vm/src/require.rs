@@ -52,11 +52,6 @@ use crate::{
 ///
 /// A panic in any of these functions ends the process. `read` and those for libraries can return an error instead.
 pub trait Files {
-    /// Resolve plain package identifiers through the same aliases as @name.
-    fn bare_packages(&self) -> bool {
-        false
-    }
-
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
     ///
@@ -115,6 +110,14 @@ pub trait Files {
     /// folder that an `init.luau` is the module of, if that has a name. For an alias in a configuration it is
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
+
+    /// Whether scripts can leave out the `@` of an alias: `require("pears")` then means what `require("@pears")` means, with the same
+    /// alias, module and permission. Such a bare name has only ASCII letters, digits, `-`, `_` and `.`, and not only dots.
+    /// `resolveModule` in [`luau_functions`](crate::luau_functions) takes it too, but `typeofModule` does not yet.
+    /// [`Vm::add_require`](crate::Vm::add_require) asks this once. The default is `false`, which is what Luau does.
+    fn has_bare_packages(&self) -> bool {
+        false
+    }
 
     /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
     /// from [`Self::real_path`]. For Luau files of the host itself.
@@ -250,54 +253,18 @@ pub struct Refused {
 ///
 /// # Safety
 /// `l` must be running a protected call, and the navigator must live as long as the VM.
-pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator, bare: bool) {
-    // SAFETY: as above. `configure` fills in what the functions below need.
+pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) {
+    // SAFETY: as above, so nothing else is using the navigator now. `configure` fills in what the functions below need.
     unsafe {
-        luarequire_pushrequire(l, configure, navigator.cast());
-        if bare {
-            lua_pushcclosurek(
-                l,
-                Some(package_require),
-                c"require".as_ptr(),
-                1,
-                Some(required),
-            );
-        }
+        let context = navigator.cast();
+        let has_bare_packages = with_navigator(context, |navigator| navigator.has_bare_packages());
+        let push = if has_bare_packages {
+            lute_push_require_with_bare_packages
+        } else {
+            luarequire_pushrequire
+        };
+        push(l, configure, context);
     }
-}
-
-// SAFETY: installed only as a C closure over Luau's require. A C frame is
-// transparent to its caller lookup, including for relative imports.
-unsafe extern "C-unwind" fn package_require(l: *mut lua_State) -> c_int {
-    // SAFETY: Luau supplies the stack and upvalue. The argument stays rooted until replaced.
-    unsafe {
-        let count = lua_gettop(l);
-        if count > 0 && lua_type(l, 1) == LUA_TSTRING {
-            let name = bytes_at(l, 1);
-            // As for installed package aliases, punctuation may lead but dots alone are paths.
-            if name.iter().any(|b| *b != b'.')
-                && name
-                    .iter()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(b))
-            {
-                lua_pushlstring(l, c"@".as_ptr(), 1);
-                lua_pushvalue(l, 1);
-                lua_concat(l, 2);
-                lua_replace(l, 1);
-            }
-        }
-        lua_pushvalue(l, FIRST_UPVALUE);
-        lua_insert(l, 1);
-        lua_pcallyieldable(l, count, 1, 0)
-    }
-}
-
-unsafe extern "C-unwind" fn required(l: *mut lua_State, status: c_int) -> c_int {
-    if status != LUA_OK {
-        // SAFETY: the protected call left its error on top.
-        unsafe { lua_error(l) }
-    }
-    1
 }
 
 /// # Safety

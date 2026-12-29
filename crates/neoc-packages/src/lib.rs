@@ -1,10 +1,9 @@
 //! Where packages are in a project. `neoc install` puts them there, and `neoc` must know a package when it loads one. It is a crate
 //! without dependencies, so that `neoc` does not start later for what only an installation needs.
 
-use std::path::{Path, PathBuf};
+pub mod installer;
 
-/// Private environment variable passed to the installer with the host's built-in aliases.
-pub const HOST_ALIASES: &str = "NEOC_HOST_ALIASES";
+use std::path::{Path, PathBuf};
 
 /// The folder of all packages, next to the manifest.
 pub const PACKAGES: &str = "neoc_packages";

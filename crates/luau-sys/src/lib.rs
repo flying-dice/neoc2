@@ -329,10 +329,18 @@ unsafe extern "C-unwind" {
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    /// Pushes a `require` like that of `luarequire_pushrequire`, which also takes a bare name such as `pears` for
+    /// `@pears`. The same rules hold for its arguments.
+    pub fn lute_push_require_with_bare_packages(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
     pub fn lute_resolve_module(
         l: *mut lua_State,
         init: luarequire_Configuration_init,
         context: *mut c_void,
+        has_bare_packages: bool,
     ) -> c_int;
 
     /// From `vm_memory_limit.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and

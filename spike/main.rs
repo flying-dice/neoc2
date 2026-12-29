@@ -1,6 +1,4 @@
 //! Linux proof of concept. Reuse the real CLI loader and installer.
-#[path = "../crates/neoc-cli/src/install.rs"]
-mod install;
 #[path = "../crates/neoc-cli/src/native.rs"]
 mod native;
 #[path = "../crates/neoc-cli/src/start_directory.rs"]
@@ -24,7 +22,7 @@ static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
 struct Disk(StartDirectory, native::NativeOrigins);
 impl Files for Disk {
-    fn bare_packages(&self) -> bool {
+    fn has_bare_packages(&self) -> bool {
         true
     }
     fn locate(&self, name: &Path) -> Option<PathBuf> {
@@ -78,7 +76,7 @@ fn main() -> Outcome<ExitCode> {
     let mut args = env::args_os().skip(1);
     let file = args.next().ok_or("expected script or install")?;
     if file == "install" {
-        return install::run(args, Some(""));
+        return Ok(neoc_packages::installer::run(args, "")?);
     }
     std::thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)

@@ -34,6 +34,7 @@ pub(crate) struct Navigator {
     files: Box<dyn Files>,
     modules: &'static [Module],
     permissions: Rc<dyn Permissions>,
+    has_bare_packages: bool,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     /// The same path as errors show it, from where relative paths start, such as `./pears` or `../pears`. `None` if they show the whole one. As in Lute, that
@@ -104,6 +105,7 @@ impl Navigator {
         permissions: Rc<dyn Permissions>,
     ) -> Self {
         Self {
+            has_bare_packages: files.has_bare_packages(),
             files,
             modules,
             permissions,
@@ -117,6 +119,10 @@ impl Navigator {
             configuration: None,
             deadline: None,
         }
+    }
+
+    pub(super) fn has_bare_packages(&self) -> bool {
+        self.has_bare_packages
     }
 
     pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {

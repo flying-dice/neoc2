@@ -117,7 +117,10 @@ mod tests {
     };
 
     /// `/shop/main.luau`, `/shop/pears.luau` and `/shop/key`. The second is no source that Luau could load. The home folder is `/shop` too.
-    struct Shop;
+    #[derive(Default)]
+    struct Shop {
+        has_bare_packages: bool,
+    }
 
     /// Only a host with files of its own can have one with a zero byte.
     const ODD_FILE: &str = "/shop/odd\0/pears.luau";
@@ -158,12 +161,16 @@ mod tests {
         fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
             None
         }
+        fn has_bare_packages(&self) -> bool {
+            self.has_bare_packages
+        }
     }
 
     #[track_caller]
     fn run(source: &str) {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         let source = format!("local luau = require('@test/luau') {source}");
         vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
     }
@@ -193,11 +200,35 @@ mod tests {
             assert(require('@test/luau') == luau)");
     }
 
+    #[test]
+    fn a_bare_name_resolves_as_its_alias_for_a_host_with_bare_packages() {
+        for has_bare_packages in [false, true] {
+            let mut vm = Vm::new().unwrap();
+            vm.add_require(Shop { has_bare_packages }, &[LUAU], Everything)
+                .unwrap();
+            let source = format!(
+                "local luau = require('@test/luau')
+                local from = '@/shop/main.luau'
+                local no_prefix = 'require path must start with a valid prefix: ./, ../, or @'
+                assert(luau.resolveModule('@home', from) == '/shop/pears.luau')
+                local is_found, answer = pcall(luau.resolveModule, 'home', from)
+                assert(is_found == {has_bare_packages}, answer)
+                assert(answer == (if is_found then '/shop/pears.luau' else no_prefix), answer)
+                for _, path in {{ 'home\\0', 5 }} do
+                    local is_found, answer = pcall(luau.resolveModule, path, from)
+                    assert(not is_found and answer == no_prefix, answer)
+                end"
+            );
+            vm.run(c"@/shop/main.luau", source.as_bytes()).unwrap();
+        }
+    }
+
     /// The tree has the address of each local as a key, and these have the metatable that integers have.
     #[test]
     fn a_key_of_a_local_has_a_text_beside_integers() {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         vm.offer(c"u64", |number: f64| number as u64).unwrap();
         let source = b"assert(tostring(u64(3)) == '3')
             local keys = 0
@@ -864,7 +895,8 @@ mod tests {
     fn a_tool_can_run_out_of_memory_anywhere() {
         let before = LEFT_FOR_TOOLS.get();
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         for tool in ["parse", "compile"] {
             let source = format!(
                 "local source = 'local a = {{ 1, b = f() }} -- why'
@@ -890,7 +922,8 @@ mod tests {
     #[test]
     fn what_a_tool_takes_counts_for_the_limit_of_the_script() {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         vm.limit(memory_limit(16 << 20));
         for tool in ["parse", "compile"] {
             let script = |calls: usize| {
@@ -925,7 +958,8 @@ mod tests {
 
         LEFT_FOR_TOOLS.set(LIMIT);
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         vm.limit(memory_limit(LIMIT));
         let script = "local luau = require('@test/luau')
             pcall(luau.parse, string.rep('\\n', 1000000))
@@ -938,7 +972,8 @@ mod tests {
     #[test]
     fn source_without_lines_is_stopped_at_the_line_of_its_caller() {
         let mut vm = Vm::new().unwrap();
-        vm.add_require(Shop, &[LUAU], Everything).unwrap();
+        vm.add_require(Shop::default(), &[LUAU], Everything)
+            .unwrap();
         vm.register(c"wait", |state| {
             // SAFETY: a script with a time limit calls this.
             unsafe { state.end_time() };

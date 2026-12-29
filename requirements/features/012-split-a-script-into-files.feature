@@ -6,6 +6,7 @@ Feature: Split a script into files
   The rules are Luau's own: what a script gives to `require` starts with `./`, `../` or `@`, and has no extension. An alias, which starts with
   `@`, is in a `.luaurc` or a `.config.luau`. The path that it stands for can also be `shared/libs`, `~/shared`, or a whole one with an extension.
   Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
+  A program that embeds the VM can let scripts leave the `@` out, as in `require("pears")`. neoc itself does not.
 
   Scenario: Another file
     Given a file `main.luau` containing:
@@ -60,6 +61,23 @@ Feature: Split a script into files
       | .luaurc      | { "aliases": { "shared": "./shared" } }                 |
       | .luaurc      | { "aliases": { "shared": "shared" } }                   |
       | .config.luau | return { luau = { aliases = { shared = "./shared" } } } |
+
+  Scenario: neoc does not take a name without `@` for an alias
+    Given a file `.luaurc` containing:
+      """
+      { "aliases": { "pears": "./pears" } }
+      """
+    And a file `pears.luau` containing:
+      """
+      return 3
+      """
+    And a file `main.luau` containing:
+      """
+      require("pears")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "require path must start with a valid prefix"
 
   Scenario: A file that has loaded does not run again
     Given a file `main.luau` containing:

@@ -19,6 +19,8 @@ use crate::{
 const START: &str = include_str!("types.luau");
 /// Behind the name of a type for the table with its functions.
 const FUNCTIONS_SUFFIX: &str = "Functions";
+/// Luau's own types that the file uses.
+const TYPES_OF_LUAU: [&str; 4] = ["any", "boolean", "number", "string"];
 
 impl Plan {
     /// A file for the checker only: a script that runs gets the module itself under the same name.
@@ -124,15 +126,20 @@ impl Plan {
         printer: &SignaturePrinter<'_>,
     ) {
         let name = &printer.names[of];
-        let parameters = &of.parameters;
+        let parameters: Vec<_> = of
+            .parameters
+            .iter()
+            .map(|parameter| printer.parameter_name(parameter))
+            .collect();
         *text += &format!(
             "export type {name}<{}> = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n",
             parameters.join(", ")
         );
         *text += &format!("{INDENTATION}{},\n", brand(of));
-        for parameter in parameters {
-            // Otherwise the types for two choices would be the same without a method that has the parameter.
-            *text += &format!("{INDENTATION}[\"@{parameter}\"]: {parameter},\n");
+        for (in_rust, parameter) in of.parameters.iter().zip(&parameters) {
+            // Otherwise the types for two choices would be the same without a method that has the parameter. The field has the
+            // name of Rust, which is the same in the files of all crates.
+            *text += &format!("{INDENTATION}[\"@{in_rust}\"]: {parameter},\n");
         }
         let itself = format!("{name}<{}>", parameters.join(", "));
         if let Some(field) = self.loop_field(of, &itself, functions, printer) {
@@ -267,6 +274,7 @@ fn without_choices(of: &HeldType, binding: &Binding) -> Binding {
 fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
     let choices = choices_of_method(of, binding)?;
     let of_function: Vec<_> = choices.iter().flat_map(LuauType::chosen).collect();
+    let all_of_function: BTreeSet<_> = types_in_luau(binding).flat_map(LuauType::chosen).collect();
     let distinct: BTreeSet<_> = of_function.iter().collect();
     // As in `impl<T> Stock<T, T>`, whose methods are only there for some of the values.
     if distinct.len() != of.parameters.len() {
@@ -276,8 +284,8 @@ fn as_method(of: &HeldType, binding: &Binding) -> Option<Binding> {
     for name in method.types_mut().flat_map(|of| of.luau.chosen_mut()) {
         if let Some(place) = of_function.iter().position(|other| other == name) {
             name.clone_from(&of.parameters[place]);
-        } else {
-            while of.parameters.contains(name) {
+        } else if of.parameters.contains(name) {
+            while of.parameters.contains(name) || all_of_function.contains(name.as_str()) {
                 name.push('_');
             }
         }
@@ -336,6 +344,8 @@ type Needs<'a> = BTreeMap<&'a HeldType, BTreeSet<&'a HeldType>>;
 struct SignaturePrinter<'a> {
     /// How the file calls the types of the values that scripts hold.
     names: Rc<BTreeMap<&'a HeldType, String>>,
+    /// The names of all types that the file has or uses.
+    taken: Rc<BTreeSet<String>>,
     needs: Rc<Needs<'a>>,
     /// The type that it declares, whose parameters are already there. If there is none, it writes a table of the crate.
     inside: Option<&'a HeldType>,
@@ -352,8 +362,12 @@ impl<'a> SignaturePrinter<'a> {
             }
             names.insert(of, name);
         }
+        let tables = names.values().map(|name| table_name(name));
+        let others = types_at_start().chain(TYPES_OF_LUAU).map(str::to_owned);
+        taken.extend(tables.chain(others));
         Self {
             names: Rc::new(names),
+            taken: Rc::new(taken),
             needs: Rc::new(needs),
             inside: None,
         }
@@ -362,6 +376,7 @@ impl<'a> SignaturePrinter<'a> {
     fn at(&self, inside: &'a HeldType) -> Self {
         Self {
             names: Rc::clone(&self.names),
+            taken: Rc::clone(&self.taken),
             needs: Rc::clone(&self.needs),
             inside: Some(inside),
         }
@@ -378,7 +393,18 @@ impl<'a> SignaturePrinter<'a> {
         if names.is_empty() {
             return String::new();
         }
-        format!("<{}>", names.join(", "))
+        let names = names.into_iter().map(|name| self.parameter_name(name));
+        format!("<{}>", names.collect::<Vec<_>>().join(", "))
+    }
+
+    /// How the file calls a type parameter. Under the name of a type, Luau would read that type as the parameter. No two
+    /// parameters get one name: of the free ones among `T`, `T_`, `T__` and so on, `T` gets the first, `T_` the second.
+    fn parameter_name(&self, name: &str) -> String {
+        let base = name.trim_end_matches('_');
+        let all = (0..).map(|count| format!("{base}{}", "_".repeat(count)));
+        let mut free = all.filter(|one| !self.taken.contains(one));
+        free.nth(name.len() - base.len())
+            .expect("there is no end of names")
     }
 
     /// Whether a type parameter is one of the function, and not of the type whose method it is.
@@ -403,7 +429,7 @@ impl<'a> SignaturePrinter<'a> {
 
     /// That of the table with the functions of a type.
     fn table_name(&self, of: &HeldType) -> String {
-        format!("{}{FUNCTIONS_SUFFIX}", self.names[of])
+        table_name(&self.names[of])
     }
 
     fn name_of(&self, luau: &LuauType) -> String {
@@ -423,7 +449,7 @@ impl<'a> SignaturePrinter<'a> {
                 let choices: Vec<_> = choices.iter().map(|one| self.name_of(one)).collect();
                 return format!("{}<{}>", self.names[of], choices.join(", "));
             }
-            LuauType::Chosen(name) => name,
+            LuauType::Chosen(name) => return self.parameter_name(name),
             LuauType::Any => "any",
             LuauType::Optional(inside) => return format!("{}?", self.name_of(inside)),
             LuauType::Several(all) => {
@@ -442,7 +468,9 @@ impl<'a> SignaturePrinter<'a> {
                 format!("({})?", self.name_of_argument(inside))
             }
             // For those of the type, its value says what they are. With this, one with `any` would not fit where another choice is needed.
-            LuauType::Chosen(name) if self.brings(name) => format!("{name} & item"),
+            LuauType::Chosen(name) if self.brings(name) => {
+                format!("{} & item", self.parameter_name(name))
+            }
             LuauType::Optional(inside) if matches!(**inside, LuauType::Chosen(_)) => {
                 let of = self.name_of_argument(inside);
                 if of.contains(' ') {
@@ -578,6 +606,18 @@ impl<'a> SignaturePrinter<'a> {
             _ => of,
         }
     }
+}
+
+fn table_name(type_name: &str) -> String {
+    format!("{type_name}{FUNCTIONS_SUFFIX}")
+}
+
+/// Those that `types.luau` declares.
+fn types_at_start() -> impl Iterator<Item = &'static str> {
+    START.lines().filter_map(|line| {
+        let declared = line.strip_prefix("export ").unwrap_or(line);
+        declared.strip_prefix("type ")?.split([' ', '<']).next()
+    })
 }
 
 fn kinds_of(binding: &Binding) -> Vec<LuauType> {

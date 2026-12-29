@@ -347,7 +347,6 @@ impl Vm {
         if !self.navigator.is_null() {
             return Err("`add_require` was called before, and works once for each VM".into());
         }
-        let bare = files.bare_packages();
         self.navigator = Box::into_raw(Box::new(Navigator::new(
             Box::new(files),
             modules,
@@ -358,7 +357,7 @@ impl Vm {
         unsafe {
             self.change_globals(|l| {
                 keep_navigator(l, navigator);
-                push_require(l, navigator, bare);
+                push_require(l, navigator);
                 // Last, because scripts would see it after an error. Without it they get no module, and so none of the
                 // functions that use what `keep_navigator` has added.
                 lua_setfield(l, LUA_GLOBALSINDEX, c"require".as_ptr());
