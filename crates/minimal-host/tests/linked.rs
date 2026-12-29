@@ -3,11 +3,13 @@
 #![cfg(target_os = "linux")]
 
 use std::{
-    env::consts::{DLL_PREFIX, DLL_SUFFIX},
     fs,
-    path::Path,
-    process::{Command, Output},
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    sync::OnceLock,
 };
+
+use serde_json::Value;
 
 const MINIMAL: &str = env!("CARGO_BIN_EXE_minimal-host");
 const TASKS: &str = env!("CARGO_BIN_EXE_tasks-host");
@@ -64,14 +66,11 @@ fn a_host_links_only_what_it_offers() {
 /// Runs `main.luau` with this content, in a folder that also has the example `nursery` of `neoc-module` as a native module.
 fn run(program: &str, script: &str) -> Output {
     let folder = tempfile::tempdir().unwrap();
-    let nursery = folder.path().join("nursery");
-    fs::create_dir(&nursery).unwrap();
+    let module = folder.path().join("nursery");
+    fs::create_dir(&module).unwrap();
     // The library takes the place of this file.
-    fs::write(nursery.join("native.luau"), "").unwrap();
-    // Next to the programs, also if Cargo is set to build for a named target.
-    let library =
-        Path::new(FULL).with_file_name(format!("examples/{DLL_PREFIX}nursery{DLL_SUFFIX}"));
-    fs::copy(library, nursery.join(format!("native{DLL_SUFFIX}"))).unwrap();
+    fs::write(module.join("native.luau"), "").unwrap();
+    fs::copy(nursery(), module.join("native.so")).unwrap();
     fs::write(folder.path().join("main.luau"), script).unwrap();
     Command::new(program)
         .arg("main.luau")
@@ -81,24 +80,30 @@ fn run(program: &str, script: &str) -> Output {
         .unwrap()
 }
 
-fn build_nursery() {
-    static BUILT: std::sync::Once = std::sync::Once::new();
-    BUILT.call_once(|| {
-        let status = Command::new(env!("CARGO"))
+/// Builds the library and returns where Cargo says that it is, which depends on its settings.
+fn nursery() -> &'static Path {
+    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let output = Command::new(env!("CARGO"))
             .args(["build", "--package", "neoc-module", "--example", "nursery"])
+            .arg("--message-format=json-render-diagnostics")
             .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
-            // As the programs.
-            .args((!cfg!(debug_assertions)).then_some("--release"))
             .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .status()
+            .stderr(Stdio::inherit())
+            .output()
             .unwrap();
-        assert!(status.success(), "the library did not build");
-    });
+        assert!(output.status.success(), "the library did not build");
+        let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
+        let mut files = messages
+            .map(Result::unwrap)
+            .filter(|message| message["target"]["name"] == "nursery")
+            .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
+        files.next().expect("Cargo names the library")
+    })
 }
 
 #[test]
 fn each_host_runs_a_script() {
-    build_nursery();
     for program in [MINIMAL, TASKS, FULL] {
         let output = run(program, "print(1 + 1)");
         assert!(output.status.success(), "{output:?}");
@@ -108,7 +113,6 @@ fn each_host_runs_a_script() {
 
 #[test]
 fn only_a_host_that_offers_what_a_native_module_wants_loads_it() {
-    build_nursery();
     let script = "local native = require('./nursery/native') native.neoc.wait(0) print(type(native.neoc.type_of_module))";
     let output = run(FULL, script);
     assert!(output.status.success(), "{output:?}");
