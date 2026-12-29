@@ -199,6 +199,11 @@ module-bindgen --native . shop
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
+Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
+parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+`basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
+the whole module, also its other functions.
+
 The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
 each system that you release. If the functions differ between them, write such a module by hand.
 
