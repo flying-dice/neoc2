@@ -115,17 +115,18 @@ fn the_time_that_a_request_has_waited_counts() {
     assert_eq!(notes(source), format!("waited: {TOO_LONG} fresh"));
 }
 
+/// Not even its first instruction runs, which no alarm could promise.
 #[test]
-fn one_that_has_waited_too_long_is_stopped_at_once() {
+fn one_that_has_waited_too_long_never_starts() {
     for waited in ["0.2", "60", "1e18"] {
         let source = format!(
-            "
-            request('late', function() note('on') end, {waited})
-            request('next', function() task.wait(0.05) note('next') end)"
+            "local state = 'untouched'
+            request('late', function() state = 'started' end, {waited})
+            request('next', function() task.wait(0.05) note('next ' .. state) end)"
         );
         assert_eq!(
             notes(&source),
-            format!("late: main.luau:2: {TOO_LONG} next"),
+            format!("late: {TOO_LONG} next untouched"),
             "{waited}"
         );
     }
@@ -135,7 +136,7 @@ fn one_that_has_waited_too_long_is_stopped_at_once() {
 fn a_request_never_ends_before_one_that_started_earlier() {
     let source = "
         request('first', function() task.wait(0.1) note('first') end)
-        request('second', function() task.wait(0.05) note('second') never() end, 60)";
+        request('second', function() task.wait(0.05) note('second') never() end, 0.17)";
     assert_eq!(notes(source), format!("second first second: {TOO_LONG}"));
 }
 

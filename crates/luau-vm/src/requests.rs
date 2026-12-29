@@ -617,7 +617,7 @@ pub unsafe fn after_resume(limiter: &Limiter, coroutine: *mut lua_State) {
 /// reason, a text. The request is over once `f` has returned. What that has left running goes on in the background.
 ///
 /// `waited` is for how many seconds the request has waited already, such as for a VM. It counts as part of its time. Without it, that is 0. Requests start in the order they came: one never has to end before
-/// one that has started earlier and is not over.
+/// one that has started earlier and is not over. If its time is up already, `f` is never called, and only `on_stopped` is.
 ///
 /// `f` must return nothing. Without a limit, this is `task.spawn(f)`.
 pub fn request_functions() -> Vec<Offer> {
@@ -674,7 +674,10 @@ unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
                 lua_unref(l, reference);
             }
         }
-        resume_with_finalizers(l, coroutine, 0);
+        // One whose time is up already never begins. The loop stops it, as it does one that waits.
+        if end.is_none_or(|end| Instant::now() < end) {
+            resume_with_finalizers(l, coroutine, 0);
+        }
         1
     }
 }
