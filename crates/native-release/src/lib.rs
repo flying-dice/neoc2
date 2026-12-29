@@ -27,7 +27,7 @@ use installer::{checksum, luau_data, system};
 use neoc_module::files;
 use serde::{Deserialize, Serialize};
 
-pub use library::NEWEST_KIND;
+pub use library::{KNOWN_FLAGS, NEWEST_KIND};
 pub use report::{Outcome, Results, report};
 pub use system::{THIS, asset};
 
@@ -52,6 +52,8 @@ pub struct Record {
     pub needs_v2: bool,
     /// The highest [kind](neoc_module::interface::kind) of its functions. Kinds inside of plain data are only seen in a call.
     pub highest_kind: u32,
+    /// All [flags](neoc_module::interface::flag) of its functions together.
+    pub flags: u32,
     /// The oldest glibc that loads it, such as `2.34`. Only for Linux with glibc.
     pub glibc: Option<String>,
 }
@@ -142,14 +144,15 @@ pub fn record(
     let content = read(&library)?;
     let failed = |error| format!("{}: {error}", library.display());
     let glibc = library::check(&content, THIS).map_err(failed)?;
-    let (needs_v2, highest_kind) = library::kinds(&library).map_err(failed)?;
+    let uses = library::uses(&library).map_err(failed)?;
     let record = Record {
         system: THIS.to_owned(),
         source: source.to_owned(),
         sha256: checksum::of(&content),
         types_sha256: checksum::of(&package.types),
-        needs_v2,
-        highest_kind,
+        needs_v2: uses.has_objects(),
+        highest_kind: uses.highest_kind(),
+        flags: uses.flags,
         glibc,
     };
     let json = serde_json::to_vec_pretty(&record).map_err(|error| error.to_string())?;
@@ -174,7 +177,7 @@ pub struct Staged {
 /// Writes the files of the package and of its release into `output`, which must not be there yet. It writes all of it or
 /// nothing. With `allow_missing`, the manifest only names the systems that have an asset.
 ///
-/// Limits: `needs_v2` and `highest_kind` are taken from the record, since only the system of a library can load it. A
+/// Limits: `needs_v2`, `highest_kind` and `flags` are taken from the record, since only the system of a library can load it. A
 /// Windows library for MinGW is not told apart from one for MSVC.
 pub fn stage(
     package: &Path,
@@ -280,6 +283,12 @@ fn checked(
         return Err(format!(
             "it has the kind {}, and the newest that this neoc knows is {NEWEST_KIND}",
             record.highest_kind
+        ));
+    }
+    if record.flags & !KNOWN_FLAGS != 0 {
+        return Err(format!(
+            "it has the flags {:#b}, and this neoc knows {KNOWN_FLAGS:#b}",
+            record.flags
         ));
     }
     Ok((record, library))

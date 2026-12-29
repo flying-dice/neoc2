@@ -10,7 +10,7 @@ use std::{
 };
 
 use libloading::Library;
-use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, kind, v2};
+use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, flag, kind, v2};
 use object::{
     Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
 };
@@ -18,6 +18,26 @@ use serde_json::Value;
 
 /// The newest kind that `neoc-module` has. A test compares it with its source.
 pub const NEWEST_KIND: u32 = kind::OBJECT_TO_TAKE;
+/// The flags of functions that `neoc-module` has. A test compares them with its source too.
+pub const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC;
+
+/// What the functions of a library use of the interface.
+#[derive(Default)]
+pub struct Uses {
+    kinds: Vec<u32>,
+    pub flags: u32,
+}
+
+impl Uses {
+    pub fn has_objects(&self) -> bool {
+        let objects = kind::OBJECT..=kind::OBJECT_TO_TAKE;
+        self.kinds.iter().any(|kind| objects.contains(kind))
+    }
+
+    pub fn highest_kind(&self) -> u32 {
+        self.kinds.iter().copied().max().unwrap_or(kind::NOTHING)
+    }
+}
 
 /// Builds the library of the package in `folder`, and returns its path, which cargo says.
 pub fn build(folder: &Path, arguments: &[impl AsRef<OsStr>]) -> Result<PathBuf, String> {
@@ -175,9 +195,9 @@ fn highest_glibc(elf: &ElfFile64<'_, Endianness>) -> object::Result<Option<Strin
     Ok(highest.map(|(_, number)| number.to_owned()))
 }
 
-/// Whether the library has objects, and the highest kind of its functions, in both interfaces. It loads the library.
-pub fn kinds(path: &Path) -> Result<(bool, u32), String> {
-    let mut kinds = Vec::new();
+/// What the functions use in both interfaces. It loads the library.
+pub fn uses(path: &Path) -> Result<Uses, String> {
+    let mut uses = Uses::default();
     // SAFETY: the caller has built the library, which keeps the promises of the interface, as `export!` does. It is
     // never unloaded.
     unsafe {
@@ -187,19 +207,16 @@ pub fn kinds(path: &Path) -> Result<(bool, u32), String> {
             .get::<Entry>(ENTRY)
             .map_err(|error| reason(&error))?;
         let module = entry().as_ref().ok_or("its module is null")?;
-        first_interface(module, 1, &mut kinds)?;
+        first_interface(module, 1, &mut uses)?;
         if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
             let second = entry().as_ref().ok_or("its module is null")?;
-            second_interface(&second.module, 1, &mut kinds)?;
+            second_interface(&second.module, 1, &mut uses)?;
             for of in second.types.items() {
-                values(of.methods.items(), &mut kinds);
+                values(of.methods.items(), &mut uses);
             }
         }
     }
-    let objects = kind::OBJECT..=kind::OBJECT_TO_TAKE;
-    let needs_v2 = kinds.iter().any(|kind| objects.contains(kind));
-    let highest = kinds.into_iter().max().unwrap_or(kind::NOTHING);
-    Ok((needs_v2, highest))
+    Ok(uses)
 }
 
 /// What the system says, if it says something, as `neoc-disk` reports it.
@@ -230,22 +247,19 @@ unsafe fn open(path: &Path) -> Result<Library, libloading::Error> {
 
 /// # Safety
 /// The module must come from a library that is loaded.
-unsafe fn first_interface(
-    module: &Module,
-    depth: usize,
-    kinds: &mut Vec<u32>,
-) -> Result<(), String> {
+unsafe fn first_interface(module: &Module, depth: usize, uses: &mut Uses) -> Result<(), String> {
     if depth > DEEPEST_MODULE {
         return Err("its modules are too deep".to_owned());
     }
     // SAFETY: as above, so the lists are there.
     unsafe {
         for function in module.functions.items() {
-            kinds.extend_from_slice(function.parameters.items());
-            kinds.push(function.result);
+            uses.kinds.extend_from_slice(function.parameters.items());
+            uses.kinds.push(function.result);
+            uses.flags |= function.flags;
         }
         for inner in module.modules.items() {
-            first_interface(inner, depth + 1, kinds)?;
+            first_interface(inner, depth + 1, uses)?;
         }
     }
     Ok(())
@@ -256,16 +270,16 @@ unsafe fn first_interface(
 unsafe fn second_interface(
     module: &v2::Module,
     depth: usize,
-    kinds: &mut Vec<u32>,
+    uses: &mut Uses,
 ) -> Result<(), String> {
     if depth > DEEPEST_MODULE {
         return Err("its modules are too deep".to_owned());
     }
     // SAFETY: as above.
     unsafe {
-        values(module.functions.items(), kinds);
+        values(module.functions.items(), uses);
         for inner in module.modules.items() {
-            second_interface(inner, depth + 1, kinds)?;
+            second_interface(inner, depth + 1, uses)?;
         }
     }
     Ok(())
@@ -273,11 +287,12 @@ unsafe fn second_interface(
 
 /// # Safety
 /// As for [`first_interface`].
-unsafe fn values(functions: &[v2::Function], kinds: &mut Vec<u32>) {
+unsafe fn values(functions: &[v2::Function], uses: &mut Uses) {
     for function in functions {
         // SAFETY: as above.
         let parameters = unsafe { function.parameters.items() };
-        kinds.extend(parameters.iter().map(|value| value.kind));
-        kinds.push(function.result.kind);
+        uses.kinds.extend(parameters.iter().map(|value| value.kind));
+        uses.kinds.push(function.result.kind);
+        uses.flags |= function.flags;
     }
 }
