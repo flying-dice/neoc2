@@ -3,6 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
+/// Private environment variable passed to the installer with the host's built-in aliases.
+pub const HOST_ALIASES: &str = "NEOC_HOST_ALIASES";
+
 /// The folder of all packages, next to the manifest.
 pub const PACKAGES: &str = "neoc_packages";
 /// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.

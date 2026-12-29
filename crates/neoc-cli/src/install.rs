@@ -16,9 +16,9 @@ pub fn run(arguments: impl Iterator<Item = OsString>, aliases: Option<&str>) -> 
     let program = program.with_extension(env::consts::EXE_EXTENSION);
     let mut command = Command::new(&program);
     if let Some(names) = aliases {
-        command.env("NEOC_HOST_ALIASES", names);
+        command.env(neoc_packages::HOST_ALIASES, names);
     } else {
-        command.env_remove("NEOC_HOST_ALIASES");
+        command.env_remove(neoc_packages::HOST_ALIASES);
     }
     let status = command.args(arguments).status();
     let status = status.map_err(|error| format!("{}: {error}", program.display()))?;

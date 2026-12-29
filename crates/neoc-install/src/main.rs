@@ -48,6 +48,9 @@ use install::{Request, install};
 type Error = String;
 
 fn main() -> ExitCode {
+    if let Ok(aliases) = env::var(neoc_packages::HOST_ALIASES) {
+        names::configure_host(aliases);
+    }
     let Some(request) = parse_arguments() else {
         return fail(
             "usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]",

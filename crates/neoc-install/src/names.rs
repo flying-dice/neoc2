@@ -7,10 +7,18 @@ pub type Dependencies = BTreeMap<String, Source>;
 
 /// The host passes its embedded aliases to the installer. Standalone invocations
 /// retain the shipping CLI defaults. Luau itself always owns @self.
+static HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// One installation per process. Tests that call the resolver directly use the standalone defaults.
+pub fn configure_host(aliases: String) {
+    HOST.get_or_init(|| aliases);
+}
+
 pub fn is_taken(name: &str) -> bool {
-    let aliases =
-        std::env::var("NEOC_HOST_ALIASES").unwrap_or_else(|_| "lute,neoc,rust,std".into());
-    reserved(name, &aliases)
+    reserved(
+        name,
+        HOST.get().map_or("lute,neoc,rust,std", String::as_str),
+    )
 }
 
 fn reserved(name: &str, aliases: &str) -> bool {

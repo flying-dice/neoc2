@@ -100,16 +100,16 @@ impl Permissions for Allowed {
 }
 
 /// The files of an app, whose folder is `/`, and Lute's library and `@sqlx`, whose paths start with `@`.
-pub struct FilesOfApp(Arc<App>, Packages);
+struct FilesOfApp(Arc<App>, HostProviders);
 
-/// The host selects trusted providers. Never derive this from uploaded files.
+/// One deployment-wide selection of linked providers. Never derive this from uploaded files.
 #[derive(Clone, Copy, Default)]
-pub struct Packages {
+pub struct HostProviders {
     pub lute: bool,
     pub sqlx: bool,
 }
 
-impl Packages {
+impl HostProviders {
     pub fn provision(self, vm: &mut luau_vm::Vm, app: Arc<App>) -> Result<(), String> {
         let modules = if self.lute { MODULES } else { &[] };
         vm.add_require(FilesOfApp(app, self), modules, Allowed)
@@ -238,7 +238,7 @@ mod tests {
         for lute in [false, true] {
             for sqlx in [false, true] {
                 let mut vm = luau_vm::Vm::new().unwrap();
-                Packages { lute, sqlx }
+                HostProviders { lute, sqlx }
                     .provision(&mut vm, app.clone())
                     .unwrap();
                 let script = format!(
