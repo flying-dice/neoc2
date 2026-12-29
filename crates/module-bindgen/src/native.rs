@@ -1,7 +1,12 @@
 //! What a native module for `neoc` gets of a plan. Its interface carries less than `luau-vm` does:
 //! `neoc_module::interface` says what.
 
-use crate::plan::{Answer, Binding, Item, Loop, Offer, Plan};
+use std::error::Error;
+
+use crate::{
+    plan::{Answer, Binding, Item, Loop, Offer, Plan},
+    rustc::Rustc,
+};
 
 /// What rustc calls the items that are functions, also if scripts cannot have them.
 const KINDS_OF_FUNCTIONS: [&str; 3] = ["function", "method", "associated function"];
@@ -27,9 +32,22 @@ impl NativePlan {
                 left_out_functions += 1;
             }
         }
+        leave_out_empty_tables(&mut plan);
         Self {
             plan,
             left_out_functions,
+        }
+    }
+
+    /// Has rustc build the source of the library as a whole. Each function has been built already, but not the file around
+    /// them, such as whether it finds the crate by its name.
+    pub(crate) fn build_source(&self, rustc: &Rustc<'_>) -> Result<(), Box<dyn Error>> {
+        let refusals = rustc.build(self.plan.native_source(), &[])?;
+        match refusals.into_iter().next() {
+            Some(refusal) => {
+                Err(format!("rustc refuses the native module: {}", refusal.message).into())
+            }
+            None => Ok(()),
         }
     }
 
@@ -84,4 +102,21 @@ fn native_binding(bindings: &[Binding]) -> Result<Binding, String> {
         source,
         ..binding.clone()
     })
+}
+
+/// A table is only in the library if a function is somewhere in it. That of the crate is always there.
+fn leave_out_empty_tables(plan: &mut Plan) {
+    let root = plan.root();
+    let is_empty_table = |item: &Item| {
+        let entry = root.find(&plan.crate_name, &item.path);
+        matches!(item.answer, Answer::Offered(Offer::Table(_)))
+            && !entry.is_some_and(|entry| entry.is_table())
+    };
+    let items = plan.items.iter().enumerate();
+    let empty = items.filter(|(_, item)| is_empty_table(item));
+    let empty: Vec<_> = empty.map(|(place, _)| place).collect();
+    for place in empty {
+        let reason = "a native module has no function in it".to_owned();
+        plan.items[place].answer = Answer::NotAvailable(reason);
+    }
 }

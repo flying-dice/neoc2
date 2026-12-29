@@ -137,4 +137,7 @@ module-bindgen --native . shop
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
+The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
+each system that you release. If the functions differ between them, write such a module by hand.
+
 Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.

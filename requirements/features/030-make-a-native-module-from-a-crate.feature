@@ -41,6 +41,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then `out/native.md` has the line "- function `shop::label`: offered as `(&str) -> &str`"
+    And `out/native.md` has the line "- struct `shop::Basket`: not available: a native module has no function in it"
     And `out/native.md` has the line "- associated function `shop::Basket::new`: not available: a native module cannot return `Basket`"
     And `out/native.md` has the line "- method `shop::Basket::count`: not available: a native module cannot take `&Basket`"
     And `out/native.md` has the line "- function `shop::describe`: not available: a native module has one signature for each function"
@@ -78,6 +79,28 @@ Feature: Make a native module from a crate
     When I run `module-bindgen --native out std` in this folder
     Then `out/native.md` has the line "- function `std::cmp::min`: offered as `(&str, &str) -> &str`"
     And `out/native.md` has the line "- function `std::cmp::max`: offered as `(&str, &str) -> &str`"
+
+  Scenario: The library of a crate that Rust does not name by itself compiles
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out alloc` in this folder
+    Then it writes `native.luau`, `native.md` and `native.rs` into `out`
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A `neoc-module` that lacks what the functions use is an error
+    Given a Rust crate `neoc_module` containing:
+      """
+      pub trait Argument {}
+      pub trait Value {}
+      pub struct Module;
+      impl Module {
+          pub fn new() -> Self { Module }
+          pub fn function<F>(self, _: &str, _: F) -> Self { self }
+      }
+      """
+    When I ask for a native module of `shop` with that `neoc_module`
+    Then it fails with "`Coded`"
+    And the folder `out` is empty
 
   Scenario: Only a native module needs `neoc-module`
     Given a package that uses `shop` and `luau-vm`

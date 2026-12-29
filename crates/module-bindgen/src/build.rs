@@ -6,7 +6,12 @@ use std::{collections::BTreeMap, error::Error};
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::{bindings::LINT_ATTRIBUTE, plan::Binding, rustc::Rustc, source::Alternatives};
+use crate::{
+    bindings::LINT_ATTRIBUTE,
+    plan::Binding,
+    rustc::Rustc,
+    source::{Alternatives, native_module_without_calls},
+};
 
 /// For each call the binding that rustc accepts, or what it says against the last one. With `has_native_module`, rustc also builds
 /// the sources for a native module, and each binding that it refuses there says so.
@@ -104,11 +109,11 @@ impl Builder<'_> {
 
     /// Settles the sources for a native module of the calls that rustc has accepted.
     fn settle_native(&self, calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
-        let empty = BindingToBuild {
-            expression: "::neoc_module::Module::new()".to_owned(),
+        let without_calls = BindingToBuild {
+            expression: native_module_without_calls(),
             function: None,
         };
-        self.check_without_calls(empty)?;
+        self.check_without_calls(without_calls)?;
         let with_native = calls.iter().enumerate().filter_map(|(place, call)| {
             let call = call.as_ref().ok()?;
             let source = call.best.native.as_ref()?.as_ref().ok()?.clone();

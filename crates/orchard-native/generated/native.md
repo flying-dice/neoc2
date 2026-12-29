@@ -2,22 +2,22 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 37 | 9 |
+| all | 35 | 11 |
 | associated function | 0 | 1 |
 | crate | 1 | 0 |
 | function | 31 | 6 |
 | method | 0 | 2 |
 | module | 3 | 0 |
-| struct | 2 | 0 |
+| struct | 0 | 2 |
 
 ## Every public item
 
 - crate `orchard`: a table
-- struct `orchard::Basket`: a table
+- struct `orchard::Basket`: not available: a native module has no function in it
 - method `orchard::Basket::count`: not available: a native module cannot take `&Basket`
 - associated function `orchard::Basket::new`: not available: a native module cannot return `Basket`
 - method `orchard::Basket::put`: not available: a native module cannot take `&mut Basket`
-- struct `orchard::Rotten`: a table
+- struct `orchard::Rotten`: not available: a native module has no function in it
 - function `orchard::bruise`: offered as `(&str) -> u32`
 - module `orchard::cellar`: a table
 - function `orchard::cellar::jars`: offered as `() -> u32`

@@ -12,6 +12,7 @@ use std::{
 };
 
 use module_bindgen::plan::Plan;
+use tempfile::TempDir;
 
 const ISSUES: &str = "https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues";
 
@@ -54,17 +55,24 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Writes the three files only once all of them are planned.
+/// Writes the three files only once all of them are planned, and replaces the old ones only once all are written.
 fn write_native_module(
     folder: &Path,
     crate_name: &str,
     rustc_arguments: &[String],
 ) -> Result<(), Box<dyn Error>> {
     let plan = module_bindgen::native_plan(crate_name, rustc_arguments)?;
-    for (name, text) in plan.files() {
+    let cannot_write = |file: &Path, error| format!("cannot write {}: {error}", file.display());
+    // Inside the folder, so that the files only have to be renamed.
+    let new = TempDir::new_in(folder).map_err(|error| cannot_write(folder, error))?;
+    let files = plan.files();
+    for (name, text) in &files {
+        fs::write(new.path().join(name), text)
+            .map_err(|error| cannot_write(&folder.join(name), error))?;
+    }
+    for (name, _) in &files {
         let file = folder.join(name);
-        fs::write(&file, text)
-            .map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+        fs::rename(new.path().join(name), &file).map_err(|error| cannot_write(&file, error))?;
     }
     let report = folder.join(module_bindgen::NativePlan::REPORT);
     eprintln!(

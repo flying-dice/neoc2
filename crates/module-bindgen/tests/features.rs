@@ -237,6 +237,38 @@ fn a_file_has_the_line(world: &mut World, file: String, line: String) {
     assert!(text.lines().any(|other| other == line), "{text}");
 }
 
+#[then(regex = "^the package builds with `(.+)` as its library$")]
+fn the_package_builds(world: &mut World, source: String) {
+    let library = format!("[lib]\ncrate-type = ['cdylib']\npath = '{source}'\n");
+    world.append("package/Cargo.toml", &library);
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap());
+    cargo.args([
+        "build",
+        "--quiet",
+        "--target",
+        env!("SYSTEM"),
+        "--target-dir",
+        TARGET,
+    ]);
+    let output = cargo.current_dir(world.dir.path().join("package")).output();
+    let output = output.unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// The driver takes it in place of the one that `luau-vm` comes with. The folder is `out`.
+#[when(regex = r"^I ask for a native module of `(\w+)` with that `neoc_module`$")]
+fn ask_with_another_neoc_module(world: &mut World, name: String) {
+    let out = world.dir.path().join("package/out");
+    fs::create_dir_all(&out).unwrap();
+    let others = LUAU_VM.iter();
+    let others = others.filter(|argument| !argument.starts_with("--extern=neoc_module="));
+    let library = world.library("neoc_module");
+    let mut arguments = vec![out.to_str().unwrap().to_owned(), name];
+    arguments.extend(world.with_its_crates(&others.cloned().collect::<Vec<_>>()));
+    arguments.push(format!("--extern=neoc_module={}", library.display()));
+    world.output = Some(ask("--native", &arguments));
+}
+
 /// Of the package that the program runs in. Other dependencies can follow.
 fn manifest_of_uses(members: &[&str], dependencies: &str) -> String {
     let package = manifest("uses");

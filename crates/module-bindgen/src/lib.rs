@@ -69,7 +69,11 @@ pub fn native_plan(
     crate_name: &str,
     rustc_arguments: &[String],
 ) -> Result<NativePlan, Box<dyn Error>> {
-    plan_for(crate_name, rustc_arguments, true).map(NativePlan::of)
+    let plan = NativePlan::of(plan_for(crate_name, rustc_arguments, true)?);
+    plan.build_source(&Rustc {
+        arguments: rustc_arguments,
+    })?;
+    Ok(plan)
 }
 
 /// With `has_native_module`, each binding also says what a native module gets for it.

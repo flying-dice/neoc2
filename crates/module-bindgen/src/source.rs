@@ -30,13 +30,31 @@ impl Host {
         }
     }
 
-    /// The error with a code.
-    fn coded(self) -> &'static str {
-        match self {
+    /// What gives an `error` a code: the closure that takes it from the error's kind, and the one that takes it from its
+    /// type.
+    fn coding_closures(self, code: &str) -> [String; 2] {
+        let coded = match self {
             Self::Embedded => "::luau_vm::Coded",
             Self::Native => "::neoc_module::Coded",
-        }
+        };
+        [
+            format!(
+                "|mut error| {coded}::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?})"
+            ),
+            format!("|error| {coded}::new(&error, {code:?})"),
+        ]
     }
+}
+
+/// A native module that uses `neoc-module` as the generated functions do, but calls no crate. What rustc says against it,
+/// no function is the reason for.
+pub fn native_module_without_calls() -> String {
+    // An error of Rust itself, which has a `kind()`.
+    let failed = "<::std::primitive::u8 as ::std::str::FromStr>::from_str(\"\")";
+    let functions = Host::Native.coding_closures("error").map(|coded| {
+        format!(".function(\"\", || ::std::result::Result::map_err({failed}, {coded}))")
+    });
+    format!("::neoc_module::Module::new(){}", functions.concat())
 }
 
 /// A call whose types `luau-vm` takes and gives.
@@ -357,14 +375,8 @@ impl Fitting<'_> {
                 returns.converter(host)
             )
         };
-        let coded = host.coded();
-        [
-            format!(
-                "|mut error| {coded}::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?})"
-            ),
-            format!("|error| {coded}::new(&error, {code:?})"),
-        ]
-        .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"))
+        host.coding_closures(code)
+            .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"))
     }
 
     /// `native` is the source for a native module, which only counts if one can have the call.
