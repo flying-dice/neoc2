@@ -30,10 +30,12 @@ pub trait ErrorCode: Display {
     note = "it can take up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, `neoc_module::Data`, whole numbers of up to \
             64 bits, a `Vec` of `&str` or `&[u8]`, and an `Option` of one of these but `Data` and the 64-bit integers. An object is \
             a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that implements \
-            `neoc_module::ScriptObject`",
+            `neoc_module::ScriptObject`. A value of a type that the script chooses is a `neoc_module::Item`, or a `neoc_module::Key` \
+            to compare it",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()` and the \
-            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an `Option` of one, or a `Result` of \
+            64-bit integers, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an `Option` of one, a `neoc_module::Item` or an `Option` of \
+            one, or a `Result` of \
             one of these and an error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
@@ -436,6 +438,29 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// Module::new().function("get", Either(|number: u64, _: f64| number, |number: u64, _: &str| number));
 /// ```
 ///
+/// Plain data is no way for an [`Item`](crate::Item) or a [`Key`](crate::Key) either, which also take any number or text. So neither can
+/// be in such a pair, unless there is nothing to choose:
+///
+/// ```compile_fail
+/// use neoc_module::{Data, Either, Item, Module};
+///
+/// Module::new().function("get", Either(|_: Item| 1.0, |_: Data| 2.0));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Key, Module};
+///
+/// Module::new().function("get", Either(|_: Key, _: f64| 1.0, |_: Key, _: &str| 2.0));
+/// ```
+///
+/// Nor can only one of two have it as its result:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Item, Module};
+///
+/// Module::new().function("get", Either(|_: f64| None::<Item>, |_: &str| 2.0));
+/// ```
+///
 /// Both take the same number of arguments. A script's `nil` looks the same as an argument that it left out, so with two
 /// numbers the choice could differ from that of `luau_vm::Either`:
 ///
@@ -534,11 +559,13 @@ const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
     let mut kinds = [kind::DATA; MAX_PARAMETERS];
     let mut are_alike = true;
     let mut has_64_bits = false;
+    let mut has_items = false;
     let mut place = 0;
     while place < one.len() {
         kinds[place] = one[place];
         are_alike &= one[place] == other[place] && one[place] != kind::DATA;
         has_64_bits |= is_64_bit(one[place]) || is_64_bit(other[place]);
+        has_items |= is_item(one[place]) || is_item(other[place]);
         place += 1;
     }
     if are_alike {
@@ -547,6 +574,10 @@ const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
     assert!(
         !has_64_bits,
         "the arguments of an `Either` go through plain data, which would lose digits of a 64-bit integer"
+    );
+    assert!(
+        !has_items,
+        "the arguments of an `Either` go through plain data, which an `Item` or `Key` cannot come from"
     );
     [kind::DATA; MAX_PARAMETERS]
 }
@@ -560,11 +591,19 @@ const fn result_of_both(one: u32, other: u32) -> u32 {
         !is_64_bit(one) && !is_64_bit(other),
         "the results of the functions of an `Either` differ where one is a 64-bit integer, and plain data would lose digits of it"
     );
+    assert!(
+        !is_item(one) && !is_item(other),
+        "the results of the functions of an `Either` differ where one is an `Item`, which cannot become plain data"
+    );
     kind::DATA
 }
 
 const fn is_64_bit(kind: u32) -> bool {
     matches!(kind, kind::U64 | kind::I64)
+}
+
+const fn is_item(kind: u32) -> bool {
+    matches!(kind, kind::ITEM | kind::OPTIONAL_ITEM | kind::KEY)
 }
 
 /// The same result as plain data, for an [`Either`] whose functions give different kinds.
@@ -690,11 +729,11 @@ pub(crate) fn plain(kind: u32, payload: Payload) -> Returned {
 
 /// A payload that points to what `owner` has on the heap, once that is there to stay: before, moving the owner could make a
 /// pointer into it invalid.
-fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returned {
+pub(crate) fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returned {
     unsafe extern "C" fn free<T>(owner: *mut c_void) {
         // SAFETY: `neoc` calls this once, with the pointer made below, and no longer uses the payload.
         let owner = unsafe { Box::from_raw(owner.cast::<T>()) };
-        // Only texts, plain data and lists of both are in it. Dropping those does not panic.
+        // Only texts, plain data, lists of both and items are in it. Dropping those does not panic.
         drop(owner);
     }
 

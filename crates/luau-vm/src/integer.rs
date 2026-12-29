@@ -118,13 +118,8 @@ fn mix(bits: u64) -> u64 {
     bits ^ (bits >> 32)
 }
 
-/// The whole number that this is, if it is one.
-#[inline]
-pub(crate) fn whole(number: f64) -> Option<i128> {
-    /// 2^127. An `i128` holds every whole number below it.
-    const LIMIT: f64 = -(i128::MIN as f64);
-    (number.trunc() == number && number.abs() < LIMIT).then_some(number as i128)
-}
+/// Shared with the order of items in a native module.
+pub(crate) use neoc_module::whole;
 
 /// Makes `u64` and `i64` known to the VM, unless they are.
 ///

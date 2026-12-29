@@ -23,6 +23,7 @@ mod coded;
 mod data;
 pub mod files;
 pub mod interface;
+mod item;
 mod module;
 mod neoc_function;
 mod object;
@@ -32,6 +33,9 @@ pub use coded::Coded;
 pub use data::Data;
 #[doc(hidden)]
 pub use data::{KeptData, too_deep};
+pub use item::{Item, Key};
+#[doc(hidden)]
+pub use item::{Scalar, Whole, whole};
 pub use module::Module;
 #[doc(hidden)]
 pub use module::{Libraries, make_once};

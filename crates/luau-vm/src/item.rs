@@ -1,16 +1,11 @@
 //! What scripts put into a container of Rust, such as a map.
 
-use std::{
-    any::Any,
-    cmp::Ordering,
-    ffi::c_int,
-    hash::{Hash, Hasher},
-    marker::PhantomData,
-    rc::Rc,
-};
+use std::{any::Any, ffi::c_int, marker::PhantomData, rc::Rc};
+
+use neoc_module::{Scalar, Whole};
 
 use crate::{
-    integer::{Integer, whole},
+    integer::Integer,
     object::{self, Object, Taker},
     room::has_room,
     state::{NO_MEMORY, Returned, State},
@@ -43,18 +38,18 @@ use crate::{
 /// "#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
-#[derive(Clone)]
-pub struct Item(Scalar);
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Item(Held);
 
-/// [`Item::rank`] says in which order the kinds are. Numbers and integers are ordered together.
-#[derive(Clone)]
-enum Scalar {
-    Boolean(bool),
-    Number(f64),
-    Integer(Integer),
-    /// Shared, so that a copy for the script does not copy the text twice. A `Vec`, because an `Rc<[u8]>` ends the program if
-    /// there is too little memory for a long text. [`shared`] makes it.
-    Text(Rc<Vec<u8>>),
+/// The order of these is in `neoc-module`, so that the items of a native module have it too. A text is shared, so that a copy for the
+/// script does not copy it twice. A `Vec`, because an `Rc<[u8]>` ends the program if there is too little memory for a long text.
+/// [`shared`] makes it.
+type Held = Scalar<Integer, Rc<Vec<u8>>>;
+
+impl Whole for Integer {
+    fn value(self) -> i128 {
+        Integer::value(self)
+    }
 }
 
 /// `Rc::new` ends the program without memory for the counts and the `Vec`, and in stable Rust nothing else makes an `Rc`. So this
@@ -90,90 +85,8 @@ pub struct Anything<'call> {
     during: PhantomData<&'call ()>,
 }
 
-impl Item {
-    /// Where the kind is in the order.
-    fn rank(&self) -> u8 {
-        match self.0 {
-            Scalar::Boolean(_) => 0,
-            Scalar::Number(_) | Scalar::Integer(_) => 1,
-            Scalar::Text(_) => 2,
-        }
-    }
-
-    fn is_nan(&self) -> bool {
-        matches!(self.0, Scalar::Number(number) if number.is_nan())
-    }
-}
-
-impl Ord for Item {
-    fn cmp(&self, other: &Self) -> Ordering {
-        match (&self.0, &other.0) {
-            (Scalar::Boolean(a), Scalar::Boolean(b)) => a.cmp(b),
-            (Scalar::Number(a), Scalar::Number(b)) => compare_numbers(*a, *b),
-            (Scalar::Integer(a), Scalar::Integer(b)) => a.value().cmp(&b.value()),
-            (Scalar::Number(a), Scalar::Integer(b)) => compare_with_integer(*a, b.value()),
-            (Scalar::Integer(a), Scalar::Number(b)) => {
-                compare_with_integer(*b, a.value()).reverse()
-            }
-            (Scalar::Text(a), Scalar::Text(b)) => a.cmp(b),
-            _ => self.rank().cmp(&other.rank()),
-        }
-    }
-}
-
-fn compare_numbers(a: f64, b: f64) -> Ordering {
-    // Only with NaN they have no order.
-    a.partial_cmp(&b)
-        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
-}
-
-/// By the exact values: as an `f64`, a large integer would become another one.
-fn compare_with_integer(number: f64, integer: i128) -> Ordering {
-    match whole(number.trunc()) {
-        // The integer ends where the fraction of the number begins.
-        Some(whole) => whole
-            .cmp(&integer)
-            .then_with(|| compare_numbers(number.fract(), 0.0)),
-        // It is beyond every integer, or NaN.
-        None if number < 0.0 => Ordering::Less,
-        None => Ordering::Greater,
-    }
-}
-
-impl PartialOrd for Item {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Item {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for Item {}
-
-impl Hash for Item {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.rank().hash(state);
-        match &self.0 {
-            Scalar::Boolean(boolean) => boolean.hash(state),
-            Scalar::Integer(integer) => integer.value().hash(state),
-            Scalar::Number(number) => match whole(*number) {
-                // An integer with this value is equal.
-                Some(whole) => whole.hash(state),
-                // There are many NaN.
-                None if number.is_nan() => f64::NAN.to_bits().hash(state),
-                None => number.to_bits().hash(state),
-            },
-            Scalar::Text(text) => text.hash(state),
-        }
-    }
-}
-
 /// What can become an [`Item`], before the text is copied.
-enum Passed<'a> {
+pub(crate) enum Passed<'a> {
     Number(f64),
     Text(&'a [u8]),
     Boolean(bool),
@@ -192,16 +105,26 @@ impl<'a> Passed<'a> {
             state.integer(argument).map(Self::Integer)
         }
     }
+
+    /// Raises an error in the script if the argument cannot be an item. Native modules get their items by this too.
+    pub(crate) fn expect(state: &'a State<'_>, argument: c_int) -> Self {
+        Self::find(state, argument)
+            .unwrap_or_else(|| state.refuse_type(argument, c"boolean, number, string, u64 or i64"))
+    }
+}
+
+/// For a [`Key`], of a native module too.
+pub(crate) fn refuse_nan(state: &State<'_>, argument: c_int) -> ! {
+    state.refuse(argument, "NaN cannot be compared")
 }
 
 impl Item {
     fn read(state: &State<'_>, argument: c_int) -> Self {
-        Self(match Passed::find(state, argument) {
-            Some(Passed::Number(number)) => Scalar::Number(number),
-            Some(Passed::Text(text)) => Scalar::Text(shared(state, text)),
-            Some(Passed::Boolean(boolean)) => Scalar::Boolean(boolean),
-            Some(Passed::Integer(integer)) => Scalar::Integer(integer),
-            None => state.refuse_type(argument, c"boolean, number, string, u64 or i64"),
+        Self(match Passed::expect(state, argument) {
+            Passed::Number(number) => Held::Number(number),
+            Passed::Text(text) => Held::Text(shared(state, text)),
+            Passed::Boolean(boolean) => Held::Boolean(boolean),
+            Passed::Integer(integer) => Held::Integer(integer),
         })
     }
 }
@@ -234,8 +157,8 @@ impl Argument for Key {
 
     fn hold(state: &State<'_>, argument: c_int) -> Option<Item> {
         let item = Item::read(state, argument);
-        if item.is_nan() {
-            state.refuse(argument, "NaN cannot be compared")
+        if matches!(item.0, Held::Number(number) if number.is_nan()) {
+            refuse_nan(state, argument)
         }
         Some(item)
     }
@@ -272,10 +195,10 @@ impl Value for Item {
 
     fn give(value: Self, state: State<'_>) -> Returned<'_> {
         match value.0 {
-            Scalar::Boolean(boolean) => state.return_boolean(boolean),
-            Scalar::Number(number) => state.return_number(number),
-            Scalar::Integer(integer) => state.return_integer(integer),
-            Scalar::Text(text) => state.return_text(&text),
+            Held::Boolean(boolean) => state.return_boolean(boolean),
+            Held::Number(number) => state.return_number(number),
+            Held::Integer(integer) => state.return_integer(integer),
+            Held::Text(text) => state.return_text(&text),
         }
     }
 }

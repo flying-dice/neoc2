@@ -7,8 +7,15 @@
 //! know. To a module, `neoc` must never pass one unless the module has said that it knows it, such as by a flag: one built
 //! before takes it for nothing.
 //!
+//! A [`Data`] is behind four declared kinds, and they differ in what it can be:
+//!
+//! - [`DATA`](kind::DATA): plain data, which can be a table. No integer is in it, at any depth.
+//! - [`ITEM`](kind::ITEM), [`OPTIONAL_ITEM`](kind::OPTIONAL_ITEM) and [`KEY`](kind::KEY): one item, which is a [`BOOL`](kind::BOOL),
+//!   [`F64`](kind::F64), [`TEXT`](kind::TEXT), [`BYTES`](kind::BYTES), [`U64`](kind::U64) or [`I64`](kind::I64). Only here can a `Data`
+//!   be an integer, and never a table. An `OPTIONAL_ITEM` can also be [`NOTHING`](kind::NOTHING).
+//!
 //! - It is only data. A module calls nothing of `neoc` or Luau, and no error unwinds from one to the other.
-//! - A `DATA`, a list of texts and the map of an `ERROR` each have a limit: [`MOST_VALUES`] and [`MOST_TEXT_BYTES`].
+//! - A `DATA`, a list of texts, an item that is a result and the map of an `ERROR` each have a limit: [`MOST_VALUES`] and [`MOST_TEXT_BYTES`].
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.
@@ -138,6 +145,8 @@ pub union Payload {
 #[derive(Clone, Copy)]
 pub struct Data {
     /// [`kind::NOTHING`], [`kind::F64`], [`kind::BOOL`], [`kind::TEXT`], [`kind::BYTES`], [`kind::LIST`] or [`kind::MAP`].
+    /// An item, which is what [`kind::ITEM`], [`kind::OPTIONAL_ITEM`] and [`kind::KEY`] point to, can also be a [`kind::U64`]
+    /// (`unsigned`) or [`kind::I64`] (`signed`), but no table. The [module docs](self) say which one can be where.
     ///
     /// `neoc` passes a text as `TEXT` if it is UTF-8, and else as `BYTES`. An empty table can be a
     /// `LIST` or a `MAP`, and `neoc` passes it as a `LIST`: take that for an empty map where you want one. A module can return both.
@@ -233,6 +242,13 @@ pub mod kind {
     /// Only a result, and in [`v2`](super::v2) only: `object`, of the type that [`v2::Value`](super::v2::Value) names, or null if there is none,
     /// which a script gets as `nil`. A [`Returned::kind`](super::Returned::kind) of this kind has it too, also when there is an object.
     pub const OPTIONAL_OBJECT: u32 = 27;
+    /// `data`: an argument or result that is one item, a value of a type that a script chooses. It is a [`BOOL`], [`F64`], [`TEXT`],
+    /// [`BYTES`], [`U64`] or [`I64`] [`Data`](super::Data), and never [`NOTHING`].
+    pub const ITEM: u32 = 28;
+    /// Only a result: `data`, as for [`ITEM`], or a [`NOTHING`], which a script gets as `nil`.
+    pub const OPTIONAL_ITEM: u32 = 29;
+    /// Only an argument: `data`, as for [`ITEM`], that the module compares with others. `neoc` refuses NaN, which has no order.
+    pub const KEY: u32 = 30;
 }
 
 /// The second interface, with objects: values that stay in the library's memory, which scripts hold and pass back.
@@ -255,7 +271,7 @@ pub mod kind {
 ///   A type has one such method at most.
 /// - An iterator type has exactly one method, which has [`flag::NEXT`] and takes exactly its object, as an [`OBJECT_TO_CHANGE`](kind::OBJECT_TO_CHANGE).
 ///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
-///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. As Luau ends a loop at `nil`, it cannot declare [`NOTHING`](kind::NOTHING), [`DATA`](kind::DATA) or [`OPTIONAL_OBJECT`](kind::OPTIONAL_OBJECT).
+///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. As Luau ends a loop at `nil`, it cannot declare [`NOTHING`](kind::NOTHING), [`DATA`](kind::DATA), [`OPTIONAL_OBJECT`](kind::OPTIONAL_OBJECT) or [`OPTIONAL_ITEM`](kind::OPTIONAL_ITEM).
 /// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
 /// - Neither flag goes with the other one, or with any other flag.
 /// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library

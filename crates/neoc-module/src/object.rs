@@ -234,7 +234,25 @@ impl<T: ScriptObject> Methods<T> {
     /// `Err` as an error at the `for`, as from a function.
     ///
     /// Luau ends a loop at `nil`, so no entry can be one. A function that returns an `Option`, [`Data`](crate::Data) or `()` does
-    /// not compile:
+    /// not compile. An [`Item`](crate::Item) is never `nil`, but an `Option` of one can be:
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Item, Methods, ScriptObject};
+    /// # struct Basket(Vec<Item>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a Item;
+    /// #     type IntoIter = std::slice::Iter<'a, Item>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|item: &Item| Some(item.clone()))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
     ///
     /// ```compile_fail
     /// # use neoc_module::{Methods, ScriptObject};
@@ -300,7 +318,10 @@ impl<T: ScriptObject> Methods<T> {
     {
         const {
             assert!(
-                !matches!(R::KIND, kind::NOTHING | kind::DATA | kind::OPTIONAL_OBJECT),
+                !matches!(
+                    R::KIND,
+                    kind::NOTHING | kind::DATA | kind::OPTIONAL_OBJECT | kind::OPTIONAL_ITEM
+                ),
                 "an entry of a loop cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`"
             );
         }
