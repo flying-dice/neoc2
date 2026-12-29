@@ -4,7 +4,7 @@ use std::{
     env,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
+    path::{self, Component, Path, PathBuf},
 };
 
 #[cfg(unix)]
@@ -46,6 +46,40 @@ impl StartDirectory {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
+    /// directory was deleted.
+    ///
+    /// Links stay in the path, as in Lute, so that a script finds the files next to the link. Only a `..` can lead
+    /// out of the folder behind a link, to where the path without it does not lead.
+    pub fn path_of_script(&self, file: &Path) -> Option<PathBuf> {
+        // On Windows this leaves no `..`, because that system does not look at links first.
+        let mut result = PathBuf::new();
+        for part in path::absolute(file).ok()?.components() {
+            if part != Component::ParentDir {
+                result.push(part);
+                continue;
+            }
+            let parent_by_name = result.parent().unwrap_or(&result);
+            let parent_by_system = result.join(part);
+            result = if self.are_one_folder(parent_by_name, &parent_by_system) {
+                parent_by_name.to_owned()
+            } else {
+                self.keep_links(&result, &parent_by_system)?
+            };
+        }
+        Some(result)
+    }
+
+    /// The real path of this folder, but with the links of the longest part of `path` that leads to it or around it.
+    fn keep_links(&self, path: &Path, folder: &Path) -> Option<PathBuf> {
+        let real_path = |path| self.real_path(path).ok();
+        let real_folder = real_path(folder)?;
+        path.ancestors().find_map(|around| {
+            let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
+            Some(around.join(rest))
+        })
     }
 
     pub fn is_file(&self, path: &Path) -> bool {
@@ -154,8 +188,6 @@ impl StartDirectory {
 
     #[cfg(unix)]
     fn way_to(&self, path: &Path) -> PathBuf {
-        use std::path::Component;
-
         let both = self.path.components().zip(path.components());
         let shared = both.take_while(|(ours, its)| ours == its).count();
         let up = self.path.components().skip(shared);
