@@ -68,7 +68,7 @@ with Bun 1.5.0.
 - **Only releases have versions that replace each other.** Everything else is there once for each way to name it.
 - **`neoc install SOURCE` again takes what is there now**, as a newer commit of a branch. Without a source, everybody gets what is locked. An archive that has changed is refused then.
 - **A folder is copied**, and again when its files have changed. Bun links the files, so a change is there at once. A copy keeps the folder as it is: its packages need a `.luaurc` around them.
-- **Only the files and folders in a folder are copied.** `neoc install` names what else is there, such as a link. A name that is not in Unicode is refused.
+- **Only files are copied from a folder**, with the folders that they are in, so an empty folder is not there. `neoc install` names what is neither, such as a link, but does not look at what a link leads to. A file or folder whose name is not in Unicode is refused.
 - **On a Windows network share**, a folder or an archive is `file:////server/share/pears`, as in [RFC 8089](https://www.rfc-editor.org/rfc/rfc8089#appendix-E.3.2).
 - **neoc runs the program `git`**, as Bun does, so private repositories work with the keys and passwords that `git` and `ssh` have. neoc never sees them. Unlike Bun, it does not accept the key of an unknown server by itself, and refuses an
   address with a password in it, which Bun writes into both files. What is behind a `?` can be a token too. It is kept, because the address needs it, and never shown.

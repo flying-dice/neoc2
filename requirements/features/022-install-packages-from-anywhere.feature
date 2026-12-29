@@ -17,8 +17,9 @@ Feature: Install packages from anywhere
   GitHub, such as `github:example/pears#v1.2.0`, is a [release](009-install-packages.feature), and only a release can have native modules.
   A registry is still to come.
 
-  A folder is installed with all that is in it, apart from `.git`, `neoc_packages` and my project, or neoc says why not. Only files and folders
-  are copied. What else is there, such as a link, is left out, and `neoc install` names it. A name that is not in Unicode is refused.
+  A folder is installed with all files that are in it, apart from those in `.git`, `neoc_packages` and my project, or neoc says why not. As in Git
+  and in most archives, a folder without a file in it does not count. A file or folder whose name is not in Unicode is refused. What is neither,
+  such as a link, is left out, and `neoc install` names it, whatever it leads to.
 
   A folder or an archive on a Windows network share is `\\server\share\pears` on the command line and `file:////server/share/pears` in my project,
   as in RFC 8089. A `..` never leads above the share. `file://libs/pears` is still the path `libs/pears`.
