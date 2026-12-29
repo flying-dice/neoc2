@@ -20,9 +20,7 @@ Feature: Write a client for NeoCloud
       {"name":"contract-example","path":"/apps/contract-example/","state":"running","version":1}
       one
       {"error":"contract-example: ./main.luau:1: no"}
-      refused
       {"error":"there is no version 7 of `contract-example`"}
-      refused
       this server shows no cluster
 
       {"error":"there is no app `contract-example`"}
@@ -39,7 +37,7 @@ Feature: Write a client for NeoCloud
     And a server with a database
     And I deploy the folder `mine` as `contract-example`
     When I run the examples of the contract
-    Then they stop with "expected 404 for an app that is not there, and got 200"
+    Then they stop with "expected 404, and got 200"
     And they leave no file behind
     And neither their output nor their errors have the token
     And `GET /apps/contract-example/` answers 200 with "mine"
@@ -53,6 +51,20 @@ Feature: Write a client for NeoCloud
     And they leave no file behind
     And neither their output nor their errors have the token
     And `GET /apps/contract-example/` answers 404 with "there is no app `contract-example`"
+
+  Scenario Outline: The examples do not take a network that fails for a refusal
+    Given a server with a database
+    When I run the examples of the contract, and the network fails at request <request>
+    Then they stop with "expected <status>, and got 000"
+    And they do not print "it is gone"
+    And they leave no file behind
+    And neither their output nor their errors have the token
+
+    Examples:
+      | refusal                         | request | status |
+      | the release that does not start | 8       | 422    |
+      | the rollback to version 7       | 9       | 404    |
+      | the read of the removed app     | 12      | 404    |
 
   Scenario: An app lives through everything a client does to it
     Given a file `one/main.luau` containing:

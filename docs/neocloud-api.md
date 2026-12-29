@@ -27,12 +27,23 @@ api() {
   curl --silent --fail-with-body --write-out '\n' --header @token-header "$@"
 }
 
+# Takes the status that a refusal has to have, and then what `api` takes.
+refused() {
+  expected=$1
+  shift
+  code=0
+  status=$(api --output refusal.json --write-out '%{http_code}' "$@") || code=$?
+  # Curl ends with 22 for a refusal, and with others if the network fails.
+  if [ "$code $status" != "22 $expected" ]; then
+    echo "expected $expected, and got $status (curl ended with $code)" >&2
+    exit 1
+  fi
+  cat refusal.json
+  echo
+}
+
 app="$NEOCLOUD_URL/api/apps/contract-example"
-status=$(api --output /dev/null --write-out '%{http_code}' "$app/deployments") || true
-if [ "$status" != 404 ]; then
-  echo "expected 404 for an app that is not there, and got $status" >&2
-  exit 1
-fi
+refused 404 "$app/deployments" > /dev/null # or there is such an app already
 ```
 
 The server has no HTTPS of its own. If it is on another computer, put something with HTTPS in front, or the token can be read on the way.
@@ -87,7 +98,7 @@ The version keeps its number. Data of the app does not go back. Going back to th
 
 ```sh
 api --json '{"version": 1}' "$app/rollback"
-curl --silent --write-out '\n' "$NEOCLOUD_URL/apps/contract-example/"
+curl --silent --fail-with-body --write-out '\n' "$NEOCLOUD_URL/apps/contract-example/"
 ```
 
 ## Refusals
@@ -113,8 +124,8 @@ This release does not start, and version 1 stays live:
 ```sh
 echo 'error("no")' > hello/main.luau
 tar -czf hello.tar.gz -C hello .
-api --data-binary @hello.tar.gz "$app/deployments" || echo "refused"
-api --json '{"version": 7}' "$app/rollback" || echo "refused"
+refused 422 --data-binary @hello.tar.gz "$app/deployments"
+refused 404 --json '{"version": 7}' "$app/rollback"
 ```
 
 ### When you do not know what a change did
@@ -142,7 +153,10 @@ if answer=$(api "$NEOCLOUD_URL/api/cluster"); then
 else
   case "$answer" in
     *'"code":"unsupported"'*) echo "this server shows no cluster" ;;
-    *) echo "it failed: $answer" ;;
+    *)
+      echo "it failed: $answer" >&2
+      exit 1
+      ;;
   esac
 fi
 ```
@@ -156,7 +170,8 @@ There is no list of operations and no version of the API to ask for yet. [The de
 
 ```sh
 api --request DELETE "$app"
-api "$app/deployments" || echo "it is gone"
+refused 404 "$app/deployments"
+echo "it is gone"
 ```
 
 ## Check your client

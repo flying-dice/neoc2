@@ -1,6 +1,6 @@
 //! Steps for what a client can rely on: the examples of the contract, and that no credential comes out.
 
-use std::{fs, process::Command};
+use std::{env, ffi::OsStr, fs, os::unix::fs::PermissionsExt, process::Command};
 
 use cucumber::{gherkin::Step, then, when};
 
@@ -25,6 +25,36 @@ fn examples() -> String {
 
 #[when("I run the examples of the contract")]
 fn run_examples(world: &mut World) {
+    run_examples_with_path(world, &env::var_os("PATH").unwrap());
+}
+
+/// A `curl` that comes first on the PATH sends one request to where nothing listens.
+#[when(regex = r"^I run the examples of the contract, and the network fails at request (\d+)$")]
+fn run_examples_on_a_failing_network(world: &mut World, request: u32) {
+    let path = env::var_os("PATH").unwrap();
+    let mut folders: Vec<_> = env::split_paths(&path).collect();
+    let mut curls = folders.iter().map(|folder| folder.join("curl"));
+    let curl = curls.find(|curl| curl.is_file()).expect("no curl");
+    let failing = world.dir.path().join("failing-network");
+    fs::create_dir(&failing).unwrap();
+    let shim = format!(
+        r#"#!/bin/sh
+calls=$(($(cat "$0.calls" 2>/dev/null || echo 0) + 1))
+echo "$calls" > "$0.calls"
+if [ "$calls" -eq {request} ]; then
+  exec '{curl}' --noproxy '' --proxy http://127.0.0.1:1 "$@"
+fi
+exec '{curl}' "$@"
+"#,
+        curl = curl.display()
+    );
+    fs::write(failing.join("curl"), shim).unwrap();
+    fs::set_permissions(failing.join("curl"), fs::Permissions::from_mode(0o700)).unwrap();
+    folders.insert(0, failing);
+    run_examples_with_path(world, &env::join_paths(folders).unwrap());
+}
+
+fn run_examples_with_path(world: &mut World, path: &OsStr) {
     let tmp = world.dir.path().join(EXAMPLES_TMP);
     fs::create_dir(&tmp).unwrap();
     let output = Command::new("sh")
@@ -36,6 +66,7 @@ fn run_examples(world: &mut World) {
         )
         .env("NEOCLOUD_TOKEN", TOKEN)
         .env("TMPDIR", tmp)
+        .env("PATH", path)
         .output()
         .unwrap();
     world.examples = Some(output);
@@ -80,7 +111,13 @@ fn examples_stop(world: &mut World, problem: String) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{output:?}");
     assert!(stderr.contains(&problem), "{stderr}");
-    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[then(regex = "^they do not print \"(.+)\"$")]
+fn examples_do_not_print(world: &mut World, text: String) {
+    let output = world.examples.as_ref().expect("they have not run");
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(!printed.contains(&text), "{printed}");
 }
 
 #[then("they leave no file behind")]
