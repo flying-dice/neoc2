@@ -12,13 +12,16 @@
 //! - `neoc` checks the arguments before a call, by the kinds that the function says it takes.
 //! - What an argument points to is there until `neoc` has read the result and called its `free`, if it has one. What a
 //!   result points to is there as long, so it can point into an argument.
-//! - `neoc` may call a function on any thread, and on several at once. A library is never unloaded.
+//! - `neoc` may call a function on any thread, and on several at once, but one that has an object only on the thread of its VM.
+//!   A library is never unloaded.
 //! - The length of a text is all of it. No zero needs to follow, and one inside belongs to the text. Texts are UTF-8, unless their
-//!   kind says otherwise. Only the name of a function or module cannot have a zero in it.
+//!   kind says otherwise. Only the name of a function, module or type cannot have a zero in it.
+//!
+//! [`v2`] adds objects. What is here stays as it is beside it, so that a library has both and every `neoc` can load it.
 
 use std::ffi::c_void;
 
-/// The one symbol of a library, an [`Entry`]. [`export`](crate::export) must define a function with this name.
+/// The symbol of a library, an [`Entry`]. [`export`](crate::export) must define a function with this name.
 pub const ENTRY: &str = "neoc_module_v1";
 
 /// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
@@ -30,7 +33,8 @@ pub const MAX_PARAMETERS: usize = 8;
 /// `neoc` refuses a function that is in more modules than this, with the one of the library.
 pub const DEEPEST_MODULE: usize = 100;
 
-/// `neoc` refuses a library with more functions and modules together. One that is in several modules counts for each.
+/// `neoc` refuses a library with more functions and modules together. One that is in several modules counts for each. The types of objects and
+/// their methods count too.
 pub const MOST_FUNCTIONS_AND_MODULES: usize = 1 << 16;
 
 /// `neoc` refuses a library whose names have more bytes together, counted the same way.
@@ -103,6 +107,8 @@ pub union Payload {
     pub data: *const Data,
     pub list: List<Data>,
     pub map: List<NamedData>,
+    /// Only [`v2`] has it.
+    pub object: *mut c_void,
 }
 
 /// A value of a kind that only it says, such as what a script can put into a table. Each side copies what it keeps.
@@ -177,6 +183,85 @@ pub mod kind {
     pub const LIST: u32 = 20;
     /// Only a [`Data`](super::Data): `map`, in any order, with no name twice.
     pub const MAP: u32 = 21;
+    /// `object`, of the type that [`v2::Value`](super::v2::Value) names: an argument that the function only reads, or a result.
+    ///
+    /// This and the next two have a meaning in [`v2`](super::v2) only. In v1 `neoc` refuses a function that has one.
+    pub const OBJECT: u32 = 22;
+    /// Only an argument: `object`, which the function can change.
+    pub const OBJECT_TO_CHANGE: u32 = 23;
+    /// Only an argument: `object`, which is the function's from now on.
+    pub const OBJECT_TO_TAKE: u32 = 24;
+}
+
+/// The second interface, with objects: values that stay in the library's memory, which scripts hold and pass back.
+///
+/// - `neoc` owns the handle that a script holds, and the library the value behind it. A result of the kind [`OBJECT`](kind::OBJECT) gives
+///   the value to `neoc`, which must not have it already. It is apart from what [`Returned::free`] is for, so that never frees an object.
+/// - `neoc` calls the [`free`](ObjectType::free) of the type exactly once for each object that it still has, always on the thread of its VM.
+/// - An argument of the kind [`OBJECT_TO_TAKE`](kind::OBJECT_TO_TAKE) is the function's from the start of the call: it frees it, also if it fails
+///   or panics, and `neoc` does not. Any other stays `neoc`'s, and is there until `neoc` has read the result and called its `free`.
+/// - An object that a function only reads can be in several arguments of one call. One that it changes or takes is in one only.
+/// - A null object is a bug of the library.
+/// - Only a function without [`flag::ON_THREAD`] can have one, so objects need not be safe on several threads.
+pub mod v2 {
+    use std::ffi::c_void;
+
+    use super::{Call, List, Text};
+
+    /// The symbol of a library that has this, an [`Entry`]. `neoc` takes it rather than [`ENTRY`](super::ENTRY).
+    pub const ENTRY: &str = "neoc_module_v2";
+
+    /// Returns the same library each time, which is there until the process ends. Null if it has a bug.
+    pub type Entry = extern "C" fn() -> *const Library;
+
+    #[repr(C)]
+    pub struct Library {
+        pub module: Module,
+        pub types: List<ObjectType>,
+    }
+
+    /// A table in scripts.
+    #[repr(C)]
+    pub struct Module {
+        /// Empty for the module of the library.
+        pub name: Text,
+        pub functions: List<Function>,
+        /// The tables in this one.
+        pub modules: List<Module>,
+    }
+
+    /// What an argument or result is.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Value {
+        /// A [kind](super::kind).
+        pub kind: u32,
+        /// For an object, the place of its type in [`Library::types`]. 0 for other kinds, or `neoc` refuses the function.
+        pub object: u32,
+    }
+
+    #[repr(C)]
+    pub struct Function {
+        pub name: Text,
+        pub parameters: List<Value>,
+        /// What it returns, if it neither fails nor panics.
+        pub result: Value,
+        /// As [`super::Function::flags`].
+        pub flags: u32,
+        pub call: Call,
+    }
+
+    #[repr(C)]
+    pub struct ObjectType {
+        /// What `typeof` gives in scripts, and errors name.
+        pub name: Text,
+        /// Scripts call them as `object:name()`, so an object of this type is their first argument, or `neoc` refuses the library.
+        pub methods: List<Function>,
+        /// No flag has a meaning yet, so `neoc` refuses any bit.
+        pub flags: u32,
+        /// Gets an object of this type, which nothing uses after this. It must not unwind.
+        pub free: unsafe extern "C" fn(object: *mut c_void),
+    }
 }
 
 impl<T> List<T> {

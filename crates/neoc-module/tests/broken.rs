@@ -21,4 +21,5 @@ neoc_module::export!(module);
 #[test]
 fn a_panic_does_not_leave_the_library() {
     assert!(neoc_module_v1().is_null());
+    assert!(neoc_module_v2().is_null());
 }
