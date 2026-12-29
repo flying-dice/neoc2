@@ -12,7 +12,7 @@ use libloading::Library;
 use luau_vm::{NativeLibrary, NativeModule};
 use neoc_module::{
     files,
-    interface::{ENTRY, Entry},
+    interface::{ENTRY, Entry, v2},
 };
 
 use crate::start_directory::StartDirectory;
@@ -154,6 +154,10 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
     // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {
         let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
+        // A library with this has `ENTRY` too, for an older neoc.
+        if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
+            return NativeModule::new_v2(entry());
+        }
         let entry = library.get::<Entry>(ENTRY).map_err(|_| {
             format!(
                 "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"

@@ -1,15 +1,42 @@
+use std::{
+    mem,
+    panic::{self, AssertUnwindSafe},
+    sync::OnceLock,
+};
+
 use crate::{
-    interface::{self, DEEPEST_MODULE, List, Text, flag},
-    typed::{self, Function},
+    interface::{self, Call, DEEPEST_MODULE, List, Text, flag, v2},
+    object::{DescribedType, TypeOf},
+    typed::{self, Function, drop_panic},
 };
 
 /// The functions that scripts get, by their names, and modules inside this one.
 #[derive(Default)]
 pub struct Module {
-    functions: Vec<interface::Function>,
+    functions: Vec<Described>,
     modules: Vec<(&'static str, Self)>,
     /// How many modules are in each other inside of this one.
     height: usize,
+}
+
+/// A function or method, from which both interfaces are made, so that they cannot differ.
+pub(crate) struct Described {
+    name: &'static str,
+    parameters: &'static [u32],
+    /// The type of each parameter that is an object.
+    types: &'static [Option<TypeOf>],
+    result: u32,
+    result_type: Option<TypeOf>,
+    flags: u32,
+    call: Call,
+}
+
+/// What a library exports.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct Libraries {
+    pub v1: &'static interface::Module,
+    pub v2: &'static v2::Library,
 }
 
 impl Module {
@@ -24,6 +51,10 @@ impl Module {
     /// `Option` of `f64`, `bool`, a text or `Data`, or a `Result` of one of these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A script that passes something else gets an error, as it does for an `Err`, and for a
     /// panic.
+    ///
+    /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
+    /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
+    /// be borrowed from an object that it reads or changes.
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///
@@ -55,6 +86,22 @@ impl Module {
     /// function goes on, and nobody gets the result. If it has not started by then, because all threads are busy, it never does. The end of
     /// `neoc`, such as with `exit`, ends it wherever it is. So write a file under another name first, and rename it when it is complete.
     ///
+    /// It cannot have [objects](crate::Object), which stay on the thread of the script. One that needs long for something opens what it needs itself,
+    /// and returns plain data.
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Module, ScriptObject};
+    /// struct Database;
+    /// impl ScriptObject for Database {
+    ///     const NAME: &'static str = "Database";
+    /// }
+    /// fn count(database: &Database) -> u32 {
+    ///     0
+    /// }
+    ///
+    /// Module::new().function_on_thread("count", count);
+    /// ```
+    ///
     /// A metamethod such as `__index` and the function given to `table.sort` or `string.gsub` cannot wait, so a call from there is an error, and the
     /// function does not run. If a module calls it while it loads, `require` fails, but the function and the rest of the module still run.
     ///
@@ -71,6 +118,15 @@ impl Module {
     where
         F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
     {
+        const {
+            assert!(
+                !has_object(
+                    <F as Function<'static, Arguments, R>>::TYPES,
+                    <F as Function<'static, Arguments, R>>::RESULT_TYPE,
+                ),
+                "a function on another thread cannot have objects: they stay on the thread of the script"
+            );
+        }
         self.function_with_flags(name, function, flag::ON_THREAD)
     }
 
@@ -83,15 +139,7 @@ impl Module {
     where
         F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
     {
-        typed::forget_function(function);
-        // The function takes any lifetime, so it cannot keep an argument that is only there for a call.
-        self.functions.push(interface::Function {
-            name: text(name),
-            parameters: List::new(<F as Function<'static, Arguments, R>>::PARAMETERS),
-            result: <F as Function<'static, Arguments, R>>::RESULT,
-            flags,
-            call: <F as Function<'static, Arguments, R>>::call,
-        });
+        self.functions.push(Described::new(name, function, flags));
         self
     }
 
@@ -110,57 +158,218 @@ impl Module {
         self
     }
 
+    /// The types of objects that the functions of all modules use, and then those that the methods of these use.
+    ///
+    /// # Panics
+    /// If a method does not take its object first.
+    fn used_types(&self) -> Vec<DescribedType> {
+        let mut types = Vec::new();
+        let mut modules = vec![self];
+        while let Some(module) = modules.pop() {
+            add_types(&mut types, &module.functions);
+            modules.extend(module.modules.iter().map(|(_, module)| module));
+        }
+        let mut described = 0;
+        while described < types.len() {
+            // Out of the list while it grows.
+            let methods = mem::take(&mut types[described].methods);
+            let object = &types[described];
+            for method in &methods {
+                let first = method.types.first().copied().flatten();
+                assert!(
+                    first.is_some_and(|first| first.is(object.of)),
+                    "the method '{}' of '{}' does not take `{}` first",
+                    method.name,
+                    object.name,
+                    (object.of.name)()
+                );
+            }
+            add_types(&mut types, &methods);
+            types[described].methods = methods;
+            described += 1;
+        }
+        types
+    }
+
     /// What it returns is never freed, so this is only for a library that is complete.
-    fn into_interface(self, name: &'static str) -> interface::Module {
-        let modules = self.modules.into_iter();
-        let modules: Vec<_> = modules
-            .map(|(name, module)| module.into_interface(name))
-            .collect();
+    fn v1(&self, name: &'static str) -> interface::Module {
         interface::Module {
             name: text(name),
-            functions: List::new(self.functions.leak()),
-            modules: List::new(modules.leak()),
+            functions: leak_list(self.functions.iter().map(Described::v1)),
+            modules: leak_list(self.modules.iter().map(|(name, module)| module.v1(name))),
         }
     }
 
-    /// For [`export`](crate::export). It stays there until the process ends.
+    /// As [`Self::v1`], with what [`Self::used_types`] has returned for the library.
+    fn v2(&self, name: &'static str, types: &[DescribedType]) -> v2::Module {
+        v2::Module {
+            name: text(name),
+            functions: leak_list(self.functions.iter().map(|function| function.v2(types))),
+            modules: leak_list(
+                self.modules
+                    .iter()
+                    .map(|(name, module)| module.v2(name, types)),
+            ),
+        }
+    }
+
+    /// Only the first interface, for a program that builds a module in. It stays there until the process ends.
     #[doc(hidden)]
     pub fn into_library(self) -> &'static interface::Module {
-        Box::leak(Box::new(self.into_interface("")))
+        self.used_types();
+        Box::leak(Box::new(self.v1("")))
     }
+
+    /// Both interfaces, for [`export`](crate::export). They stay there until the process ends.
+    #[doc(hidden)]
+    pub fn into_libraries(self) -> Libraries {
+        let types = self.used_types();
+        let described = types.iter().map(|object| v2::ObjectType {
+            name: text(object.name),
+            methods: leak_list(object.methods.iter().map(|method| method.v2(&types))),
+            flags: 0,
+            free: object.free,
+        });
+        let v2 = v2::Library {
+            module: self.v2("", &types),
+            types: leak_list(described),
+        };
+        Libraries {
+            v1: Box::leak(Box::new(self.v1(""))),
+            v2: Box::leak(Box::new(v2)),
+        }
+    }
+}
+
+impl Described {
+    pub(crate) fn new<F, Arguments, R>(name: &'static str, function: F, flags: u32) -> Self
+    where
+        F: for<'call> Function<'call, Arguments, R> + Sync + 'static,
+    {
+        typed::forget_function(function);
+        // The function takes any lifetime, so it cannot keep an argument that is only there for a call.
+        Self {
+            name,
+            parameters: <F as Function<'static, Arguments, R>>::PARAMETERS,
+            types: <F as Function<'static, Arguments, R>>::TYPES,
+            result: <F as Function<'static, Arguments, R>>::RESULT,
+            result_type: <F as Function<'static, Arguments, R>>::RESULT_TYPE,
+            flags,
+            call: <F as Function<'static, Arguments, R>>::call,
+        }
+    }
+
+    fn v1(&self) -> interface::Function {
+        interface::Function {
+            name: text(self.name),
+            parameters: List::new(self.parameters),
+            result: self.result,
+            flags: self.flags,
+            call: self.call,
+        }
+    }
+
+    /// The types of the objects that it takes and returns.
+    fn types_used(&self) -> impl Iterator<Item = TypeOf> {
+        let values = self.types.iter().chain([&self.result_type]);
+        values.filter_map(|used| *used)
+    }
+
+    /// The types must have all that this function uses.
+    fn v2(&self, types: &[DescribedType]) -> v2::Function {
+        let value = |kind, used: Option<TypeOf>| {
+            let place = used.map(|used| types.iter().position(|object| object.of.is(used)));
+            let place = place.map(|place| place.expect("`used_types` has found it"));
+            v2::Value {
+                kind,
+                object: place.map_or(0, |place| place as u32),
+            }
+        };
+        let parameters = self.parameters.iter().zip(self.types);
+        v2::Function {
+            name: text(self.name),
+            parameters: leak_list(parameters.map(|(kind, used)| value(*kind, *used))),
+            result: value(self.result, self.result_type),
+            flags: self.flags,
+            call: self.call,
+        }
+    }
+}
+
+/// Adds the types of objects that the functions use, each once.
+fn add_types(types: &mut Vec<DescribedType>, functions: &[Described]) {
+    for used in functions.iter().flat_map(Described::types_used) {
+        if !types.iter().any(|known| known.of.is(used)) {
+            types.push((used.describe)());
+        }
+    }
+}
+
+const fn has_object(parameters: &[Option<TypeOf>], result: Option<TypeOf>) -> bool {
+    let mut place = 0;
+    while place < parameters.len() {
+        if parameters[place].is_some() {
+            return true;
+        }
+        place += 1;
+    }
+    result.is_some()
+}
+
+fn leak_list<T>(items: impl Iterator<Item = T>) -> List<T> {
+    List::new(items.collect::<Vec<_>>().leak())
 }
 
 fn text(text: &'static str) -> Text {
     List::new(text.as_bytes())
 }
 
+/// For [`export`](crate::export): makes the library once, when it is first asked for. `None` if that panics. Rust has printed it, and `neoc`
+/// refuses a library without a module.
+#[doc(hidden)]
+pub fn make_once(made: &OnceLock<Libraries>, module: impl FnOnce() -> Module) -> Option<Libraries> {
+    // Unwind safe: after a panic, nothing of what `module` made is used.
+    let library = panic::catch_unwind(AssertUnwindSafe(|| {
+        *made.get_or_init(|| module().into_libraries())
+    }));
+    library.map_err(drop_panic).ok()
+}
+
 /// Makes this library a native module: `export!(function)`, with a function that returns the [`Module`]. Once in a library.
 #[macro_export]
 macro_rules! export {
     ($module:expr) => {
-        // The name is `interface::ENTRY`.
+        fn neoc_module_libraries() -> ::std::option::Option<$crate::Libraries> {
+            static MODULE: ::std::sync::OnceLock<$crate::Libraries> = ::std::sync::OnceLock::new();
+            // A panic must not leave the functions below, so `make_once` catches it.
+            $crate::make_once(&MODULE, || ($module)())
+        }
+
+        // The names are `interface::ENTRY` and `interface::v2::ENTRY`.
         #[unsafe(no_mangle)]
         pub extern "C" fn neoc_module_v1() -> *const $crate::interface::Module {
-            static MODULE: ::std::sync::OnceLock<&$crate::interface::Module> =
-                ::std::sync::OnceLock::new();
-            let module = ::std::panic::catch_unwind(|| {
-                *MODULE.get_or_init(|| $crate::Module::into_library(($module)()))
-            });
-            match module {
-                ::std::result::Result::Ok(module) => module,
-                // A panic must not leave this function. Rust has printed it, and `neoc` refuses a library without a module.
-                ::std::result::Result::Err(panic) => {
-                    $crate::drop_panic(panic);
-                    ::std::ptr::null()
-                }
-            }
+            neoc_module_libraries().map_or(::std::ptr::null(), |libraries| libraries.v1)
+        }
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn neoc_module_v2() -> *const $crate::interface::v2::Library {
+            neoc_module_libraries().map_or(::std::ptr::null(), |libraries| libraries.v2)
         }
     };
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        ptr,
+        sync::atomic::{AtomicU32, Ordering},
+    };
+
     use super::*;
+    use crate::{
+        Methods, Object, ScriptObject,
+        interface::{Payload, Returned, kind},
+    };
 
     /// An author can have names like those that the macro uses.
     #[allow(dead_code, unused_imports)]
@@ -186,6 +395,192 @@ mod tests {
     #[test]
     fn modules_can_be_in_each_other_as_deep_as_neoc_takes_them() {
         assert_eq!(nested(DEEPEST_MODULE).height, DEEPEST_MODULE - 1);
+    }
+
+    struct Shelf;
+    struct Rack;
+
+    impl ScriptObject for Shelf {
+        const NAME: &'static str = "Shelf";
+
+        fn methods(methods: Methods<Self>) -> Methods<Self> {
+            methods.add("swap", swap)
+        }
+    }
+
+    impl ScriptObject for Rack {
+        const NAME: &'static str = "Rack";
+    }
+
+    fn open() -> Object<Shelf> {
+        Object::new(Shelf)
+    }
+
+    fn count(_: &Shelf) -> u32 {
+        0
+    }
+
+    fn swap(_: &mut Shelf, _: Object<Rack>) {}
+
+    fn kind_and_type(value: v2::Value) -> (u32, u32) {
+        (value.kind, value.object)
+    }
+
+    #[test]
+    fn both_interfaces_say_the_same() {
+        let inner = Module::new().function("count", count);
+        let library = Module::new()
+            .function("open", open)
+            .module("inner", inner)
+            .into_libraries();
+        // SAFETY: just made, and never freed.
+        unsafe {
+            let types = library.v2.types.items();
+            let names: Vec<_> = types.iter().map(|object| object.name.items()).collect();
+            assert_eq!(names, [&b"Shelf"[..], b"Rack"]);
+            assert_eq!(types[0].flags, 0);
+
+            let [open] = library.v2.module.functions.items() else {
+                panic!("one function");
+            };
+            assert_eq!(kind_and_type(open.result), (kind::OBJECT, 0));
+            let [count] = library.v2.module.modules.items()[0].functions.items() else {
+                panic!("one function");
+            };
+            let [shelf] = count.parameters.items() else {
+                panic!("one parameter");
+            };
+            assert_eq!(kind_and_type(*shelf), (kind::OBJECT, 0));
+            assert_eq!(kind_and_type(count.result), (kind::U32, 0));
+            let [swap] = types[0].methods.items() else {
+                panic!("one method");
+            };
+            let [shelf, rack] = swap.parameters.items() else {
+                panic!("two parameters");
+            };
+            assert_eq!(kind_and_type(*shelf), (kind::OBJECT_TO_CHANGE, 0));
+            assert_eq!(kind_and_type(*rack), (kind::OBJECT_TO_TAKE, 1));
+
+            let [open] = library.v1.functions.items() else {
+                panic!("one function");
+            };
+            assert_eq!(open.result, kind::OBJECT);
+            let count = &library.v1.modules.items()[0].functions.items()[0];
+            assert_eq!(count.parameters.items(), [kind::OBJECT]);
+        }
+    }
+
+    /// The names of the types, and for each method the places of the types of its parameters and result.
+    fn types_of(library: Libraries) -> Vec<(&'static str, Vec<Vec<u32>>)> {
+        // SAFETY: just made, and never freed.
+        unsafe {
+            let types = library.v2.types.items().iter();
+            types
+                .map(|object| {
+                    let methods = object.methods.items().iter().map(|method| {
+                        let values = method.parameters.items().iter().chain([&method.result]);
+                        values.map(|value| value.object).collect()
+                    });
+                    let name = str::from_utf8(object.name.items()).expect("it was a `str`");
+                    (name, methods.collect())
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn types_that_use_each_other_are_each_described_once() {
+        struct Chicken;
+        struct Egg;
+        fn lay(_: &Chicken) -> Object<Egg> {
+            Object::new(Egg)
+        }
+        fn hatch(_: Object<Egg>) -> Object<Chicken> {
+            Object::new(Chicken)
+        }
+        impl ScriptObject for Chicken {
+            const NAME: &'static str = "Chicken";
+
+            fn methods(methods: Methods<Self>) -> Methods<Self> {
+                methods.add("lay", lay)
+            }
+        }
+        impl ScriptObject for Egg {
+            const NAME: &'static str = "Egg";
+
+            fn methods(methods: Methods<Self>) -> Methods<Self> {
+                methods.add("hatch", hatch)
+            }
+        }
+        let library = Module::new()
+            .function("open", || Object::new(Chicken))
+            .into_libraries();
+        assert_eq!(
+            types_of(library),
+            [("Chicken", vec![vec![0, 1]]), ("Egg", vec![vec![1, 0]])]
+        );
+    }
+
+    #[test]
+    fn a_type_that_only_a_method_uses_is_described() {
+        let library = Module::new().function("count", count).into_libraries();
+        assert_eq!(
+            types_of(library),
+            [("Shelf", vec![vec![0, 1, 0]]), ("Rack", Vec::new())]
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "the method 'count' of 'Crate' does not take `neoc_module::module::tests::a_method_takes_its_object_first::Crate` first"
+    )]
+    fn a_method_takes_its_object_first() {
+        struct Crate;
+        impl ScriptObject for Crate {
+            const NAME: &'static str = "Crate";
+
+            fn methods(methods: Methods<Self>) -> Methods<Self> {
+                methods.add("count", count)
+            }
+        }
+        Module::new()
+            .function("open", || Object::new(Crate))
+            .into_libraries();
+    }
+
+    #[test]
+    fn a_function_returns_and_frees_its_object_through_the_pointer() {
+        static DROPPED: AtomicU32 = AtomicU32::new(0);
+        struct Counted;
+        impl Drop for Counted {
+            fn drop(&mut self) {
+                DROPPED.fetch_add(1, Ordering::Relaxed);
+                panic!("a bug");
+            }
+        }
+        impl ScriptObject for Counted {
+            const NAME: &'static str = "Counted";
+        }
+        fn open() -> Object<Counted> {
+            Object::new(Counted)
+        }
+        let library = Module::new().function("open", open).into_libraries();
+        let mut result = Returned {
+            kind: kind::NOTHING,
+            payload: Payload { unsigned: 0 },
+            free: None,
+            owner: ptr::null_mut(),
+        };
+        // SAFETY: the function has no parameters, and `free` gets what it has returned, once. A panic in it does not leave it.
+        unsafe {
+            let open = &library.v2.module.functions.items()[0];
+            (open.call)(ptr::null(), &mut result);
+            assert_eq!(result.kind, kind::OBJECT);
+            // The object is apart from what `free` of the result is for.
+            assert!(result.free.is_none());
+            (library.v2.types.items()[0].free)(result.payload.object);
+        }
+        assert_eq!(DROPPED.load(Ordering::Relaxed), 1);
     }
 
     #[test]
