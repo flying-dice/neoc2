@@ -1,0 +1,112 @@
+"""Run from the workspace root after the release build. No external releases."""
+import functools
+import hashlib
+import http.server
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+
+release = Path(os.environ["CARGO_TARGET_DIR"]) / "release"
+host = release / "neoc-spike"
+system = "x86_64-unknown-linux-gnu"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def publish(root, name):
+    repo = root / "example" / name
+    archive = repo / "archive/refs/tags/v1.0.0.tar.gz"
+    archive.parent.mkdir(parents=True)
+    source = root / (name + "-1.0.0")
+    source.mkdir()
+    for file in (Path("spike") / name).glob("*.luau"):
+        shutil.copy(file, source)
+    (source / "loom.config.luau").write_text(
+        'return { package = { name = "%s" }, native = { systems = { "%s" } } }'
+        % (name, system)
+    )
+    with tarfile.open(archive, "w:gz") as files:
+        files.add(source, arcname=source.name)
+    assets = repo / "releases/download/v1.0.0"
+    assets.mkdir(parents=True)
+    lib = assets / f"native-{system}.so"
+    shutil.copy(release / f"libspike_{name}.so", lib)
+    (assets / "SHA256SUMS").write_text(f"{digest(lib)}  {lib.name}\n")
+
+
+def check(root, mirror, packages):
+    project = root / ("project-" + "-".join(packages))
+    project.mkdir()
+    env = dict(os.environ, NEOC_GITHUB_URL=mirror, NEOC_ALLOW="")
+
+    def run(*args, denied=False):
+        proc = subprocess.run([host, *args], cwd=project, env=env,
+                              capture_output=True, text=True, timeout=30)
+        if denied:
+            assert proc.returncode == 1 and "permission denied" in proc.stderr, proc
+        elif proc.returncode:
+            raise RuntimeError(proc.stderr + proc.stdout)
+        return proc.stdout
+
+    script = project / "main.luau"
+    for name in packages:
+        print(run("install", f"example/{name}@v1.0.0").strip())
+        assert (project / "neoc.lock").exists()
+        script.write_text(f'require("{imports[name]}")')
+        run(script, denied=True)
+    # Permit even the absent packages so a denial cannot masquerade as absence.
+    env["NEOC_ALLOW"] = ",".join(imports)
+    tests = ['assert(1 + 1 == 2)']
+    for name, path in imports.items():
+        if name not in packages:
+            tests.append(f'assert(not pcall(require, "{path}"))')
+    if "std" in packages:
+        tests += ['local s = require("std")', 'assert(s == require("@std"))',
+                  'assert(s.cmp.max("a","z") == "z" and s.cmp.min("a","z") == "a")']
+    if "lute" in packages:
+        tests += ['local fs = require("@lute/fs")',
+                  'assert(fs.exists("main.luau") and not fs.exists("missing"))']
+    if "counter" in packages:
+        tests += ['local c = require("counter")', 'local a, b = c.new(), c.new()',
+                  'local total = 0', 'local function add(n) total += n end',
+                  'a.advance(add) a.advance(add) b.advance(add)', 'assert(total == 4)']
+    script.write_text("\n".join(tests + ['print("passed")']))
+    assert run(script).strip() == "passed"
+    if packages == ["std", "lute"]:
+        # A new process must be able to run with just the remaining library.
+        std = next(project.glob("neoc_packages/**/std/native.so")).parent
+        std.rename(project / "detached")
+        script.write_text('assert(not pcall(require,"std"))\n'
+                          'assert(require("@lute/fs").exists("main.luau"))')
+        run(script)
+    print(packages, "passed")
+
+
+imports = {"std": "std", "lute": "@lute/fs", "counter": "counter"}
+graph = subprocess.check_output(
+    ["cargo", "tree", "--locked", "-p", "neoc-spike", "--edges", "normal",
+     "--prefix", "none", "--no-dedupe"], text=True
+)
+linked = {line.split()[0] for line in graph.splitlines()}
+assert not linked.intersection({"lute", "lute-library", "rust-std"}), linked
+before = digest(host)
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for package in imports:
+        publish(root, package)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=tmp)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for case in [[], ["std"], ["lute"], ["std", "lute"], ["counter"]]:
+                check(root, f"http://127.0.0.1:{server.server_port}", case)
+        finally:
+            server.shutdown()
+assert before == digest(host)
+print("host SHA256", before)
