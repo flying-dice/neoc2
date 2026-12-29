@@ -20,9 +20,15 @@ a particular editor.
    { "aliases": { "rust": "./rust" } }
    ```
 
-2. Open the folder that has `.luaurc`.
+   If the project has a `.config.luau`, add the alias there instead. With both files in one folder, `require` fails:
+
+   ```luau
+   return { luau = { languagemode = "strict", aliases = { rust = "./rust" } } }
+   ```
+
+2. Open the folder that has this file.
 3. Set `luau-lsp.platform.type` to `standard`. In VS Code, that is `"luau-lsp.platform.type": "standard"` in `settings.json`.
-4. Start scripts with `--!strict`, or set `"languageMode": "strict"` in `.luaurc`. Without it, even a wrong name can pass.
+4. Start scripts with `--!strict`, or set `"languageMode": "strict"` in `.luaurc`, or `languagemode` as above. Without it, even a wrong name can pass.
 
 A project for Lute stays as it is: what `lute setup --with-luaurc` writes is enough for the modules of Lute.
 
