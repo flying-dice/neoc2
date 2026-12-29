@@ -12,15 +12,15 @@ Feature: Deploy an app
   | Request                            | What it does                                                                                    |
   | ---------------------------------- | ----------------------------------------------------------------------------------------------- |
   | `POST /api/apps/NAME/deployments`  | Deploys the app in the body, a `.tar.gz` with `main.luau` at its top. Answers 201 once it runs. |
-  | `GET /api/apps`                    | Lists the apps with their paths, and whether each is `starting`, `running` or has `failed`.     |
-  | `DELETE /api/apps/NAME`            | Removes an app and its files, but not its data. Answers 204.                                    |
+  | `GET /api/apps`                    | Lists the apps: path, live version, and whether each is `starting`, `running` or has `failed`.  |
+  | `DELETE /api/apps/NAME`            | Removes an app and all its versions, but not its data. Answers 204.                             |
 
   So a folder is deployed with `tar -czf APP.tar.gz -C FOLDER . && curl --fail-with-body --data-binary @APP.tar.gz -H "Authorization: Bearer $TOKEN" URL/api/apps/NAME/deployments`.
   Not through a pipe: if `tar` cannot read a file, that would deploy the app without it.
 
   Answers are JSON. A refusal is `{"error": "..."}`, with 400 for a name that no app can have, 401 without the token, 404 for an app that is not there, 422 for an app that cannot
-  run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to deploy or remove the app again. A deployment under the name of
-  another app takes its place, once the new one runs.
+  run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to send it again. A deployment under the name of
+  another app takes its place, once the new one runs, as [its next version](029-release-and-roll-back-an-app.feature).
 
   When the server starts, its apps start one after the other, each loaded from the database when it has its turn. One that cannot be loaded or does not start has `failed`, and
   the others start. A request for one that has not started yet waits for up to 10 seconds, and then gets 503. Only if the server cannot read which apps there are, it does not
@@ -50,7 +50,7 @@ Feature: Deploy an app
 
   Scenario: An app is at its URL after it is deployed
     When I deploy the folder `hello` as `shop`
-    Then the API answers 201 with `{"name":"shop","path":"/apps/shop/","state":"running"}`
+    Then the API answers 201 with `{"name":"shop","path":"/apps/shop/","state":"running","version":1}`
     And `GET /apps/shop/` answers 200 with "Hello"
     And `GET /apps/shop` leads to `/apps/shop/`
 
@@ -81,7 +81,7 @@ Feature: Deploy an app
     When the server starts again
     Then `GET /apps/blog/` answers 200 with "Hello"
     When I send `GET /api/apps`
-    Then the API answers 200 with `{"apps":[{"name":"blog","path":"/apps/blog/","state":"running"}]}`
+    Then the API answers 200 with `{"apps":[{"name":"blog","path":"/apps/blog/","state":"running","version":1}]}`
     When I send `DELETE /api/apps/shop`
     Then the API answers 404 with `{"error":"there is no app `shop`"}`
 
@@ -133,7 +133,7 @@ Feature: Deploy an app
     Then soon a body sent to `/apps/shop/` is refused with "the app has no room for the body now"
     And `POST /apps/blog/` with the header `X-Kind: note` and the body "pears" answers 200 with "Hello"
     When I deploy the folder `hello` as `news`
-    Then the API answers 201 with `{"name":"news","path":"/apps/news/","state":"running"}`
+    Then the API answers 201 with `{"name":"news","path":"/apps/news/","state":"running","version":1}`
     # A new version has no room of its own.
     When I deploy the folder `hello` as `shop`
     Then soon a body sent to `/apps/shop/` is refused with "the app has no room for the body now"
@@ -257,7 +257,7 @@ Feature: Deploy an app
     And `GET /apps/old/` answers 502 with "the app does not run"
     And stderr contains "old: ./main.luau:1: no"
     When I send `GET /api/apps`
-    Then the API answers 200 with `{"apps":[{"name":"old","path":"/apps/old/","state":"failed"},{"name":"shop","path":"/apps/shop/","state":"running"}]}`
+    Then the API answers 200 with `{"apps":[{"name":"old","path":"/apps/old/","state":"failed","version":1},{"name":"shop","path":"/apps/shop/","state":"running","version":1}]}`
 
   Scenario Outline: The server does not start without its settings
     When I start the server without `<setting>`

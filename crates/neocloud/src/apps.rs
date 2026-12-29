@@ -13,7 +13,7 @@ use sqlx_module::Pool;
 use tokio::{sync::Notify, time::timeout};
 
 use crate::{
-    app::{App, Name},
+    app::{App, Name, Version},
     body::Rooms,
     running::RunningApp,
 };
@@ -34,11 +34,18 @@ pub struct Apps {
     port: u16,
     /// Each app gets one of its own, if there is a PostgreSQL.
     databases: Option<AppDatabases>,
-    by_name: RwLock<BTreeMap<Name, State>>,
+    by_name: RwLock<BTreeMap<Name, Live>>,
     /// Also of apps that are gone, while something still holds their room.
     rooms: Mutex<BTreeMap<Name, Rooms>>,
     /// Wakes all who wait in [`Self::once_started`].
     changed: Notify,
+}
+
+/// The version of an app that this server answers with.
+#[derive(Clone)]
+pub struct Live {
+    pub version: Version,
+    pub state: State,
 }
 
 #[derive(Clone)]
@@ -111,8 +118,8 @@ impl Apps {
     }
 
     /// In place of an earlier one, which still answers the requests that it has.
-    pub fn set(&self, name: Name, state: State) {
-        let earlier = self.change().insert(name, state);
+    pub fn set(&self, name: Name, version: Version, state: State) {
+        let earlier = self.change().insert(name, Live { version, state });
         // Not while the lock is held.
         drop(earlier);
         self.changed.notify_waiters();
@@ -123,7 +130,7 @@ impl Apps {
         loop {
             // From here on it hears of changes, also of one before it waits.
             let changed = self.changed.notified();
-            let state = self.get(name)?;
+            let state = self.get(name)?.state;
             if !matches!(state, State::Starting) {
                 return Some(state);
             }
@@ -131,7 +138,7 @@ impl Apps {
         }
     }
 
-    pub fn get(&self, name: &Name) -> Option<State> {
+    pub fn get(&self, name: &Name) -> Option<Live> {
         self.read().get(name).cloned()
     }
 
@@ -142,20 +149,20 @@ impl Apps {
         removed.is_some()
     }
 
-    pub fn list(&self) -> Vec<(Name, State)> {
+    pub fn list(&self) -> Vec<(Name, Live)> {
         let apps = self.read();
         let apps = apps.iter();
-        apps.map(|(name, state)| (name.clone(), state.clone()))
+        apps.map(|(name, live)| (name.clone(), live.clone()))
             .collect()
     }
 
     // Nothing panics while it is locked.
 
-    fn read(&self) -> RwLockReadGuard<'_, BTreeMap<Name, State>> {
+    fn read(&self) -> RwLockReadGuard<'_, BTreeMap<Name, Live>> {
         self.by_name.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn change(&self) -> RwLockWriteGuard<'_, BTreeMap<Name, State>> {
+    fn change(&self) -> RwLockWriteGuard<'_, BTreeMap<Name, Live>> {
         self.by_name.write().unwrap_or_else(PoisonError::into_inner)
     }
 }

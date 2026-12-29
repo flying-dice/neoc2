@@ -9,8 +9,8 @@ use std::{
 use tokio::{sync::Mutex, task::spawn_blocking};
 
 use crate::{
-    app::{App, Name},
-    apps::{AnyError, Apps, NotStarted, State},
+    app::{App, Name, Version},
+    apps::{AnyError, Apps, Live, NotStarted, State},
     body::Body,
 };
 
@@ -22,15 +22,38 @@ pub enum NotStored {
     Unsure(AnyError),
 }
 
-/// Where deployed apps are kept. Each change is made as a whole or not at all, and none takes for ever.
+/// A version that a [`Store`] has, with its times as text such as `2026-12-29T04:47:06Z`.
+pub struct KeptVersion {
+    pub version: Version,
+    pub deployed_at: String,
+    /// When it last became the live one.
+    pub live_at: String,
+}
+
+/// Where deployed apps are kept, with their versions. Each change is made as a whole or not at all, and none takes for ever.
 pub trait Store: Send + Sync + 'static {
-    /// In place of an earlier one with this name.
-    fn save(&self, app: &App) -> impl Future<Output = Result<(), NotStored>> + Send;
-    /// Of all apps that are kept.
-    fn names(&self) -> impl Future<Output = Result<Vec<Name>, AnyError>> + Send;
+    /// As a new version of the app, which is the live one from now on. Of those before, only the ones that were live last stay.
+    fn save(&self, app: &App) -> impl Future<Output = Result<Version, NotStored>> + Send;
+    /// Makes a version that is kept the live one. Fails if it is not there.
+    fn make_live(
+        &self,
+        name: &Name,
+        version: Version,
+    ) -> impl Future<Output = Result<(), NotStored>> + Send;
+    /// The live version of each app.
+    fn live(&self) -> impl Future<Output = Result<Vec<(Name, Version)>, AnyError>> + Send;
     /// `None` if there is none.
-    fn load(&self, name: &Name) -> impl Future<Output = Result<Option<App>, AnyError>> + Send;
-    /// Nothing happens if there is none.
+    fn load(
+        &self,
+        name: &Name,
+        version: Version,
+    ) -> impl Future<Output = Result<Option<App>, AnyError>> + Send;
+    /// The newest first. None if there is no such app.
+    fn versions(
+        &self,
+        name: &Name,
+    ) -> impl Future<Output = Result<Vec<KeptVersion>, AnyError>> + Send;
+    /// All its versions. Nothing happens if there is none.
     fn remove(&self, name: &Name) -> impl Future<Output = Result<(), NotStored>> + Send;
 }
 
@@ -47,6 +70,13 @@ pub enum NotDeployed {
     NotStored(NotStored),
 }
 
+pub enum NotRolledBack {
+    NoApp,
+    NoVersion,
+    /// It is there, but did not get to be the live one.
+    NotDeployed(NotDeployed),
+}
+
 impl<S: Store> Deployments<S> {
     pub fn new(apps: Arc<Apps>, store: S) -> Self {
         Self {
@@ -58,14 +88,14 @@ impl<S: Store> Deployments<S> {
 
     /// Starts all apps that are kept. This returns before they run, and requests for an app wait until it has started.
     pub async fn restore(self: &Arc<Self>) -> Result<(), AnyError> {
-        let names = self.store.names().await?;
-        for name in &names {
-            self.apps.set(name.clone(), State::Starting);
+        let live = self.store.live().await?;
+        for (name, version) in &live {
+            self.apps.set(name.clone(), *version, State::Starting);
         }
         let this = self.clone();
         tokio::spawn(async move {
             // One after the other, because each uses all cores while it starts, and has a limit for its time.
-            for name in names {
+            for (name, _) in live {
                 this.start_again(name).await;
             }
         });
@@ -75,11 +105,15 @@ impl<S: Store> Deployments<S> {
     /// Loads the app only now, so that no more than one is in memory beside those that run.
     async fn start_again(&self, name: Name) {
         let _changing = self.changing.lock().await;
-        if !matches!(self.apps.get(&name), Some(State::Starting)) {
+        let Some(Live {
+            version,
+            state: State::Starting,
+        }) = self.apps.get(&name)
+        else {
             // An operator was faster.
             return;
-        }
-        let started = match self.store.load(&name).await {
+        };
+        let started = match self.store.load(&name, version).await {
             Ok(Some(app)) => {
                 let started = self.apps.start(Arc::new(app)).await;
                 started.map_err(|problem| problem.to_string())
@@ -95,25 +129,68 @@ impl<S: Store> Deployments<S> {
             let _ = writeln!(io::stderr(), "{problem}");
             State::Failed
         });
-        self.apps.set(name, state);
+        self.apps.set(name, version, state);
     }
 
     /// Returns once the app gets the requests for its URL. `archive` is the one of [`App::from_archive`].
-    pub async fn deploy(&self, name: Name, archive: Body) -> Result<(), NotDeployed> {
+    pub async fn deploy(&self, name: Name, archive: Body) -> Result<Version, NotDeployed> {
         // While others wait here, they hold no more than their archives, which have a limit.
         let _changing = self.changing.lock().await;
         let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
         let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
-        let app = Arc::new(app.map_err(NotDeployed::DoesNotRun)?);
+        let app = app.map_err(NotDeployed::DoesNotRun)?;
+        self.take_over(app, None).await
+    }
+
+    /// Like [`Self::deploy`], with a version that is kept.
+    pub async fn roll_back(&self, name: &Name, version: Version) -> Result<(), NotRolledBack> {
+        let _changing = self.changing.lock().await;
+        if self.apps.get(name).is_none() {
+            return Err(NotRolledBack::NoApp);
+        }
+        let app = self.store.load(name, version).await;
+        let app = app.map_err(|error| {
+            let problem = NotStored::Failed(error);
+            NotRolledBack::NotDeployed(NotDeployed::NotStored(problem))
+        })?;
+        let app = app.ok_or(NotRolledBack::NoVersion)?;
+        let taken_over = self.take_over(app, Some(version)).await;
+        taken_over.map_err(NotRolledBack::NotDeployed)?;
+        Ok(())
+    }
+
+    /// Starts `app`, keeps it as the live version, and only then gives it the requests, so that a failure leaves the one before. `kept` is its version if
+    /// the store has it already. The caller holds `changing`.
+    async fn take_over(&self, app: App, kept: Option<Version>) -> Result<Version, NotDeployed> {
+        let app = Arc::new(app);
         let started = self.apps.start(app.clone()).await;
         let started = started.map_err(|problem| match problem {
             NotStarted::App(problem) => NotDeployed::DoesNotRun(problem),
             NotStarted::Database(_, error) => NotDeployed::NotStored(NotStored::Failed(error)),
         })?;
-        let saved = self.store.save(&app).await;
-        saved.map_err(NotDeployed::NotStored)?;
-        self.apps.set(app.name.clone(), started);
-        Ok(())
+        let version = match kept {
+            Some(version) => {
+                let made = self.store.make_live(&app.name, version).await;
+                made.map(|()| version)
+            }
+            None => self.store.save(&app).await,
+        };
+        let version = version.map_err(NotDeployed::NotStored)?;
+        self.apps.set(app.name.clone(), version, started);
+        Ok(version)
+    }
+
+    /// The version that this server has as the live one, which the store need not agree with after [`NotStored::Unsure`], and those that are kept.
+    /// `None` if there is no such app.
+    pub async fn versions(
+        &self,
+        name: &Name,
+    ) -> Result<Option<(Version, Vec<KeptVersion>)>, AnyError> {
+        // Before the store is read: what a change adds meanwhile is then not the live one yet, and this one is still kept.
+        let Some(Live { version, .. }) = self.apps.get(name) else {
+            return Ok(None);
+        };
+        Ok(Some((version, self.store.versions(name).await?)))
     }
 
     /// `false` if there is none.
@@ -142,51 +219,97 @@ mod tests {
         serving::Head,
     };
 
+    /// A version that the store in memory has not.
+    const MISSING: u32 = 9;
+    /// One that does not start.
+    const BROKEN: u32 = 8;
+
+    fn version(number: u32) -> Version {
+        Version::new(number).unwrap()
+    }
+
     fn body() -> Body {
         Body::new(Arc::new(Semaphore::new(1 << 20)))
     }
 
-    /// A catalogue in memory. Its changes do nothing, so that only [`Deployments`] keeps a late load from undoing them.
+    /// A catalogue in memory. Its changes change nothing, so that only [`Deployments`] keeps a late load from undoing them.
     #[derive(Default)]
     struct Kept {
         /// `None` if they cannot be read.
         names: Option<&'static [&'static str]>,
-        /// The app whose load tells `loading`, and then waits for `release`.
+        /// The app whose load of its first version tells `loading`, and then waits for `release`.
         held: &'static str,
         loading: Notify,
         release: Notify,
         loaded: std::sync::Mutex<Vec<String>>,
+        /// How [`Store::make_live`] and [`Store::save`] fail.
+        failure: Option<fn(AnyError) -> NotStored>,
+        /// To see what the server has when it keeps a version.
+        apps: Option<Arc<Apps>>,
+        /// For each version that was kept, with the one that was live in the server then.
+        keeping: std::sync::Mutex<Vec<(u32, Option<u32>)>>,
+    }
+
+    impl Kept {
+        fn keep(&self, name: &Name, kept: u32) -> Result<(), NotStored> {
+            let live = self.apps.as_ref().and_then(|apps| apps.get(name));
+            let live = live.map(|live| live.version.number());
+            let keeping = self.keeping.lock();
+            keeping
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((kept, live));
+            match self.failure {
+                Some(failure) => Err(failure("the connection is lost".into())),
+                None => Ok(()),
+            }
+        }
     }
 
     impl Store for Kept {
-        async fn save(&self, _: &App) -> Result<(), NotStored> {
-            Ok(())
+        async fn save(&self, app: &App) -> Result<Version, NotStored> {
+            self.keep(&app.name, 2)?;
+            Ok(version(2))
         }
 
-        async fn names(&self) -> Result<Vec<Name>, AnyError> {
+        async fn make_live(&self, name: &Name, kept: Version) -> Result<(), NotStored> {
+            self.keep(name, kept.number())
+        }
+
+        async fn live(&self) -> Result<Vec<(Name, Version)>, AnyError> {
             let names = self.names.ok_or("the connection is lost")?.iter();
-            names.map(|name| Ok(Name::new(name)?)).collect()
+            names
+                .map(|name| Ok((Name::new(name)?, Version::FIRST)))
+                .collect()
         }
 
         /// Each is there, but `broken` cannot be loaded, and `gone` is not kept any more.
-        async fn load(&self, name: &Name) -> Result<Option<App>, AnyError> {
+        async fn load(&self, name: &Name, kept: Version) -> Result<Option<App>, AnyError> {
             let name = name.to_string();
             let loaded = self.loaded.lock();
             loaded
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(name.clone());
-            if name == self.held {
+            if name == self.held && kept == Version::FIRST {
                 self.loading.notify_one();
                 self.release.notified().await;
             }
+            let script = match kept.number() {
+                MISSING => return Ok(None),
+                BROKEN => br#"error("no")"#.to_vec(),
+                number => script(&format!("kept {number}")),
+            };
             match name.as_str() {
                 "broken" => Err("the connection is lost".into()),
                 "gone" => Ok(None),
                 _ => Ok(Some(App {
                     name: Name::new(&name)?,
-                    files: AppFiles::from(BTreeMap::from([(MAIN.to_owned(), script("kept"))])),
+                    files: AppFiles::from(BTreeMap::from([(MAIN.to_owned(), script)])),
                 })),
             }
+        }
+
+        async fn versions(&self, _: &Name) -> Result<Vec<KeptVersion>, AnyError> {
+            Ok(Vec::new())
         }
 
         async fn remove(&self, _: &Name) -> Result<(), NotStored> {
@@ -200,8 +323,9 @@ mod tests {
         script.into_bytes()
     }
 
-    fn with_store(store: Kept) -> Arc<Deployments<Kept>> {
+    fn with_store(mut store: Kept) -> Arc<Deployments<Kept>> {
         let apps = Arc::new(Apps::new(1, 0, None));
+        store.apps = Some(apps.clone());
         Arc::new(Deployments::new(apps, store))
     }
 
@@ -252,7 +376,7 @@ mod tests {
         body.add(&archive.into_inner().unwrap().finish().unwrap())
             .unwrap();
         let deployed = deployments.deploy(Name::new(name).unwrap(), body).await;
-        assert!(deployed.is_ok());
+        assert!(deployed.is_ok_and(|deployed| deployed == version(2)));
     }
 
     async fn remove(deployments: &Deployments<Kept>, name: &str) {
@@ -280,6 +404,21 @@ mod tests {
         answer.ok().expect("no answer").body.content
     }
 
+    async fn roll_back(deployments: &Deployments<Kept>, number: u32) -> Result<(), NotRolledBack> {
+        let name = Name::new("shop").unwrap();
+        deployments.roll_back(&name, version(number)).await
+    }
+
+    fn live_version(deployments: &Deployments<Kept>) -> Option<u32> {
+        let live = deployments.apps.get(&Name::new("shop").unwrap());
+        live.map(|live| live.version.number())
+    }
+
+    fn keeping(deployments: &Deployments<Kept>) -> Vec<(u32, Option<u32>)> {
+        let keeping = deployments.store.keeping.lock();
+        keeping.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     fn loaded(deployments: &Deployments<Kept>) -> Vec<String> {
         let loaded = deployments.store.loaded.lock();
         loaded.unwrap_or_else(PoisonError::into_inner).clone()
@@ -288,7 +427,7 @@ mod tests {
     #[tokio::test]
     async fn an_app_that_cannot_be_loaded_or_is_gone_does_not_hold_up_the_next() {
         let deployments = restoring(&["broken", "gone", "shop"], "").await;
-        assert_eq!(answer_of(&deployments, "shop").await, b"kept");
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
         let broken = state_of(&deployments, "broken").await;
         assert!(matches!(broken, Some(State::Failed)));
         assert!(state_of(&deployments, "gone").await.is_none());
@@ -327,6 +466,65 @@ mod tests {
         during_a_load(&deployments, remove(&deployments, "shop")).await;
         state_of(&deployments, "last").await;
         assert!(state_of(&deployments, "shop").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_rollback_during_the_load_of_its_app_wins() {
+        let deployments = restoring(&["shop", "last"], "shop").await;
+        let rolled_back = during_a_load(&deployments, roll_back(&deployments, 3)).await;
+        assert!(rolled_back.is_ok());
+        state_of(&deployments, "last").await;
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 3");
+        assert_eq!(live_version(&deployments), Some(3));
+    }
+
+    #[tokio::test]
+    async fn a_version_is_kept_once_it_has_started_and_before_it_is_live() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        deploy(&deployments, "shop").await;
+        assert!(roll_back(&deployments, 1).await.is_ok());
+        assert_eq!(keeping(&deployments), [(2, Some(1)), (1, Some(2))]);
+        assert_eq!(live_version(&deployments), Some(1));
+    }
+
+    #[tokio::test]
+    async fn a_version_that_is_missing_or_does_not_start_changes_nothing() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        let missing = roll_back(&deployments, MISSING).await;
+        assert!(matches!(missing, Err(NotRolledBack::NoVersion)));
+        let broken = roll_back(&deployments, BROKEN).await;
+        assert!(matches!(
+            broken,
+            Err(NotRolledBack::NotDeployed(NotDeployed::DoesNotRun(_)))
+        ));
+        assert_eq!(keeping(&deployments), []);
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        assert_eq!(live_version(&deployments), Some(1));
+    }
+
+    #[tokio::test]
+    async fn a_version_that_the_store_may_not_have_kept_does_not_take_over() {
+        for failure in [NotStored::Failed, NotStored::Unsure] {
+            let deployments = with_store(Kept {
+                names: Some(&["shop"]),
+                failure: Some(failure),
+                ..Kept::default()
+            });
+            assert!(deployments.restore().await.is_ok());
+            answer_of(&deployments, "shop").await;
+            let rolled_back = roll_back(&deployments, 3).await;
+            assert!(matches!(
+                rolled_back,
+                Err(NotRolledBack::NotDeployed(NotDeployed::NotStored(_)))
+            ));
+            assert_eq!(keeping(&deployments), [(3, Some(1))]);
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+            // What operators see as live, whatever the store has.
+            let versions = deployments.versions(&Name::new("shop").unwrap()).await;
+            assert!(matches!(versions, Ok(Some((Version::FIRST, _)))));
+        }
     }
 
     #[tokio::test]

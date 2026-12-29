@@ -6,6 +6,8 @@ mod client;
 mod deploying;
 #[cfg(unix)]
 mod neighbours;
+#[cfg(unix)]
+mod releasing;
 // As for the tests of `app-databases`.
 #[cfg(unix)]
 #[path = "../../../app-databases/tests/features/server.rs"]
@@ -44,6 +46,8 @@ struct World {
     #[cfg(unix)]
     clients: Option<neighbours::Clients>,
     #[cfg(unix)]
+    releasing: releasing::Releasing,
+    #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
     /// In KiB, of the program.
     peak_memory: usize,
@@ -62,6 +66,8 @@ impl World {
             holding: Vec::new(),
             #[cfg(unix)]
             clients: None,
+            #[cfg(unix)]
+            releasing: releasing::Releasing::default(),
             #[cfg(unix)]
             holds_lock: None,
             peak_memory: 0,

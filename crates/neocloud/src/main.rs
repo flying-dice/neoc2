@@ -30,7 +30,12 @@ use luau_vm::CountingAllocator;
 use sqlx::postgres::PgConnectOptions;
 use tokio::net::TcpListener;
 
-use crate::{app::App, apps::Apps, deployments::Deployments, postgres::Postgres};
+use crate::{
+    app::{App, Version},
+    apps::Apps,
+    deployments::Deployments,
+    postgres::Postgres,
+};
 
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
@@ -146,7 +151,7 @@ async fn dev(app: App, address: &str) -> Outcome<Infallible> {
     let name = app.name.clone();
     let running = apps.start(Arc::new(app)).await;
     let running = running.map_err(|problem| problem.to_string())?;
-    apps.set(name.clone(), running);
+    apps.set(name.clone(), Version::FIRST, running);
     say_where(&name.to_string(), &listener, &http::path_of(&name))?;
     http::serve(listener, http::router(apps)).await
 }

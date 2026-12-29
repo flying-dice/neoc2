@@ -10,8 +10,8 @@ an API for this, which takes an app in four forms, and can also run without a to
 
 ## Decision
 
-- **The port is `Store`** in `crates/neocloud/src/deployments.rs`: save an app, name all, load one, remove one. Its adapter for PostgreSQL has one table with a row for each file, in a schema of
-  its own.
+- **The port is `Store`** in `crates/neocloud/src/deployments.rs`: save an app, name all, load one, remove one. Its adapter for PostgreSQL has a schema of its own, with a row for each file of
+  each of [the versions that are kept](2026-12-29-keep-the-last-versions-of-an-app.md).
 - **An app is deployed once it runs and is kept, in that order.** One that does not start is never kept. If PostgreSQL fails, the app before it goes on. If only the answer to `COMMIT` is
   lost, nobody knows which app is kept, and the operator hears that. The next change waits for the end of that one, so what the operator sends last counts. Changes come one after the other.
 - **A server reads the names of all apps when it starts, and then loads and starts one after the other**, because each uses all cores then. It answers requests before that is done. Each step has a time limit of its own, so
@@ -28,5 +28,4 @@ an API for this, which takes an app in four forms, and can also run without a to
 
 ## Left open
 
-- Versions of an app, and a way back to one: [#12](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/12).
 - What happens to [the data of an app](2026-12-28-give-each-app-a-database.md) that is removed. Until that is decided, it stays.
