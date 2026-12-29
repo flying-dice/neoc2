@@ -250,6 +250,52 @@ Feature: Check scripts against a crate
         }
         pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
         pub fn close<T>(_: T) {}
+
+        pub struct Value(());
+        impl Value { pub fn size(&self) -> u32 { 1 } }
+        pub struct Shelf<Value>(Vec<Value>);
+        impl<T> Shelf<T> {
+            pub fn new() -> Self { Self(Vec::new()) }
+            pub fn add(&mut self, one: T) { self.0.push(one) }
+            pub fn label(&self) -> crate::Value { crate::Value(()) }
+        }
+        pub fn tag<Value>(one: Value) -> (Value, crate::Value) { (one, crate::Value(())) }
+        pub fn keep<item>(one: item) -> item { one }
+
+        pub struct Rows<T>(Vec<T>);
+        impl<T> Rows<T> { pub fn one(one: T) -> Self { Self(vec![one]) } }
+        impl<'a, T: Clone> IntoIterator for &'a Rows<T> {
+            type Item = &'a T;
+            type IntoIter = std::slice::Iter<'a, T>;
+            fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+        }
+        pub struct Pile<T, S = Vec<T>>(S, std::marker::PhantomData<T>);
+        impl<T> Pile<T> { pub fn one(one: T) -> Self { Self(vec![one], std::marker::PhantomData) } }
+        impl<'a, T: Clone, S> IntoIterator for &'a Pile<T, S> where &'a S: IntoIterator {
+            type Item = <&'a S as IntoIterator>::Item;
+            type IntoIter = <&'a S as IntoIterator>::IntoIter;
+            fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+        }
+        pub struct Heap<T, S = Vec<T>>(S, std::marker::PhantomData<T>);
+        impl<T> Heap<T> { pub fn one(one: T) -> Self { Self(vec![one], std::marker::PhantomData) } }
+        impl<'a, T, S> IntoIterator for &'a Heap<T, S> where &'a S: IntoIterator {
+            type Item = <&'a S as IntoIterator>::Item;
+            type IntoIter = <&'a S as IntoIterator>::IntoIter;
+            fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+        }
+        pub struct Stack<T, S = Vec<T>>(S, std::marker::PhantomData<T>);
+        impl<T> Stack<T> { pub fn one(one: T) -> Self { Self(vec![one], std::marker::PhantomData) } }
+        impl<'a, T: Clone, S, U> IntoIterator for &'a Stack<T, S> where &'a S: IntoIterator<Item = U> {
+            type Item = U;
+            type IntoIter = <&'a S as IntoIterator>::IntoIter;
+            fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
+        }
+        pub struct Bell<T>(T);
+        impl<T> Bell<T> { pub fn one(one: T) -> Self { Self(one) } }
+        impl<'a, T: Clone> Iterator for &'a Bell<T> {
+            type Item = T;
+            fn next(&mut self) -> Option<T> { Some(self.0.clone()) }
+        }
         """
       And the Luau types of `shop` are in my project
 
@@ -273,6 +319,16 @@ Feature: Check scripts against a crate
         for day in shop.Days.new() do print(day + 1) end
         shop.close({})
         shop.close(mine)
+        local shelf: shop.Shelf<string> = shop.Shelf.new()
+        shelf:add("pear")
+        local label: shop.Value = shelf:label()
+        local tagged, tag = shop.tag("pear")
+        print(label:size(), tagged:upper(), tag:size(), shop.keep(1) + 1)
+        for row in shop.Rows.one("pear") do print(row:upper()) end
+        for row in shop.Pile.one("pear") do print(row:upper()) end
+        for row in shop.Heap.one("pear") do print(row:upper()) end
+        for row in shop.Stack.one("pear") do print(row:upper()) end
+        for row in shop.Bell.one("pear") do print(row:upper()) end
         """
       When I check `main.luau` with Luau's type checker
       Then it finds nothing
@@ -289,16 +345,24 @@ Feature: Check scripts against a crate
       Then it reports line 4, and no other
 
       Examples:
-        | mistake                                                   |
-        | mine:put(5, 5)                                            |
-        | print(mine, shop.pears({}, 3))                            |
-        | mine:put("pears", "three")                                |
-        | mine:count(5)                                             |
-        | mine:push("pears", 3)                                     |
-        | mine:pour(shop.pears(3, 3))                               |
-        | for name in mine do print(name + 1) end                   |
-        | for _, count in mine do print(count:upper()) end          |
-        | print(mine) for day in shop.Days.new() do day:upper() end |
+        | mistake                                                    |
+        | mine:put(5, 5)                                             |
+        | print(mine, shop.pears({}, 3))                             |
+        | mine:put("pears", "three")                                 |
+        | mine:count(5)                                              |
+        | mine:push("pears", 3)                                      |
+        | mine:pour(shop.pears(3, 3))                                |
+        | for name in mine do print(name + 1) end                    |
+        | for _, count in mine do print(count:upper()) end           |
+        | print(mine) for day in shop.Days.new() do day:upper() end  |
+        | print(mine) for row in shop.Rows.one(3) do row:upper() end |
+        | print(mine) for row in shop.Pile.one(3) do row:upper() end |
+        | print(mine) for row in shop.Heap.one(3) do row:upper() end |
+        | print(mine) for row in shop.Stack.one(3) do row:upper() end |
+        | print(mine) for row in shop.Bell.one(3) do row:upper() end |
+        | print(mine, shop.Shelf.new():label():upper())              |
+        | print(mine) local _, tag = shop.tag("pear") tag:upper()    |
+        | print(mine, shop.keep({}))                                 |
 
   Rule: A type of another crate is the same one in the types of both
 

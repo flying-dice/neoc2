@@ -22,7 +22,10 @@ use rustc_middle::ty::{
 use rustc_span::{DUMMY_SP, Ident, Symbol, kw, sym};
 use rustc_trait_selection::{
     infer::InferCtxtExt,
-    traits::{FulfillmentError, Obligation, ObligationCause, ObligationCtxt, TraitErrors},
+    traits::{
+        FulfillmentError, ImplSource, Obligation, ObligationCause, ObligationCtxt,
+        SelectionContext, TraitErrors, elaborate,
+    },
 };
 
 use crate::{
@@ -816,8 +819,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let of = self.held_type(value)?;
         let entry = self.entry_of(value, self.env)?;
         let written = tcx.type_of(self.id).instantiate(tcx, written_arguments);
-        let written = self.entry_of(written.skip_norm_wip(), tcx.param_env(self.id));
-        let written = written.unwrap_or(entry);
+        let written = written.skip_norm_wip();
+        let env = self.env_of_loop(value, written);
+        let written = self.entry_of(written, env).unwrap_or(entry);
         let refused = |problem: &str| {
             let entry = self.short(entry, written);
             Some(Err(format!("each entry would be `{entry}`, {problem}")))
@@ -842,6 +846,44 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             },
             otherwise: None,
         }))
+    }
+
+    /// The bounds of the type `written`, and those that its loop demands besides, such as `T: Clone`. `value` is the type with what a
+    /// script chooses, for which rustc knows the impl of the loop.
+    fn env_of_loop(&self, value: Ty<'tcx>, written: Ty<'tcx>) -> ty::ParamEnv<'tcx> {
+        let tcx = self.tcx;
+        let env = tcx.param_env(self.id);
+        let Some(impl_id) = self.impl_of_loop(value) else {
+            return env;
+        };
+        let arguments = self.infcx.fresh_args_for_item(DUMMY_SP, impl_id);
+        let in_impl = tcx.impl_trait_ref(impl_id).instantiate(tcx, arguments);
+        let in_impl = in_impl.skip_norm_wip().self_ty();
+        let borrowed = Ty::new_imm_ref(tcx, self.during, written);
+        if self.ocx.eq(&self.cause, env, in_impl, borrowed).is_err() {
+            return env;
+        }
+        let bounds = tcx.clauses_of(impl_id).instantiate(tcx, arguments);
+        for (bound, _) in bounds {
+            let bound = self.ocx.normalize(&self.cause, env, bound);
+            let obligation = Obligation::new(tcx, self.cause.clone(), env, bound);
+            self.ocx.register_obligation(obligation);
+        }
+        let errors = self.ocx.try_evaluate_obligations().into_iter();
+        let missing = errors.filter_map(|error| error.obligation.predicate.as_clause());
+        ty::ParamEnv::new(tcx, env.caller_bounds().chain(elaborate(tcx, missing)))
+    }
+
+    /// The impl of `IntoIterator` for a reference to such a value.
+    fn impl_of_loop(&self, value: Ty<'tcx>) -> Option<DefId> {
+        let into_iterator = self.tcx.get_diagnostic_item(sym::IntoIterator)?;
+        let borrowed = Ty::new_imm_ref(self.tcx, self.during, value);
+        let trait_ref = ty::TraitRef::new(self.tcx, into_iterator, [borrowed]);
+        let obligation = Obligation::new(self.tcx, self.cause.clone(), self.env, trait_ref);
+        match SelectionContext::new(self.infcx).select(&obligation) {
+            Ok(Some(ImplSource::UserDefined(found))) => Some(found.impl_def_id),
+            _ => None,
+        }
     }
 
     /// What Rust's iterator over a reference to such a value gives, if there is one.
