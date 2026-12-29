@@ -21,7 +21,11 @@ const LONGEST_PATH: usize = 900;
 const LEFT_OUT: [&str; 2] = [".git", PACKAGES];
 
 /// The files of a package by their paths, which have `/` on every system.
-pub struct Files(BTreeMap<String, Vec<u8>>);
+pub struct Files {
+    contents: BTreeMap<String, Vec<u8>>,
+    /// The paths of what is neither a file nor a folder in a folder, such as links, in order. Empty for an archive.
+    others: Vec<String>,
+}
 
 impl Files {
     /// Unpacks a `.tar.gz`. If all files are in one folder, as in those from GitHub, that is left out. Links are left out too, because
@@ -62,10 +66,13 @@ impl Files {
         )
     }
 
-    /// What is in a folder on this computer, without links, and without what belongs to Git and neoc there. Also without the folder of
+    /// What is in a folder on this computer, without what belongs to Git and neoc there. Also without the folder of
     /// the `project` that uses it, as an example inside of the package does: neoc changes files in there. Both paths have no links in them.
+    /// What is neither a file nor a folder is left out too, and remembered. A file or folder whose name is not Unicode is refused:
+    /// as text, two such names can be one.
     pub fn read_folder(folder: &Path, project: &Path) -> Result<Self, Error> {
         let mut files = BTreeMap::new();
+        let mut others = Vec::new();
         let mut size = 0;
         let mut open = vec![(folder.to_owned(), String::new())];
         while let Some((folder, path)) = open.pop() {
@@ -77,10 +84,21 @@ impl Files {
                     continue;
                 }
                 let kind = entry.file_type().map_err(failed)?;
+                // Exact for files and folders, because of the check below.
                 let path = format!("{path}{}", name.to_string_lossy());
+                if !kind.is_dir() && !kind.is_file() {
+                    others.push(path);
+                    continue;
+                }
+                if name.to_str().is_none() {
+                    let what = if kind.is_dir() { "folder" } else { "file" };
+                    return Err(format!(
+                        "it has a {what} with a name that is not in Unicode, `{path}`"
+                    ));
+                }
                 if kind.is_dir() {
                     open.push((entry.path(), path + "/"));
-                } else if kind.is_file() {
+                } else {
                     let mut content = Vec::new();
                     let file = File::open(entry.path()).map_err(failed)?;
                     let rest = LARGEST_ARCHIVE - size;
@@ -95,7 +113,11 @@ impl Files {
                 }
             }
         }
-        Self::checked(files)
+        others.sort();
+        Ok(Self {
+            others,
+            ..Self::checked(files)?
+        })
     }
 
     /// Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/` on every system: a `\` is
@@ -112,25 +134,38 @@ impl Files {
                 "it has a native module among its files, `{path}`. Its author must take it out of the repository, and attach it to the release as a file of its own, such as `native-x86_64-unknown-linux-gnu.so`"
             ));
         }
-        Ok(Self(files))
+        Ok(Self {
+            contents: files,
+            others: Vec::new(),
+        })
     }
 
     /// One checksum for all names and contents, as `sha256sum` gives it for its own output for the files in the order of
     /// their names. That of the archive would not do: GitHub may compress the same files in another way later.
+    ///
+    /// Then comes a line for each of [`Self::others`], so that a folder is installed again when they change. No line of a file
+    /// begins like that, and a path cannot end it.
     pub fn checksum(&self) -> String {
-        let lines = self
-            .0
+        let files = self
+            .contents
             .iter()
             .map(|(path, content)| format!("{}  {path}\n", checksum::of(content)));
-        checksum::of(lines.collect::<String>().as_bytes())
+        let others = self.others.iter();
+        let others = others.map(|path| format!("no file {}\n", checksum::of(path.as_bytes())));
+        checksum::of(files.chain(others).collect::<String>().as_bytes())
+    }
+
+    /// What was left out of a folder because it is neither a file nor a folder.
+    pub fn others(&self) -> &[String] {
+        &self.others
     }
 
     pub fn has(&self, path: &str) -> bool {
-        self.0.contains_key(path)
+        self.contents.contains_key(path)
     }
 
     pub fn has_scripts(&self) -> bool {
-        self.0.keys().any(|path| is_script(path))
+        self.contents.keys().any(|path| is_script(path))
     }
 
     /// The paths and texts of the files with code, without those that are not in UTF-8.
@@ -139,14 +174,17 @@ impl Files {
     }
 
     fn texts(&self, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = (&str, &str)> {
-        let files = self.0.iter();
+        let files = self.contents.iter();
         let files = files.filter(move |(path, _)| is_wanted(path));
         files.filter_map(|(path, content)| Some((path.as_str(), str::from_utf8(content).ok()?)))
     }
 
     /// `None` if there is no such file.
     pub fn text(&self, path: &str) -> Result<Option<&str>, Error> {
-        let text = self.0.get(path).map(|content| str::from_utf8(content));
+        let text = self
+            .contents
+            .get(path)
+            .map(|content| str::from_utf8(content));
         text.transpose()
             .map_err(|_| format!("{path}: it is not a text in UTF-8"))
     }
@@ -164,7 +202,7 @@ impl Files {
         let mut folders = BTreeSet::new();
         // Some systems take names for one that `refuse_names_that_collide` tells apart, such as a letter with an accent
         // written in two ways. This fails then, instead of replacing a file or putting two folders together.
-        for (path, content) in &self.0 {
+        for (path, content) in &self.contents {
             for (end, _) in path.match_indices('/') {
                 let parent = &path[..end];
                 if folders.insert(parent) {
@@ -278,7 +316,7 @@ mod tests {
             ["init.luau", "src/a.luau"],
         ] {
             let files = unpack(&paths.map(|path| (path, ""))).unwrap();
-            let found: Vec<_> = files.0.keys().collect();
+            let found: Vec<_> = files.contents.keys().collect();
             assert_eq!(found, ["init.luau", "src/a.luau"], "{paths:?}");
         }
     }
@@ -317,6 +355,61 @@ mod tests {
             one.checksum(),
             "68c2919f4305e50800082ab7f11eb17d96c7832f59154e97b1d373a5179a63ea"
         );
+    }
+
+    #[cfg(unix)]
+    fn read_folder(folder: &Path) -> Result<Files, Error> {
+        Files::read_folder(folder, &folder.join("example"))
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_unicode_is_refused() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let folder = tempfile::tempdir().unwrap();
+        let odd = folder.path().join(OsStr::from_bytes(b"a\xff"));
+        fs::write(&odd, "").unwrap();
+        let error = read_folder(folder.path()).err().unwrap();
+        assert_eq!(
+            error,
+            "it has a file with a name that is not in Unicode, `a\u{fffd}`"
+        );
+        fs::remove_file(&odd).unwrap();
+        fs::create_dir(&odd).unwrap();
+        let error = read_folder(folder.path()).err().unwrap();
+        assert_eq!(
+            error,
+            "it has a folder with a name that is not in Unicode, `a\u{fffd}`"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_no_file_or_folder_is_left_out_and_changes_the_checksum() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        fs::write(path("init.luau"), "1").unwrap();
+        fs::create_dir(path("src")).unwrap();
+        let alone = read_folder(folder.path()).unwrap();
+        assert_eq!(
+            alone.checksum(),
+            unpack(&[("init.luau", "1")]).unwrap().checksum()
+        );
+
+        symlink("../init.luau", path("src/file")).unwrap();
+        let with_link = read_folder(folder.path()).unwrap();
+        assert_ne!(with_link.checksum(), alone.checksum());
+
+        symlink("src", path("folder")).unwrap();
+        symlink("nowhere", path("broken")).unwrap();
+        let _socket = UnixListener::bind(path("socket")).unwrap();
+        let files = read_folder(folder.path()).unwrap();
+        assert_eq!(files.others(), ["broken", "folder", "socket", "src/file"]);
+        assert_eq!(files.contents.keys().collect::<Vec<_>>(), ["init.luau"]);
+        assert_ne!(files.checksum(), with_link.checksum());
     }
 
     #[test]

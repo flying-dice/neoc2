@@ -17,6 +17,13 @@ Feature: Install packages from anywhere
   GitHub, such as `github:example/pears#v1.2.0`, is a [release](009-install-packages.feature), and only a release can have native modules.
   A registry is still to come.
 
+  A folder is installed with all files that are in it, apart from those in `.git`, `neoc_packages` and my project, or neoc says why not. As in Git
+  and in most archives, a folder without a file in it does not count. A file or folder whose name is not in Unicode is refused. What is neither,
+  such as a link, is left out, and `neoc install` names it, whatever it leads to.
+
+  A folder or an archive on a Windows network share is `\\server\share\pears` on the command line and `file:////server/share/pears` in my project,
+  as in RFC 8089. A `..` never leads above the share. `file://libs/pears` is still the path `libs/pears`.
+
   Rule: What neoc does not know says so
 
     Scenario: A registry
@@ -47,6 +54,46 @@ Feature: Install packages from anywhere
         | folder          |
         | ./libs/pears    |
         | file:libs/pears |
+
+    @linux
+    Scenario: Names that are not Unicode are refused
+      Given two files in `libs/pears` whose names are not Unicode
+      When I run `neoc install ./libs/pears`
+      Then it exits with status 1
+      And stderr contains "`file:libs/pears`: it has a file with a name that is not in Unicode, `a�.luau`"
+      And my project is as it was
+
+    @unix
+    Scenario: A link is left out, and neoc says so
+      Given a link `libs/pears/CLAUDE.md` to `init.luau`
+      When I run `neoc install ./libs/pears`
+      Then it prints a line containing "warning: neoc left out what is no file or folder in `file:libs/pears`, such as a link: `CLAUDE.md`"
+      When I run `neoc install`
+      Then stdout is "everything is installed"
+      Given a link `libs/pears/more.luau` to `init.luau`
+      When I run `neoc install`
+      Then it prints a line containing "such as a link: `CLAUDE.md`, `more.luau`"
+
+    @unix
+    Scenario: A folder whose only script is a link is refused, and neoc names it
+      Given a folder `libs/plums` with the files:
+        | notes.md | plums |
+      And a link `libs/plums/init.luau` to `../pears/init.luau`
+      When I run `neoc install ./libs/plums`
+      Then it exits with status 1
+      And stderr contains "`file:libs/plums` is not a package: it has no file of Luau, and neoc left out what is no file or folder in it, such as a link: `init.luau`"
+      And my project is as it was
+
+    # Linux opens `//tmp/x` as `/tmp/x`. That only stands in for a share of Windows: it shows what neoc writes, not that one is reached.
+    @linux
+    Scenario: A path that starts with two slashes keeps them
+      When I run `neoc install /{project}/libs/pears`
+      Then stdout is "installed file:///{project}/libs/pears"
+      And `loom.config.luau` contains "pears = "file:///{project}/libs/pears""
+      And `neoc.lock` contains "file:///{project}/libs/pears"
+      And `@pears` has the entry "return 3"
+      When I run `neoc install`
+      Then stdout is "everything is installed"
 
     Scenario: A path starts where I am
       Given `example/figs` has released `v1.0.0` with the files:

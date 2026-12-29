@@ -91,7 +91,9 @@ impl World {
     /// Puts in what only this run of the test knows.
     fn fill_in(&self, text: &str) -> String {
         let folder = self.repositories.folder().to_str().unwrap();
+        let project = self.project.path().to_str().unwrap();
         text.replace("{server}", &self.github.url)
+            .replace("{project}", project)
             .replace("{folder}", folder)
             .replace("{my neoc}", MY_NEOC)
             .replace("<my system>", MY_SYSTEM)
@@ -351,6 +353,22 @@ fn a_folder(world: &mut World, folder: String, step: &Step) {
     for (path, content) in files_of(world, step) {
         fs::write(folder.join(path), content).unwrap();
     }
+}
+
+#[cfg(unix)]
+#[given(regex = "^two files in `(.+)` whose names are not Unicode$")]
+fn files_with_odd_names(world: &mut World, folder: String) {
+    for name in [b"a\xff.luau", b"a\xfe.luau"] {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let file = world.path(&folder).join(OsStr::from_bytes(name));
+        fs::write(file, "return 1").unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[given(regex = "^a link `(.+)` to `(.+)`$")]
+fn a_link(world: &mut World, link: String, target: String) {
+    std::os::unix::fs::symlink(target, world.path(&link)).unwrap();
 }
 
 #[given(regex = "^an archive `(.+)` with the files:$")]
@@ -699,7 +717,10 @@ fn main() {
             let rule = rule.iter().flat_map(|rule| &rule.tags);
             let tags = rule.chain(&feature.tags).chain(&scenario.tags);
             let has_tag = |tag| tags.clone().any(|other| other == tag);
-            has_tag("neoc-install") && !has_tag("next") && has_name(&scenario.name)
+            // Windows lets not everyone make a link, and macOS refuses names that are not Unicode.
+            let is_possible = (cfg!(unix) || !has_tag("unix"))
+                && (cfg!(target_os = "linux") || !has_tag("linux"));
+            has_tag("neoc-install") && !has_tag("next") && is_possible && has_name(&scenario.name)
         });
     let result = futures::executor::block_on(run);
     assert!(!result.execution_has_failed(), "the spec is not met");

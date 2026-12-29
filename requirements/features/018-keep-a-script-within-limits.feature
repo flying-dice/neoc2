@@ -21,6 +21,7 @@ Feature: Keep a script within limits
   A server runs one script for many requests, so it sets a time for each request instead of one for the whole run. A Luau file of the program starts each request with
   a function to call if that takes too long, and how long the request has waited already. The time includes waiting, also before that. A request that takes longer is stopped, busy or not,
   with all coroutines it has made, and everything else goes on.
+  Those coroutines hold nothing any more then, also if the script keeps them. What the script has put elsewhere itself stays.
   A request is over when its function has returned. What it has left running then is background work, as is what never was in a request: that may wait for as long as it
   likes, but it is stopped if it is busy for longer than the same time without a wait. While one request is busy, the others of the same VM have to wait, and their time goes on.
   The memory limit is for the whole VM: whoever needs too much, all requests end with the script.
@@ -152,6 +153,32 @@ Feature: Keep a script within limits
       quick: fresh tea
       waiting: the request takes longer than its limit of 200ms
       """
+
+  Scenario: A stopped request holds nothing, also if the script keeps its coroutine
+    Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`
+    And a time limit of 200 ms for each request
+    And a memory limit of 16 MiB
+    And a file `main.luau` containing:
+      """
+      local requests = require("@program/requests")
+      local kept = {}
+      local function answer()
+        requests.spawn(function()
+          table.insert(kept, coroutine.running())
+          local page = buffer.create(4 * 1024 * 1024)
+          while buffer.len(page) > 0 do end
+        end, function()
+          if #kept < 6 then
+            answer()
+          else
+            print(`{#kept} stopped`)
+          end
+        end)
+      end
+      answer()
+      """
+    When I run the script
+    Then it prints "6 stopped"
 
   Scenario: Work outside of a request may wait for longer, but not be busy
     Given the Rust function `async fn fetch(name: &str, milliseconds: u32) -> Result<String, LoadError>`

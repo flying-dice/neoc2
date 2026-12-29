@@ -17,8 +17,9 @@ Feature: Open an app at a URL
 
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
   once a second. A request has 10 seconds to get its answer, and the time that it waits for a VM counts. Then the client gets a 504, and the request is stopped, also
-  while it waits. One that no VM has started by then never starts. The others of its VM go on. Its URL may have 4 KiB, its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
-  headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
+  while it waits. One that no VM has started by then never starts. The others of its VM go on. Its URL may have 4 KiB, its head has 10 seconds to come, and its body
+  30 seconds and 8 MiB. The head of an answer may have 1,000 headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. An app may have
+  2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
   Other hidden files and folders are left out, and an app with a link is refused.
 
   The bodies of an app that wait for a VM may take 64 MiB of the server, and so may its answers that wait for their clients. What has no room then is refused with 503, so
