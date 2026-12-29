@@ -1,0 +1,18 @@
+# Evidence for #31 on a real Windows. Not for main.
+name: Windows evidence
+on: { push: { branches: ['evidence/package-folder-windows'] } }
+permissions: { contents: read }
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { AWS_LC_SYS_PREBUILT_NASM: "1" }
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: { submodules: recursive, persist-credentials: false }
+      - run: rustup toolchain install --no-self-update
+      - run: Get-ChildItem \\localhost\C$ | Select-Object -First 3
+      - run: cargo test --locked -p neoc-install --bins
+      - run: cargo test --locked -p neoc-install --test windows_folders
+      - run: cargo test --locked -p neoc-install --test windows_folders -- --include-ignored
