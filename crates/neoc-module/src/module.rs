@@ -6,9 +6,11 @@ use std::{
 
 use crate::{
     NeocFunction,
-    interface::{self, Call, DEEPEST_MODULE, List, Payload, Returned, Text, flag, kind, v2},
+    interface::{
+        self, Call, CallThatCanAsk, DEEPEST_MODULE, List, Payload, Returned, Text, flag, kind, v2,
+    },
     object::{DescribedType, TypeOf},
-    typed::{self, Function, drop_panic},
+    typed::{self, Function, FunctionThatCanAsk, drop_panic},
 };
 
 /// The functions that scripts get, by their names, and modules inside this one.
@@ -88,7 +90,8 @@ impl Module {
     /// as it likes. For async code, it can start a runtime of its own and block on that.
     ///
     /// A script waits for it before it ends, also if it closes the coroutine. If something stops the script, such as a limit of its host, the
-    /// function goes on, and nobody gets the result. If it has not started by then, because all threads are busy, it never does. The end of
+    /// function goes on, and nobody gets the result. [`Self::function_that_can_ask`] is for one that stops then. If it has not started by
+    /// then, because all threads are busy, it never does. The end of
     /// `neoc`, such as with `exit`, ends it wherever it is. So write a file under another name first, and rename it when it is complete.
     ///
     /// It cannot have [objects](crate::Object), which stay on the thread of the script. One that needs long for something opens what it needs itself,
@@ -133,6 +136,44 @@ impl Module {
             );
         }
         self.function_with_flags(name, function, flag::ON_THREAD)
+    }
+
+    /// As [`Self::function_on_thread`], for one that stops when nobody waits for its result any more, such as after a limit of the host.
+    /// It takes a [`&Waiting`](crate::Waiting) first, and then what any such function takes. It asks that between its steps.
+    ///
+    /// No script runs when `neoc` drops a call, so a package cannot tell the library itself. A coroutine that a script closes is another
+    /// matter: the call is still waited for, and [`is_over`](crate::Waiting::is_over) stays false. A package sees that in Luau.
+    ///
+    /// A `neoc` that does not know this refuses the library.
+    ///
+    /// ```
+    /// use neoc_module::{Module, Waiting};
+    ///
+    /// fn count(waiting: &Waiting, to: u32) -> u32 {
+    ///     let mut count = 0;
+    ///     while count < to && !waiting.is_over() {
+    ///         count += 1;
+    ///     }
+    ///     count
+    /// }
+    ///
+    /// Module::new().function_that_can_ask("count", count);
+    /// ```
+    pub fn function_that_can_ask<F, Arguments, R>(mut self, name: &'static str, function: F) -> Self
+    where
+        F: for<'call> FunctionThatCanAsk<'call, Arguments, R> + Sync + 'static,
+    {
+        const {
+            assert!(
+                !has_object(
+                    <F as FunctionThatCanAsk<'static, Arguments, R>>::TYPES,
+                    <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_TYPE,
+                ),
+                "a function on another thread cannot have objects: they stay on the thread of the script"
+            );
+        }
+        self.functions.push(Described::that_can_ask(name, function));
+        self
     }
 
     /// Adds a function of `neoc`, which scripts get here under its [name](NeocFunction::name). The library has no code for it and calls
@@ -284,6 +325,25 @@ impl Described {
         }
     }
 
+    fn that_can_ask<F, Arguments, R>(name: &'static str, function: F) -> Self
+    where
+        F: for<'call> FunctionThatCanAsk<'call, Arguments, R> + Sync + 'static,
+    {
+        typed::forget_function(function);
+        let call: CallThatCanAsk = <F as FunctionThatCanAsk<'static, Arguments, R>>::call_asking;
+        // As in `new`.
+        Self {
+            name,
+            parameters: <F as FunctionThatCanAsk<'static, Arguments, R>>::PARAMETERS,
+            types: <F as FunctionThatCanAsk<'static, Arguments, R>>::TYPES,
+            result: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT,
+            result_type: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_TYPE,
+            flags: flag::ON_THREAD | flag::CAN_ASK,
+            // SAFETY: both are function pointers. `flag::CAN_ASK` says which one this is, so whoever calls it casts it back.
+            call: unsafe { mem::transmute::<CallThatCanAsk, Call>(call) },
+        }
+    }
+
     fn v1(&self) -> interface::Function {
         interface::Function {
             name: text(self.name),
@@ -407,7 +467,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{Methods, Object, ScriptObject};
+    use crate::{Methods, Object, ScriptObject, Waiting};
 
     /// An author can have names like those that the macro uses.
     #[allow(dead_code, unused_imports)]
@@ -656,6 +716,39 @@ mod tests {
             assert_eq!(library.v2.types.count, 0);
         }
         assert_eq!(NeocFunction::from_name("cancel"), None);
+    }
+
+    #[test]
+    fn a_function_that_can_ask_reads_what_it_gets_first_in_both_interfaces() {
+        let library = Module::new()
+            .function_that_can_ask("ask", |waiting: &Waiting, number: u32| {
+                number + u32::from(waiting.is_over())
+            })
+            .into_libraries();
+        // SAFETY: just made, and never freed. The flag says what `call` is, and it gets one `u32` and room for a result.
+        unsafe {
+            let v1 = &library.v1.functions.items()[0];
+            let v2 = &library.v2.module.functions.items()[0];
+            assert_eq!((v1.flags, v2.flags), (17, 17));
+            for (call, is_over) in [(v1.call, 0), (v2.call, 1)] {
+                let call = mem::transmute::<Call, CallThatCanAsk>(call);
+                let waiting = interface::Waiting {
+                    is_over: AtomicU32::new(is_over),
+                };
+                let mut result = Returned {
+                    kind: kind::NOTHING,
+                    payload: Payload { unsigned: 0 },
+                    free: None,
+                    owner: ptr::null_mut(),
+                };
+                call(&waiting, &Payload { unsigned: 41 }, &mut result);
+                let expected = 41 + u64::from(is_over);
+                assert_eq!(
+                    (result.kind, result.payload.unsigned),
+                    (kind::U32, expected)
+                );
+            }
+        }
     }
 
     #[test]

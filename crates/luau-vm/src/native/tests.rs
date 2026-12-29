@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     sync::{
-        Barrier, Condvar, LazyLock, Mutex, OnceLock,
+        Barrier, Condvar, LazyLock, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
@@ -22,6 +22,7 @@ use tokio::sync::Semaphore;
 use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments, SharedThreads};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
+mod asking;
 mod from_neoc;
 mod objects;
 mod several;
@@ -544,8 +545,13 @@ fn a_function_on_another_thread_works_as_any_other() {
     std::thread::scope(|scope| thread.spawn_scoped(scope, run).unwrap().join().unwrap()).unwrap();
 }
 
+/// For a test that keeps one of the threads for native functions while it waits for another. Two such tests at once could each wait for
+/// what the other has.
+static KEEPS_THREADS: Mutex<()> = Mutex::new(());
+
 #[test]
 fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
+    let _keeps_threads = KEEPS_THREADS.lock().unwrap_or_else(PoisonError::into_inner);
     static GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
     static SOLD: AtomicU32 = AtomicU32::new(0);
     static WAITING: AtomicU32 = AtomicU32::new(0);

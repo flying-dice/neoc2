@@ -95,8 +95,33 @@ After printing text without a line ending, call `std::io::stdout().flush()`, wit
 
 A script waits for each function until it returns. For one that can take long, use `function_on_thread` instead of `function`. The function stays the same, and only the coroutine that
 calls it waits, while the others of the script go on. A script cannot call it where it cannot wait: in a metamethod such as `__index`, or in a function for `table.sort` or `string.gsub`. A module must not call it while it loads: `require` fails then, but the call and the rest of the module still run.
-If the script closes that coroutine, the function goes on all the same, and the script waits for it before it ends. The end of `neoc`, such as with `exit`, ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
+If the script closes that coroutine, the function goes on all the same, and the script waits for it before it ends. It also goes on after a limit has stopped the script: [let it ask](#stop-when-nobody-waits) if that would take long. The end of `neoc`, such as with `exit`, ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
 searches folders on several threads, and to a script it is only `glob.find("shop", "**/*.luau")`.
+
+### Stop when nobody waits
+
+A limit can stop the script or a request while a function runs on another thread. To notice that, add it with `function_that_can_ask` and take a `&Waiting` first:
+
+```rust
+use neoc_module::{Module, Waiting};
+
+fn count(waiting: &Waiting, to: u32) -> u32 {
+    let mut count = 0;
+    while count < to && !waiting.is_over() {
+        count += 1;
+    }
+    count
+}
+
+neoc_module::export!(|| Module::new().function_that_can_ask("count", count));
+```
+
+- **Ask between steps that end on their own.** Nothing wakes a function that blocks, so give each read or lock a time limit.
+- **Return as soon as `is_over()` is true.** Nobody gets the result, and what the function has changed stays changed.
+- **It stays false if the script only closes the coroutine:** the script still waits for the call before it ends. [Cancel that in Luau](#use-functions-of-neoc).
+- A `neoc` that does not know this refuses the whole module: "'count' needs a newer version of neoc".
+
+`tend` in [this example](../crates/neoc-module/examples/nursery.rs) does it.
 
 ### Objects
 
@@ -157,7 +182,7 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 3. A Luau function calls the first, then the second until there is a result. It also calls the script's callbacks: a library cannot.
 
 - **Have one runtime for the library,** in a `static`, and not one for each call. What `tokio` opens, such as a socket, works only as long as the runtime it was opened in.
-- **A stopped script does not stop the operation.** `neoc` does not tell the library that a coroutine was closed or a request has reached its limit. So give each operation a time limit of its own, and
+- **A stopped script does not stop the operation.** The function that waits for the ticket can [ask](#stop-when-nobody-waits) whether a limit has stopped the script, but nothing tells the library that a coroutine was closed, or that a request was stopped between two waits. So give each operation a time limit of its own, and
   offer a function that cancels one.
 - **Freeing the object must end its operations** and wake who waits for them, without waiting itself. The same code then serves a close, the collector and the end of the script.
 - **Hold the object in Luau while you wait,** as `self` does in the example. Otherwise the collector can close it meanwhile.
@@ -184,7 +209,7 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 - **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until a local variable says that it is over. The package's own sets that in one turn and resumes it in the next, with two calls of `defer`. Otherwise a script that resumes its coroutine early gives it
   a wrong result, and one that was closed still gets the error of the call that it waits for. Check `coroutine.isyieldable()` before you start anything.
 - **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
-  decides the exit status. Once a host stops a request, no Luau runs at all, so keep a time limit for each operation.
+  decides the exit status. Once a host stops a request, no Luau runs at all. So keep a time limit for each operation, and [let a function that waits ask](#stop-when-nobody-waits).
 - **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
 - **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
