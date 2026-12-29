@@ -22,6 +22,7 @@ pub use crate::{
 pub struct Disk {
     start_directory: StartDirectory,
     native_origins: NativeOrigins,
+    has_bare_packages: bool,
 }
 
 impl Disk {
@@ -30,6 +31,15 @@ impl Disk {
         Self {
             start_directory,
             native_origins,
+            has_bare_packages: false,
+        }
+    }
+
+    /// Lets scripts leave out the `@` of an alias, as [`Files::has_bare_packages`] says. `neoc` does not.
+    pub fn with_bare_packages(self) -> Self {
+        Self {
+            has_bare_packages: true,
+            ..self
         }
     }
 
@@ -142,6 +152,10 @@ impl Files for Disk {
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
         None
+    }
+
+    fn has_bare_packages(&self) -> bool {
+        self.has_bare_packages
     }
 
     fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {

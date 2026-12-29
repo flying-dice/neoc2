@@ -53,9 +53,16 @@ impl Permissions for Grants {
     }
 }
 
+fn disk() -> Disk {
+    Disk::new(StartDirectory::of_process(), NativeOrigins::default())
+}
+
 /// Runs this script as `neoc` would, from the current directory.
 fn run(script: &str, grants: &'static str) -> Result<(), String> {
-    let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
+    run_on(disk(), script, grants)
+}
+
+fn run_on(disk: Disk, script: &str, grants: &'static str) -> Result<(), String> {
     let file = Path::new(script);
     let source = fs::read(file).unwrap();
     let name = disk.name_of_script(file).unwrap();
@@ -84,6 +91,17 @@ fn an_alias_can_lead_to_the_home_folder() {
     let mut program = Command::new(env::current_exe().unwrap());
     program.env("HOME", folder).env("USERPROFILE", folder);
     run_again(TEST, folder, program);
+}
+
+#[test]
+fn a_host_can_let_scripts_leave_out_the_at_sign() {
+    in_a_process("a_host_can_let_scripts_leave_out_the_at_sign", |_| {
+        write(".luaurc", r#"{ "aliases": { "pears": "./fruit" } }"#);
+        write("fruit/init.luau", "return {}");
+        write("main.luau", "assert(require('pears') == require('@pears'))");
+        run_on(disk().with_bare_packages(), "main.luau", "").unwrap();
+        assert!(run("main.luau", "").is_err());
+    });
 }
 
 #[cfg(unix)]
