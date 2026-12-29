@@ -18,15 +18,20 @@ Feature: Open an app at a URL
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
   once a second. A request has 10 seconds to get its answer. Then the client gets a 504, and the request is stopped, also while it waits. The others of its VM go on. Its URL
   may have 4 KiB, its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
-  headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. All bodies that wait for a VM may take 256 MiB of the server, and so may all
-  answers that wait for their clients. What has no room then is refused with 503. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
+  headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
   Other hidden files and folders are left out, and an app with a link is refused.
+
+  The bodies of an app that wait for a VM may take 64 MiB of the server, and so may its answers that wait for their clients. What has no room then is refused with 503, so
+  one app does not use up the room of another. This room belongs to the app by its name: a new version gets no more while the one before still answers. To size a server,
+  count this room and the memory of the VMs for each app, and also the VMs of an old version until it has answered its last request.
+  [Uploads to the API](027-deploy-an-app.feature) have 64 MiB of their own.
 
   Limits:
   - A request that calculates without a pause holds up all others of its VM until its 10 seconds are over. Their time goes on meanwhile.
   - No request becomes a WebSocket: `server:upgrade` returns false.
   - An answer cannot have the same header twice, as in Lute.
   - Apps are not kept apart in the browser: all of them have the same origin.
+  - All apps run in one process. The limits keep their VMs apart, but a fault in native code would end all of them. So apps can load no native modules.
 
   Background:
     Given a file `hello/main.luau` containing:

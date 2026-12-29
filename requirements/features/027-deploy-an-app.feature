@@ -32,6 +32,7 @@ Feature: Deploy an app
     that it has left to do after an answer is cut off. The same goes for an app that is refused. Only what runs at that moment in PostgreSQL, in Rust or in one of Luau's
     own functions, such as `string.find`, still runs to its end. A statement can take 10 seconds, and what it changes stays.
   - What `main.luau` does to the app's database as it starts stays, also if the deployment is refused then. The app before it goes on with that database, so such changes have to suit both.
+  - Uploads that are not deployed yet may take 64 MiB of the server, apart from [what the apps may take](024-open-an-app-at-a-url.feature). So no app holds up a deployment.
   - Each app can have 10 connections to PostgreSQL, whatever that has room for in all.
   - One server at a time uses a database. A second one would not hear of changes.
   - The server has no HTTPS of its own, and connects to PostgreSQL without encryption. For others than its own computer it needs something in front.
@@ -123,6 +124,36 @@ Feature: Deploy an app
     When I deploy the folder `hello` as `shop`
     Then `GET /apps/shop/` answers 200 with "Hello"
     And that request is answered 200 with "old"
+
+  @serial
+  Scenario: An app without room for more bodies leaves the others theirs
+    Given I deploy the folder `hello` as `shop`
+    And I deploy the folder `hello` as `blog`
+    When 8 clients send 8 MiB of a body to `/apps/shop/` and not its end
+    Then soon a body sent to `/apps/shop/` is refused with "the app has no room for the body now"
+    And `POST /apps/blog/` with the header `X-Kind: note` and the body "pears" answers 200 with "Hello"
+    When I deploy the folder `hello` as `news`
+    Then the API answers 201 with `{"name":"news","path":"/apps/news/","state":"running"}`
+    # A new version has no room of its own.
+    When I deploy the folder `hello` as `shop`
+    Then soon a body sent to `/apps/shop/` is refused with "the app has no room for the body now"
+    When those clients go away
+    Then soon `POST /apps/shop/` with a body of 1 byte answers 200
+
+  @serial
+  Scenario: An app without room for more answers leaves the others theirs
+    Given a file `large/main.luau` containing:
+      """
+      local large = string.rep("x", 20 * 1024 * 1024)
+      require("@lute/net/server").serve(function() return large end)
+      """
+    And I deploy the folder `large` as `shop`
+    And I deploy the folder `large` as `blog`
+    When 3 clients ask for `/apps/shop/` and read only the start of the answer
+    Then `GET /apps/shop/` answers 503 with "the app has no room for the answer now"
+    And `GET /apps/blog/` answers 200 with 20 MiB
+    When those clients go away
+    Then soon `GET /apps/shop/` with a body of 1 byte answers 200
 
   @serial
   Scenario Outline: Tasks in the background end with their app

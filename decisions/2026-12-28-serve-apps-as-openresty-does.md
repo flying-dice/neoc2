@@ -35,8 +35,9 @@ warns not to rely "too heavily on in-memory data objects for things like session
 - `Vm::run` goes on for as long as `serve` waits for the next request.
 - A variable of an app belongs to one VM. Whoever counts in one gets as many counts as there are cores.
 - A VM that goes over its memory loses all of its requests, and starts again, at most once a second.
-- What waits outside of the VMs has limits of its own: 1,024 requests for an app, and for the server 256 MiB of bodies and as much of answers that clients have not read. It
-  refuses more, because waiting for room could last forever.
+- What waits outside of the VMs has limits of its own, for each app: 1,024 requests, 64 MiB of bodies and as much of answers that clients have not read. The versions of an
+  app share the room for both. So one app does not use up the room of another, and the total grows with the number of apps, as the memory of their VMs does. It refuses
+  more, because waiting for room could last forever.
 - `@lute/crypto` hashes passwords as in `neoc`, with 1 GiB for each call that the limit of a VM does not count. Apps get an error from it until there is a better way.
 - The client gets a 504 after 10 seconds, and the VM [stops the request](2026-12-28-stop-a-request-and-not-its-app.md), also one that calculates for ever. The others of the VM wait until then.
 - An app that is removed or replaced answers the requests that it has, and then its VMs are stopped, with what they do in the background.
