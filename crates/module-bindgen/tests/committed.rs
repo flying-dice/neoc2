@@ -92,6 +92,10 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 #[test]
 fn std_is_up_to_date() {
     let plan = plan_for_all_systems("std");
+    check_file(
+        &Path::new(REPOSITORY).join("spike/std/lib.rs"),
+        &plan.native_comparisons(),
+    );
     let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
     check_file(&folder.join("bindings.rs"), &plan.bindings());
     check_file(&folder.join("std.luau"), &plan.luau_types());

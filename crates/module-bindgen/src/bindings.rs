@@ -112,3 +112,24 @@ fn nest_in_either(bindings: &[Binding]) -> String {
     let (first, others) = (nest_in_either(first), nest_in_either(others));
     format!("::luau_vm::Either({first}, {others})")
 }
+
+impl Plan {
+    /// Spike: emit two borrowed string comparisons as an independently loadable v1 library.
+    pub fn native_comparisons(&self) -> String {
+        assert_eq!(self.crate_name, "std");
+        let root = self.root();
+        let cmp = &root.members["cmp"];
+        let mut text = String::from(
+            "// Generated from std by module-bindgen.\n#[rustfmt::skip]\nneoc_module::export!(|| neoc_module::Module::new().module(\"cmp\", neoc_module::Module::new()\n",
+        );
+        for name in ["max", "min"] {
+            let [(_, [binding])] = cmp.members[name].functions.as_slice() else {
+                panic!("expected one portable binding for cmp::{name}")
+            };
+            // A result borrowed from one of two arguments needs an owned v1 result.
+            let source = binding.source.replace("::luau_vm::copied", "String::from");
+            text.push_str(&format!("    .function(\"{name}\", {source})\n"));
+        }
+        text + "));\n"
+    }
+}
