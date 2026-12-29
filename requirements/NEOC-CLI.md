@@ -16,6 +16,8 @@ A program that hosts the VM can [limit a script's time and memory](features/018-
 Scripts can be [split into files](features/012-split-a-script-into-files.feature). The first parts of [Lute's
 library](features/013-run-my-lute-project.feature) work, measured by Lute's own tests.
 
+Lute's library and Rust's standard library are part of `neoc`, which itself selects that scripts get both. No project, flag or script can change that.
+
 Tasks of a script [wait together](features/019-do-several-things-at-once.feature) for timers and for `async` Rust functions, with the functions of Lute's `task`.
 With Lute's `vm.create`, a script runs a module [in another VM](features/020-run-a-module-in-another-vm.feature) on a thread of its own, and so uses more cores.
 

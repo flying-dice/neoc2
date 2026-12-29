@@ -14,6 +14,8 @@ require("@lute/net/server").serve(function(request)
 end)
 ```
 
+Of what is part of the program, apps get some of Lute's library, and `@sqlx`. NeoCloud itself selects that for all of them, and no app can change it.
+
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
 
 `neocloud serve` answers with [all apps that are deployed to it](features/027-deploy-an-app.feature) through its API, and [keeps them in PostgreSQL](../decisions/2026-12-28-keep-deployed-apps-in-postgresql.md):
