@@ -32,5 +32,6 @@ permissions themselves: one file for all answers, which was locked, parsed and c
 - Until now, `NEOC_ALLOW` and flags were all that counted without a terminal. With an answer, less is refused there than before, but never for anybody who has not given one.
 - `neoc.json` was only read by `neoc install`. A mistake in it is now a warning whenever a script of the project runs, but never stops one, because a request allows nothing anyway.
 - A module that is taken off the list stays allowed for whoever accepted it, until they use `--forget`.
+- `--forget` needs a script that is still there. Answers for a script that was deleted stay in the person's configuration, and count again only if a script is put at the same path.
 - A script with `@lute/fs` or `@lute/process` can write answers itself. This is consent, not a sandbox.
 - On Windows neoc does not check who can change the answers. It relies on the folder for them being private to the person, as it is unless somebody has changed that.
