@@ -1,13 +1,15 @@
 //! Rust values that scripts hold, as userdata.
 //!
 //! A userdata with the tag [`tags::userdata::OBJECT`] has a [`Stored`] in it. Only this file makes such userdata, and all `unsafe`
-//! code for them is here. A `RefCell` says whether somebody uses the value already.
+//! code for them is here. A `RefCell` says whether somebody uses the value already. The objects of native modules are stored the same way, see
+//! `native/objects.rs`.
 
 use std::{
     any::{Any, TypeId, type_name},
     borrow::Cow,
     cell::{BorrowMutError, Ref, RefCell, RefMut},
     ffi::{CString, c_int, c_void},
+    fmt::Display,
     hash::{Hash, Hasher},
     mem::{self, ManuallyDrop},
     ptr,
@@ -90,9 +92,9 @@ impl<T> Drop for Object<T> {
 
 /// What is in the userdata.
 pub(crate) struct Stored {
-    /// Of the `T`. It is here so that asking for it needs no call.
+    /// Of the `T`, or of the type that implements [`Slot`] itself. It is here so that asking for it needs no call.
     id: TypeId,
-    /// An `Owned<T>`.
+    /// An `Owned<T>`, or what `id` is of.
     value: ManuallyDrop<Box<dyn Slot>>,
 }
 
@@ -122,8 +124,8 @@ impl<T> Owned<T> {
     }
 }
 
-/// An [`Owned`] of any type.
-trait Slot {
+/// An [`Owned`] of any type, or what else a script holds as an object.
+pub(crate) trait Slot {
     /// Nobody else can use the value while the result is there.
     fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, Cow<'static, str>>;
 
@@ -157,18 +159,27 @@ impl<T: 'static> Slot for Owned<T> {
     fn taker(&self, function_name: String) -> Result<Box<dyn Taker + '_>, Cow<'static, str>> {
         let content = self.content.try_borrow_mut();
         let content = content.or_else(|_| self.end_loops_and_borrow(&function_name));
-        let content = content.map_err(|_| about_used::<T>())?;
-        match &*content {
-            Content::Here(_) => Ok(Box::new(HeldToTake {
-                content,
-                function_name,
-            })),
-            Content::TakenBy(earlier) => Err(about_taken::<T>(earlier)),
-        }
+        taker_of(content, function_name, short_name::<T>)
     }
 
     fn loops(&self) -> &Loops {
         &self.loops
+    }
+}
+
+/// For [`Slot::taker`], with the content as it could be borrowed, and what errors call its type.
+pub(crate) fn taker_of<'a, T: 'static, N: Display>(
+    content: Result<RefMut<'a, Content<T>>, BorrowMutError>,
+    function_name: String,
+    type_name: impl Fn() -> N,
+) -> Result<Box<dyn Taker + 'a>, Cow<'static, str>> {
+    let content = content.map_err(|_| about_used(&type_name))?;
+    match &*content {
+        Content::Here(_) => Ok(Box::new(HeldToTake {
+            content,
+            function_name,
+        })),
+        Content::TakenBy(earlier) => Err(about_taken(type_name, earlier)),
     }
 }
 
@@ -355,12 +366,27 @@ pub(crate) unsafe fn prepare(l: *mut lua_State) {
 /// # Safety
 /// `l` must be running a call in a VM that is prepared, with room for a few values.
 pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
+    let value = Owned {
+        content: RefCell::new(Content::Here(value)),
+        loops: Loops::default(),
+    };
+    // SAFETY: as above.
+    unsafe {
+        push_userdata(l, TypeId::of::<T>(), Box::new(value));
+        push_metatable(l, ObjectType::of::<T>());
+        lua_setmetatable(l, -2);
+    }
+}
+
+/// Pushes a new object, which still needs its metatable. If there is no memory for it, this raises an error and drops the value.
+///
+/// # Safety
+/// `l` must be running a call in a VM that is prepared, with room for a few values. `id` must be what whoever reads the object expects for the
+/// type of `value`.
+pub(crate) unsafe fn push_userdata(l: *mut lua_State, id: TypeId, value: Box<dyn Slot>) {
     let value = Stored {
-        id: TypeId::of::<T>(),
-        value: ManuallyDrop::new(Box::new(Owned {
-            content: RefCell::new(Content::Here(value)),
-            loops: Loops::default(),
-        })),
+        id,
+        value: ManuallyDrop::new(value),
     };
     // SAFETY: as above. The value is not Luau's yet, so the collector cannot drop it.
     unsafe { collect_if_due(l) };
@@ -370,8 +396,6 @@ pub(crate) unsafe fn push<T: 'static>(l: *mut lua_State, value: T) {
         lua_newuserdatatagged(l, size_of::<Stored>(), tags::userdata::OBJECT)
             .cast::<Stored>()
             .write(value);
-        push_metatable(l, ObjectType::of::<T>());
-        lua_setmetatable(l, -2);
     }
 }
 
@@ -541,12 +565,24 @@ pub(crate) unsafe fn owned<'a, T: 'static>(
 ) -> Option<&'a Owned<T>> {
     // SAFETY: as above.
     let stored = unsafe { stored(l, argument) }?;
-    if stored.id != TypeId::of::<T>() {
-        return None;
-    }
-    let value: *const dyn Slot = &**stored.value;
     // SAFETY: `push` only stores this type beside its `id`.
-    Some(unsafe { &*value.cast::<Owned<T>>() })
+    unsafe { stored.slot(TypeId::of::<T>()) }
+}
+
+impl Stored {
+    /// What is stored, if it was stored with this `id`.
+    ///
+    /// # Safety
+    /// What was stored with this `id` must be an `S`.
+    #[inline]
+    pub(crate) unsafe fn slot<S: Slot>(&self, id: TypeId) -> Option<&S> {
+        if self.id != id {
+            return None;
+        }
+        let value: *const dyn Slot = &**self.value;
+        // SAFETY: as above.
+        Some(unsafe { &*value.cast::<S>() })
+    }
 }
 
 /// Has Luau collect first, if that is due.
@@ -616,21 +652,25 @@ fn borrow_exclusively<'call, T: 'static>(
 
 #[cold]
 fn refuse_used<T>(state: &State<'_>, argument: c_int) -> ! {
-    state.refuse(argument, about_used::<T>())
+    state.refuse(argument, about_used(short_name::<T>))
 }
 
-fn about_used<T>() -> Cow<'static, str> {
+/// The name of the type is only asked for if there is memory for the text.
+pub(crate) fn about_used<N: Display>(type_name: impl FnOnce() -> N) -> Cow<'static, str> {
     if !has_room_for_parts() {
         return NO_MEMORY.into();
     }
-    format!("this call uses the {} already", short_name::<T>()).into()
+    format!("this call uses the {} already", type_name()).into()
 }
 
-fn about_taken<T>(function: &str) -> Cow<'static, str> {
+pub(crate) fn about_taken<N: Display>(
+    type_name: impl FnOnce() -> N,
+    function: &str,
+) -> Cow<'static, str> {
     if !has_room_for_parts() {
         return NO_MEMORY.into();
     }
-    format!("the {} is gone, '{function}' took it", short_name::<T>()).into()
+    format!("the {} is gone, '{function}' took it", type_name()).into()
 }
 
 #[cold]
@@ -638,7 +678,7 @@ fn refuse_taken<T>(state: &State<'_>, argument: c_int, content: &Content<T>) -> 
     let Content::TakenBy(function) = content else {
         unreachable!("only for a value that is gone")
     };
-    state.refuse(argument, about_taken::<T>(function))
+    state.refuse(argument, about_taken(short_name::<T>, function))
 }
 
 impl<T: 'static> Argument for &T {

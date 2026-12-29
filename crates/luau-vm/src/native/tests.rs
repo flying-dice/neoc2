@@ -6,7 +6,7 @@ use std::{
     ptr,
     sync::{
         Barrier, Condvar, LazyLock, Mutex, OnceLock,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 
@@ -21,6 +21,8 @@ use tokio::sync::Semaphore;
 
 use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArguments, SharedThreads};
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
+
+mod objects;
 
 /// Every file is this module, and none has a content.
 struct Library(&'static Module);
@@ -64,6 +66,14 @@ impl Files for Library {
         None
     }
 }
+
+const TASK: crate::Module = crate::Module {
+    name: c"@lute/task",
+    functions: crate::task_functions,
+    refused: Vec::new,
+    methods_of: None,
+    modules: Vec::new,
+};
 
 fn run(module: &'static Module, script: &str) -> Result<(), String> {
     run_with(Everything, module, script)
@@ -578,13 +588,6 @@ fn calls_on_other_threads_have_only_so_much_memory_and_so_many_threads() {
         memory: Some(16 << 20),
         ..crate::Limits::default()
     });
-    const TASK: crate::Module = crate::Module {
-        name: c"@lute/task",
-        functions: crate::task_functions,
-        refused: Vec::new,
-        methods_of: None,
-        modules: Vec::new,
-    };
     vm.add_require(Library(module), &[TASK], Everything)
         .unwrap();
 
@@ -749,8 +752,13 @@ fn an_answer_keeps_its_shared_thread_until_the_script_has_it() {
     static BOTH: Barrier = Barrier::new(2);
     static FREE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     static MODULE: OnceLock<&Module> = OnceLock::new();
+    static IS_MEETING: AtomicBool = AtomicBool::new(false);
     fn meet() {
         BOTH.wait();
+    }
+    fn meet_on_thread() {
+        IS_MEETING.store(true, Ordering::Relaxed);
+        meet();
     }
     fn note_free() {
         // Enough for the function on the other thread to return.
@@ -760,17 +768,23 @@ fn an_answer_keeps_its_shared_thread_until_the_script_has_it() {
     let module = MODULE.get_or_init(|| {
         neoc_module::Module::new()
             .function_on_thread("return_now", || {})
-            .function_on_thread("meet", meet)
+            .function_on_thread("meet", meet_on_thread)
+            .function("is_meeting", || IS_MEETING.load(Ordering::Relaxed))
             .function("meet_in_script", meet)
             .function("note_free", note_free)
             .into_library()
     });
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Library(module), &[], Everything).unwrap();
+    vm.add_require(Library(module), &[TASK], Everything)
+        .unwrap();
     vm.share_threads(THREADS.clone());
+    // `meet` needs a thread before the script stops in `meet_in_script`: after that, nothing could give it one, and other tests can have all
+    // of them for a moment.
     let script = b"local native = require('./native')
+        local task = require('@lute/task')
         coroutine.resume(coroutine.create(function()
             native.return_now()
+            while not native.is_meeting() do task.wait(0.001) end
             native.meet_in_script()
             native.note_free()
         end))
@@ -804,6 +818,7 @@ fn a_canceled_call_gives_its_memory_back_before_a_thread_is_free() {
             arguments: Arguments {
                 payloads: [Payload { unsigned: 0 }; MAX_PARAMETERS],
                 _kept: KeptData::default(),
+                _objects: (),
             },
             _held: limiter.hold(1),
         },
