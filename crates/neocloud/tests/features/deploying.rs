@@ -11,7 +11,7 @@ use crate::{
     client::{Response, request},
 };
 
-const TOKEN: &str = "secret";
+pub const TOKEN: &str = "secret";
 
 impl World {
     fn serve(&mut self) {
@@ -59,6 +59,7 @@ fn starts_again(world: &mut World) {
     world.serve();
 }
 
+#[when("I try to start the server")]
 #[when("I try to start the server again")]
 fn tries_to_start_again(world: &mut World) {
     // The one before has to end first.
@@ -84,7 +85,10 @@ pub fn archive_of(world: &World, folder: &str) -> Vec<u8> {
 }
 
 pub async fn connect(world: &World) -> PgConnection {
-    PgConnection::connect(&world.database_url).await.unwrap()
+    let url = world.database_url.clone();
+    // On a thread of its own: steps of other scenarios block this one, for longer than PostgreSQL waits for a login.
+    let login = tokio::spawn(async move { PgConnection::connect(&url).await.unwrap() });
+    login.await.unwrap()
 }
 
 #[given("something else has locked the database")]

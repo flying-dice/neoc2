@@ -638,6 +638,16 @@ Feature: Install packages
       And I run `neoc --allow pears main.luau`
       Then stdout is "3"
 
+    Scenario: A native module that `module-bindgen` has made works at once
+      Given `example/orchard` has released `v1.0.0` with the native module that `module-bindgen` has made of a crate
+      And a file `main.luau` containing:
+        """
+        print(require("@orchard").greeting("Ann"))
+        """
+      When I run `neoc install example/orchard`
+      And I run `neoc --allow orchard main.luau`
+      Then stdout is "Hello, Ann!"
+
     @next
     Scenario: A mistake is found before the script runs
       Given the release `v1.2.0` of `example/pears` has native modules for all its systems

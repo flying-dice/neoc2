@@ -6,28 +6,36 @@ use std::{collections::BTreeMap, error::Error};
 
 use rustc_hir::def_id::DefPathHash;
 
-use crate::{bindings::LINT_ATTRIBUTE, plan::Binding, rustc::Rustc, source::Alternatives};
+use crate::{
+    bindings::LINT_ATTRIBUTE,
+    plan::Binding,
+    rustc::Rustc,
+    source::{Alternatives, native_module_without_calls},
+};
 
-/// For each call the binding that rustc accepts, or what it says against the last one.
+/// For each call the binding that rustc accepts, or what it says against the last one. With `has_native_module`, rustc also builds
+/// the sources for a native module, and each binding that it refuses there says so.
 pub fn build(
     rustc: &Rustc<'_>,
     crates: &str,
     calls: Vec<Alternatives>,
+    has_native_module: bool,
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
         preamble: format!("{LINT_ATTRIBUTE}\n{crates}\n"),
+        to_build: BindingToBuild::of,
     };
-    if let Some(error) = builder
-        .errors(&[BindingToBuild::new("|| {}", false, None)])?
-        .into_iter()
-        .next()
-    {
-        // None of the calls can be the reason.
-        return Err(error.message.into());
-    }
+    builder.check_without_calls(BindingToBuild::new("|| {}", false, None))?;
     let mut calls: Vec<_> = calls.into_iter().map(Ok).collect();
     builder.settle(&[], &mut calls)?;
+    if has_native_module {
+        let builder = Builder {
+            to_build: BindingToBuild::of_native,
+            ..builder
+        };
+        builder.settle_native(&mut calls)?;
+    }
     let bindings = calls.into_iter().map(|call| call.map(|call| call.best));
     Ok(bindings.collect())
 }
@@ -53,6 +61,17 @@ impl BindingToBuild {
         }
     }
 
+    /// The source of the call is the one for a native module.
+    fn of_native(call: &Alternatives) -> Self {
+        Self {
+            expression: format!(
+                "::neoc_module::Module::new().function(\"\", {})",
+                call.best.source
+            ),
+            function: call.function,
+        }
+    }
+
     fn of(call: &Alternatives) -> Self {
         let source = &call.best.source;
         if call.function.is_some() {
@@ -69,6 +88,8 @@ struct Builder<'a> {
     rustc: &'a Rustc<'a>,
     /// What comes before the bindings, in lines of its own.
     preamble: String,
+    /// What makes of a call what rustc is to build.
+    to_build: fn(&Alternatives) -> BindingToBuild,
 }
 
 struct BindingError {
@@ -78,6 +99,44 @@ struct BindingError {
 }
 
 impl Builder<'_> {
+    /// Fails for what rustc says against a binding without any call, which none of the calls can be the reason for.
+    fn check_without_calls(&self, binding: BindingToBuild) -> Result<(), Box<dyn Error>> {
+        match self.errors(&[binding])?.into_iter().next() {
+            Some(error) => Err(error.message.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Settles the sources for a native module of the calls that rustc has accepted.
+    fn settle_native(&self, calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
+        let without_calls = BindingToBuild {
+            expression: native_module_without_calls(),
+            function: None,
+        };
+        self.check_without_calls(without_calls)?;
+        let with_native = calls.iter().enumerate().filter_map(|(place, call)| {
+            let call = call.as_ref().ok()?;
+            let source = call.best.native.as_ref()?.as_ref().ok()?.clone();
+            let native = Alternatives {
+                function: call.function,
+                best: Binding {
+                    source,
+                    ..call.best.clone()
+                },
+                otherwise: None,
+            };
+            Some((place, Ok(native)))
+        });
+        let (places, mut natives): (Vec<_>, Vec<_>) = with_native.unzip();
+        self.settle(&[], &mut natives)?;
+        for (place, native) in places.into_iter().zip(natives) {
+            if let (Err(message), Ok(call)) = (native, &mut calls[place]) {
+                call.best.native = Some(Err(format!("rustc refuses it: {message}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Tries the bindings until rustc accepts all that are left, in one build with those that it has accepted
     /// before. What it refuses can hide other errors.
     fn settle(
@@ -91,7 +150,7 @@ impl Builder<'_> {
             if left.is_empty() {
                 return Ok(());
             }
-            let errors = self.errors(&[accepted, &best_of(calls)].concat())?;
+            let errors = self.errors(&[accepted, &self.best_of(calls)].concat())?;
             let Some(first) = errors.first().map(|error| error.message.clone()) else {
                 return Ok(());
             };
@@ -128,7 +187,13 @@ impl Builder<'_> {
     ) -> Result<(), Box<dyn Error>> {
         let (one, other) = calls.split_at_mut(calls.len() / 2);
         self.settle(accepted, one)?;
-        self.settle(&[accepted, &best_of(one)].concat(), other)
+        self.settle(&[accepted, &self.best_of(one)].concat(), other)
+    }
+
+    /// The bindings to try next, without the calls that have none left.
+    fn best_of(&self, calls: &[Attempt]) -> Vec<BindingToBuild> {
+        let left = calls.iter().flatten();
+        left.map(self.to_build).collect()
     }
 
     fn errors(&self, bindings: &[BindingToBuild]) -> Result<Vec<BindingError>, Box<dyn Error>> {
@@ -149,12 +214,6 @@ impl Builder<'_> {
         });
         Ok(errors.collect())
     }
-}
-
-/// The bindings to try next, without the calls that have none left.
-fn best_of(calls: &[Attempt]) -> Vec<BindingToBuild> {
-    let left = calls.iter().flatten();
-    left.map(BindingToBuild::of).collect()
 }
 
 /// Goes on to the alternative, or keeps what rustc says if there is none.

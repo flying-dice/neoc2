@@ -2,6 +2,8 @@
 
 mod client;
 mod command_line;
+#[cfg(unix)]
+mod contract;
 // The servers that NeoCloud runs on are tested on Linux, as in CI.
 #[cfg(unix)]
 mod deploying;
@@ -52,6 +54,9 @@ struct World {
     releasing: releasing::Releasing,
     #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
+    /// What the examples of the contract have printed.
+    #[cfg(unix)]
+    examples: Option<std::process::Output>,
     /// In KiB, of the program.
     peak_memory: usize,
 }
@@ -74,6 +79,8 @@ impl World {
             releasing: releasing::Releasing::default(),
             #[cfg(unix)]
             holds_lock: None,
+            #[cfg(unix)]
+            examples: None,
             peak_memory: 0,
         }
     }
@@ -108,6 +115,9 @@ impl World {
 #[derive(Debug)]
 struct Server {
     process: Child,
+    /// What it has said before `first_line`.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    before: String,
     /// What it says once it can answer. Empty if it has ended without.
     first_line: String,
     /// What comes after that line.
@@ -130,10 +140,12 @@ impl Server {
             .unwrap();
         let errors = BufReader::new(process.stderr.take().unwrap());
         let (stderr, stderr_reader) = collect(errors);
+        let mut before = String::new();
         let mut first_line = String::new();
         let mut stdout = BufReader::new(process.stdout.take().unwrap());
         // The app can print before.
         while !first_line.contains(" is at http://") {
+            before.push_str(&first_line);
             first_line.clear();
             if stdout.read_line(&mut first_line).unwrap() == 0 {
                 break;
@@ -143,11 +155,20 @@ impl Server {
         let (stdout, _) = collect(stdout);
         Self {
             process,
+            before,
             first_line,
             stdout,
             stderr,
             stderr_reader: Some(stderr_reader),
         }
+    }
+
+    /// All of stdout and stderr, as far as it has come.
+    #[cfg(unix)]
+    fn printed_at_all(&self) -> String {
+        let stdout = self.stdout.lock().unwrap();
+        let stderr = self.stderr.lock().unwrap();
+        [self.before.as_str(), &self.first_line, &stdout, &stderr].concat()
     }
 
     /// Such as `127.0.0.1:4000`.

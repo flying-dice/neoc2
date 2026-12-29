@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 /// Only part of the name of the socket.
 const PORT: u16 = 5432;
-const PASSWORD: &str = "only for tests";
+pub const PASSWORD: &str = "only for tests";
 
 #[derive(Debug)]
 pub struct Server {
