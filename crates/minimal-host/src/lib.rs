@@ -1,0 +1,39 @@
+//! A host with nothing of Lute's or Rust's: only what loads a script, its files, and the native modules that it is allowed. The tests look
+//! at what its programs link.
+//!
+//! Each program runs the script that its first argument names. `NEOC_ALLOW` has the native modules that it may load, with commas between them.
+
+use std::{env, error::Error, ffi::CString, fs, path::Path};
+
+use luau_vm::{NativeOffer, Permissions, Vm};
+use neoc_disk::{Disk, StartDirectory};
+
+struct Allowed(String);
+
+impl Permissions for Allowed {
+    fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
+        self.0.split(',').any(|allowed| allowed == module)
+    }
+
+    fn ask(&self, module: &str, _: Option<&str>, _: &str) -> Result<(), String> {
+        Err(format!("permission denied for {module}"))
+    }
+}
+
+/// Runs the script, whose native modules get these functions of neoc.
+pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
+    let file = env::args_os().nth(1).ok_or("which script?")?;
+    let disk = Disk::new(StartDirectory::of_process(), Default::default());
+    let path = disk
+        .name_of_script(Path::new(&file))
+        .ok_or("no such script")?;
+    let name = CString::new([b"@", path.as_os_str().as_encoded_bytes()].concat())?;
+    let mut vm = Vm::new()?;
+    vm.add_require(
+        disk,
+        &[],
+        Allowed(env::var("NEOC_ALLOW").unwrap_or_default()),
+    )?;
+    vm.offer_to_native_modules(offers);
+    Ok(vm.run(&name, &fs::read(&file)?)?)
+}

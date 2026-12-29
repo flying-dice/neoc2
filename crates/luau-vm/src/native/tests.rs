@@ -26,6 +26,7 @@ mod asking;
 mod from_neoc;
 mod loops;
 mod objects;
+mod offers;
 mod several;
 mod shop;
 mod waits;

@@ -95,6 +95,12 @@ Feature: Make a native module from a crate
           pub fn with_last(self, last: T) -> Self { Self(last) }
       }
       impl Span<u32> { pub fn last(&self) -> u32 { self.0 } }
+      pub struct Style;
+      pub fn plain() -> Style { Style }
+      pub trait Render { type Style; fn render(self, style: &Self::Style) -> String; }
+      impl Render for f64 { type Style = Style; fn render(self, _: &Style) -> String { self.to_string() } }
+      impl Render for String { type Style = Style; fn render(self, _: &Style) -> String { self } }
+      pub fn render<T: Render>(value: T, style: &T::Style) -> String { value.render(style) }
       pub trait Inspect { type Found; fn inspect(self) -> Self::Found; }
       impl Inspect for &str { type Found = bool; fn inspect(self) -> bool { true } }
       impl Inspect for f64 { type Found = (u32, bool); fn inspect(self) -> (u32, bool) { (1, true) } }
@@ -107,7 +113,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 28, not in it: 13."
+    And it says on stderr "functions of `shop` in the native module: 30, not in it: 14."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -169,6 +175,8 @@ Feature: Make a native module from a crate
       try(shop.caption, "12")
       try(shop.Span.up_to, "12")
       print(shop.Span.up_to(1):with_last("12"):last())
+      try(shop.render, "0012", shop.plain())
+      try(shop.render, 12, shop.plain())
       try(shop.inspect, 12)
       try(shop.inspect, "12")
       try(shop.parsed, "0012")
@@ -200,6 +208,8 @@ Feature: Make a native module from a crate
       string	12
       string	up_to: invalid argument #1 (number expected, got string)
       12
+      string	render: invalid argument #1 (number expected, got string)
+      string	12
       string	inspect: invalid argument #1 (string expected, got number)
       boolean	true
       string	parsed: invalid argument #1 (number expected, got string)

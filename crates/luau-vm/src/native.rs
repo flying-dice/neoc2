@@ -15,6 +15,7 @@ use std::{
 mod copies;
 pub(crate) mod data;
 mod objects;
+mod offers;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +34,7 @@ use objects::{
     Held, Holding, LIBRARY_DATA, Objects, has_type, is_iterator, is_object_argument,
     is_object_result,
 };
+pub use offers::NativeOffer;
 use tokio::{
     runtime::{Builder, Handle, Runtime},
     sync::Semaphore,
@@ -40,16 +42,11 @@ use tokio::{
 };
 
 use crate::{
-    child,
     integer::add_types,
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
-    luau,
     schedule::{Call, Finish},
-    state::{
-        self, NativeFunction, State, async_c_function, c_function, set_function,
-        set_function_with_data,
-    },
-    tasks::{self, with_tasks},
+    state::{self, State, async_c_function, c_function, set_function, set_function_with_data},
+    tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
     vm::Vm,
 };
@@ -163,23 +160,6 @@ kinds! {
 
 /// The flags of the methods that a loop calls. Scripts do not get them.
 const LOOP_FLAGS: u32 = flag::STARTS_LOOP | flag::NEXT;
-
-/// What a function with [`flag::FROM_NEOC`] is in Luau: what the module of neoc that offers it has. Nothing for a name that this program does
-/// not know.
-fn function_of_neoc(name: &str) -> Option<NativeFunction> {
-    Some(match NeocFunction::from_name(name)? {
-        NeocFunction::Spawn => tasks::SPAWN,
-        NeocFunction::Defer => tasks::DEFER,
-        NeocFunction::Delay => tasks::DELAY,
-        NeocFunction::Wait => tasks::WAIT,
-        NeocFunction::CreateVm => child::CREATE,
-        NeocFunction::Compile => luau::COMPILE,
-        NeocFunction::Load => luau::LOAD,
-        NeocFunction::ResolveModule => luau::RESOLVE_MODULE,
-        NeocFunction::TypeOfModule => luau::TYPEOF_MODULE,
-        _ => return None,
-    })
-}
 
 fn optional(bits: Option<u64>) -> Payload {
     Payload {
@@ -367,7 +347,11 @@ impl Callee for v2::Function {
 }
 
 /// The functions of a library that is loaded into this process.
-pub struct NativeModule(Interface);
+pub struct NativeModule {
+    interface: Interface,
+    /// The functions of neoc that are somewhere in its tables, each once.
+    from_neoc: Vec<NeocFunction>,
+}
 
 /// The interface by which it was loaded.
 enum Interface {
@@ -390,8 +374,12 @@ impl NativeModule {
         // SAFETY: as above.
         unsafe {
             let module = module.as_ref().ok_or(NO_MODULE)?;
-            Check::new(&[]).module(module, 1)?;
-            Ok(Self(Interface::V1(module)))
+            let mut check = Check::new(&[]);
+            check.module(module, 1)?;
+            Ok(Self {
+                interface: Interface::V1(module),
+                from_neoc: check.from_neoc,
+            })
         }
     }
 
@@ -409,19 +397,34 @@ impl NativeModule {
             let mut check = Check::new(types);
             check.module(&library.module, 1)?;
             check.types()?;
-            Ok(Self(Interface::V2(library)))
+            Ok(Self {
+                interface: Interface::V2(library),
+                from_neoc: check.from_neoc,
+            })
+        }
+    }
+
+    /// Fails if it has a function of neoc that is not one of these.
+    pub(crate) fn expect_offered(&self, offers: &[NativeOffer]) -> Result<(), String> {
+        let is_missing = |function: &&NeocFunction| offer_of(offers, **function).is_none();
+        match self.from_neoc.iter().find(is_missing) {
+            Some(function) => Err(format!(
+                "'{}' is not offered by this program",
+                function.name()
+            )),
+            None => Ok(()),
         }
     }
 
     /// Leaves a table with the functions on top of `l`.
     ///
     /// # Safety
-    /// `l` must be running a protected call.
+    /// `l` must be running a protected call, in a VM that offers what [`Self::expect_offered`] has looked for.
     pub(crate) unsafe fn push(self, l: *mut lua_State) {
         // SAFETY: as above, and `new` or `new_v2` has checked the module.
         unsafe {
             luaL_checkstack(l, LUA_MINSTACK, c"a native module".as_ptr());
-            match self.0 {
+            match self.interface {
                 Interface::V1(module) => push(l, module, None),
                 Interface::V2(library) => {
                     objects::prepare_types(l, library);
@@ -441,6 +444,7 @@ struct Check {
     types: &'static [ObjectType],
     functions_and_modules: usize,
     name_bytes: usize,
+    from_neoc: Vec<NeocFunction>,
 }
 
 impl Check {
@@ -450,6 +454,7 @@ impl Check {
             types,
             functions_and_modules: 1,
             name_bytes: 0,
+            from_neoc: Vec::new(),
         }
     }
 
@@ -517,16 +522,21 @@ impl Check {
             && flags & !F::KNOWN_FLAGS == 0
             // Only a call on another thread can be dropped while it runs.
             && (flags & flag::CAN_ASK == 0 || flags & flag::ON_THREAD != 0);
-        // It has only its name, and one that this program knows.
-        let is_known = is_known
-            && (function.flags() & flag::FROM_NEOC == 0
-                || function.flags() == flag::FROM_NEOC
-                    && function.parameters().len() == 0
-                    && result.kind == kind::NOTHING
-                    && result.object == 0
-                    && function_of_neoc(name).is_some());
         if !is_known {
             return Err(needs_newer_version(name));
+        }
+        if flags & flag::FROM_NEOC != 0 {
+            // It has only its name, and one that this program knows.
+            let has_only_name = flags == flag::FROM_NEOC
+                && function.parameters().len() == 0
+                && result.kind == kind::NOTHING
+                && result.object == 0;
+            let Some(wanted) = NeocFunction::from_name(name).filter(|_| has_only_name) else {
+                return Err(needs_newer_version(name));
+            };
+            if !self.from_neoc.contains(&wanted) {
+                self.from_neoc.push(wanted);
+            }
         }
         let of_loop = flags & LOOP_FLAGS;
         if of_loop != 0 && !is_method {
@@ -659,6 +669,10 @@ fn object_values<F: Callee>(function: &'static F) -> impl Iterator<Item = Signat
     values.filter(|value| has_type(value.kind))
 }
 
+fn offer_of(offers: &[NativeOffer], function: NeocFunction) -> Option<&NativeOffer> {
+    offers.iter().find(|offer| offer.function == function)
+}
+
 fn needs_newer_version(name: &str) -> String {
     format!("'{name}' needs a newer version of neoc")
 }
@@ -706,8 +720,11 @@ unsafe fn set_functions<F: Callee>(
             }
             let name = c_text(function.name());
             if function.flags() & flag::FROM_NEOC != 0 {
-                let native = name.to_str().ok().and_then(function_of_neoc);
-                set_function(l, -2, &name, native.expect("`Check` has found it"));
+                let offers = with_tasks(l, |tasks| tasks.native_offers);
+                let wanted = name.to_str().ok().and_then(NeocFunction::from_name);
+                let offer = wanted.and_then(|wanted| offer_of(offers, wanted));
+                let offer = offer.expect("`expect_offered` has found it");
+                set_function(l, -2, &name, offer.native);
                 continue;
             }
             let data = (&raw const *function).cast();
