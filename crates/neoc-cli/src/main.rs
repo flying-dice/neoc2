@@ -1,13 +1,11 @@
 mod arguments;
 mod errors;
 mod files;
-mod native;
 mod opening;
 mod permissions;
 mod program;
 mod question;
 mod sources;
-mod start_directory;
 mod stdio;
 mod terminal;
 
@@ -24,13 +22,13 @@ use std::{
 };
 
 use luau_vm::{CountingAllocator, Files, Module, Vm, flush_output};
+use neoc_disk::StartDirectory;
 use neoc_packages::installer;
 
 use crate::{
     arguments::Arguments,
     files::FilesAndLibrary,
     permissions::{Grants, SharedGrants},
-    start_directory::StartDirectory,
 };
 
 /// So that Luau collects large values of Rust in time.
@@ -124,7 +122,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         permissions.of_all_vms().native_origins(),
     );
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
-    let (sign, name) = match files.name_of_script(file) {
+    let (sign, name) = match files.disk().name_of_script(file) {
         Some(name) => (b"@", name),
         None => (b"=", file.to_owned()),
     };
@@ -133,7 +131,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        start_directory: files.start_directory().clone(),
+        start_directory: files.disk().start_directory().clone(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };

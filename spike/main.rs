@@ -1,64 +1,12 @@
-//! Linux proof of concept. Reuse the real CLI loader and installer.
-#[path = "../crates/neoc-cli/src/native.rs"]
-mod native;
-#[path = "../crates/neoc-cli/src/start_directory.rs"]
-#[allow(dead_code)]
-mod start_directory;
-
-use luau_vm::{Files, NativeLibrary, NativeModule, Permissions, Vm};
-use start_directory::StartDirectory;
-use std::{
-    env,
-    ffi::CString,
-    fs, io,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
-
+//! Linux proof of concept with no embedded providers.
+use luau_vm::{Permissions, Vm};
+use neoc_disk::{Disk, StartDirectory};
+use std::{env, ffi::CString, fs, path::Path, process::ExitCode};
 type Outcome<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[global_allocator]
 static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
-struct Disk(StartDirectory, native::NativeOrigins);
-impl Files for Disk {
-    fn has_bare_packages(&self) -> bool {
-        true
-    }
-    fn locate(&self, name: &Path) -> Option<PathBuf> {
-        self.0.locate(name)
-    }
-    fn name(&self, file: &Path) -> PathBuf {
-        file.into()
-    }
-    fn real_path(&self, file: &Path) -> Option<PathBuf> {
-        file.is_file().then(|| file.canonicalize().ok())?
-    }
-    fn is_directory(&self, path: &Path) -> bool {
-        path.is_dir()
-    }
-    fn is_link(&self, path: &Path) -> bool {
-        path.is_symlink()
-    }
-    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
-        self.0.read(file)
-    }
-    fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {
-        None
-    }
-    fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
-        native::find_and_reserve(file, Path::to_owned, &self.0, &self.1)
-    }
-    fn load_native(&self, path: &Path) -> Result<NativeModule, String> {
-        native::load(path)
-    }
-    fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
-        file.ancestors()
-            .skip(1)
-            .find(|p| neoc_packages::is_package(p))
-            .map(Path::to_owned)
-    }
-}
 struct Allow(String);
 impl Permissions for Allow {
     fn is_allowed(&self, name: &str) -> bool {
@@ -86,8 +34,8 @@ fn main() -> Outcome<ExitCode> {
 }
 
 fn run(file: &Path) -> Outcome<ExitCode> {
-    let disk = Disk(StartDirectory::of_process(), Default::default());
-    let path = disk.0.path_of_script(file).ok_or("cannot locate script")?;
+    let disk = Disk::new(StartDirectory::of_process(), Default::default()).with_bare_packages();
+    let path = disk.name_of_script(file).ok_or("cannot locate script")?;
     let source = fs::read(file)?;
     let name = CString::new([b"@", path.as_os_str().as_encoded_bytes()].concat())?;
     let mut vm = Vm::new()?;

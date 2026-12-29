@@ -1,92 +1,39 @@
 use std::{
-    env, io,
-    path::{Component, Path, PathBuf, is_separator},
+    io,
+    path::{Path, PathBuf},
 };
 
 use luau_vm::{Files, NativeLibrary, NativeModule};
 use lute_library::files::{self as library, has_library_prefix};
+use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 
-use crate::{
-    native::{self, NativeOrigins},
-    sources::Sources,
-    start_directory::StartDirectory,
-    stdio,
-};
+use crate::{sources::Sources, stdio};
 
 /// The files on the disk, and Lute's library, whose paths start with `@`.
 pub struct FilesAndLibrary {
-    start_directory: StartDirectory,
+    disk: Disk,
     /// Keeps the sources of scripts, so that a question can show the line of one. `None` if neoc cannot ask.
     sources: Option<Sources>,
-    native_origins: NativeOrigins,
 }
 
 impl FilesAndLibrary {
     pub fn new(sources: Option<Sources>, native_origins: NativeOrigins) -> Self {
         Self {
-            start_directory: StartDirectory::of_process(),
+            disk: Disk::new(StartDirectory::of_process(), native_origins),
             sources,
-            native_origins,
         }
     }
 
     /// For a VM from `vm.create`. neoc never asks there, so no question needs the sources.
     pub fn without_sources(start_directory: StartDirectory, native_origins: NativeOrigins) -> Self {
         Self {
-            start_directory,
+            disk: Disk::new(start_directory, native_origins),
             sources: None,
-            native_origins,
         }
     }
 
-    pub fn start_directory(&self) -> &StartDirectory {
-        &self.start_directory
-    }
-
-    /// How errors show a file for people: as short as it can be.
-    fn short_name(&self, file: &Path) -> PathBuf {
-        let mut name = self.path_from_start(file).unwrap_or(file.to_owned());
-        // A folder on the disk can have a name like one of the library, or like the home folder.
-        if name.starts_with("~") || has_library_prefix(&name) {
-            name = Path::new(".").join(name);
-        }
-        with_slashes(name)
-    }
-
-    /// The name of the script that neoc runs, which must exist. As in Lute it is a relative path if `file` is one. `None` if the system does not say where
-    /// it is, such as when the current directory was deleted.
-    pub fn name_of_script(&self, file: &Path) -> Option<PathBuf> {
-        let path = self.start_directory.path_of_script(file)?;
-        let relative = file.is_relative().then(|| relative_name(file));
-        // A `..` behind a link leads to where the system says, but only from the whole path.
-        let relative = relative.filter(|name| self.locate(name).as_ref() == Some(&path));
-        Some(relative.unwrap_or_else(|| self.name(&path)))
-    }
-
-    /// `None` for a file that is not in the directory in which neoc has started.
-    fn path_from_start(&self, file: &Path) -> Option<PathBuf> {
-        let start = self.start_directory.path();
-        if let Ok(path) = file.strip_prefix(start) {
-            return Some(path.to_owned());
-        }
-        // On Windows, a path without links starts in another way than others, with `\\?\`.
-        let start = cfg!(windows).then(|| self.start_directory.real_path(start))?;
-        Some(file.strip_prefix(start.ok()?).ok()?.to_owned())
-    }
-
-    /// As Lute's `typeofModule` reads it. Unlike [`Files::locate`], this knows no home folder and no library, and leaves each `..` to the system.
-    fn as_written(&self, path: &Path) -> Option<PathBuf> {
-        // Only a folder has such a path, and that has no source. A `Path` forgets how it ends.
-        let bytes = path.as_os_str().as_encoded_bytes();
-        let end = bytes.rsplit(|byte| is_separator(char::from(*byte))).next();
-        // Windows takes away a `.` before it looks.
-        if end == Some(b"") || cfg!(unix) && end == Some(b".") {
-            return None;
-        }
-        if path.is_absolute() {
-            return Some(path.to_owned());
-        }
-        Some(self.locate(&self.current_directory()?)?.join(path))
+    pub fn disk(&self) -> &Disk {
+        &self.disk
     }
 }
 
@@ -95,15 +42,15 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(name) {
             return Some(name.to_owned());
         }
-        self.start_directory.locate(name)
+        self.disk.locate(name)
     }
 
     fn current_directory(&self) -> Option<PathBuf> {
-        env::current_dir().ok()
+        self.disk.current_directory()
     }
 
     fn name(&self, file: &Path) -> PathBuf {
-        with_slashes(file.to_owned())
+        self.disk.name(file)
     }
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
@@ -111,11 +58,7 @@ impl Files for FilesAndLibrary {
             // On Windows the path asked for can have a `\` in it.
             library::find(path).map(|(file, _)| file.into())
         } else {
-            // The system knows every way to write a path: links, upper and lower case, and drives.
-            let is_file = self.start_directory.is_file(path);
-            // It does not say the full path if that is too long. The one asked for tells the file from others then.
-            let real_path = is_file.then(|| self.start_directory.real_path(path))?;
-            Some(real_path.unwrap_or_else(|_| path.to_owned()))
+            self.disk.real_path(path)
         }
     }
 
@@ -123,12 +66,12 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(path) {
             library::is_directory(path)
         } else {
-            self.start_directory.is_directory(path)
+            self.disk.is_directory(path)
         }
     }
 
     fn is_link(&self, path: &Path) -> bool {
-        !has_library_prefix(path) && self.start_directory.is_link(path)
+        !has_library_prefix(path) && self.disk.is_link(path)
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
@@ -136,7 +79,7 @@ impl Files for FilesAndLibrary {
             let (_, source) = library::find(file).ok_or(io::ErrorKind::NotFound)?;
             Ok(source.into())
         } else {
-            self.start_directory.read(file)
+            self.disk.read(file)
         }
     }
 
@@ -150,16 +93,11 @@ impl Files for FilesAndLibrary {
         if has_library_prefix(file) {
             return Ok(None);
         }
-        native::find_and_reserve(
-            file,
-            |types| self.short_name(types),
-            &self.start_directory,
-            &self.native_origins,
-        )
+        self.disk.native_library(file)
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
-        native::load(library)
+        self.disk.load_native(library)
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
@@ -171,12 +109,11 @@ impl Files for FilesAndLibrary {
     }
 
     fn read_as_written(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.read(&self.as_written(path).ok_or(io::ErrorKind::NotFound)?)
+        self.disk.read_as_written(path)
     }
 
     fn is_file_as_written(&self, path: &Path) -> bool {
-        self.as_written(path)
-            .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
+        self.disk.is_file_as_written(path)
     }
 
     fn module_for_input(&self) -> Option<&'static str> {
@@ -191,35 +128,7 @@ impl Files for FilesAndLibrary {
         library::with_types()
     }
 
-    /// The folder of an installed package. Or else a package that does not say what it needs would work in some projects,
-    /// and get whatever they call by that name.
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
-        let mut folders = file.ancestors().skip(1);
-        folders
-            .find(|folder| neoc_packages::is_package(folder))
-            .map(Path::to_owned)
-    }
-}
-
-/// Starts with `./` or `../`, as in Lute. Without that it could be of the library, or in the home folder.
-fn relative_name(file: &Path) -> PathBuf {
-    let mut name = PathBuf::from(".");
-    for part in file.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir if name == Path::new(".") => name = part.as_os_str().into(),
-            Component::ParentDir if !name.ends_with("..") => _ = name.pop(),
-            part => name.push(part),
-        }
-    }
-    with_slashes(name)
-}
-
-/// As Lute shows a path on Windows.
-fn with_slashes(path: PathBuf) -> PathBuf {
-    match path.to_str() {
-        // Windows takes no `/` in a path that starts like this.
-        Some(path) if cfg!(windows) && !path.starts_with(r"\\?\") => path.replace('\\', "/").into(),
-        _ => path,
+        self.disk.outermost_configuration_folder(file)
     }
 }

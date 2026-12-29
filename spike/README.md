@@ -23,7 +23,7 @@ The combined case also detaches std while keeping Lute installed.
 
 ## Release observations
 
-All five cases passed on Linux x86-64, including the permission denial checks and detaching std.
+At the original f85db092 revision all five cases passed on Linux x86-64, including the permission denial checks and detaching std.
 The SHA-256 of the executable was unchanged across cases. Rebuilds may have a different digest.
 
 | Artifact | Bytes |
@@ -37,8 +37,8 @@ The SHA-256 of the executable was unchanged across cases. Rebuilds may have a di
 The Lute file is large for one function. Split its Rust dependencies by capability and inspect linked symbols before shipping.
 These are release-profile file sizes as produced by Cargo, without the separate installer.
 
-The Linux release dependency tree for the spike has five direct Rust dependencies, libloading, luau-vm, neoc-module, neoc-packages and rustix.
-The shipping CLI also has lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
+The host depends directly on neoc-disk, luau-vm, neoc-module and neoc-packages. It uses the shared disk resolver from !127, including the open-directory fallback.
+The shipping CLI includes lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
 The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
 Binary sizes include differences in CLI features and cannot isolate a library's cost.
 
@@ -56,7 +56,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 
 ## Implementation sequence from a fresh main
 
-1. **Separate the host from its providers.** Extract CLI disk, prompt and grant handling from Lute-specific input, embedded files and name mappings. Retain the native origin check before loading. Use the shared runtime and checker alias rules from #46, including package boundaries and type stubs. Remove the installer special case for `@rust/std` types when migrating consumers.
+1. **Separate the host from its providers.** Reuse neoc-disk. Extract prompt and grant handling from Lute-specific input, embedded files and name mappings. Retain the native origin check before loading. Use the shared runtime and checker alias rules from #46, including package boundaries and type stubs. Remove the installer special case for `@rust/std` types when migrating consumers.
 2. **Generate v1 packages.** Emit functions, nested tables, declarations and rejection reports from one bindgen plan. Use a typed conversion for owned results in place of this spike's string substitution. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
 3. **Prove the remaining ABI needs separately.** Start with a file object whose destructor runs exactly once on close, GC or VM teardown. Then test cancellable waits, callbacks on the owning VM thread and child VM lifecycle. Keep v1 loadable. Specify versioned operations only for cases that cannot live in Luau or ordinary workers. Do not expose raw VM pointers or Rust layouts.
 4. **Migrate Lute and std independently.** Move compatibility sources, task and VM APIs, I/O, process, crypto and time implementations out of the host. Keep generic execution and lifecycle machinery. Inventory the remaining Luau checker and vendor Lute code in luau-sys and the VM. Preserve granular grants by separating native capabilities where needed. A single unrestricted package grant cannot reproduce today's per-module permissions.

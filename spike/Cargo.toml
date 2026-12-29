@@ -12,11 +12,7 @@ name = "neoc-spike"
 path = "main.rs"
 
 [dependencies]
-libloading = "0.9"
+neoc-disk = { path = "../crates/neoc-disk" }
 luau-vm = { path = "../crates/luau-vm" }
 neoc-module = { path = "../crates/neoc-module" }
 neoc-packages = { path = "../crates/neoc-packages" }
-rustix = { version = "1", features = ["fs"] }
-
-[dev-dependencies]
-tempfile = "3"

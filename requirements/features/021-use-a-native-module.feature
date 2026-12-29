@@ -413,6 +413,15 @@ Feature: Use a native module
       When I run `neoc --allow=-pears main.luau`
       Then stdout is "3"
 
+    Scenario: Spaces around a name in `NEOC_ALLOW` do not matter
+      Given a file `main.luau` containing:
+        """
+        print(require("./pears/native").count())
+        """
+      And the environment variable `NEOC_ALLOW` is " plums , pears "
+      When I run `neoc main.luau`
+      Then stdout is "3"
+
     Scenario: A native module cannot have a name like those of neoc
       Or else its permission could be taken for one that covers `@lute/fs` too.
 

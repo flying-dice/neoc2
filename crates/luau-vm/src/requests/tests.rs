@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Limits, Vm,
-    tasks::tests::{run_in, vm},
+    tasks::tests::{offer_marks, run_in, vm},
 };
 
 /// Long enough for loading modules under Valgrind on a busy machine.
@@ -36,6 +36,23 @@ fn notes(source: &str) -> String {
 }
 
 const TOO_LONG: &str = "the request takes longer than its limit of 200ms";
+
+/// Luau asks nothing on its own before its C code calls a function.
+#[test]
+fn no_rust_function_starts_once_a_request_is_late() {
+    for slow in [
+        "local c = coroutine.create(function() end) coroutine.finally(c, mark) coroutine.finally(c, stop)
+        coroutine.resume(c)",
+        "xpcall(function() stop() while true do end end, mark)",
+    ] {
+        let mut vm = limited_vm();
+        offer_marks(&mut vm, |_| thread::sleep(2 * LIMIT));
+        let source = format!("request('slow', function() {slow} end)");
+        let (notes, result) = run(&mut vm, &source.replace('\n', " "));
+        assert_eq!(result, Ok(()), "{slow}");
+        assert_eq!(notes, format!("slow: main.luau:1: {TOO_LONG}"), "{slow}");
+    }
+}
 
 #[test]
 fn a_late_request_is_stopped_and_the_others_go_on() {

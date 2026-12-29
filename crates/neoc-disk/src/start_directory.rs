@@ -33,7 +33,21 @@ pub struct StartDirectory {
     opened: Option<Arc<Opened>>,
 }
 
+/// Every path that these get must be absolute.
 impl StartDirectory {
+    /// Must come before the first script.
+    pub fn of_process() -> Self {
+        Self {
+            path: env::current_dir().unwrap_or_default(),
+            #[cfg(unix)]
+            opened: Opened::current().ok().map(Arc::new),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Where the system finds this script, which must exist. `None` if it does not say, such as when the current
     /// directory was deleted.
     ///
@@ -66,55 +80,6 @@ impl StartDirectory {
             let rest = real_folder.strip_prefix(real_path(around)?).ok()?;
             Some(around.join(rest))
         })
-    }
-
-    pub fn locate(&self, name: &Path) -> Option<PathBuf> {
-        let name = match name.strip_prefix("~") {
-            // On Windows, the part of `~/D:/shop` behind the `~` alone would lead to another drive.
-            Ok(rest) if matches!(rest.components().next(), Some(Component::Prefix(_))) => {
-                return None;
-            }
-            Ok(rest) => home_folder()?.join(rest),
-            Err(_) => name.to_owned(),
-        };
-        // Unlike the system, Luau and Lute do not look where a link leads before a `..`.
-        let path = without_parents(&self.path().join(name));
-        path.is_absolute().then_some(path)
-    }
-}
-
-/// `None` also for an empty or relative `HOME`, which would lead into the current directory.
-fn home_folder() -> Option<PathBuf> {
-    env::home_dir().filter(|home| home.is_absolute())
-}
-
-/// The path without any `..`, which leads out of the folder before it, also if that is a link. Above a root it stays
-/// in it, as for the system and in Lute, so `/../shop` is `/shop`.
-fn without_parents(path: &Path) -> PathBuf {
-    let mut result = PathBuf::new();
-    for part in path.components() {
-        if part == Component::ParentDir {
-            result.pop();
-        } else {
-            result.push(part);
-        }
-    }
-    result
-}
-
-/// Every path that these get must be absolute.
-impl StartDirectory {
-    /// Must come before the first script.
-    pub fn of_process() -> Self {
-        Self {
-            path: env::current_dir().unwrap_or_default(),
-            #[cfg(unix)]
-            opened: Opened::current().ok().map(Arc::new),
-        }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     pub fn is_file(&self, path: &Path) -> bool {
@@ -223,8 +188,6 @@ impl StartDirectory {
 
     #[cfg(unix)]
     fn way_to(&self, path: &Path) -> PathBuf {
-        use std::path::Component;
-
         let both = self.path.components().zip(path.components());
         let shared = both.take_while(|(ours, its)| ours == its).count();
         let up = self.path.components().skip(shared);

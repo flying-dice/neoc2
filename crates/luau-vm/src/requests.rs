@@ -23,7 +23,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    limits::{Limiter, limiter_of},
+    limits::limiter_of,
     place::line_prefix,
     schedule::Coroutine,
     state::{NativeFunction, raise},
@@ -115,6 +115,7 @@ impl Requests {
         let callbacks = unsafe { &mut *lua_callbacks(main) };
         callbacks.userthread = limit.map(|_| follow_coroutine as _);
         callbacks.preresume = limit.map(|_| before_resume as _);
+        callbacks.postresume = limit.map(|_| after_resume as _);
     }
 
     /// When the first request has to end.
@@ -606,13 +607,11 @@ unsafe extern "C-unwind" fn before_resume(coroutine: *mut lua_State) {
     }
 }
 
-/// Once the coroutine waits or has ended.
-///
-/// # Safety
-/// Luau must have called its callback `postresume` with this coroutine, and `limiter` be the one of its VM, with a limit for requests.
-pub unsafe fn after_resume(limiter: &Limiter, coroutine: *mut lua_State) {
-    // SAFETY: as above. Who has resumed the coroutine still has it, so the reference need not keep it.
+/// Luau calls this once a coroutine waits or has ended, whoever has resumed it. It is only set with a limit for requests.
+unsafe extern "C-unwind" fn after_resume(coroutine: *mut lua_State) {
+    // SAFETY: called by Luau with a coroutine that is alive, of a VM with a limiter. Who has resumed the coroutine still has it, so the reference need not keep it.
     unsafe {
+        let limiter = limiter_of(coroutine);
         let ended = limiter.requests.end_with(coroutine);
         if let Some(reference) = ended {
             lua_unref(coroutine, reference);
