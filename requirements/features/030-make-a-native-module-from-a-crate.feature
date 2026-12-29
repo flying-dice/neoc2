@@ -75,7 +75,8 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)`"
 
   Scenario: A function whose signatures rustc refuses together is not in a native module
-    A native module takes and gives what differs between two signatures as plain data, which has no 64-bit integers.
+    If two signatures differ in an argument, a native module takes all of them as plain data, and gives results that differ as
+    plain data too. That has no 64-bit integers.
 
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
     And the package has a folder `out`

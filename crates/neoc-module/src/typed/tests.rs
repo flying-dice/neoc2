@@ -280,7 +280,7 @@ fn either_in_either_gives_the_first_function_that_fits() {
 }
 
 #[test]
-fn either_keeps_the_kind_that_both_have() {
+fn either_keeps_the_kinds_only_if_there_is_nothing_to_choose() {
     fn kinds(module: Module) -> (Vec<u32>, u32) {
         // SAFETY: the module is there forever.
         unsafe {
@@ -288,13 +288,56 @@ fn either_keeps_the_kind_that_both_have() {
             (function.parameters.items().to_vec(), function.result)
         }
     }
-    let same = of(Either(|_: &str, _: f64| 1.0, |_: &str, _: bool| 2.0));
-    assert_eq!(kinds(same), (vec![kind::TEXT, kind::DATA], kind::F64));
+    let same = of(Either(|_: &str, _: f64| 1.0, |_: &str, _: f64| 2.0));
+    assert_eq!(kinds(same), (vec![kind::TEXT, kind::F64], kind::F64));
+    let one_differs = of(Either(|_: &str, _: f64| 1.0, |_: &str, _: bool| 2.0));
+    assert_eq!(
+        kinds(one_differs),
+        (vec![kind::DATA, kind::DATA], kind::F64)
+    );
+    // Both are plain data, but of different types.
+    let optional = of(Either(
+        |_: &str, _: Option<f64>| 1.0,
+        |_: &str, _: Option<&str>| 2.0,
+    ));
+    assert_eq!(kinds(optional), (vec![kind::DATA, kind::DATA], kind::F64));
     let wide = of(Either(
         |number: u64, _: f64| number,
-        |number: u64, _: Option<u8>| number,
+        |number: u64, _: f64| number,
     ));
-    assert_eq!(kinds(wide), (vec![kind::U64, kind::DATA], kind::U64));
+    assert_eq!(kinds(wide), (vec![kind::U64, kind::F64], kind::U64));
+}
+
+#[test]
+fn either_chooses_by_what_the_script_passed_at_every_place() {
+    let two = || of(Either(|_: f64, _: f64| 1.0, |_: f64, _: &str| 2.0));
+    assert_eq!(call(two(), &[1.0.into(), 2.0.into()]), Ok(1.0.into()));
+    assert_eq!(call(two(), &[1.0.into(), "2".into()]), Ok(2.0.into()));
+    assert_eq!(
+        call(two(), &["1".into(), "2".into()]),
+        wrong(1, "number expected, got string")
+    );
+    let optional = Either(
+        |_: &str, _: Option<f64>| 1.0,
+        |_: &str, _: Option<&str>| 2.0,
+    );
+    assert_eq!(
+        call(of(optional), &[1.0.into(), "x".into()]),
+        wrong(1, "string expected, got number")
+    );
+    // The inner two have the same kinds, and read plain data all the same.
+    let nested = || {
+        of(Either(
+            Either(|_: f64, _: f64| 1.0, |_: f64, _: f64| 2.0),
+            |_: f64, _: &str| 3.0,
+        ))
+    };
+    assert_eq!(call(nested(), &[1.0.into(), 2.0.into()]), Ok(1.0.into()));
+    assert_eq!(call(nested(), &[1.0.into(), "2".into()]), Ok(3.0.into()));
+    assert_eq!(
+        call(nested(), &["1".into(), "2".into()]),
+        wrong(1, "number expected, got string")
+    );
 }
 
 #[test]

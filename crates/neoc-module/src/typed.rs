@@ -286,12 +286,22 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// Module::new().function("double", double);
 /// ```
 ///
-/// Where the two differ, the value goes through plain data, which has no 64-bit integers. So such a pair does not compile:
+/// If the two differ in an argument, or have one that goes through plain data anyway, such as an `Option`, then every argument
+/// does. So the library sees what the script passed, and the text `"1"` is no number at any place. Plain data has no 64-bit
+/// integers, so such a pair with one does not compile:
 ///
 /// ```compile_fail
 /// use neoc_module::{Either, Module};
 ///
 /// Module::new().function("get", Either(|number: u64| number, |text: &str| text.len() as u32));
+/// ```
+///
+/// Nor if both have the integer, and only another argument differs:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: u64, _: f64| number, |number: u64, _: &str| number));
 /// ```
 ///
 /// Both take the same number of arguments. A script's `nil` looks the same as an argument that it left out, so with two
@@ -342,7 +352,7 @@ where
             (A::RESULT == kind::NOTHING) == (B::RESULT == kind::NOTHING),
             "only one function of an `Either` returns `()`, and plain data would turn that into a `nil`"
         );
-        kind_of_both(A::RESULT, B::RESULT)
+        result_of_both(A::RESULT, B::RESULT)
     };
     const TYPES: &'static [Option<TypeOf>] = {
         assert!(
@@ -380,30 +390,49 @@ where
 }
 
 /// The kinds of the places of an [`Either`], as many as each of its functions has.
+///
+/// `neoc` converts a value for a kind of its own, such as the text `"1"` to a number, before the library chooses. So every
+/// place is `DATA`, and the library sees what the script passed, unless there is nothing to choose: where both functions have the
+/// same kinds, and none is `DATA`, which can be of different types, such as `Option<f64>` and `Option<&str>`.
 const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
     assert!(
         one.len() == other.len(),
         "the functions of an `Either` take different numbers of arguments, and a `nil` cannot be told from a missing one"
     );
     let mut kinds = [kind::DATA; MAX_PARAMETERS];
+    let mut are_alike = true;
+    let mut has_64_bits = false;
     let mut place = 0;
     while place < one.len() {
-        kinds[place] = kind_of_both(one[place], other[place]);
+        kinds[place] = one[place];
+        are_alike &= one[place] == other[place] && one[place] != kind::DATA;
+        has_64_bits |= is_64_bit(one[place]) || is_64_bit(other[place]);
         place += 1;
     }
-    kinds
+    if are_alike {
+        return kinds;
+    }
+    assert!(
+        !has_64_bits,
+        "the arguments of an `Either` go through plain data, which would lose digits of a 64-bit integer"
+    );
+    [kind::DATA; MAX_PARAMETERS]
 }
 
-/// The kind that both have, or `DATA` if they differ.
-const fn kind_of_both(one: u32, other: u32) -> u32 {
+/// The kind of result that both have, or `DATA` if they differ.
+const fn result_of_both(one: u32, other: u32) -> u32 {
     if one == other {
         return one;
     }
     assert!(
-        !matches!(one, kind::U64 | kind::I64) && !matches!(other, kind::U64 | kind::I64),
-        "the functions of an `Either` differ where one has a 64-bit integer, and plain data would lose digits of it"
+        !is_64_bit(one) && !is_64_bit(other),
+        "the results of the functions of an `Either` differ where one is a 64-bit integer, and plain data would lose digits of it"
     );
     kind::DATA
+}
+
+const fn is_64_bit(kind: u32) -> bool {
+    matches!(kind, kind::U64 | kind::I64)
 }
 
 /// The same result as plain data, for an [`Either`] whose functions give different kinds.
@@ -996,7 +1025,7 @@ macro_rules! position {
     }};
 }
 
-/// Plain data has no such numbers, and `kind_of_both` keeps them out of it.
+/// Plain data has no such numbers. An `Either` that would take one as plain data does not compile.
 macro_rules! never_in_data {
     ($Number:ident, $data:ident) => {{
         let _ = $data;

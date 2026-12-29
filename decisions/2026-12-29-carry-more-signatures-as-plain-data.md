@@ -31,7 +31,7 @@ The interface of native modules, v1, has a kind for plain data, which can be `ni
 
 - Modules made this way load in every `neoc` that knows v1.
 - The error for a wrong argument has other words where the library checks it: `describe: invalid argument #1 (..)`, and not `invalid argument #1 to 'describe' (..)`.
-- Where an argument comes as plain data, the text `"1"` is no number and the number `1` no text. The bindings convert them, as Luau does. A list with gaps, or one that also has names, is an error too, where the bindings
+- Where an argument comes as plain data, which is every argument of a function if its signatures differ in one or have one as plain data, the text `"1"` is no number and the number `1` no text. The bindings convert them, as Luau does. A list with gaps, or one that also has names, is an error too, where the bindings
   read the items. Luau's checker refuses the first, and we would have to copy Luau's own conversion for it.
 - An argument as plain data is copied, has the limits of plain data, and cannot have a `u64` or `i64` of a script in it.
 - Two results and optional 64-bit integers need new kinds. An older `neoc` refuses a whole library that has one.
