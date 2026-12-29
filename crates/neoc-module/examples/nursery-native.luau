@@ -1,9 +1,10 @@
 export type Bytecode = { read bytecode: string }
+export type Seedling = { ticket: (self: Seedling) -> string, cancel: (self: Seedling) -> () }
 
 return (nil :: any) :: {
 	neoc: {
 		spawn: (f: thread | (...any) -> ...any, ...any) -> thread,
-		defer: (f: thread | (...any) -> ...any, ...any) -> thread,
+		defer: (f: thread | (...any) -> ...any, ...any) -> any,
 		delay: (seconds: number, f: thread | (...any) -> ...any, ...any) -> thread,
 		wait: (seconds: number?) -> number,
 		create_vm: (path: string) -> { [string]: (...any) -> ...any },
@@ -12,9 +13,8 @@ return (nil :: any) :: {
 		resolve_module: (path: string, fromchunkname: string) -> string,
 		type_of_module: (path: string) -> any,
 	},
-	start: (name: string, milliseconds: number) -> string,
+	start: (name: string, milliseconds: number) -> Seedling,
 	wait: (ticket: string) -> string?,
-	cancel: (ticket: string) -> boolean,
 	running: () -> number,
 	canceled: () -> number,
 }

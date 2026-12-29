@@ -620,11 +620,14 @@ Feature: Use a native module
 
         -- native, the library
         mod neoc { spawn, defer, delay, wait, create_vm, compile, load, resolve_module, type_of_module }    // of neoc
-        fn start(name: &str, milliseconds: u32) -> Result<String, SystemError>     // a seedling on a thread; returns the ticket
-        fn wait(ticket: &str) -> Option<String>                                    // can take long
-        fn cancel(ticket: &str) -> bool
+        fn start(name: &str, milliseconds: u32) -> Result<Seedling, NurseryError>  // grows on a thread, and is canceled when it is freed
+        fn wait(ticket: &str) -> Result<Option<String>, NurseryError>              // can take long
         fn running() -> u32                                                        // how many seedlings grow
         fn canceled() -> u32
+        impl Seedling {
+            fn ticket(&self) -> &str
+            fn cancel(self)
+        }
         """
 
     Scenario: A package runs tasks and calls a function of the script
@@ -719,6 +722,43 @@ Feature: Use a native module
         pear tree
         1	0
         0	1
+        """
+      And it finishes within 5000 ms
+
+    Scenario: Whoever resumes a coroutine early cannot give it a wrong result
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local growing = nursery.spawn(function()
+          print(nursery.grow("pear", 20), nursery.grow("plum", 1))
+        end)
+        coroutine.resume(growing, "early")
+        nursery.spawn(growing, "early")
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is "pear tree	plum tree"
+      And it exits with status 0
+
+    Scenario: What a module has started ends with it if it fails to load in another VM
+      Given a file `kitchen.luau` containing:
+        """
+        local nursery = require("./nursery")
+        nursery.spawn(nursery.grow, "pear", 600000)
+        error("burnt")
+        """
+      And a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        print((pcall(function() nursery.create_vm("./kitchen") end)))
+        while native.running() > 0 do nursery.wait(0.001) end
+        print(native.canceled())
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        false
+        1
         """
       And it finishes within 5000 ms
 

@@ -181,9 +181,12 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 [This example](../crates/neoc-module/examples/nursery.rs) and [its Luau file](../crates/neoc-module/examples/nursery.luau) use them.
 
 - **Build the rest in Luau.** A callback is a call, and Lute's `task.deferSelf` is `native.defer(coroutine.running())` and a `coroutine.yield()`.
-- **Cancel with `coroutine.finally`.** It runs when a script closes the coroutine that waits, and can call a `cancel` of your library. Register one for each coroutine and not for each call, because they are kept until it ends.
+- **Cancel with `coroutine.finally`.** It runs when a script closes the coroutine that waits, and can cancel what your library still does. Register one for each coroutine and not for each call, because they are kept until it ends.
   It does not run once a host stops a request, so keep a time limit for each operation.
-- **A canceled wait must not fail.** A coroutine that was closed still gets the error of the call that it waits for, and the script fails with it. Return `None` instead.
+- **Wait in a coroutine of the package's own,** as the example does, and let the script's coroutine only yield until it is over. A script can resume its own one early, which would be taken for the
+  result, and one that was closed still gets the error of the call that it waits for.
+- **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
+- **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
 - Whoever allows your module allows this too, and `neoc` does not ask again. Another VM has the permissions of the script.
 - A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".

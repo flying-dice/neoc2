@@ -11,35 +11,45 @@ local function yield()
 	return coroutine.yield()
 end
 
--- The ticket that each coroutine waits for, or false. A coroutine that is there has its finalizer.
-local waiting: { [thread]: string | false } = setmetatable({}, { __mode = "k" }) :: any
+-- What each coroutine waits for, or false. A coroutine that is there has its finalizer.
+local growing: { [thread]: native.Seedling | false } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Waits for a seedling. If the calling coroutine is closed meanwhile, the seedling is canceled, which else would grow for nobody.
 local function grow(name: string, milliseconds: number): string
 	local routine = coroutine.running()
+	local seedling = native.start(name, milliseconds)
 	-- Only one for each coroutine, because they are all kept until it ends.
-	if waiting[routine] == nil then
+	if growing[routine] == nil then
 		coroutine.finally(routine, function()
-			local ticket = waiting[routine]
-			if ticket then
-				native.cancel(ticket)
+			local unfinished = growing[routine]
+			if unfinished then
+				unfinished:cancel()
 			end
 		end)
-		waiting[routine] = false
 	end
-	local ticket = native.start(name, milliseconds)
-	waiting[routine] = ticket
-	while true do
-		local is_ok, tree = pcall(native.wait, ticket)
-		if not is_ok then
-			waiting[routine] = false
-			native.cancel(ticket)
-			error(tree, 0)
-		elseif tree then
-			waiting[routine] = false
-			return tree
+	growing[routine] = seedling
+
+	-- The calls of the library are in a coroutine that no script can reach. Whoever resumes the calling one early cannot give it a wrong
+	-- result, and once it is closed, the error of the canceled call does not get there.
+	local ticket = seedling:ticket()
+	local is_over, is_ok, result = false, false, nil :: any
+	neoc.spawn(function()
+		repeat
+			is_ok, result = pcall(native.wait, ticket)
+		until result
+		is_over = true
+		if coroutine.status(routine) == "suspended" then
+			neoc.spawn(routine)
 		end
+	end)
+	while not is_over do
+		coroutine.yield()
 	end
+	growing[routine] = false
+	if not is_ok then
+		error(result, 0)
+	end
+	return result
 end
 
 -- The callback runs here in Luau. So it can wait, and its errors are the script's.

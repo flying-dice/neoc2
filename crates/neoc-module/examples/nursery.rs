@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use neoc_module::{ErrorCode, Module, NeocFunction};
+use neoc_module::{ErrorCode, Methods, Module, NeocFunction, Object, ScriptObject};
 
 /// How long one call of `wait` blocks its thread at most.
 const MOST_WAIT: Duration = Duration::from_millis(100);
@@ -22,12 +22,12 @@ static CHANGED: Condvar = Condvar::new();
 
 #[derive(Default)]
 struct Nursery {
-    seedlings: HashMap<String, Seedling>,
+    seedlings: HashMap<String, State>,
     /// How many were canceled while they grew.
     canceled: u32,
 }
 
-enum Seedling {
+enum State {
     Growing(String),
     Grown(String),
 }
@@ -38,85 +38,114 @@ fn nursery() -> MutexGuard<'static, Nursery> {
 }
 
 fn is_growing(nursery: &Nursery, ticket: &str) -> bool {
-    matches!(nursery.seedlings.get(ticket), Some(Seedling::Growing(_)))
+    matches!(nursery.seedlings.get(ticket), Some(State::Growing(_)))
 }
 
-/// Returns the ticket for the seedling.
-fn start(name: &str, milliseconds: u32) -> Result<String, SystemError> {
+/// Has its place in the nursery. However this goes, by a cancel, the collector or the end of the VM, nothing of the seedling is left.
+struct Seedling {
+    ticket: String,
+}
+
+impl ScriptObject for Seedling {
+    const NAME: &'static str = "Seedling";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods.add("ticket", Self::ticket).add("cancel", cancel)
+    }
+}
+
+impl Seedling {
+    /// For `wait`, which runs on another thread, where no object can be.
+    fn ticket(&self) -> &str {
+        &self.ticket
+    }
+}
+
+impl Drop for Seedling {
+    fn drop(&mut self) {
+        let mut all = nursery();
+        let state = all.seedlings.remove(&self.ticket);
+        all.canceled += u32::from(matches!(state, Some(State::Growing(_))));
+        CHANGED.notify_all();
+    }
+}
+
+fn cancel(_seedling: Object<Seedling>) {}
+
+fn start(name: &str, milliseconds: u32) -> Result<Object<Seedling>, NurseryError> {
     // It works for whoever has it, so nobody may guess it.
     let mut random = [0; 16];
-    getrandom::fill(&mut random).map_err(|error| SystemError(error.to_string()))?;
+    getrandom::fill(&mut random).map_err(|error| NurseryError::System(error.to_string()))?;
     let ticket = format!("{:032x}", u128::from_ne_bytes(random));
 
-    let seedling = Seedling::Growing(name.to_owned());
-    nursery().seedlings.insert(ticket.clone(), seedling);
     let time = Duration::from_millis(milliseconds.into());
-    let grown = ticket.clone();
-    let started = thread::Builder::new().spawn(move || grow(&grown, time));
+    let growing = State::Growing(name.to_owned());
+    nursery().seedlings.insert(ticket.clone(), growing);
+    let of_thread = ticket.clone();
+    let started = thread::Builder::new().spawn(move || grow(&of_thread, time));
     if let Err(error) = started {
         nursery().seedlings.remove(&ticket);
-        return Err(SystemError(error.to_string()));
+        return Err(NurseryError::System(error.to_string()));
     }
-    Ok(ticket)
+    Ok(Object::new(Seedling { ticket }))
 }
 
 /// Ends early if the seedling is canceled.
 fn grow(ticket: &str, time: Duration) {
     let waited = CHANGED.wait_timeout_while(nursery(), time, |all| is_growing(all, ticket));
     let mut all = waited.unwrap().0;
-    if let Some(seedling) = all.seedlings.get_mut(ticket)
-        && let Seedling::Growing(name) = seedling
+    if let Some(state) = all.seedlings.get_mut(ticket)
+        && let State::Growing(name) = state
     {
-        *seedling = Seedling::Grown(format!("{name} tree"));
+        *state = State::Grown(format!("{name} tree"));
         CHANGED.notify_all();
     }
 }
 
-/// What has grown, or `None` if it still grows after a while, or there is no such seedling any more. Only one call gets it.
-///
-/// A canceled one is no error: a coroutine that is closed still gets the error of a call that it waits for, and the script would fail with it.
-fn wait(ticket: &str) -> Option<String> {
+/// What has grown, or `None` if it still grows after a while. Only one call gets it.
+fn wait(ticket: &str) -> Result<Option<String>, NurseryError> {
     let waited = CHANGED.wait_timeout_while(nursery(), MOST_WAIT, |all| is_growing(all, ticket));
     let mut all = waited.unwrap().0;
-    match all.seedlings.remove(ticket)? {
-        Seedling::Grown(tree) => Some(tree),
-        growing => {
-            all.seedlings.insert(ticket.to_owned(), growing);
-            None
-        }
+    if is_growing(&all, ticket) {
+        return Ok(None);
     }
-}
-
-/// Throws the seedling away, and returns whether it still grew.
-fn cancel(ticket: &str) -> bool {
-    let mut all = nursery();
-    let grew = matches!(all.seedlings.remove(ticket), Some(Seedling::Growing(_)));
-    all.canceled += u32::from(grew);
-    CHANGED.notify_all();
-    grew
+    match all.seedlings.remove(ticket) {
+        Some(State::Grown(tree)) => Ok(Some(tree)),
+        _ => Err(NurseryError::Gone),
+    }
 }
 
 fn running() -> u32 {
     let all = nursery();
     let growing = all.seedlings.values();
     growing
-        .filter(|seedling| matches!(seedling, Seedling::Growing(_)))
+        .filter(|state| matches!(state, State::Growing(_)))
         .count() as u32
 }
 
-/// With what the system said.
 #[derive(Debug)]
-struct SystemError(String);
+enum NurseryError {
+    /// It was canceled, or somebody has it.
+    Gone,
+    /// With what the system said.
+    System(String),
+}
 
-impl fmt::Display for SystemError {
+impl fmt::Display for NurseryError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(match self {
+            Self::Gone => "the seedling is gone: it was canceled, or somebody has it",
+            Self::System(error) => error,
+        })
     }
 }
 
-impl ErrorCode for SystemError {
+impl ErrorCode for NurseryError {
     fn code(&self) -> &str {
-        "system"
+        match self {
+            Self::Gone => "gone",
+            Self::System(_) => "system",
+        }
     }
 }
 
@@ -135,7 +164,6 @@ fn module() -> Module {
         .module("neoc", neoc)
         .function("start", start)
         .function_on_thread("wait", wait)
-        .function("cancel", cancel)
         .function("running", running)
         .function("canceled", || nursery().canceled)
 }

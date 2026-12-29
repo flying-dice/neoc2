@@ -21,7 +21,7 @@ can load. [An installed package](2026-12-25-let-native-modules-only-describe-the
 ## Decision
 
 - **A function with the flag `FROM_NEOC` has only a name.** When `neoc` loads the library, it puts its own function of that name into the table that the package's Luau files get. The library never calls it.
-- **What a name means never changes,** with its errors and what it waits for. Other behaviour gets another name. `neoc` refuses a name that it does not know: "'spawn' needs a newer version of neoc".
+- **Each is a function of Lute 1.0.0, oddities included,** which our tests compare with Lute already. So what a name means never changes and is written down once. Other behaviour gets another name. `neoc` refuses a name that it does not know: "'spawn' needs a newer version of neoc".
 - **There are nine:** what only the VM can do. The rest is Luau in the package.
 
 | Name | As in Lute | Why Luau or the library cannot do it |
@@ -33,7 +33,7 @@ can load. [An installed package](2026-12-25-let-native-modules-only-describe-the
 
 - **They have the permissions and limits of the VM that they are in.** Another VM has the permissions of the script, and a VM with limits can create none.
 - **A path starts at the file of whoever calls the function,** as with `require`. A package that passes `create_vm` on as it is gives its users their own paths.
-- **Callbacks stay in Luau,** and so does the cleanup when a script closes a coroutine: `coroutine.finally` calls the library's own `cancel`.
+- **Callbacks stay in Luau,** and so does the cleanup when a script closes a coroutine: `coroutine.finally` cancels what the library still does. A library's object does the same when the VM ends.
 
 What linked packages have beyond this, and where it goes when they become installed ones:
 
