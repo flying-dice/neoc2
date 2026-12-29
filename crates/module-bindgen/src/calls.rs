@@ -660,29 +660,31 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
-    /// The types that are texts if this is a number, also as bytes, and the other way round. None for what is neither.
+    /// Every type of text if this is a number, and every type of number if this is a text. None for what is neither. These are what
+    /// Rust's caller could pass, also if scripts never get a signature with one.
     fn other_sort(&self, of: Ty<'tcx>) -> Vec<Ty<'tcx>> {
         let types = &self.tcx.types;
         if matches!(of.kind(), ty::Int(_) | ty::Uint(_) | ty::Float(_)) {
             let lifetime = self.tcx.lifetimes.re_erased;
-            let bytes = Ty::new_slice(self.tcx, types.u8);
-            let borrowed = [types.str_, bytes];
-            let borrowed = borrowed.map(|text| Ty::new_imm_ref(self.tcx, lifetime, text));
-            let owned = self.tcx.lang_items().get(LangItem::String);
-            let owned = owned.map(|id| self.tcx.type_of(id).instantiate_identity().skip_norm_wip());
+            let texts = [types.str_, Ty::new_slice(self.tcx, types.u8)];
+            let borrowed = texts.map(|text| Ty::new_imm_ref(self.tcx, lifetime, text));
+            let owned = texts.into_iter().filter_map(|text| self.owned_type(text));
             borrowed.into_iter().chain(owned).collect()
         } else if of.peel_refs().is_str() || self.is_owned_text(of) {
             vec![
+                types.f32,
                 types.f64,
                 types.u8,
                 types.u16,
                 types.u32,
                 types.u64,
+                types.u128,
                 types.usize,
                 types.i8,
                 types.i16,
                 types.i32,
                 types.i64,
+                types.i128,
                 types.isize,
             ]
         } else {
