@@ -1,6 +1,7 @@
 # NeoCloud
 
 Runs apps on a server, on `luau-vm`, the crate that `neoc` uses too. The spec is in [features](features/) with the tag `@neocloud`.
+The [contract of the command line](../docs/command-line.md) says which streams and statuses `neocloud` has.
 
 ## Now
 

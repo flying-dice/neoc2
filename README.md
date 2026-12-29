@@ -3,6 +3,7 @@
 Runs Luau scripts that call Rust functions, with Luau built in and as little as possible between the two.
 
 - [What it does now, next and later](requirements/NEOC-CLI.md), and the [spec](requirements/features/) that its tests run
+- [What the command line promises](docs/command-line.md): streams, statuses and arguments
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
 Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau and Lute are submodules:

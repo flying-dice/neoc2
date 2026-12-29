@@ -11,6 +11,15 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+#[cfg(unix)]
+use std::{
+    io::{ErrorKind, Read},
+    net::{TcpListener, TcpStream},
+    process::Child,
+    thread,
+    time::{Duration, Instant},
+};
+
 use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use jsonc_parser::{ParseOptions, cst::CstRootNode};
 use neoc_packages::installer;
@@ -48,6 +57,9 @@ struct World {
     /// All files of the project before the last run, with their contents.
     before: BTreeMap<PathBuf, Vec<u8>>,
     output: Option<Output>,
+    /// To a server that does not answer.
+    #[cfg(unix)]
+    connection: Option<TcpStream>,
     /// Of programs that ran at the same time, with their arguments.
     at_once: Vec<(String, Output)>,
 }
@@ -70,6 +82,8 @@ impl World {
             repositories: Repositories::new(),
             before: BTreeMap::new(),
             output: None,
+            #[cfg(unix)]
+            connection: None,
             at_once: Vec::new(),
         }
     }
@@ -609,6 +623,107 @@ fn reports_only(world: &mut World, line: u32, reason: String) {
     };
     let is_there = report.contains(&format!("main.luau({line},"));
     assert!(is_there && report.contains(&reason), "{output}");
+}
+
+#[then("stdout is empty")]
+fn stdout_is_empty(world: &mut World) {
+    assert_eq!(world.stdout(), "");
+}
+
+/// A program that does not outlive the test.
+#[cfg(unix)]
+struct Running(Child);
+
+#[cfg(unix)]
+impl Running {
+    /// Asks until there is an answer. Fails with what the program has said if that takes too long.
+    fn wait_until<T>(&mut self, event: &str, mut ask: impl FnMut(&mut Child) -> Option<T>) -> T {
+        const LONGEST_WAIT: Duration = Duration::from_secs(10);
+
+        let start = Instant::now();
+        loop {
+            if let Some(answer) = ask(&mut self.0) {
+                return answer;
+            }
+            if start.elapsed() >= LONGEST_WAIT {
+                self.0.kill().unwrap();
+                let mut said = String::new();
+                let stderr = self.0.stderr.as_mut().unwrap();
+                stderr.read_to_string(&mut said).unwrap();
+                panic!("no sign that it {event}: {said}");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
+#[when(regex = "^I send `(SIGINT|SIGTERM)` to `neoc ([^`]+)` while the server does not answer$")]
+fn interrupt(world: &mut World, signal: String, arguments: String) {
+    // Takes the connection and says nothing.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    world.url = format!("http://{}", server.local_addr().unwrap());
+    let mut command = world.command(&arguments);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut neoc = Running(command.spawn().unwrap());
+    server.set_nonblocking(true).unwrap();
+    let connection = neoc.wait_until("connects", |_| match server.accept() {
+        Ok((connection, _)) => Some(connection),
+        Err(error) if error.kind() == ErrorKind::WouldBlock => None,
+        Err(error) => panic!("{error}"),
+    });
+    connection.set_nonblocking(false).unwrap();
+    let name = signal.strip_prefix("SIG").unwrap();
+    let kill = format!("kill -{name} {}", neoc.0.id());
+    assert!(
+        Command::new("sh")
+            .args(["-c", &kill])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let status = neoc.wait_until("ends", |neoc| neoc.try_wait().unwrap());
+    world.output = Some(Output {
+        status,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    });
+    world.connection = Some(connection);
+}
+
+#[cfg(unix)]
+#[then(regex = "^`(SIGINT|SIGTERM)` has ended it$")]
+fn was_ended_by(world: &mut World, signal: String) {
+    let number = if signal == "SIGINT" { 2 } else { 15 };
+    let ended_by = std::os::unix::process::ExitStatusExt::signal(&world.output().status);
+    assert_eq!(ended_by, Some(number), "{world:?}");
+}
+
+/// So no program is left that has it open.
+#[cfg(unix)]
+#[then("the server's connection is closed")]
+fn connection_is_closed(world: &mut World) {
+    let mut connection = world.connection.take().expect("there is none");
+    let wait = Some(Duration::from_secs(5));
+    connection.set_read_timeout(wait).unwrap();
+    // What it has sent, and then the end. A reset is an end too.
+    let result = connection.read_to_end(&mut Vec::new());
+    let goes_on = result.is_err_and(|error| error.kind() != ErrorKind::ConnectionReset);
+    assert!(!goes_on, "a program still has it open");
+}
+
+#[then(regex = "^stderr does not contain \"(.+)\"$")]
+fn stderr_does_not_contain(world: &mut World, text: String) {
+    let stderr = world.stderr();
+    assert!(!stderr.contains(&text), "{stderr}");
 }
 
 #[then("stderr is empty")]
