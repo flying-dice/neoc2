@@ -1,0 +1,33 @@
+# Pass values that a script chooses to native modules
+
+Date: 2026-12-29
+
+## Status
+
+Proposed.
+
+## Context
+
+[Containers are compiled for one type of value](2026-12-23-compile-containers-for-one-type-of-value.md): `Item` of `luau-vm`, which is whatever boolean, number, text or 64-bit integer a script puts
+in. A native module does not have `luau-vm`, so it can offer no `BTreeMap<K, V>`. In std, 259 signatures are missing for that.
+
+The interface has plain data, but no 64-bit integers in it, and [an older `neoc` or module would not notice one](2026-12-29-carry-more-signatures-as-plain-data.md) before a call.
+
+| Way | Why not |
+|---|---|
+| 64-bit integers as numbers | They lose digits, and `5` and `u64` 5 would no longer be told apart when they come back. |
+| New kinds inside of `DATA` | Nothing refuses the library when it loads. |
+| `neoc` keeps the values, and the library has a number for each | A map could not order or compare them without a call into `neoc`. |
+
+## Decision
+
+- **Three declared kinds:** `ITEM` for an argument or result, `OPTIONAL_ITEM` for a result that can be `nil`, and `KEY` for an argument that the library compares. The payload is a `Data` that is a
+  boolean, a number, a text, a `u64` or an `i64`. Only behind these kinds can a `Data` be an integer.
+- **`neoc` checks a value before the call,** also that a `KEY` is not NaN. So the library refuses nothing, and a function that takes an object can have such an argument too.
+- **`neoc-module` has `Item` and `Key`** with the order, equality and hash of those in `luau-vm`. Both use the same code for these, so a map in a library behaves as one that is built in.
+- **Tables, functions and objects are no items.** They have an identity, which is for [another change](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/work_items/57).
+
+## Consequences
+
+- An older `neoc` refuses a library that uses one of these kinds when it loads it.
+- The library copies each text that it keeps, and `neoc` does not count that for the limit of the script, as for all memory of a library.
