@@ -10,6 +10,9 @@ import tarfile
 import tempfile
 import threading
 
+if not __debug__:
+    raise SystemExit("Run the matrix with Python assertions enabled")
+
 release = Path(os.environ["CARGO_TARGET_DIR"]) / "release"
 host = release / "neoc-spike"
 system = "x86_64-unknown-linux-gnu"
