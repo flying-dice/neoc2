@@ -11,8 +11,8 @@ Proposed.
 The bindgen makes bindings that are built into a program. [Native modules](2026-12-25-let-native-modules-only-describe-themselves.md) are built apart and
 installed as packages, but their authors write each function and its Luau types by hand. Nothing keeps the two together.
 
-The interface of native modules carries less than bindings in the program: no loops, no pairs, one signature for each function and nothing async.
-v1 has no objects either, and [v2 adds them](2026-12-29-let-native-modules-hand-over-objects.md). So not all of a crate fits.
+The interface of native modules carries less than bindings in the program: no loops, no pairs and nothing async. v1 has no objects either, and
+[v2 adds them](2026-12-29-let-native-modules-hand-over-objects.md). So not all of a crate fits.
 
 [The consultants](../.journal/2026-12-29-consult-native-modules-from-a-crate.md) told how others deal with both.
 
@@ -27,8 +27,8 @@ v1 has no objects either, and [v2 adds them](2026-12-29-let-native-modules-hand-
 - **A value of a type of the crate is an object,** if the type has a public name and each type parameter has a default: what is in a value of another one
   has a type of `luau-vm`.
   Rust does not let the library implement `ScriptObject` for a type of another crate, so the source has one wrapper, `Held<T>`, and implements it for
-  `Held` of each type that an offered function takes or returns. The methods are the functions in the table of the type that take such a value
-  first.
+  `Held` of each type that an offered function takes or returns, for the systems on which one does. The methods are the functions in the table of
+  the type that take such a value first.
 - **`native.luau` says what the library has:** the index of a type has its methods only, and the type is another one than in bindings.
 - **What the interfaces cannot carry waits** for one that can.
 

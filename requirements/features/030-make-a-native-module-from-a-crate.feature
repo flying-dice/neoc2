@@ -6,8 +6,9 @@ Feature: Make a native module from a crate
 
   `module-bindgen --native FOLDER CRATE` writes three files into the folder, from the plan that the bindings and the report
   come from: `native.rs`, the source of the library, which uses `neoc-module`, `native.luau`, the types of its functions,
-  and `native.md`, the report. A native module carries less than bindings do, and the report says for each item why it is
-  not there. Nothing gets the type `any` in its place.
+  and `native.md`, the report, with a list of the signatures that the bindings have and the module has not. A native
+  module carries less than bindings do, and the report says for each item why it is not there. Nothing gets the type
+  `any` in its place.
 
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
   type parameters has a default. Their methods are the functions in the table of the type that take such a value first.
@@ -29,6 +30,15 @@ Feature: Make a native module from a crate
       pub fn days_left(days: u32) -> Option<u32> { 100_u32.checked_sub(days) }
       pub fn joined(words: Vec<&str>) -> String { words.join(" ") }
       pub async fn ripen(days: u32) -> u32 { days + 1 }
+      pub fn seconds(days: u32) -> Option<u64> { days.checked_add(1).map(u64::from) }
+      pub trait Measure { type Size; fn measure(self) -> Self::Size; }
+      impl Measure for f64 { type Size = u32; fn measure(self) -> u32 { 1 } }
+      impl Measure for &str { type Size = (u32, u32); fn measure(self) -> (u32, u32) { (1, 2) } }
+      pub fn measure<T: Measure>(value: T) -> T::Size { value.measure() }
+      pub trait Weigh { type Weight; fn weigh(self) -> Self::Weight; }
+      impl Weigh for f64 { type Weight = u32; fn weigh(self) -> u32 { 1 } }
+      impl Weigh for &str { type Weight = u64; fn weigh(self) -> u64 { 2 } }
+      pub fn weigh<T: Weigh>(value: T) -> T::Weight { value.weigh() }
       """
 
   Scenario: The command writes the source, the types and the report of a native module
@@ -36,7 +46,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 4, not in it: 5."
+    And it says on stderr "functions of `shop` in the native module: 8, not in it: 6."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -47,11 +57,34 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- struct `shop::Basket`: a table"
     And `out/native.md` has the line "- associated function `shop::Basket::new`: offered as `() -> Basket`"
     And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
-    And `out/native.md` has the line "- function `shop::describe`: not available: a native module has one signature for each function"
     And `out/native.md` has the line "- function `shop::halves`: not available: a native module cannot return `(&str, &str)`"
-    And `out/native.md` has the line "- function `shop::days_left`: not available: a native module cannot return `Option<u32>`"
-    And `out/native.md` has the line "- function `shop::joined`: not available: a native module cannot take `Vec<&str>`"
+    And `out/native.md` has the line "- function `shop::seconds`: not available: a native module cannot return `Option<u64>`"
     And `out/native.md` has the line "- function `shop::ripen`: not available: a native module cannot run an `async` function"
+
+  Scenario: What a script chooses, can leave out or passes as a list is in a native module
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::describe`: offered as `(f64) -> String` or `(&str) -> String`"
+    And `out/native.md` has the line "- function `shop::days_left`: offered as `(u32) -> Option<u32>`"
+    And `out/native.md` has the line "- function `shop::joined`: offered as `(Vec<&str>) -> String`"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A function keeps the signatures that a native module can have, and the report names the others
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::measure`: offered as `(f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)`"
+
+  Scenario: A function whose signatures rustc refuses together is not in a native module
+    If two signatures differ in an argument, a native module takes all of them as plain data, and gives results that differ as
+    plain data too. That has no 64-bit integers.
+
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has a line that begins with "- function `shop::weigh`: not available: rustc refuses it: "
 
   Scenario: Luau's checker finds a mistake before a script runs
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -62,7 +95,9 @@ Feature: Make a native module from a crate
       local shop = require("./package/out/native")
       local label: string = shop.label("pears")
       local count: shop.u64 = shop.sales.count()
-      print(label, count)
+      local described: string = shop.describe(1) .. shop.describe("pears")
+      local left: number? = shop.days_left(1)
+      print(label, count, described, left, shop.joined({ "pears" }))
       """
     And a file `main.luau` containing:
       """
@@ -123,6 +158,8 @@ Feature: Make a native module from a crate
       impl<T> Stock<T> {
           pub fn size(&self) -> usize { self.0.len() }
       }
+      pub fn empty(basket: Basket, limit: Option<u32>) {}
+      pub fn mark(stamp: &Stamp, with: impl ToString) -> String { with.to_string() }
       """
     And a package that uses `stall`, `luau-vm` and `neoc-module`
     And the package has a folder `out`
@@ -134,6 +171,45 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `stall::large_bag`: not available: it gives `Bag<u16>`"
     And `out/native.md` has the line "- method `stall::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has"
     And `out/native.md` has the line "- function `stall::unpacked`: not available: a native module cannot return `stall::back::Crate`: the crate has no public name for the type"
+    And `out/native.md` has the line "- function `stall::empty`: not available: a native module cannot take `Basket` for itself beside `Option<u32>`: a wrong value there would destroy the object"
+    And `out/native.md` has the line "- function `stall::mark`: not available: a native module cannot have several signatures with objects"
+    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 6 |"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: Objects and their methods can differ between systems
+    Given a Rust crate `depot` containing:
+      """
+      mod store {
+          #[cfg(not(windows))]
+          pub struct Crate;
+          #[cfg(windows)]
+          pub struct Pallet;
+      }
+      #[cfg(not(windows))]
+      pub use store::Crate as Load;
+      #[cfg(windows)]
+      pub use store::Pallet as Load;
+      impl Load {
+          pub fn new() -> Self { Self }
+          #[cfg(target_os = "linux")]
+          pub fn lid(&self) -> u32 { 1 }
+      }
+      #[cfg(target_os = "linux")]
+      pub struct Frog;
+      #[cfg(target_os = "linux")]
+      impl Frog {
+          pub fn new() -> Self { Frog }
+          pub fn jumps(&self) -> u32 { 2 }
+      }
+      """
+    And a package that uses `depot`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc depot` in this folder
+    Then `out/native.rs` has the line "    const NAME: &'static str = "Crate";"
+    And `out/native.rs` has the line "    const NAME: &'static str = "Pallet";"
+    And `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.add("lid", |a0: &Held<::depot::Load>| -> u32 { ::depot::Load::lid(&a0.0) });"
+    And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.add("lid", |_: &Held<::depot::Load>| ::neoc_module::Refusal("scripts only get it on linux"));"
+    And `out/native.rs` has the line "impl ::neoc_module::ScriptObject for Held<::depot::Frog> {"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The library of a crate with the name of its wrapper compiles
@@ -208,3 +284,57 @@ Feature: Make a native module from a crate
     Given a package that uses `shop` and `luau-vm`
     When I run `module-bindgen --native nowhere shop` in this folder
     Then it fails with "`nowhere` is not a folder"
+
+  Rule: One native module is for several systems
+
+    With `--target TARGET` before the crate, once for each system, the module is for those systems. Where they differ,
+    `native.rs` says with `#[cfg(..)]` which system has what, and `native.luau` says it in words.
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        #[cfg(target_os = "linux")]
+        pub fn graft() -> u32 { 1 }
+        pub mod pond {
+            #[cfg(target_os = "linux")]
+            pub fn frogs() -> u32 { 7 }
+        }
+        pub trait Measure { type Size; fn measure(self) -> Self::Size; }
+        impl Measure for f64 { type Size = u32; fn measure(self) -> u32 { 1 } }
+        #[cfg(target_os = "linux")]
+        impl Measure for &str { type Size = (u32, u32); fn measure(self) -> (u32, u32) { (1, 2) } }
+        #[cfg(windows)]
+        impl Measure for &str { type Size = Option<u64>; fn measure(self) -> Option<u64> { None } }
+        pub fn measure<T: Measure>(value: T) -> T::Size { value.measure() }
+        """
+      And a package that uses `shop`, `luau-vm` and `neoc-module`
+      And the package has a folder `out`
+
+    Scenario: A function that only some systems have keeps its name on the others
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then it writes `native.luau`, `native.md` and `native.rs` into `out`
+      And it says on stderr "functions of `shop` in the native module: 3, not in it: 1."
+      And `out/native.rs` has the line "    #[cfg(target_os = "linux")] let module = module.function("graft", || -> u32 { ::shop::graft() });"
+      And `out/native.rs` has the line "    #[cfg(target_os = "windows")] let module = module.function("graft", || ::neoc_module::Refusal("scripts only get it on linux"));"
+      And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let module = module.function("frogs", || ::neoc_module::Refusal("scripts only get it on linux"));"
+      And `out/native.luau` has the line "    --- Scripts only get it on linux."
+      And the package builds with `out/native.rs` as its library
+
+    Scenario: The report lists each signature that the bindings have and the native module has not
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then `out/native.md` has the line "| of the bindings | 5 |"
+      And `out/native.md` has the line "| of the native module | 3 |"
+      And `out/native.md` has the line "| not in it, for several results | 1 |"
+      And `out/native.md` has the line "| not in it, for a 64-bit integer in an `Option` | 1 |"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> (u32, u32)`: a native module cannot return `(u32, u32)` (only on linux)"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<u64>`: a native module cannot return `Option<u64>` (only on windows)"
+
+    Scenario: A system without its std is an error
+      When I run `module-bindgen --native out --target wasm32-unknown-unknown shop` in this folder
+      Then it fails with "run `rustup target add wasm32-unknown-unknown`"
+      And the folder `out` is empty
+
+    Scenario: A system can only be named once
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-unknown-linux-gnu shop` in this folder
+      Then it fails with "two plans are for linux with x86_64"
+      And the folder `out` is empty

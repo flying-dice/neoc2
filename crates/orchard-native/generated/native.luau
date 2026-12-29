@@ -50,8 +50,16 @@ type BasketFunctions = {
     count: (self: Basket) -> number,
     --- Takes the basket.
     into_fruits: (self: Basket) -> {string},
+    --- Only Windows has this.
+    ---
+    --- Scripts only get it on windows.
+    lid: (self: Basket) -> number,
     new: () -> Basket,
     put: (self: Basket, fruit: string) -> (),
+    --- Only Linux and macOS have this.
+    ---
+    --- Scripts only get it on linux and macos.
+    shake: (self: Basket) -> number,
     --- A part of the basket, so Rust borrows it.
     top: (self: Basket) -> string,
 }
@@ -63,7 +71,15 @@ export type Basket = typeof(setmetatable({} :: {}, {} :: {
         count: (self: Basket) -> number,
         --- Takes the basket.
         into_fruits: (self: Basket) -> {string},
+        --- Only Windows has this.
+        ---
+        --- Scripts only get it on windows.
+        lid: (self: Basket) -> number,
         put: (self: Basket, fruit: string) -> (),
+        --- Only Linux and macOS have this.
+        ---
+        --- Scripts only get it on linux and macos.
+        shake: (self: Basket) -> number,
         --- A part of the basket, so Rust borrows it.
         top: (self: Basket) -> string,
     },
@@ -135,6 +151,7 @@ return (nil :: any) :: {
     --- Gives a [`Tree`], which gives a seed again.
     Seed: SeedFunctions,
     Tree: TreeFunctions,
+    back: (offset: number?) -> number?,
     bruise: (fruit: string) -> number,
     cellar: {
         jars: () -> number,
@@ -146,17 +163,39 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     count_trees: (text: string) -> number,
+    days_left: (days: number) -> number?,
     deepest_root: () -> i64,
+    --- The script chooses the type, so there are two signatures.
+    describe: ((value: number) -> string) & ((value: string) -> string),
+    --- Fails with an optional whole number as its result, and takes one.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    digits: (text: string, radix: number?) -> number?,
     double: (number: number) -> number,
+    --- Only Windows has this.
+    ---
+    --- Scripts only get it on windows.
+    drive_of: (path: string) -> string?,
     --- Luau has this name as a keyword.
     ["end"]: () -> string,
     --- A part of the argument, so Rust borrows it.
     first_word: (text: string) -> string,
+    further: (position: number?) -> number?,
+    glued: (parts: {string}) -> string,
+    --- Only Linux and macOS have this.
+    ---
+    --- Scripts only get it on linux and macos.
+    graft: (twig: string) -> string,
     greeting: (name: string) -> string,
     head: (bytes: string, count: number) -> string,
+    inked: (text: string) -> string?,
     is_ripe: (days: number) -> boolean,
+    joined: (words: {string}) -> string,
+    labels: (names: {string}?, marks: {string}?) -> {string}?,
     --- The larger of two, as `std::cmp::max`.
     larger: (one: string, other: string) -> string,
+    lines: (bytes: string) -> {string}?,
+    lower: (number: number?) -> number?,
     --- More than a number of a script can say exactly.
     most_seeds: () -> u64,
     next_i16: (number: number) -> number,
@@ -173,16 +212,38 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is `rotten`.
     packed: (fruit: string) -> Basket,
+    --- Two signatures, which both can fail.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    plant: ((seeds: number) -> number) & ((seeds: string) -> number),
+    --- A table with a function that only Linux has.
+    ---
+    --- Scripts only get it on linux.
+    pond: {
+        frogs: () -> number,
+    },
+    --- Two signatures that also take what can be left out.
+    priced: ((price: number, unit: string?) -> string) & ((price: string, unit: string?) -> string),
     rest: () -> (),
     reversed: (bytes: string) -> string,
+    --- The script chooses the type, and gets one back.
+    same: ((value: number) -> number) & ((value: string) -> string),
     season: (month: number) -> Season,
     shed: {
         tools: () -> number,
     },
+    small: (one: number?, two: number?, three: number?, four: number?) -> string,
     --- The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
     smaller: (one: string, other: string) -> string,
+    sorted_by: (weight: number?, descending: boolean?, name: string?, mark: string?) -> string,
     stamp: () -> Stamp,
     stem: (name: string) -> string?,
+    --- Windows has another signature.
+    ---
+    --- `(jars: number) -> number` is only there on linux and macos.
+    --- `(shelf: string) -> string` is only there on windows.
+    store: ((jars: number) -> number) & ((shelf: string) -> string),
+    tail: (bytes: string) -> string?,
     variety: (name: string) -> string?,
     --- Fails with an error without a kind.
     ---

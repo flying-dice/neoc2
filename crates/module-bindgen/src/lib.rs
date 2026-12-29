@@ -63,17 +63,32 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
     plan_for(crate_name, rustc_arguments, false)
 }
 
-/// Plans a native module of a compiled crate, for the system that the arguments say. As [`plan`], and rustc must find
-/// `neoc_module` too.
-pub fn native_plan(
+/// Plans one native module of a compiled crate for several systems, each with its own arguments for rustc. As [`plan`],
+/// and rustc must find `neoc_module` too. rustc has built the source of the library for each of the systems.
+pub fn native_plan(crate_name: &str, systems: &[&[String]]) -> Result<NativePlan, Box<dyn Error>> {
+    // One after another, since rustc needs much memory for each.
+    let plans = systems.iter().map(|arguments| {
+        let plan = plan_for(crate_name, arguments, true)?;
+        Ok::<_, Box<dyn Error>>(NativePlan::of(plan))
+    });
+    let plan = NativePlan::merge(plans.collect::<Result<Vec<_>, _>>()?)?;
+    for arguments in systems {
+        plan.build_source(arguments)?;
+    }
+    Ok(plan)
+}
+
+/// What [`plan`] gives, and the plan of a native module for the same system, without planning twice. To merge plans
+/// for several systems, merge each of the two on its own. The source of the library is not built yet: see
+/// [`NativePlan::build_source`].
+pub fn plan_with_native(
     crate_name: &str,
     rustc_arguments: &[String],
-) -> Result<NativePlan, Box<dyn Error>> {
-    let plan = NativePlan::of(plan_for(crate_name, rustc_arguments, true)?);
-    plan.build_source(&Rustc {
-        arguments: rustc_arguments,
-    })?;
-    Ok(plan)
+) -> Result<(Plan, NativePlan), Box<dyn Error>> {
+    let mut plan = plan_for(crate_name, rustc_arguments, true)?;
+    let native = NativePlan::of(plan.clone());
+    plan.forget_native();
+    Ok((plan, native))
 }
 
 /// With `has_native_module`, each binding also says what a native module gets for it.
@@ -117,6 +132,7 @@ fn plan_for(
         kind: item.kind,
         documentation: item.documentation,
         systems: systems.clone(),
+        missing: Vec::new(),
         answer: match item.found {
             Found::Table(entries) => Answer::Offered(Offer::Table(entries.map(|entries| {
                 match entries.and_then(|()| built.next().expect("each has an answer")) {
@@ -129,6 +145,9 @@ fn plan_for(
         },
     });
     let mut items: Vec<_> = items.collect();
+    if has_native_module {
+        build::build_native_functions(&rustc, &crates, &mut items)?;
+    }
     // Items with the same path stay in the order that the crate gives them.
     items.sort_by(|one, other| one.names().cmp(other.names()));
     let mut plan = Plan {

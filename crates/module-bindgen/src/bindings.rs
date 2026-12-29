@@ -1,6 +1,6 @@
 //! Prints the bindings of a plan as Rust source: the module that a program passes to `luau-vm`, or a native module for `neoc`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     NEOC_MODULE,
@@ -30,7 +30,7 @@ impl Plan {
     }
 
     /// The library of a native module, which is the root of a package that uses the crate and `neoc-module`. The plan must be one of a
-    /// [`NativePlan`](crate::NativePlan): for one system, with one binding for each function, in a source for `neoc-module`.
+    /// [`NativePlan`](crate::NativePlan), with the sources for `neoc-module` in its bindings.
     pub(crate) fn native_source(&self) -> String {
         let name = &self.crate_name;
         // Edition 2015, cargo's default, only finds the crates that are declared, and has `std` already. rustfmt wants them sorted.
@@ -48,7 +48,7 @@ impl Plan {
              ::neoc_module::export!(|| "
         );
         let (root, held_types) = self.root_and_held_types();
-        write_native_module(&mut text, "", &root);
+        write_native_module(&mut text, "", &root, &self.systems);
         text += ");\n";
         let host = Host::native(name);
         if !held_types.is_empty() {
@@ -64,7 +64,7 @@ impl Plan {
         text
     }
 
-    /// What `neoc-module` needs to have the values of this type as objects.
+    /// What `neoc-module` needs to have the values of this type as objects, on the systems where the module holds them.
     fn write_object_type(
         &self,
         text: &mut String,
@@ -73,48 +73,171 @@ impl Plan {
         root: &Entry<'_>,
         host: Host,
     ) {
-        let table = self.functions_of(of, held_on, root);
-        let methods = table
-            .map(|table| methods_in(&table, of))
-            .unwrap_or_default();
         let held = host.held(&of.in_source());
-        *text += &format!(
-            "\n#[rustfmt::skip]\nimpl ::neoc_module::ScriptObject for {held} {{\n\
-             {INDENTATION}const NAME: &'static str = {:?};\n",
-            of.name_in_definition()
-        );
-        if !methods.is_empty() {
-            let deeper = format!("{INDENTATION}{INDENTATION}");
-            *text += &format!(
-                "\n{INDENTATION}fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {{\n\
-                 {deeper}methods"
-            );
-            for (name, functions) in &methods {
-                for binding in functions.iter().flat_map(|(_, bindings)| bindings) {
-                    *text += &format!("\n{deeper}{INDENTATION}.add({name:?}, {})", binding.source);
-                }
+        text.push('\n');
+        if let Some(condition) = condition(held_on, &self.systems) {
+            *text += &format!("#[cfg({condition})]\n");
+        }
+        *text += &format!("#[rustfmt::skip]\nimpl ::neoc_module::ScriptObject for {held} {{\n");
+        for (name, systems) in of.names_in_definitions(held_on) {
+            if let Some(condition) = condition(&systems, held_on) {
+                *text += &format!("{INDENTATION}#[cfg({condition})]\n");
             }
-            *text += &format!("\n{INDENTATION}}}\n");
+            *text += &format!("{INDENTATION}const NAME: &'static str = {name:?};\n");
+        }
+        let calls = self.method_calls(of, held_on, root, &held);
+        if !calls.is_empty() {
+            write_methods(text, &calls, held_on);
         }
         *text += "}\n";
     }
+
+    /// The calls that add the methods of a type, with the systems for which each is. A method that only some systems have is
+    /// on the others too, where it says so. It takes the object first there as well, since `neoc-module` panics otherwise.
+    fn method_calls(
+        &self,
+        of: &HeldType,
+        held_on: &Systems,
+        root: &Entry<'_>,
+        held: &str,
+    ) -> Vec<(Systems, String)> {
+        let Some(table) = self.functions_of(of, held_on, root) else {
+            return Vec::new();
+        };
+        // `functions_of` has found it, and keeps no reasons.
+        let with_reasons = root.find(&self.crate_name, &of.path);
+        let with_reasons = with_reasons.expect("the type has a table");
+        let stub = format!("|_: &{held}|");
+        let methods = methods_in(&table, of).into_iter();
+        let calls = methods.flat_map(|(name, signatures)| {
+            let signatures = signatures.iter();
+            let signatures = signatures.map(|(systems, bindings)| (systems.clone(), &bindings[..]));
+            let refusals = with_reasons.members[name].refusals(held_on);
+            let call = format!(".add({name:?}, ");
+            calls_of_name(&call, signatures, refusals, &stub)
+        });
+        calls.collect()
+    }
 }
 
-fn write_native_module(text: &mut String, indentation: &str, entry: &Entry<'_>) {
+/// The body of `ScriptObject::methods`.
+fn write_methods(text: &mut String, calls: &[(Systems, String)], on: &Systems) {
+    let deeper = format!("{INDENTATION}{INDENTATION}");
+    *text += &format!(
+        "\n{INDENTATION}fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {{\n{deeper}"
+    );
+    if are_on_all(calls, on) {
+        write_chain(text, &deeper, "methods", calls);
+    } else {
+        write_lets(text, &deeper, "methods", calls, on);
+    }
+    *text += &format!("\n{INDENTATION}}}\n");
+}
+
+fn are_on_all(calls: &[(Systems, String)], on: &Systems) -> bool {
+    calls.iter().all(|(systems, _)| systems == on)
+}
+
+/// The calls one after another, for what all systems have.
+fn write_chain(text: &mut String, indentation: &str, start: &str, calls: &[(Systems, String)]) {
+    *text += start;
+    for (_, call) in calls {
+        *text += &format!("\n{indentation}{INDENTATION}{call}");
+    }
+}
+
+/// A `let` for each call, since only those can have a `#[cfg(..)]` in every edition. The first line starts where the text ends.
+fn write_lets(
+    text: &mut String,
+    indentation: &str,
+    variable: &str,
+    calls: &[(Systems, String)],
+    on: &Systems,
+) {
+    let mut lines: Vec<_> = calls
+        .iter()
+        .map(|(systems, call)| {
+            let cfg = condition(systems, on).map_or(String::new(), |one| format!("#[cfg({one})] "));
+            format!("{cfg}let {variable} = {variable}{call};")
+        })
+        .collect();
+    lines.push(variable.to_owned());
+    *text += &lines.join(&format!("\n{indentation}"));
+}
+
+/// `on` are the systems for which this code is compiled. Where all of them have the same, this is a chain of calls, and
+/// otherwise a block.
+fn write_native_module(text: &mut String, indentation: &str, entry: &Entry<'_>, on: &Systems) {
     let deeper = format!("{indentation}{INDENTATION}");
-    *text += "::neoc_module::Module::new()";
-    for (name, function) in entry.offered() {
-        for (_, bindings) in &function.functions {
-            for binding in *bindings {
-                *text += &format!("\n{deeper}.function({name:?}, {})", binding.source);
-            }
+    let calls = native_calls(&deeper, entry, on);
+    if are_on_all(&calls, on) {
+        write_chain(text, indentation, "::neoc_module::Module::new()", &calls);
+        return;
+    }
+    *text += &format!("{{\n{deeper}let module = ::neoc_module::Module::new();\n{deeper}");
+    write_lets(text, &deeper, "module", &calls, on);
+    *text += &format!("\n{indentation}}}");
+}
+
+/// The calls that add what is in a table, with the systems for which each is. A name that only some systems have is a function
+/// on the others too, which says so. A table is on all systems where the name is not a function.
+fn native_calls(indentation: &str, entry: &Entry<'_>, on: &Systems) -> Vec<(Systems, String)> {
+    let here = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
+    let functions_on = |member: &Entry<'_>| {
+        let all = member.functions.iter().flat_map(|(systems, _)| systems);
+        here(&all.cloned().collect())
+    };
+    let mut calls = Vec::new();
+    for (name, member) in entry.offered() {
+        if functions_on(member).is_empty() {
+            continue;
         }
+        let signatures = member.functions.iter();
+        let signatures = signatures.map(|(systems, bindings)| (here(systems), *bindings));
+        let call = format!(".function({name:?}, ");
+        calls.extend(calls_of_name(&call, signatures, member.refusals(on), "||"));
     }
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
-        *text += &format!("\n{deeper}.module({name:?}, ");
-        write_native_module(text, &deeper, table);
-        *text += ")";
+        let systems = if functions_on(table).is_empty() {
+            on.clone()
+        } else {
+            here(&table.table_on)
+        };
+        if systems.is_empty() {
+            continue;
+        }
+        let mut call = format!(".module({name:?}, ");
+        write_native_module(&mut call, indentation, table, &systems);
+        call.push(')');
+        calls.push((systems, call));
     }
+    calls
+}
+
+/// The calls that add one name. `call` is the start of each, and `stub` the parameters of the closure that stands in on the
+/// systems of the `refusals`.
+fn calls_of_name<'a>(
+    call: &str,
+    signatures: impl Iterator<Item = (Systems, &'a [Binding])>,
+    refusals: BTreeMap<String, Systems>,
+    stub: &str,
+) -> Vec<(Systems, String)> {
+    // Systems can have the same source for bindings that the plan tells apart.
+    let mut sources: BTreeMap<String, Systems> = BTreeMap::new();
+    for (systems, bindings) in signatures {
+        if !systems.is_empty() {
+            let source = nest_native(bindings);
+            sources.entry(source).or_default().extend(systems);
+        }
+    }
+    for (reason, systems) in refusals {
+        let source = format!("{stub} ::neoc_module::Refusal({reason:?})");
+        sources.entry(source).or_default().extend(systems);
+    }
+    sources
+        .into_iter()
+        .map(|(source, systems)| (systems, format!("{call}{source})")))
+        .collect()
 }
 
 fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<'_>) {
@@ -129,7 +252,8 @@ fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<
     *text += &format!("{deeper}functions: || ::std::vec![\n");
     for (name, function) in entry.offered() {
         for (systems, bindings) in &function.functions {
-            let (start, binding) = (line_start(systems), nest_in_either(bindings));
+            let start = line_start(systems);
+            let binding = nest_in_either(bindings, "::luau_vm::Either");
             // Only a function with one binding is async.
             let new = if bindings.iter().any(|binding| binding.is_async) {
                 "new_async"
@@ -195,12 +319,20 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
 
 /// If Rust lets the caller choose a type, the arguments decide which binding a script gets. There can be 256, and rustc
 /// follows types only 128 deep, so each `Either` has half of them on each side.
-fn nest_in_either(bindings: &[Binding]) -> String {
+fn nest_in_either(bindings: &[Binding], either: &str) -> String {
     // `Calls::of` gives at least one, and if rustc refuses them all, the function is not offered.
     if let [binding] = bindings {
         return binding.source.clone();
     }
     let (first, others) = bindings.split_at(bindings.len() / 2);
-    let (first, others) = (nest_in_either(first), nest_in_either(others));
-    format!("::luau_vm::Either({first}, {others})")
+    let (first, others) = (
+        nest_in_either(first, either),
+        nest_in_either(others, either),
+    );
+    format!("{either}({first}, {others})")
+}
+
+/// The same for bindings whose sources are those for a native module.
+pub(crate) fn nest_native(bindings: &[Binding]) -> String {
+    nest_in_either(bindings, "::neoc_module::Either")
 }

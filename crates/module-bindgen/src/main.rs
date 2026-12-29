@@ -1,6 +1,7 @@
 //! `module-bindgen CRATE` prints the report of a crate that the package in this folder uses,
 //! `module-bindgen --types CRATE` its Luau types, and `module-bindgen --bindings CRATE` its bindings.
-//! `module-bindgen --native FOLDER CRATE` writes a native module of it into the folder.
+//! `module-bindgen --native FOLDER CRATE` writes a native module of it into the folder. With `--target TARGET` before the crate,
+//! once for each system, the module is for those systems, and not for this one.
 //!
 //! The driver does the work. It does not start without rustc's libraries, so this program, which needs
 //! none of them, finds them for it.
@@ -37,8 +38,10 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1).peekable();
-    let usage = "usage: module-bindgen [--types | --bindings | --native FOLDER] CRATE";
+    let usage =
+        "usage: module-bindgen [--types | --bindings | --native FOLDER [--target TARGET]...] CRATE";
     let mut format = Vec::new();
+    let mut targets = Vec::new();
     if let Some(option) =
         arguments.next_if(|argument| argument == "--types" || argument == "--bindings")
     {
@@ -50,22 +53,46 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             return Err(format!("`{}` is not a folder", folder.display()).into());
         }
         format.extend([option, folder]);
+        while arguments
+            .next_if(|argument| argument == "--target")
+            .is_some()
+        {
+            let target = arguments.next().ok_or(usage)?;
+            let target = target.into_string();
+            targets.push(target.map_err(|other| format!("{other:?} is not Unicode"))?);
+        }
     }
     let (Some(crate_name), None) = (arguments.next(), arguments.next()) else {
         return Err(usage.into());
     };
     let folder = Path::new(".");
     refuse_another_rustc(folder)?;
-    // In a file, because there can be more of them than a command line takes. rustc only takes its path as text,
+    // Found out before cargo builds all the crates.
+    for target in &targets {
+        cargo::check_std(folder, target)?;
+    }
+    if targets.is_empty() {
+        targets.push(cargo::SYSTEM.to_owned());
+    }
+    // In files, because there can be more of them than a command line takes. rustc only takes their paths as text,
     // so the system's folder for such files must have a name in Unicode.
-    let mut rustc_arguments = NamedTempFile::new()?;
-    let lines = cargo::rustc_arguments(folder)?.join("\n");
-    rustc_arguments.write_all(lines.as_bytes())?;
+    let mut files = Vec::new();
+    let mut of_rustc = Vec::new();
+    for target in &targets {
+        let mut file = NamedTempFile::new()?;
+        let lines = cargo::rustc_arguments(folder, target)?.join("\n");
+        file.write_all(lines.as_bytes())?;
+        if !files.is_empty() {
+            of_rustc.push(cargo::NEXT_SYSTEM.to_owned());
+        }
+        of_rustc.push(format!("@{}", file.path().display()));
+        files.push(file);
+    }
     let status = driver(folder)?
         .args(format)
         // As in Rust source, where the crate of the package `my-shop` is `my_shop`.
         .arg(crate_name.to_string_lossy().replace('-', "_"))
-        .arg(format!("@{}", rustc_arguments.path().display()))
+        .args(of_rustc)
         .status()
         .map_err(|error| {
             format!("module-bindgen-driver, which belongs beside module-bindgen, does not start: {error}")

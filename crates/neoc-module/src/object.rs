@@ -10,7 +10,7 @@ use std::{
 };
 
 use crate::{
-    interface::{Payload, Returned, kind},
+    interface::{self, Payload, Returned, kind},
     module::Described,
     typed::{Argument, Function, Sealed, Value, drop_panic, plain},
 };
@@ -46,6 +46,42 @@ use crate::{
 ///
 /// neoc_module::export!(|| Module::new().function("open", open));
 /// # assert!(!neoc_module_v2().is_null());
+/// ```
+///
+/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>` or a `Vec<&[u8]>`. The library checks
+/// these after `neoc` has given the object away, so a wrong value would destroy it:
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Object<Basket>, _: Option<u32>| {});
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Vec<&str>, _: Object<Basket>| {});
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("close", |_: Object<Basket>, _: Vec<&[u8]>| {});
 /// ```
 ///
 /// The value is dropped when a script can no longer reach it, or when its VM ends. Only the end of the process can leave one that is not
@@ -190,6 +226,19 @@ unsafe extern "C" fn free<T>(object: *mut c_void) {
     drop_quietly(object);
 }
 
+/// Plain data has no objects, and an [`Either`](crate::Either) with one does not compile.
+macro_rules! never_in_data {
+    () => {
+        fn fits_data(_: &interface::Data) -> bool {
+            false
+        }
+
+        unsafe fn read_data<'call>(_: &interface::Data) -> Result<Self::During<'call>, String> {
+            unreachable!("no object is read from plain data")
+        }
+    };
+}
+
 impl<T: ScriptObject> Sealed for &T {}
 
 impl<T: ScriptObject> Argument for &T {
@@ -197,9 +246,11 @@ impl<T: ScriptObject> Argument for &T {
     const KIND: u32 = kind::OBJECT;
     const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
 
-    unsafe fn read<'call>(payload: &Payload) -> &'call T {
+    never_in_data!();
+
+    unsafe fn read<'call>(payload: &Payload) -> Result<&'call T, String> {
         // SAFETY: as above. `neoc` passes an object of the type that the function names, which nothing changes during the call.
-        unsafe { &*payload.object.cast::<T>() }
+        Ok(unsafe { &*payload.object.cast::<T>() })
     }
 }
 
@@ -210,9 +261,11 @@ impl<T: ScriptObject> Argument for &mut T {
     const KIND: u32 = kind::OBJECT_TO_CHANGE;
     const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
 
-    unsafe fn read<'call>(payload: &Payload) -> &'call mut T {
+    never_in_data!();
+
+    unsafe fn read<'call>(payload: &Payload) -> Result<&'call mut T, String> {
         // SAFETY: as above. `neoc` passes an object of the type that the function names, which no other argument has.
-        unsafe { &mut *payload.object.cast::<T>() }
+        Ok(unsafe { &mut *payload.object.cast::<T>() })
     }
 }
 
@@ -223,10 +276,14 @@ impl<T: ScriptObject> Argument for Object<T> {
     const KIND: u32 = kind::OBJECT_TO_TAKE;
     const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
 
-    unsafe fn read<'call>(payload: &Payload) -> Self::During<'call> {
+    never_in_data!();
+
+    unsafe fn read<'call>(payload: &Payload) -> Result<Self::During<'call>, String> {
         // SAFETY: as above. `neoc` passes an object of the type that the function names, which `give` has made with a `Box`, and gives it
         // away with this call.
-        Self::new(*unsafe { Box::from_raw(payload.object.cast::<T>()) })
+        Ok(Self::new(*unsafe {
+            Box::from_raw(payload.object.cast::<T>())
+        }))
     }
 }
 

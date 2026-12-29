@@ -11,14 +11,15 @@ use std::{
     process::ExitCode,
 };
 
-use module_bindgen::plan::Plan;
+use module_bindgen::{cargo::NEXT_SYSTEM, plan::Plan};
 use tempfile::TempDir;
 
 const ISSUES: &str = "https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues";
 
 /// `module-bindgen-driver CRATE [RUSTC ARGUMENT ..]` prints the report of a compiled crate. With `--types` before
 /// its name it prints the Luau types instead, and with `--bindings` the bindings. With `--native FOLDER` it prints
-/// nothing, and writes a native module into the folder. With the arguments, rustc must find the crate, `luau_vm`,
+/// nothing, and writes a native module into the folder, for several systems if the arguments of each are
+/// separated by `--next-system`. With the arguments, rustc must find the crate, `luau_vm`,
 /// and those that they use, and for a native module `neoc_module`.
 fn main() -> ExitCode {
     // If rustc crashes, it names what it was looking at, and where to report it: to us first.
@@ -61,7 +62,10 @@ fn write_native_module(
     crate_name: &str,
     rustc_arguments: &[String],
 ) -> Result<(), Box<dyn Error>> {
-    let plan = module_bindgen::native_plan(crate_name, rustc_arguments)?;
+    let systems: Vec<_> = rustc_arguments
+        .split(|argument| argument == NEXT_SYSTEM)
+        .collect();
+    let plan = module_bindgen::native_plan(crate_name, &systems)?;
     let cannot_write = |file: &Path, error| format!("cannot write {}: {error}", file.display());
     // Inside the folder, so that the files only have to be renamed.
     let new = TempDir::new_in(folder).map_err(|error| cannot_write(folder, error))?;

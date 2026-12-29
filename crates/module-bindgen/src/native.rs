@@ -1,10 +1,11 @@
 //! What a native module for `neoc` gets of a plan. Its interface carries less than `luau-vm` does:
 //! `neoc_module::interface` says what.
 
-use std::error::Error;
+use std::{collections::BTreeSet, error::Error};
 
 use crate::{
-    plan::{Answer, Binding, Item, Loop, Offer, Plan},
+    build::native_bindings,
+    plan::{Answer, Binding, Item, Loop, LuauType, Missing, Needs, NotNative, Offer, Plan},
     rustc::Rustc,
     source::Host,
 };
@@ -15,7 +16,6 @@ const KINDS_OF_FUNCTIONS: [&str; 3] = ["function", "method", "associated functio
 /// The plan of a native module: that of the crate, without what the module cannot have, and with the reasons.
 pub struct NativePlan {
     plan: Plan,
-    left_out_functions: usize,
 }
 
 impl NativePlan {
@@ -24,25 +24,26 @@ impl NativePlan {
 
     /// The plan must have the sources for a native module.
     pub(crate) fn of(mut plan: Plan) -> Self {
-        let mut left_out_functions = 0;
         for item in &mut plan.items {
-            let is_function = matches!(item.answer, Answer::Offered(Offer::Function(_)))
-                || KINDS_OF_FUNCTIONS.contains(&item.kind);
+            item.missing = missing(&item.answer);
             item.answer = native_answer(&item.answer);
-            if is_function && matches!(item.answer, Answer::NotAvailable(_)) {
-                left_out_functions += 1;
-            }
         }
         leave_out_empty_tables(&mut plan);
-        Self {
-            plan,
-            left_out_functions,
-        }
+        Self { plan }
     }
 
-    /// Has rustc build the source of the library as a whole. Each function has been built already, but not the file around
-    /// them, such as whether it finds the crate by its name.
-    pub(crate) fn build_source(&self, rustc: &Rustc<'_>) -> Result<(), Box<dyn Error>> {
+    /// One plan from those for several systems, as [`Plan::merge`] does it.
+    pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
+        let plan = Plan::merge(plans.into_iter().map(|plan| plan.plan))?;
+        Ok(Self { plan })
+    }
+
+    /// Has rustc build the source of the library as a whole, for the system that the arguments say. Each function has been
+    /// built already, but not the file around them, such as whether it finds the crate by its name.
+    pub fn build_source(&self, rustc_arguments: &[String]) -> Result<(), Box<dyn Error>> {
+        let rustc = Rustc {
+            arguments: rustc_arguments,
+        };
         let refusals = rustc.build(self.plan.native_source(), &[])?;
         match refusals.into_iter().next() {
             Some(refusal) => {
@@ -60,20 +61,31 @@ impl NativePlan {
                 "native.luau",
                 self.plan.types_for(Host::native(&self.plan.crate_name)),
             ),
-            (Self::REPORT, self.plan.to_string()),
+            (Self::REPORT, format!("{}\n{}", self.plan, self.gaps())),
         ]
     }
 
-    pub fn offered_functions(&self) -> usize {
-        self.plan
-            .items
-            .iter()
-            .filter(|item| is_offered_function(item))
-            .count()
+    /// The part of the report that lists each signature that the bindings have and the native module has not.
+    pub fn gaps(&self) -> String {
+        self.plan.gaps()
     }
 
+    pub fn offered_functions(&self) -> usize {
+        self.paths_of(is_offered_function).len()
+    }
+
+    /// Those that the module does not have on any system.
     pub fn left_out_functions(&self) -> usize {
-        self.left_out_functions
+        let is_function =
+            |item: &Item| KINDS_OF_FUNCTIONS.contains(&item.kind) || !item.missing.is_empty();
+        let offered = self.paths_of(is_offered_function);
+        self.paths_of(is_function).difference(&offered).count()
+    }
+
+    /// Each system can have an item of its own for a path.
+    fn paths_of(&self, is_wanted: impl Fn(&Item) -> bool) -> BTreeSet<&str> {
+        let items = self.plan.items.iter().filter(|item| is_wanted(item));
+        items.map(|item| &*item.path).collect()
     }
 }
 
@@ -83,10 +95,15 @@ fn is_offered_function(item: &Item) -> bool {
 
 fn native_answer(answer: &Answer) -> Answer {
     match answer {
-        Answer::Offered(Offer::Function(bindings)) => match native_binding(bindings) {
-            Ok(binding) => Answer::Offered(Offer::Function(vec![binding])),
-            Err(reason) => Answer::NotAvailable(reason),
-        },
+        Answer::Offered(Offer::Function(bindings)) => {
+            let offered = native_bindings(bindings);
+            if offered.is_empty() {
+                let against = bindings.iter().find_map(obstacle);
+                Answer::NotAvailable(against.expect("a function has bindings").reason.clone())
+            } else {
+                Answer::Offered(Offer::Function(offered))
+            }
+        }
         Answer::Offered(Offer::Table(Some(Loop::Offered(_)))) => {
             let reason = "a native module cannot loop over values".to_owned();
             Answer::Offered(Offer::Table(Some(Loop::NotAvailable(reason))))
@@ -95,17 +112,51 @@ fn native_answer(answer: &Answer) -> Answer {
     }
 }
 
-/// The one binding of a function, with the source for a native module.
-fn native_binding(bindings: &[Binding]) -> Result<Binding, String> {
-    let [binding] = bindings else {
-        return Err("a native module has one signature for each function".to_owned());
+/// Why a native module cannot have this binding, if it cannot.
+fn obstacle(binding: &Binding) -> Option<&NotNative> {
+    let source = binding.native.as_ref();
+    let source = source.expect("a native plan is made from one with these sources");
+    source.as_ref().err()
+}
+
+/// The signatures that the bindings have and a native module does not, also if it has none of the function.
+fn missing(answer: &Answer) -> Vec<Missing> {
+    let Answer::Offered(Offer::Function(bindings)) = answer else {
+        return Vec::new();
     };
-    let source = binding.native.clone();
-    let source = source.expect("a native plan is made from one with these sources")?;
-    Ok(Binding {
-        source,
-        ..binding.clone()
-    })
+    let missing = bindings.iter().filter_map(|binding| {
+        let against = obstacle(binding)?;
+        Some(Missing {
+            signature: binding.to_string(),
+            reason: against.reason.clone(),
+            needs: needs(binding, against),
+        })
+    });
+    missing.collect()
+}
+
+fn needs(binding: &Binding, against: &NotNative) -> Needs {
+    let is_large = |of: &LuauType| matches!(of, LuauType::U64 | LuauType::I64);
+    let has_several = match &binding.result.luau {
+        LuauType::Optional(inside) => matches!(**inside, LuauType::Several(_)),
+        of => matches!(of, LuauType::Several(_)),
+    };
+    if binding.is_async {
+        Needs::Async
+    } else if against.for_object {
+        Needs::Objects
+    } else if has_several {
+        Needs::SeveralResults
+    } else if binding
+        .types()
+        .any(|of| matches!(&of.luau, LuauType::Optional(inside) if is_large(inside)))
+    {
+        Needs::OptionalLargeInteger
+    } else if binding.types().any(|of| of.luau.has_any_value()) {
+        Needs::AnyValue
+    } else {
+        Needs::Other
+    }
 }
 
 /// A table is only in the library if a function is somewhere in it. That of the crate is always there.

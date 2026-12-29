@@ -12,6 +12,7 @@ use crate::systems::restriction;
 pub use crate::systems::{System, Systems};
 
 /// The answers for one crate.
+#[derive(Clone)]
 pub struct Plan {
     pub crate_name: String,
     /// As in [`Definition::crate_id`], of this crate on each system.
@@ -22,6 +23,7 @@ pub struct Plan {
 }
 
 /// A public item of the crate.
+#[derive(Clone)]
 pub struct Item {
     /// The best path to the item, with `r#` before a keyword as in Rust source. If the crate has no name for
     /// it, this only describes it. To compile, there is [`Binding::source`].
@@ -33,6 +35,56 @@ pub struct Item {
     /// Where this is the answer: some or all of those of the plan.
     pub systems: Systems,
     pub answer: Answer,
+    /// In the plan of a native module, the signatures that the bindings have and the module has not.
+    pub(crate) missing: Vec<Missing>,
+}
+
+/// A signature that a native module does not have. It has no types in it, which each system can define elsewhere, so
+/// that the items of two systems are one if it is the same.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Missing {
+    /// As the report prints the binding.
+    pub signature: String,
+    pub reason: String,
+    pub needs: Needs,
+}
+
+/// Why no native module can have a signature.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct NotNative {
+    pub reason: String,
+    /// Whether it is because of what the signature does with an object.
+    pub for_object: bool,
+}
+
+impl NotNative {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            for_object: false,
+        }
+    }
+
+    pub fn for_object(reason: impl Into<String>) -> Self {
+        Self {
+            for_object: true,
+            ..Self::new(reason)
+        }
+    }
+}
+
+/// What a native module would have to carry for a signature, by why it does not have it and by its types. The first that
+/// holds, in this order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Needs {
+    Async,
+    Objects,
+    SeveralResults,
+    /// A `u64` or `i64` that can be missing.
+    OptionalLargeInteger,
+    /// A value whose type the script chooses, or that the function only takes.
+    AnyValue,
+    Other,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -95,7 +147,7 @@ pub struct Binding {
     /// could bring a trait with a `kind()` of its own, and so another code for an error.
     pub source: String,
     /// The source for a native module, or why none can have this. `None` if none is planned.
-    pub(crate) native: Option<Result<String, String>>,
+    pub(crate) native: Option<Result<String, NotNative>>,
 }
 
 impl Binding {
@@ -186,6 +238,16 @@ impl LuauType {
             only => only,
         };
         *first = Self::Optional(Box::new(first.clone()));
+    }
+
+    /// Whether it is, or has in it, a value of a type that the script chooses or that nothing says.
+    pub(crate) fn has_any_value(&self) -> bool {
+        match self {
+            Self::Any | Self::Chosen(_) => true,
+            Self::Optional(inside) => inside.has_any_value(),
+            Self::Held(_, all) | Self::Several(all) => all.iter().any(Self::has_any_value),
+            _ => false,
+        }
     }
 
     /// The types of the values in it that scripts hold.
@@ -292,13 +354,21 @@ impl HeldType {
         format!("::{path}<{}>", items.join(", "))
     }
 
-    /// The name in the definition, which `typeof` gives, whatever path leads to the type. A library is for one system, so there is
-    /// one definition.
-    pub(crate) fn name_in_definition(&self) -> &str {
-        let path = self.definitions.keys().next().map_or("", |of| &of.path);
-        let name = path.rsplit("::").next().unwrap_or(path);
-        // rustc numbers what has the same name in one place, as in `::{impl#0}::Name#1`.
-        name.split_once('#').map_or(name, |(name, _)| name)
+    /// The names in the definitions on these systems, which `typeof` gives, whatever path leads to the type. Each system can
+    /// define it elsewhere, under another name.
+    pub(crate) fn names_in_definitions(&self, on: &Systems) -> BTreeMap<&str, Systems> {
+        let mut names: BTreeMap<_, Systems> = BTreeMap::new();
+        for (definition, systems) in &self.definitions {
+            let path = &definition.path;
+            let name = path.rsplit("::").next().unwrap_or(path);
+            // rustc numbers what has the same name in one place, as in `::{impl#0}::Name#1`.
+            let name = name.split_once('#').map_or(name, |(name, _)| name);
+            let systems: Systems = systems.intersection(on).cloned().collect();
+            if !systems.is_empty() {
+                names.entry(name).or_default().extend(systems);
+            }
+        }
+        names
     }
 
     /// Those of these systems where the path leads to the type.
@@ -358,7 +428,8 @@ pub(crate) const LUAU_KEYWORDS: &[&str] = &[
 
 impl Plan {
     /// One plan from those of the same crate for several systems. Where they do not agree, there is an item for
-    /// each answer. The documentation is that of the first plan with the item.
+    /// each answer, and in plans of a native module also for each set of signatures that the module does not
+    /// have. The documentation is that of the first plan with the item.
     ///
     /// Fails:
     ///
@@ -397,7 +468,7 @@ impl Plan {
             let mut occurrences = BTreeMap::new();
             for item in plan.items {
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
-                let key = (names, item.kind, item.answer.clone());
+                let key = (names, item.kind, item.answer.clone(), item.missing.clone());
                 // A crate can have several items with the same path and answer.
                 let occurrence = occurrences.entry(key.clone()).or_insert(0);
                 *occurrence += 1;
@@ -417,6 +488,18 @@ impl Plan {
 }
 
 impl Plan {
+    /// Leaves only what the bindings are made of. The sources for a native module could keep the items of two systems apart.
+    pub(crate) fn forget_native(&mut self) {
+        for item in &mut self.items {
+            if let Answer::Offered(offer) = &mut item.answer {
+                offer
+                    .bindings_mut()
+                    .iter_mut()
+                    .for_each(|binding| binding.native = None);
+            }
+        }
+    }
+
     /// Leaves out the loops over types of which no script ever has a value.
     pub(crate) fn drop_useless_loops(&mut self) {
         let mut loops = BTreeMap::new();
