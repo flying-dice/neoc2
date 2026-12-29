@@ -74,6 +74,7 @@ local calls = {
     function(m) return m.added(1, 2) end,
     function(m) return m.added(4294967295, 2) end,
     function(m) return m.halves("pears") end,
+    function(m) return m.halves("é") end,
     function(m) return m.key_and_value("size=12") end,
     function(m) return m.key_and_value("é=") end,
     function(m) return m.key_and_value("pears") end,

@@ -660,12 +660,17 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         })
     }
 
-    /// The types that are numbers if this is a text, and the other way round. None for what is neither.
+    /// The types that are texts if this is a number, also as bytes, and the other way round. None for what is neither.
     fn other_sort(&self, of: Ty<'tcx>) -> Vec<Ty<'tcx>> {
         let types = &self.tcx.types;
         if matches!(of.kind(), ty::Int(_) | ty::Uint(_) | ty::Float(_)) {
             let lifetime = self.tcx.lifetimes.re_erased;
-            vec![Ty::new_imm_ref(self.tcx, lifetime, types.str_)]
+            let bytes = Ty::new_slice(self.tcx, types.u8);
+            let borrowed = [types.str_, bytes];
+            let borrowed = borrowed.map(|text| Ty::new_imm_ref(self.tcx, lifetime, text));
+            let owned = self.tcx.lang_items().get(LangItem::String);
+            let owned = owned.map(|id| self.tcx.type_of(id).instantiate_identity().skip_norm_wip());
+            borrowed.into_iter().chain(owned).collect()
         } else if of.peel_refs().is_str() || self.is_owned_text(of) {
             vec![
                 types.f64,
@@ -1375,24 +1380,27 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
-        let is_needed =
-            self.with_type_for(parameter, self.calls.without_order, arguments, |call| {
-                let errors = call.ocx.try_evaluate_obligations();
-                errors.into_iter().any(|error| {
-                    let bound = error.obligation.predicate.as_trait_clause();
-                    bound.is_some_and(|bound| {
-                        let names = ["Ord", "PartialOrd", "Hash"];
-                        call.calls.is_known_as(bound.def_id(), &names)
-                    })
+        let with = self.calls.without_order;
+        let keep_all = |_| false;
+        let is_needed = self.with_type_for(parameter, with, arguments, keep_all, |call| {
+            let errors = call.ocx.try_evaluate_obligations();
+            errors.into_iter().any(|error| {
+                let bound = error.obligation.predicate.as_trait_clause();
+                bound.is_some_and(|bound| {
+                    let names = ["Ord", "PartialOrd", "Hash"];
+                    call.calls.is_known_as(bound.def_id(), &names)
                 })
-            });
+            })
+        });
         // If rustc gives up, NaN is an error rather than a wrong place in a map.
         is_needed.unwrap_or(true)
     }
 
-    /// Whether the bounds of the function hold with this type for one type parameter, and the others as they are.
+    /// Whether the bounds of the function can hold with this type for one type parameter. Another parameter that is a number or a
+    /// text can then be another type, as in `A: PartialOrd<B>`, so rustc is left to find one. A bound that it cannot decide holds.
     fn fits_bounds(&self, parameter: u32, of: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
-        let fits = self.with_type_for(parameter, of, arguments, |call| {
+        let is_number_or_text = |known| !self.other_sort(known).is_empty();
+        let fits = self.with_type_for(parameter, of, arguments, is_number_or_text, |call| {
             let errors = call.ocx.try_evaluate_obligations();
             errors.into_iter().next().is_none()
         });
@@ -1400,12 +1408,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         fits.unwrap_or(true)
     }
 
-    /// What `look` finds out about the bounds of the function with this type for one type parameter. `None` if rustc gives up.
+    /// What `look` finds out about the bounds of the function with this type for one type parameter. Of the others, rustc infers
+    /// those that it does not know yet and those that `is_left_open` says. `None` if rustc gives up.
     fn with_type_for<T>(
         &self,
         parameter: u32,
         of: Ty<'tcx>,
         arguments: GenericArgsRef<'tcx>,
+        is_left_open: impl Fn(Ty<'tcx>) -> bool,
         look: impl Fn(&Call<'_, 'tcx>) -> T,
     ) -> Option<T> {
         let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
@@ -1417,7 +1427,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let arguments = arguments.map(|(place, (known, open))| {
                 if place == parameter as usize {
                     of.into()
-                } else if known.has_infer() {
+                } else if known.has_infer() || known.as_type().is_some_and(&is_left_open) {
                     open
                 } else {
                     known

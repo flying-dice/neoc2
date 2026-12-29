@@ -14,7 +14,9 @@ Feature: Make a native module from a crate
   as a result, or in a pair. A pair with an object in it, or with a pair in it, is not in a native module.
 
   A native module cannot combine every signature of a function with several results or a 64-bit integer that can be missing
-  with the others of that name. It then has the signatures without these, and the report names the rest.
+  with the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine
+  several signatures with objects. It keeps one of them if only one is left without those with such results, and otherwise
+  has none.
 
   A native module converts no number to a text, and no text to a number, where Rust's caller could pass either. A function can
   demand only an order of a type, which texts and whole numbers have, and scripts only get the signature for texts. `max(10, 9)`
@@ -71,6 +73,13 @@ Feature: Make a native module from a crate
       impl Tally for f64 { type Count = u64; type Total = u32; }
       impl Tally for &str { type Count = u64; type Total = ((u32, u32), u32); }
       pub fn tally<T: Tally>(of: T, count: T::Count) -> T::Total { Default::default() }
+      impl Basket { pub fn split<T: Split>(&self, value: T) -> T::Parts { value.split() } }
+      pub fn less<A: Ord + PartialOrd<B>, B: Ord>(one: A, other: B) -> bool { one < other }
+      pub trait Checksum { fn checksum(self) -> u32; }
+      impl Checksum for f64 { fn checksum(self) -> u32 { 1 } }
+      impl Checksum for &[u8] { fn checksum(self) -> u32 { 2 } }
+      pub fn checksum<T: Checksum>(value: T) -> u32 { value.checksum() }
+      pub fn parsed<T: std::str::FromStr + std::fmt::Display>(value: T) -> String { value.to_string() }
       """
 
   Scenario: The command writes the source, the types and the report of a native module
@@ -78,7 +87,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 18, not in it: 9."
+    And it says on stderr "functions of `shop` in the native module: 22, not in it: 9."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -130,6 +139,12 @@ Feature: Make a native module from a crate
       print(shop.pair("12"))
       try(shop.tally, 12, "3")
       try(shop.tally, 12, 3)
+      try(shop.less, 10, 9)
+      try(shop.less, "a", "b")
+      try(shop.checksum, "12")
+      try(shop.checksum, 12)
+      try(shop.parsed, "0012")
+      try(shop.parsed, 12)
       """
     Then it prints:
       """
@@ -147,6 +162,12 @@ Feature: Make a native module from a crate
       6	7
       string	invalid argument #2 to 'tally' (u64 expected, got string)
       number	0
+      string	less: invalid argument #1 (string expected, got number)
+      boolean	true
+      string	checksum: invalid argument #1 (number expected, got string)
+      number	1
+      string	parsed: invalid argument #1 (number expected, got string)
+      string	12
       """
 
   @serial
@@ -191,6 +212,14 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `shop::seek`: offered as `(f64) -> u32`"
     And `out/native.md` has the line "  - not `(&str) -> Option<u64>`: a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function"
     And `out/native.md` has the line "- function `shop::pair`: offered as `(f64) -> (u32, u32)` or `(&str) -> (u32, u32)`"
+
+  Scenario: A new kind of result does not take a signature from a method
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- method `shop::Basket::split`: offered as `(&Basket, f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&Basket, &str) -> (u32, u32)`: a native module cannot have several results beside the other signatures of this function"
+    And the package builds with `out/native.rs` as its library
 
   Scenario: An argument that is a 64-bit integer needs no check against texts
     Given a package that uses `shop`, `luau-vm` and `neoc-module`

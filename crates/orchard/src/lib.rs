@@ -389,7 +389,7 @@ pub fn measure<T: Measure>(value: T) -> T::Size {
 }
 
 pub fn halves(text: &str) -> (&str, &str) {
-    text.split_at(text.len() / 2)
+    text.split_at(text.floor_char_boundary(text.len() / 2))
 }
 
 pub fn days_left(days: u32) -> Option<u32> {
