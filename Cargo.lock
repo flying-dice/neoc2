@@ -1779,6 +1779,7 @@ dependencies = [
  "neoc-module",
  "neoc-packages",
  "rustix",
+ "tempfile",
 ]
 
 [[package]]
