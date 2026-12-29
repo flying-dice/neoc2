@@ -7,6 +7,10 @@ RUN apt-get update \
     && setcap cap_perfmon=ep /usr/bin/perf \
     && rm -rf /var/lib/apt/lists/*
 
+# The language server for Luau, with which the features ask what an editor gets.
+COPY install-luau-lsp.sh /tmp/
+RUN sh /tmp/install-luau-lsp.sh && rm /tmp/install-luau-lsp.sh
+
 # No sudo: what neoc needs belongs in this file.
 RUN useradd --create-home --shell /bin/bash dev
 # The files come from the computer, so on Windows they are not dev's, and Git would refuse them.

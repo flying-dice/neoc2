@@ -33,6 +33,7 @@ local pears = require("@pears")
 - A package can give itself another name. The names are in `.luaurc`, or in `.config.luau` if the project has that.
 - In an `init.luau`, `@pears` is not found if the `.luaurc` is next to it: Luau looks for the names of that file in the folder above. Start the project with a `main.luau`.
 - [Publish a package](docs/publish-a-package.md) of your own.
+- [Use an editor](docs/use-an-editor.md) that knows what `@rust/std` and packages offer.
 
 A script needs your permission for each module of `@lute` and `@rust/std` that reaches something outside of the script, such as files, as in
 `neoc --allow @lute/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository in
