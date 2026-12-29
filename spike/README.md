@@ -1,0 +1,64 @@
+# One host, independently installed libraries
+
+Disposable Linux x86-64 experiment. The shipping CLI stays available for comparison.
+The spike host shares the CLI loader, installer dispatch and VM. It passes an empty list to `add_require`.
+It only implements the script, install and `NEOC_ALLOW` paths needed by this experiment.
+
+## Reproduce in the dev container
+
+```sh
+cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-std -p spike-lute -p spike-counter
+python3 spike/check.py
+cargo test -p neoc-spike --doc
+cargo test -p neocloud --bin neocloud host_selects_packages
+cargo test -p module-bindgen --test committed std_is_up_to_date
+cargo tree -p neoc-spike --edges normal
+stat -c '%n %s' "$CARGO_TARGET_DIR"/release/neoc*
+```
+
+The fixture serves release tarballs, SHA256SUMS and native assets over loopback.
+It uses the real installer with explicit versions, lockfiles and project aliases. No public package is needed.
+Each case starts with a fresh project. The host stays the same file.
+The combined case also detaches std while keeping Lute installed.
+
+## Release observations
+
+All five cases passed on Linux x86-64, including the permission denial checks and detaching std.
+The SHA-256 of the executable was unchanged across cases. Rebuilds may have a different digest.
+
+| Artifact | Bytes |
+| --- | ---: |
+| Existing CLI at the start of the experiment | 22,658,408 |
+| Spike host | 3,924,888 |
+| std sample | 345,040 |
+| Lute sample | 7,349,440 |
+| counter sample | 341,112 |
+
+The Lute file is large for one function. Split its Rust dependencies by capability and inspect linked symbols before shipping.
+These are release-profile file sizes as produced by Cargo, without the separate installer.
+
+The Linux release dependency tree for the spike has five direct Rust dependencies, libloading, luau-vm, neoc-module, neoc-packages and rustix.
+The shipping CLI also has lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
+The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
+Binary sizes include differences in CLI features and cannot isolate a library's cost.
+
+The installer reserved `std` and `lute` even for the empty host. The spike passes an empty embedded alias list to the installer through `NEOC_HOST_ALIASES`.
+Standalone installation keeps the shipping defaults, and Luau always owns `self`.
+The project alias `@std` is also used by Lute's support library today. Keep Lute's internal dependencies package-local before expanding either package.
+
+## What crosses v1
+
+- The bindgen plan emits a nested native table for string min and max. A borrowed result becomes an owned String. The committed test compares the emitted Rust and the existing generated files.
+- `@lute/fs` calls the existing Rust async implementation of `exists`. A v1 worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
+- A third-party counter keeps two independent objects and callbacks in Luau. Rust sees only a number. The compile-fail tests exercise the four signatures that v1 cannot directly carry.
+- The files provider opts into bare identifiers by resolving them as Luau aliases. Existing hosts stay unchanged. The analyser still expects normal Luau paths.
+- NeoCloud explicitly provisions its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
+
+## Implementation sequence from a fresh main
+
+1. **Separate the host from its providers.** Extract CLI disk, prompt and grant handling from Lute-specific input, embedded files and name mappings. Retain the native origin check before loading. Share a package resolver between runtime and analyser, including bare identifiers, aliases, package boundaries and type stubs. Remove the installer special case for `@rust/std` types when migrating consumers.
+2. **Generate v1 packages.** Emit functions, nested tables, declarations and rejection reports from one bindgen plan. Use a typed conversion for owned results in place of this spike's string substitution. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
+3. **Prove the remaining ABI needs separately.** Start with a file object whose destructor runs exactly once on close, GC or VM teardown. Then test cancellable waits, callbacks on the owning VM thread and child VM lifecycle. Keep v1 loadable. Specify versioned operations only for cases that cannot live in Luau or ordinary workers. Do not expose raw VM pointers or Rust layouts.
+4. **Migrate Lute and std independently.** Move compatibility sources, task and VM APIs, I/O, process, crypto and time implementations out of the host. Keep generic execution and lifecycle machinery. Inventory the remaining Luau checker and vendor Lute code in luau-sys and the VM. Preserve granular grants by separating native capabilities where needed. A single unrestricted package grant cannot reproduce today's per-module permissions.
+5. **Provision NeoCloud from trusted artifacts.** Pin its restricted providers at deployment. Preserve app-local database routing, request limits and network restrictions. Never load libraries from uploaded apps. Exercise the existing hosted scenarios before removing embedded providers.
+6. **Switch delivery.** Publish packages first, migrate scripts and editor examples, then ship a bare CLI with the installer shortcut. Gate releases on the isolation matrix, transitive dependency checks and binary inspection. Keep the previous release available for rollback.
