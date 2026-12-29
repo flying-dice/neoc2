@@ -255,6 +255,7 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
 - Whoever allows your module allows this too, and `neoc` does not ask again. Another VM has the permissions of the script.
 - A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".
+- `neoc` has all of them. Another program that runs scripts with `luau-vm` chooses what it offers, and refuses the whole module if one is missing: "'type_of_module' is not offered by this program".
 
 ### Say what the types are
 

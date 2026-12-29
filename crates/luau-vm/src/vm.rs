@@ -13,7 +13,7 @@ use crate::{
     child::{self, EndingVms, Parent},
     integer::add_types,
     limits::{Limiter, Limits},
-    native::SharedThreads,
+    native::{NativeOffer, SharedThreads},
     object::{self, forget_methods},
     permissions::Permissions,
     require::{Files, Module, Navigator, keep_navigator, push_require},
@@ -141,6 +141,21 @@ impl Vm {
     pub fn share_threads(&mut self, threads: SharedThreads) {
         // SAFETY: the tasks live as long as the VM, which is idle, so nothing else is using them.
         unsafe { (*self.tasks).shared_threads = Some(threads) };
+    }
+
+    /// What native modules get when they ask for a function of `neoc`, as `neoc_module::Module::from_neoc` does. A module that wants one
+    /// that is not here does not load. There are none by default.
+    ///
+    /// A program links only what it names here: [`NativeOffer`] says more. The VMs of `vm.create` get what their own `new_vm` offers.
+    ///
+    /// ```
+    /// let mut vm = luau_vm::Vm::new()?;
+    /// vm.offer_to_native_modules(luau_vm::NativeOffer::TASKS);
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn offer_to_native_modules(&mut self, functions: &'static [NativeOffer]) {
+        // SAFETY: as in `share_threads`.
+        unsafe { (*self.tasks).native_offers = functions };
     }
 
     /// To end the script of this VM from another thread, also one that never ends by itself.

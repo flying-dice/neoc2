@@ -51,7 +51,7 @@ pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use luau::luau_functions;
 pub use memory::CountingAllocator;
-pub use native::{NativeModule, SharedThreads};
+pub use native::{NativeModule, NativeOffer, SharedThreads};
 /// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
 pub use object::{Object, ObjectType};

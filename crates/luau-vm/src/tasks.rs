@@ -22,7 +22,7 @@ use luau_sys::*;
 use crate::{
     child::{Children, NewVm, Parent},
     limits::Limiter,
-    native::SharedThreads,
+    native::{NativeOffer, SharedThreads},
     place::{running_c_function, stack_lines},
     requests::{LateRequest, ON_STOPPED_IN_TABLE, Stopped},
     schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
@@ -63,6 +63,8 @@ pub(crate) struct Tasks {
     pub kept: Option<Box<dyn Any>>,
     /// All of the process, if there is none.
     pub shared_threads: Option<SharedThreads>,
+    /// The functions of neoc that native modules can have.
+    pub native_offers: &'static [NativeOffer],
     /// Luau's own `coroutine.resume`.
     coroutine_resume: Option<lua_CFunction>,
 }
@@ -83,6 +85,7 @@ impl Tasks {
             parent: None,
             kept: None,
             shared_threads: None,
+            native_offers: &[],
             coroutine_resume: None,
         }
     }

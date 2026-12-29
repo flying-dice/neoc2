@@ -25,7 +25,7 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, Vm, flush_output};
+use luau_vm::{CountingAllocator, Files, NativeOffer, Vm, flush_output};
 use neoc_disk::StartDirectory;
 use neoc_packages::installer;
 
@@ -249,6 +249,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     vm.show_stack();
     vm.report_failed_tasks(errors::tell);
     vm.add_require(files, other_vms.packages.modules(), permissions)?;
+    vm.offer_to_native_modules(NativeOffer::ALL);
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(
             other_vms.start_directory.clone(),
