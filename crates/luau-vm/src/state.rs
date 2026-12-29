@@ -583,8 +583,34 @@ impl<'call> State<'call> {
     /// Raises an error that says which type an argument should have, in Luau's own words.
     pub(crate) fn refuse_type(&self, argument: c_int, expected: &CStr) -> ! {
         check_index(argument);
+        if self.is_object(argument) {
+            self.refuse_namesake(argument, expected);
+        }
         // SAFETY: the call is running, and the index is one Luau allows. Luau copies the text.
         unsafe { luaL_typeerrorL(self.0, argument, expected.as_ptr()) }
+    }
+
+    /// For an object whose type has the name that was expected, such as a `Duration` of another module: without this, the error would
+    /// be "Duration expected, got Duration". Returns for any other. The argument must be there.
+    ///
+    /// Some functions that refuse a type, such as the methods of a duration of Lute, have no name for [`Self::function_name`]. So this
+    /// leaves the name to Luau, as `luaL_typeerrorL` does.
+    #[cold]
+    fn refuse_namesake(&self, argument: c_int, expected: &CStr) {
+        // SAFETY: as above. The name, which is the `__type` of the metatable, ends in 0, and Luau keeps it while the argument is there.
+        // Comparing it takes no memory.
+        let found = unsafe { CStr::from_ptr(luaL_typename(self.0, argument)) };
+        if found == expected {
+            let message = try_text(format_args!(
+                "this {} is of another module, which has a type of its own. Convert it by its value\0",
+                expected.to_string_lossy()
+            ));
+            let Some(message) = message else {
+                self.raise(NO_MEMORY)
+            };
+            // SAFETY: the call is running, and has room for these values. The text ends in 0, and Luau copies it.
+            unsafe { luaL_argerrorL(self.0, argument, message.as_ptr().cast()) }
+        }
     }
 
     /// Raises a table with the code and the message, which shows as the message at the line of the

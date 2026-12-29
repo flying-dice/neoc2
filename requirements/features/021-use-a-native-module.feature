@@ -283,7 +283,9 @@ Feature: Use a native module
             fn put(&mut self, fruit: &str)
             fn count(&self) -> u32
             fn pour(&mut self, other: Shelf)              // takes the other shelf
+            fn copy(&self) -> Option<Shelf>               // none for a shelf without fruit
             fn close(self) -> Result<(), StillFull>       // takes the shelf, and fails if there is fruit on it
+            // A script can loop over its fruit.
         }
         """
 
@@ -338,6 +340,59 @@ Feature: Use a native module
       When I run `neoc --allow shelf main.luau`
       Then stdout is "2"
 
+    Scenario: A script loops over an object
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local mine = shelf.open()
+        mine:put("pear")
+        mine:put("plum")
+        for fruit in mine do
+            print(fruit, mine:count())
+        end
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout is:
+        """
+        pear	2
+        plum	2
+        """
+
+    Scenario: A change of an object ends the loop over it
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local mine = shelf.open()
+        mine:put("pear")
+        print(pcall(function()
+            for _ in mine do mine:put("fig") end
+        end))
+        print(mine:count())
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout is:
+        """
+        false	./main.luau:5: 'put' ended this loop, because it can change the Shelf. Change it after the loop instead
+        2
+        """
+
+    Scenario: A function returns an object only if there is one
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local mine = shelf.open()
+        print(mine:copy())
+        mine:put("pear")
+        local copy = mine:copy()
+        print(typeof(copy), copy:count())
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout is:
+        """
+        nil
+        Shelf	1
+        """
+
     Scenario: The end of the script frees what it has left, once
       Given a file `main.luau` containing:
         """
@@ -366,6 +421,90 @@ Feature: Use a native module
       Then stdout is "on"
       And stderr contains "it broke"
       And it exits with status 0
+
+  Rule: Two modules never share a type
+
+    Each was built apart, so what one hands over is no object to the other, also if both call its type the same.
+
+    Background:
+      Given the folder `clock` has the example `clock`, with this type and these functions:
+        """
+        struct Duration                                   // of Rust's standard library, counts in `freed` when it is freed
+        fn Duration.from_secs_f64(seconds: f64) -> Duration
+        fn freed() -> u32                                 // how many durations of this module were freed
+        impl Duration {
+            fn as_secs_f64(&self) -> f64
+            fn checked_sub(&self, other: &Duration) -> Option<Duration>
+        }
+        """
+      And the folder `timer` has the example `timer`, with this type and these functions:
+        """
+        struct Duration                                   // its own, counts in `freed` when it is freed
+        fn Duration.from_secs_f64(seconds: f64) -> Duration
+        fn wait_ms(duration: &Duration) -> f64            // how long a timer would wait
+        fn double(duration: &mut Duration)
+        fn stop(duration: Duration)                       // takes it
+        fn freed() -> u32                                 // how many durations of this module were freed
+        impl Duration {
+            fn as_secs_f64(&self) -> f64
+        }
+        """
+
+    Scenario Outline: An object of another module is refused with the reason, and nothing is freed
+      Given a file `main.luau` containing:
+        """
+        local clock = require("./clock/native")
+        local timer = require("./timer/native")
+        local theirs = clock.Duration.from_secs_f64(1.5)
+        print(pcall(function() timer.<function>(theirs) end))
+        print(clock.freed(), timer.freed(), theirs:as_secs_f64())
+        """
+      When I run `neoc --allow clock,timer main.luau`
+      Then stdout is:
+        """
+        false	./main.luau:4: invalid argument #1 to '<function>' (this Duration is of another module, which has a type of its own. Convert it by its value)
+        0	0	1.5
+        """
+
+      Examples:
+        | function |
+        | wait_ms  |
+        | double   |
+        | stop     |
+
+    Scenario: A script converts an object of another module by its value
+      Given a file `main.luau` containing:
+        """
+        local clock = require("./clock/native")
+        local timer = require("./timer/native")
+        local two, half = clock.Duration.from_secs_f64(2), clock.Duration.from_secs_f64(0.5)
+        local theirs = two:checked_sub(half)
+        print(timer.wait_ms(timer.Duration.from_secs_f64(theirs:as_secs_f64())))
+        print(half:checked_sub(two))
+        """
+      When I run `neoc --allow clock,timer main.luau`
+      Then stdout is:
+        """
+        1500
+        nil
+        """
+
+    Scenario: `==` compares which object it is, not its value
+      Two objects are equal only if they are one and the same, also if their values are. To compare values, compare what a method returns.
+
+      Given a file `main.luau` containing:
+        """
+        local clock = require("./clock/native")
+        local one, other = clock.Duration.from_secs_f64(2), clock.Duration.from_secs_f64(2)
+        print(one == one, one == other)
+        print(one:as_secs_f64() == other:as_secs_f64())
+        """
+      When I run `neoc --allow clock,timer main.luau`
+      Then stdout is:
+        """
+        true	false
+        true
+        """
 
   Rule: A module can keep something open while scripts wait for it
 

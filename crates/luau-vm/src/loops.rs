@@ -68,15 +68,13 @@ impl Loops {
 type Iter<T> = <&'static T as IntoIterator>::IntoIter;
 
 /// A loop, which its function has for each step.
-struct Loop<T: 'static>(Rc<RefCell<Progress<T>>>)
+struct Loop<T: 'static>(Rc<RefCell<Progress<Running<T>>>>)
 where
     &'static T: IntoIterator;
 
-enum Progress<T: 'static>
-where
-    &'static T: IntoIterator,
-{
-    Runs(Running<T>),
+/// How far a loop is. `R` is its iterator with what it borrows, also for the objects of native modules.
+pub(crate) enum Progress<R> {
+    Runs(R),
     /// At the last entry.
     Finished,
     /// The function that changed or took the value.
@@ -92,10 +90,7 @@ where
     _borrow: Ref<'static, T>,
 }
 
-impl<T: 'static> Borrows for RefCell<Progress<T>>
-where
-    &'static T: IntoIterator,
-{
+impl<R> Borrows for RefCell<Progress<R>> {
     fn end(&self, ended_by: Option<&Rc<str>>) {
         let mut progress = self.borrow_mut();
         if let Progress::Runs(_) = *progress {
@@ -107,6 +102,23 @@ where
             ));
         }
     }
+}
+
+/// A new loop over the value that has these `loops`. `running` must drop its iterator before it lets the value go. Panics if there is
+/// no memory, and drops `running` then.
+pub(crate) fn begin<R: 'static>(loops: &Loops, running: R) -> Rc<RefCell<Progress<R>>> {
+    room_for_parts();
+    let progress = Rc::new(RefCell::new(Progress::Runs(running)));
+    loops.add(Rc::downgrade(&progress) as _);
+    progress
+}
+
+/// What the next step of a loop says that `function` has ended.
+#[cold]
+pub(crate) fn about_ended(function: &str, type_name: &str) -> String {
+    format!(
+        "'{function}' ended this loop, because it can change the {type_name}. Change it after the loop instead"
+    )
 }
 
 /// The function behind `__iter` for a type. `give` makes what the script gets from an entry.
@@ -143,13 +155,11 @@ where
     };
     let progress = catch_or_raise(&state, || {
         let iterator = value.into_iter();
-        room_for_parts();
-        let progress = Rc::new(RefCell::new(Progress::Runs(Running {
+        let running = Running {
             iterator,
             _borrow: borrow,
-        })));
-        owned.loops().add(Rc::downgrade(&progress) as _);
-        progress
+        };
+        begin(owned.loops(), running)
     });
     state.return_step(step, Loop(progress))
 }
@@ -176,10 +186,7 @@ where
                 Ok(entry.map(give))
             }
             Progress::Finished => Ok(None),
-            Progress::EndedBy(function) => Err(format!(
-                "'{function}' ended this loop, because it can change the {}. Change it after the loop instead",
-                short_name::<T>()
-            )),
+            Progress::EndedBy(function) => Err(about_ended(function, &short_name::<T>())),
         }
     });
     match entry {

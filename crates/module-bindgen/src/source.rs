@@ -8,6 +8,8 @@ use crate::plan::{Binding, CodeSource, HeldType, LuauType, NotNative, Parameter,
 pub struct Alternatives {
     /// What the path in the bindings must lead to. `None` for a loop, which has none.
     pub function: Option<DefPathHash>,
+    /// For a loop in a native module, the type of objects that it goes over, as the library names it.
+    pub loops_over: Option<String>,
     pub best: Binding,
     /// If rustc refuses the best one.
     pub otherwise: Option<Binding>,
@@ -58,6 +60,19 @@ impl Host {
             Self::Embedded => of.to_owned(),
             Self::Native { wrapper } => format!("{wrapper}<{of}>"),
         }
+    }
+
+    /// What lets the loop of an object go over what is in a wrapper, as Rust does over a reference to it.
+    pub fn loop_over_wrapper(self) -> String {
+        let held = self.held("T");
+        format!(
+            "impl<'a, T> ::std::iter::IntoIterator for &'a {held}\n\
+             where\n    &'a T: ::std::iter::IntoIterator,\n{{\n    \
+             type Item = <&'a T as ::std::iter::IntoIterator>::Item;\n    \
+             type IntoIter = <&'a T as ::std::iter::IntoIterator>::IntoIter;\n\n    \
+             fn into_iter(self) -> Self::IntoIter {{\n        \
+             ::std::iter::IntoIterator::into_iter(&self.0)\n    }}\n}}\n"
+        )
     }
 
     /// The value of the type itself, in what [`Self::held`] says.
@@ -257,7 +272,8 @@ impl Returns {
         }
     }
 
-    fn is_pair(&self) -> bool {
+    /// Whether it is two or more values: a pair, or a clone of one.
+    pub fn is_pair(&self) -> bool {
         match self {
             Self::Pair(_) => true,
             Self::Borrowed(inside) => inside.is_pair(),
@@ -303,24 +319,6 @@ impl Returns {
         }
     }
 
-    /// Whether it is one object: itself, or a clone of what a reference leads to.
-    fn is_object(&self) -> bool {
-        match self {
-            Self::Object(_) => true,
-            Self::Borrowed(inside) => inside.is_object(),
-            _ => false,
-        }
-    }
-
-    /// Whether it is one object that can be missing.
-    pub fn is_optional_object(&self) -> bool {
-        match self {
-            Self::Optional(inside) => inside.is_object(),
-            Self::Borrowed(inside) => inside.is_optional_object(),
-            _ => false,
-        }
-    }
-
     fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
@@ -362,7 +360,7 @@ impl Returns {
     }
 
     /// The same as a function.
-    fn converter(&self, host: Host) -> String {
+    pub fn converter(&self, host: Host) -> String {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => host.copy_of_text().to_owned(),
@@ -441,6 +439,7 @@ impl Fitting<'_> {
     fn alternatives(&self, best: Binding, otherwise: Option<Binding>) -> Alternatives {
         Alternatives {
             function: Some(self.function),
+            loops_over: None,
             best,
             otherwise,
         }
