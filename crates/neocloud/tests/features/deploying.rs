@@ -11,7 +11,7 @@ use crate::{
     client::{Response, request},
 };
 
-const TOKEN: &str = "secret";
+pub const TOKEN: &str = "secret";
 
 impl World {
     fn serve(&mut self) {
@@ -59,6 +59,7 @@ fn starts_again(world: &mut World) {
     world.serve();
 }
 
+#[when("I try to start the server")]
 #[when("I try to start the server again")]
 fn tries_to_start_again(world: &mut World) {
     // The one before has to end first.
