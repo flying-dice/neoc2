@@ -389,6 +389,26 @@ fn all_cores_answer(world: &mut World, path: String, status: u16) {
     assert!(responses.iter().all(|response| response.status == status));
 }
 
+#[when(regex = "^as many requests as there are cores to `(.+)` are calculating$")]
+fn all_cores_calculate(world: &mut World, path: String) {
+    for _ in 0..cores() {
+        let (address, path) = (world.server().address(), path.clone());
+        thread::spawn(move || request(&address, "GET", &path, "", b""));
+    }
+    // Nothing tells that a VM has one.
+    thread::sleep(Duration::from_millis(500));
+}
+
+#[then(
+    regex = "^as many requests as there are cores to `(.+)` answer ([0-9]+) within ([0-9]+) seconds$"
+)]
+fn all_cores_answer_soon(world: &mut World, path: String, status: u16, seconds: u64) {
+    let start = Instant::now();
+    all_cores_answer(world, path, status);
+    let time = start.elapsed();
+    assert!(time < Duration::from_secs(seconds), "{time:?}");
+}
+
 /// Waits until the server has printed more than the first `length` bytes.
 fn wait_for_output(world: &World, length: usize) {
     const LONGEST_WAIT: Duration = Duration::from_secs(5);

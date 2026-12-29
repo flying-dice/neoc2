@@ -2,8 +2,6 @@ mod answers;
 mod arguments;
 mod errors;
 mod files;
-mod install;
-mod native;
 mod opening;
 mod permissions;
 mod private_folder;
@@ -11,7 +9,6 @@ mod program;
 mod project;
 mod question;
 mod sources;
-mod start_directory;
 mod stdio;
 mod terminal;
 
@@ -28,12 +25,13 @@ use std::{
 };
 
 use luau_vm::{CountingAllocator, Files, Module, Vm, flush_output};
+use neoc_disk::StartDirectory;
+use neoc_packages::installer;
 
 use crate::{
     arguments::Arguments,
     files::FilesAndLibrary,
     permissions::{Grants, SharedGrants},
-    start_directory::StartDirectory,
 };
 
 /// So that Luau collects large values of Rust in time.
@@ -76,7 +74,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == "install") {
-        return install::run(arguments);
+        return Ok(installer::run(arguments, installer::NEOC_ALIASES)?);
     }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;
@@ -150,7 +148,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         permissions.of_all_vms().native_origins(),
     );
     // Behind a `=`, a script can run but not load files, because nobody knows where to look for them.
-    let (sign, name) = match files.name_of_script(file) {
+    let (sign, name) = match files.disk().name_of_script(file) {
         Some(name) => (b"@", name),
         None => (b"=", file.to_owned()),
     };
@@ -159,7 +157,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        start_directory: files.start_directory().clone(),
+        start_directory: files.disk().start_directory().clone(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };

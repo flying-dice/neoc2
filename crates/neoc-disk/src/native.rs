@@ -183,3 +183,27 @@ unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
     // SAFETY: as in `load`.
     unsafe { Library::new(file) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As two folders can be whose names are no text, because each strange letter is shown as the same one.
+    #[test]
+    fn sources_that_are_shown_alike_are_none() {
+        let origins = NativeOrigins::default();
+        let add = |source: &[u8]| {
+            let shown = "pears/native.luau".to_owned();
+            let origin = Origin {
+                place: Place::Package("pears".into()),
+                shown: shown.clone(),
+                sources: BTreeSet::from([(shown, source.to_vec())]),
+            };
+            origins.add("pears", origin).unwrap();
+            origins.source_of("pears", "pears/native.luau")
+        };
+        assert_eq!(add(b"one"), Some(b"one".to_vec()));
+        assert_eq!(add(b"one"), Some(b"one".to_vec()));
+        assert_eq!(add(b"other"), None);
+    }
+}

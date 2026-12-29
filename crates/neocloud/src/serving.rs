@@ -11,6 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
+    time::Instant,
 };
 
 use luau_vm::{Module, Offer, TextError, flush_output};
@@ -27,6 +28,7 @@ pub const MODULE: Module = Module {
             Offer::new(c"close", close),
             Offer::new_async(c"next_event", next_event),
             Offer::new(c"request", request),
+            Offer::new(c"waited", waited),
             Offer::new(c"respond", respond),
             // The server waits for each answer by itself.
             Offer::new(c"answer_later", |_: usize| ()),
@@ -45,6 +47,8 @@ pub struct Request {
     pub body: Body,
     /// Dropped without an answer if the VM stops.
     pub answer: oneshot::Sender<Result<Answer, NoAnswer>>,
+    /// When the server has got it. Its time counts from then.
+    pub arrived: Instant,
 }
 
 pub struct Head {
@@ -104,6 +108,7 @@ struct Waiting {
     /// The head and the body, until the script reads them.
     content: Option<(Head, Body)>,
     answer: oneshot::Sender<Result<Answer, NoAnswer>>,
+    arrived: Instant,
 }
 
 impl Unanswered {
@@ -217,13 +222,24 @@ async fn next_event(server: usize) -> ((String, usize), (Vec<u8>, u16)) {
         () = closed.notified() => None,
         request = requests.take() => request,
     };
-    let Some(Request { head, body, answer }) = request else {
+    let Some(Request {
+        head,
+        body,
+        answer,
+        arrived,
+    }) = request
+    else {
         return event("end", 0);
     };
     let number = next_number();
     let content = Some((head, body));
+    let waiting = Waiting {
+        content,
+        answer,
+        arrived,
+    };
     with_connection(|connection| {
-        connection.waiting.add(number, Waiting { content, answer });
+        connection.waiting.add(number, waiting);
     });
     event("request", number)
 }
@@ -245,6 +261,15 @@ fn request(
         (head.method, head.path),
         (body.content, (headers.collect(), query)),
     ))
+}
+
+/// For how many seconds the request has waited since the server got it, or 0 if there is none with this number.
+fn waited(number: usize) -> f64 {
+    let arrived =
+        with_connection(|connection| Some(connection.waiting.requests.get(&number)?.arrived));
+    arrived
+        .flatten()
+        .map_or(0.0, |arrived| arrived.elapsed().as_secs_f64())
 }
 
 /// `headers` has each name with its value behind it. Nothing happens if nobody waits any more.
@@ -290,12 +315,15 @@ mod tests {
     fn requests_that_nobody_waits_for_do_not_pile_up() {
         let mut unanswered = Unanswered::default();
         let (answer, _answered) = oneshot::channel();
-        let content = None;
-        unanswered.add(0, Waiting { content, answer });
+        let waiting = |answer| Waiting {
+            content: None,
+            answer,
+            arrived: Instant::now(),
+        };
+        unanswered.add(0, waiting(answer));
         for number in 1..10_000 {
             let (answer, _) = oneshot::channel();
-            let content = None;
-            unanswered.add(number, Waiting { content, answer });
+            unanswered.add(number, waiting(answer));
         }
         assert!(unanswered.requests.len() < 100);
         assert!(unanswered.requests.contains_key(&0));

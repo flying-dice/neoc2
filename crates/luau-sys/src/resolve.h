@@ -1,5 +1,5 @@
 // The way to a module, for Lute's `resolveModule` and `typeofModule`. Luau's library finds the module, but has no function in C that does so
-// without loading it.
+// without loading it. For a host that has bare packages, it takes a bare name too.
 #pragma once
 
 #include <optional>
@@ -11,6 +11,8 @@
 #include "lua.h"
 
 #include "Luau/Require.h"
+
+#include "bare_name.h"
 
 struct RequireErrorCapturer : Luau::Require::ErrorHandler
 {
@@ -29,9 +31,12 @@ inline std::optional<std::string> findModule(
     void* ctx,
     std::string requirePath,
     std::string requirerChunkname,
+    bool canBeBare,
     std::string& error
 )
 {
+    if (canBeBare && isBareName(requirePath))
+        requirePath.insert(0, "@");
     luarequire_Configuration config = {};
     init(&config);
     Luau::Require::RuntimeNavigationContext context{&config, L, ctx, std::move(requirerChunkname)};

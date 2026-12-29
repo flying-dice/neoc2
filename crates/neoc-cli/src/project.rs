@@ -2,9 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use neoc_disk::StartDirectory;
 use neoc_packages::allow_list;
-
-use crate::start_directory::StartDirectory;
 
 pub struct Scope {
     /// Whether it is a folder with a `neoc.json`. Else it is a script.

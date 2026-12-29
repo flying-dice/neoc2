@@ -13,6 +13,7 @@ use std::{
 
 use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
 use jsonc_parser::{ParseOptions, cst::CstRootNode};
+use neoc_packages::installer;
 use tempfile::TempDir;
 
 use git::Repositories;
@@ -82,10 +83,22 @@ impl World {
     }
 
     fn run_in(&mut self, folder: &str, arguments: &str) {
+        let mut command = self.command(arguments);
+        command.current_dir(self.project.path().join(folder));
+        self.run_command(command);
+    }
+
+    /// The installer itself, without `neoc`.
+    fn run_installer(&mut self, options: &[&str], arguments: &str) {
+        let mut command = self.program("neoc-install");
+        command.args(options);
+        command.args(self.fill_in(arguments).split_whitespace());
+        self.run_command(command);
+    }
+
+    fn run_command(&mut self, mut command: Command) {
         self.before = files_in(self.project.path());
-        let folder = self.project.path().join(folder);
-        let output = self.command(arguments).current_dir(folder).output();
-        self.output = Some(output.unwrap());
+        self.output = Some(command.output().unwrap());
     }
 
     /// Puts in what only this run of the test knows.
@@ -100,10 +113,15 @@ impl World {
     }
 
     fn command(&self, arguments: &str) -> Command {
-        let neoc = Path::new(TARGET).join(format!("debug/neoc{EXE_SUFFIX}"));
-        let mut command = Command::new(neoc);
+        let mut command = self.program("neoc");
+        command.args(self.fill_in(arguments).split_whitespace());
         command
-            .args(self.fill_in(arguments).split_whitespace())
+    }
+
+    fn program(&self, name: &str) -> Command {
+        let program = Path::new(TARGET).join(format!("debug/{name}{EXE_SUFFIX}"));
+        let mut command = Command::new(program);
+        command
             .current_dir(self.project.path())
             .env("NEOC_GITHUB_URL", &self.url);
         Repositories::answer_ssh(&mut command);
@@ -470,6 +488,23 @@ fn i_run(world: &mut World, arguments: String) {
     world.run(&arguments);
 }
 
+/// As a host does that has these aliases.
+#[when(regex = "^a host that reserves \"([^\"]*)\" runs `neoc install ?([^`]*)`$")]
+fn a_host_runs(world: &mut World, reserved: String, arguments: String) {
+    world.run_installer(&[installer::RESERVED_ALIASES, &reserved], &arguments);
+}
+
+#[given(regex = "^a host that reserves \"([^\"]*)\" ran `neoc install ?([^`]*)`$")]
+fn a_host_ran(world: &mut World, reserved: String, arguments: String) {
+    a_host_runs(world, reserved, arguments);
+    assert!(world.output().status.success(), "{world:?}");
+}
+
+#[when("I run `neoc-install`")]
+fn i_run_the_installer(world: &mut World) {
+    world.run_installer(&[], "");
+}
+
 #[when("I run the command that `neoc install` points out")]
 fn i_run_what_it_points_out(world: &mut World) {
     world.run("install");
@@ -676,6 +711,13 @@ fn has_no_packages(world: &mut World) {
 #[then(regex = "^there is no `(.+)`$")]
 fn there_is_no(world: &mut World, file: String) {
     assert!(!world.path(&file).exists());
+}
+
+#[then(regex = "^`([^`]+)` is as it was$")]
+fn file_is_as_it_was(world: &mut World, file: String) {
+    let path = world.path(&file);
+    let before = world.before.get(&path).expect("it was not there");
+    assert!(fs::read(path).unwrap() == *before, "{world:?}");
 }
 
 #[then("my project is as it was")]

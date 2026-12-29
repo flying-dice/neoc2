@@ -11,11 +11,10 @@ use std::{
     process,
 };
 
+use neoc_disk::home_folder;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    files::home_folder, private_folder::check_only_ours, project::Scope, question::visible, warn,
-};
+use crate::{private_folder::check_only_ours, project::Scope, question::visible, warn};
 
 /// The answers for one scope.
 pub struct Answers {
@@ -208,10 +207,11 @@ fn hash(parts: &[&[u8]]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use neoc_disk::StartDirectory;
     use tempfile::TempDir;
 
     use super::*;
-    use crate::{project::scope_of, start_directory::StartDirectory};
+    use crate::project::scope_of;
 
     /// A script and a folder for the answers, both in a new folder.
     fn script_and_store() -> (TempDir, Scope, PathBuf) {

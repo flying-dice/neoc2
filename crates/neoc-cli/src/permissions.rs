@@ -18,16 +18,15 @@ use lute_library::{
     files::modules_to_allow,
     names::{REACH_NOTHING, is_covered, lute_module_for, name_to_allow, names_that_cover},
 };
+use neoc_disk::{NativeOrigins, StartDirectory};
 use neoc_packages::allow_list;
 
 use crate::{
     answers::{Answers, ToKeep},
     arguments::{Arguments, flag_to_allow, names_in},
-    native::NativeOrigins,
     project::{self, Scope},
     question::{Answer, Question, visible},
     sources::Sources,
-    start_directory::StartDirectory,
     terminal, warn,
 };
 

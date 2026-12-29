@@ -120,7 +120,12 @@ impl RunningApp {
         // Before the VM can start the request, so its time is up there only once it is here.
         let start = Instant::now();
         let (answer, answered) = oneshot::channel();
-        let request = Request { head, body, answer };
+        let request = Request {
+            head,
+            body,
+            answer,
+            arrived: start,
+        };
         // Until this function ends, also because the client has gone.
         let _place = self
             .requests

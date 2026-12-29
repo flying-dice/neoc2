@@ -13,7 +13,9 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     ffi::{c_int, c_void},
-    io, mem, ptr,
+    io, mem,
+    ops::Bound,
+    ptr,
     sync::atomic::AtomicPtr,
     time::{Duration, Instant},
 };
@@ -21,7 +23,7 @@ use std::{
 use luau_sys::*;
 
 use crate::{
-    limits::{Limiter, limiter_of},
+    limits::limiter_of,
     place::line_prefix,
     schedule::Coroutine,
     state::{NativeFunction, raise},
@@ -30,7 +32,8 @@ use crate::{
     watchdog::Alarm,
 };
 
-/// Of a request. They count up, so with one limit for all, the first in the list is also the first whose time is up.
+/// Of a request. They count up, and requests start in the order they came: none ends before one with a smaller number, also if it has waited longer.
+/// So the first in the list is also the first whose time is up.
 pub(crate) type Number = usize;
 
 /// For what runs outside of any request.
@@ -112,6 +115,7 @@ impl Requests {
         let callbacks = unsafe { &mut *lua_callbacks(main) };
         callbacks.userthread = limit.map(|_| follow_coroutine as _);
         callbacks.preresume = limit.map(|_| before_resume as _);
+        callbacks.postresume = limit.map(|_| after_resume as _);
     }
 
     /// When the first request has to end.
@@ -446,27 +450,39 @@ impl Requests {
         unsafe { number_of(coroutine) }
     }
 
-    /// Closes the coroutines of a request that do not run, so that nothing can resume them. As with Luau's `coroutine.close`, but what they have left for their end does not run.
+    /// Closes the coroutines of a request that do not run, so that nothing can resume them. As with Luau's `coroutine.close`, but what they have left for their end does not run. Those that run stay in
+    /// the list, so that the loop closes them once nothing of the request runs. Otherwise a script that keeps one would keep all that is on its stack.
     ///
     /// # Safety
     /// `l` must be running a call, or have just stopped.
     pub unsafe fn close_coroutines(&self, l: *mut lua_State, number: Number) {
         // One after the other, because Luau may collect meanwhile, and then takes what it frees out of the list.
-        while let Some(coroutine) = self.any_coroutine(number) {
-            // SAFETY: as above. It is not freed, as it was still in the list, and nothing here collects until it is closed.
+        let mut next = self.coroutine_after(number, Bound::Unbounded);
+        while let Some(coroutine) = next {
+            // SAFETY: as above. It is not freed, as it was just in the list, and nothing here collects until it is closed.
             unsafe {
-                self.leave(coroutine);
-                if is_about_to_be_freed(coroutine) == 0
-                    && matches!(lua_costatus(l, coroutine), LUA_COSUS | LUA_COERR)
-                {
-                    lua_resetthread(coroutine);
+                let status = lua_costatus(l, coroutine);
+                if !matches!(status, LUA_CORUN | LUA_CONOR) {
+                    self.leave(coroutine);
+                    if is_about_to_be_freed(coroutine) == 0
+                        && matches!(status, LUA_COSUS | LUA_COERR)
+                    {
+                        lua_resetthread(coroutine);
+                    }
                 }
             }
+            // Only its place in the order counts, also if Luau has freed it meanwhile.
+            next = self.coroutine_after(number, Bound::Excluded(coroutine));
         }
     }
 
-    fn any_coroutine(&self, number: Number) -> Option<Coroutine> {
-        self.open.borrow().get(&number)?.coroutines.first().copied()
+    fn coroutine_after(&self, number: Number, start: Bound<Coroutine>) -> Option<Coroutine> {
+        let open = self.open.borrow();
+        let mut rest = open
+            .get(&number)?
+            .coroutines
+            .range((start, Bound::Unbounded));
+        rest.next().copied()
     }
 
     /// The caller releases the reference.
@@ -481,9 +497,11 @@ impl Requests {
         }
     }
 
-    /// The number of the new request, which counts from now. None if its time is later than an `Instant` can be, which is never.
-    fn open(&self, limit: Duration, root: Coroutine, reference: c_int) -> Option<Number> {
-        let end = Instant::now().checked_add(limit)?;
+    /// The number of the new request. It ends at `end`, or later: see [`Number`].
+    fn open(&self, mut end: Instant, root: Coroutine, reference: c_int) -> Number {
+        if let Some((_, last)) = self.open.borrow().last_key_value() {
+            end = end.max(last.end);
+        }
         let number = self.last_number.get() + 1;
         self.last_number.set(number);
         let request = Request {
@@ -495,7 +513,7 @@ impl Requests {
             stopped: None,
         };
         self.open.borrow_mut().insert(number, request);
-        Some(number)
+        number
     }
 
     /// Makes a coroutine part of this request, and no longer of the one that it was in.
@@ -589,13 +607,11 @@ unsafe extern "C-unwind" fn before_resume(coroutine: *mut lua_State) {
     }
 }
 
-/// Once the coroutine waits or has ended.
-///
-/// # Safety
-/// Luau must have called its callback `postresume` with this coroutine, and `limiter` be the one of its VM, with a limit for requests.
-pub unsafe fn after_resume(limiter: &Limiter, coroutine: *mut lua_State) {
-    // SAFETY: as above. Who has resumed the coroutine still has it, so the reference need not keep it.
+/// Luau calls this once a coroutine waits or has ended, whoever has resumed it. It is only set with a limit for requests.
+unsafe extern "C-unwind" fn after_resume(coroutine: *mut lua_State) {
+    // SAFETY: called by Luau with a coroutine that is alive, of a VM with a limiter. Who has resumed the coroutine still has it, so the reference need not keep it.
     unsafe {
+        let limiter = limiter_of(coroutine);
         let ended = limiter.requests.end_with(coroutine);
         if let Some(reference) = ended {
             lua_unref(coroutine, reference);
@@ -609,9 +625,12 @@ pub unsafe fn after_resume(limiter: &Limiter, coroutine: *mut lua_State) {
 
 /// For a [`Module`](crate::Module) that a host's own Luau files use, such as Lute's server.
 ///
-/// `spawn(f, on_stopped)` runs `f` at once until it waits, as Lute's `task.spawn` does, and returns its coroutine. It is a request then: [`Limits::request`](crate::Limits::request) says how long it may take,
+/// `spawn(f, on_stopped, waited)` runs `f` at once until it waits, as Lute's `task.spawn` does, and returns its coroutine. It is a request then: [`Limits::request`](crate::Limits::request) says how long it may take,
 /// with all that it waits for and all coroutines that it makes. If it takes longer, it is stopped, and its coroutines are closed. Then `on_stopped` gets a turn of its own with the
 /// reason, a text. The request is over once `f` has returned. What that has left running goes on in the background.
+///
+/// `waited` is for how many seconds the request has waited already, such as for a VM. It counts as part of its time. Without it, that is 0. Requests start in the order they came: one never has to end before
+/// one that has started earlier and is not over. If its time is up already, `f` is never called, and only `on_stopped` is.
 ///
 /// `f` must return nothing. Without a limit, this is `task.spawn(f)`.
 pub fn request_functions() -> Vec<Offer> {
@@ -625,18 +644,31 @@ pub fn request_functions() -> Vec<Offer> {
 
 unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
     const ON_STOPPED: c_int = 2;
+    const WAITED: c_int = 3;
 
     // SAFETY: called by Luau, which gives each call room for a few values.
     unsafe {
         if lua_type(l, 1) != LUA_TFUNCTION || lua_type(l, ON_STOPPED) != LUA_TFUNCTION {
             raise(l, "two functions expected");
         }
+        let waited = match lua_type(l, WAITED) {
+            LUA_TNONE | LUA_TNIL => Some(Duration::ZERO),
+            LUA_TNUMBER => {
+                Duration::try_from_secs_f64(lua_tonumberx(l, WAITED, ptr::null_mut())).ok()
+            }
+            _ => None,
+        };
+        let Some(waited) = waited else {
+            raise(l, "the time waited must be a number of seconds, 0 or more");
+        };
         lua_settop(l, ON_STOPPED);
         let limiter = with_tasks(l, |tasks| tasks.limiter.clone());
         let Some(limit) = limiter.requests.limit.get() else {
             lua_settop(l, 1);
             return spawn(l);
         };
+        // Before anything is made here, which can take a collection. That is part of the time too.
+        let end = Instant::now().checked_add(limit.saturating_sub(waited));
         lua_createtable(l, ON_STOPPED_IN_TABLE, 0);
         let coroutine = lua_newthread(l);
         lua_pushvalue(l, -1);
@@ -645,13 +677,20 @@ unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
         lua_rawseti(l, -3, ON_STOPPED_IN_TABLE);
         let reference = lua_ref(l, -2);
         lua_xpush(l, coroutine, 1);
-        match limiter.requests.open(limit, coroutine, reference) {
-            Some(number) => limiter.requests.join(coroutine, number),
+        match end {
+            Some(end) => {
+                let number = limiter.requests.open(end, coroutine, reference);
+                limiter.requests.join(coroutine, number);
+            }
+            // Later than an `Instant` can be, which is never.
             None => {
                 lua_unref(l, reference);
             }
         }
-        resume_with_finalizers(l, coroutine, 0);
+        // One whose time is up already never begins. The loop stops it, as it does one that waits.
+        if end.is_none_or(|end| Instant::now() < end) {
+            resume_with_finalizers(l, coroutine, 0);
+        }
         1
     }
 }

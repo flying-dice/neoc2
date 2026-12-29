@@ -26,6 +26,7 @@ texts and [values of Rust](features/016-hold-rust-values.feature) such as a `Dur
 [Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, or [from anywhere else](features/022-install-packages-from-anywhere.feature), and a script loads one with `require("@pears")`.
 [How to publish one](../docs/publish-a-package.md), also with a [native module](features/021-use-a-native-module.feature) made from Rust functions.
 Whoever uses that needs neither Rust nor a compiler.
+Another host can start the same installer, and [say which aliases it has itself](features/009-install-packages.feature).
 
 A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each module of `@lute` and `@rust/std`, as in
 `--allow @lute/process,@rust/std/fs`. Those that reach nothing outside of the script need none. A native module needs one by its name, as in `--allow pears`.

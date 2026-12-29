@@ -389,6 +389,166 @@ Feature: Install packages
         | luau-lang/lute@v1.0.0 |
       And there is no `.luaurc`
 
+  Rule: A host reserves the aliases that it has itself
+
+    A host starts the installer and says which aliases it has, as `neoc` does with `lute`, `neoc`, `rust` and `std`. It
+    can have others, or none. Luau's `self` is always reserved. A package gets no alias by a reserved name, in upper or
+    lower case.
+
+    Background:
+      Given `example/std` has released `v1.0.0` with the files:
+        | init.luau | return "std" |
+      And `example/lute` has released `v1.0.0` with the files:
+        | init.luau | return "lute" |
+      And `example/pears` has released `v1.0.0`, which uses `example/std@v1.0.0`
+
+    Scenario: A host without aliases of its own
+      Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/lute@v1.0.0` as `lute`
+      And my project uses `example/pears@v1.0.0` as `pears`
+      When a host that reserves "" runs `neoc install`
+      Then `@std` has the entry "return "std""
+      And `@lute` has the entry "return "lute""
+      And in `example/pears@v1.0.0`, `@std` has the entry "return "std""
+
+    Scenario: A package gets a name that only `neoc` reserves
+      When a host that reserves "" runs `neoc install example/std`
+      Then `loom.config.luau` contains "std = {"
+      And `@std` has the entry "return "std""
+
+    Scenario: Luau's `self` is always reserved
+      Given `example/self` has released `v1.0.0` with the files:
+        | init.luau | return 1 |
+      When a host that reserves "" runs `neoc install example/self`
+      Then it exits with status 1
+      And stderr contains "`self` cannot be the name of a package"
+      And my project is as it was
+
+    Scenario: A dependency called `Self` gets no alias
+      Given my project uses `example/std@v1.0.0` as `Self`
+      And my project uses `example/lute@v1.0.0` as `lute`
+      When a host that reserves "" runs `neoc install`
+      Then `@lute` has the entry "return "lute""
+      And `.luaurc` does not contain "Self"
+
+    Scenario: A host's own names count in upper and lower case
+      Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/lute@v1.0.0` as `lute`
+      And my project uses `example/pears@v1.0.0` as `pears`
+      When a host that reserves "STD,vendor" runs `neoc install`
+      Then `@lute` has the entry "return "lute""
+      And `.luaurc` does not contain ""std""
+      And in `example/pears@v1.0.0` there is no `@std`
+
+    Scenario: A package cannot be added by a name of the host
+      Given `example/vendor` has released `v1.0.0` with the files:
+        | init.luau | return 1 |
+      When a host that reserves "Vendor" runs `neoc install example/vendor`
+      Then it exits with status 1
+      And stderr contains "`vendor` cannot be the name of a package, because `@vendor` is reserved"
+      And my project is as it was
+
+    Scenario: A name of the host needs no explanation from a package
+      Given `example/figs` has released `v1.0.0` with the files:
+        | src/shop.luau | return { require("@Vendor/a"), require("@lute/fs") } |
+      When a host that reserves "vendor" runs `neoc install example/figs`
+      Then stdout has 1 lines containing "warning:"
+      And it prints a line containing "loads `@lute`"
+
+    Scenario: Two names that differ only in case are still refused
+      Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/lute@v1.0.0` as `Std`
+      When a host that reserves "" runs `neoc install`
+      Then it exits with status 1
+      And stderr contains "is there twice"
+      And my project is as it was
+
+    Scenario Outline: A name that is no longer reserved gets its alias, with the same `neoc.lock`
+      Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/pears@v1.0.0` as `pears`
+      And a host that reserves "std" ran `neoc install`
+      And GitHub cannot be reached
+      When a host that reserves "" runs `neoc install <option>`
+      Then stdout is "everything is installed"
+      And `@std` has the entry "return "std""
+      And in `example/pears@v1.0.0`, `@std` has the entry "return "std""
+      And `neoc.lock` is as it was
+
+      Examples:
+        | option   |
+        |          |
+        | --locked |
+
+    Scenario Outline: A name that is now reserved loses its alias, with the same `neoc.lock`
+      Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/pears@v1.0.0` as `pears`
+      And a host that reserves "" ran `neoc install`
+      And GitHub cannot be reached
+      When a host that reserves "std" runs `neoc install <option>`
+      Then stdout is "everything is installed"
+      And `.luaurc` does not contain ""std""
+      And in `example/pears@v1.0.0` there is no `@std`
+      And `neoc.lock` is as it was
+
+      Examples:
+        | option   |
+        |          |
+        | --locked |
+
+    Scenario: `rust` is an ordinary name for a host that does not reserve it
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return "rust" |
+      And `example/figs` has released `v1.0.0`, which uses `example/rust@v1.0.0`
+      And my project uses `example/rust@v1.0.0` as `rust`
+      And my project uses `example/figs@v1.0.0` as `figs`
+      When a host that reserves "std" runs `neoc install`
+      Then stderr is empty
+      And `@rust` has the entry "return "rust""
+      And in `example/figs@v1.0.0`, `@rust` has the entry "return "rust""
+
+    Scenario: My own `@rust` is in the way like any alias
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return "rust" |
+      And a file `.luaurc` containing:
+        """
+        { "aliases": { "rust": "./mine" } }
+        """
+      When a host that reserves "" runs `neoc install example/rust`
+      Then it exits with status 1
+      And stderr contains "Give the package another name than `rust`"
+      And my project is as it was
+
+    Scenario Outline: A host cannot reserve what is no name
+      Given my project uses `example/std@v1.0.0` as `std`
+      When a host that reserves "<names>" runs `neoc install`
+      Then it exits with status 1
+      And stderr contains "--reserved-aliases: `<refused>` cannot be the name"
+      And my project is as it was
+
+      Examples:
+        | names        | refused |
+        | std,my pears | my pears |
+        | @std         | @std    |
+        | std,         |         |
+
+    Scenario Outline: A user cannot say which aliases are reserved
+      Given my project uses `example/std@v1.0.0` as `std`
+      When I run `neoc install <arguments>`
+      Then it exits with status 1
+      And stderr contains "usage: neoc install"
+      And my project is as it was
+
+      Examples:
+        | arguments              |
+        | --reserved-aliases     |
+        | --reserved-aliases std |
+
+    Scenario: The installer by itself has the aliases of `neoc`
+      Given my project uses `example/std@v1.0.0` as `std`
+      When I run `neoc-install`
+      Then it exits with status 0
+      And there is no `.luaurc`
+
   Rule: I see which modules a package asks me to allow
 
     An author lists them under `allow` in the `neoc.json` of the package. That is only a request: my scripts can still load

@@ -1723,10 +1723,10 @@ version = "0.0.1"
 dependencies = [
  "cucumber",
  "futures",
- "libloading",
  "luau-vm",
  "lute",
  "lute-library",
+ "neoc-disk",
  "neoc-module",
  "neoc-packages",
  "rust-std",
@@ -1737,6 +1737,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "neoc-disk"
+version = "0.0.1"
+dependencies = [
+ "libloading",
+ "luau-vm",
+ "neoc-module",
+ "neoc-packages",
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]

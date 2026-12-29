@@ -56,6 +56,7 @@ Feature: Decide what a script may reach
         | --allow @lute/process                       |
         | --allow=@lute/process                       |
         | --allow @lute/system,@lute/process          |
+        | --allow " @lute/system , @lute/process "    |
         | --allow @lute/system --allow @lute/process  |
         | --no-prompt --allow @lute/process           |
         | -A                                          |

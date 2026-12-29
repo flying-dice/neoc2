@@ -82,6 +82,8 @@ pub struct lute_ModuleFiles {
     /// milliseconds that it can run. Each coroutine that the configuration makes must get the thread data of the one that
     /// makes it, because `types.cpp` keeps the end of that time there.
     pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void) -> c_int,
+    /// Whether a bare name such as `pears` is `@pears`, as for [`lute_push_require_with_bare_packages`].
+    pub has_bare_packages: bool,
 }
 
 /// How the host counts what Luau's own tools take for a script. Neither function may unwind, or call anything in C++
@@ -329,10 +331,18 @@ unsafe extern "C-unwind" {
     pub fn lute_load(l: *mut lua_State) -> c_int;
     pub fn lute_parse(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
     pub fn lute_parse_expression(l: *mut lua_State, memory: lute_NativeMemory) -> c_int;
+    /// Pushes a `require` like that of `luarequire_pushrequire`, which also takes a bare name such as `pears` for
+    /// `@pears`. The same rules hold for its arguments.
+    pub fn lute_push_require_with_bare_packages(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
     pub fn lute_resolve_module(
         l: *mut lua_State,
         init: luarequire_Configuration_init,
         context: *mut c_void,
+        has_bare_packages: bool,
     ) -> c_int;
 
     /// From `vm_memory_limit.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and

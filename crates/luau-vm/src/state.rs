@@ -65,6 +65,13 @@ impl<'call> State<'call> {
         unsafe { crate::limits::end_time(self.0) }
     }
 
+    /// Keeps the first argument, for the host to look at once the script is over. Gives its reference in the registry, and the main state.
+    #[cfg(test)]
+    pub(crate) fn keep_first(&self) -> (*mut lua_State, c_int) {
+        // SAFETY: the call is running.
+        unsafe { (lua_mainthread(self.0), lua_ref(self.0, 1)) }
+    }
+
     #[cfg(test)]
     pub(crate) fn collect(&self) {
         // SAFETY: the call is running.

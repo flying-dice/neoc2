@@ -574,7 +574,7 @@ return (nil :: any) :: {
     --- A script passes a value or `nil`, or a table of texts.
     optional_and_lists: {
         --- Numbers do not come in a list yet.
-        any_list: ({string}) -> (),
+        any_list: (({string}) -> ()) & (<T>(std_vec_Vec<T>) -> ()),
         any_or: ((value: number?, otherwise: number) -> number) & ((value: string?, otherwise: string) -> string),
         bytes: ({string}) -> (),
         is_there: ((value: number?) -> boolean) & ((value: string?) -> boolean),

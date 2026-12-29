@@ -266,6 +266,123 @@ Feature: Use a native module
         io
         """
 
+  @next
+  Rule: A module can hand over objects with methods
+
+    It follows the decision "Let native modules hand over objects".
+
+    Background:
+      Given the folder `shelf` has the native module with this type and these functions:
+        """
+        struct Shelf                                      // tells `freed` when it is freed
+        fn open() -> Shelf
+        fn freed() -> u32                                 // how many shelves were freed
+        impl Shelf {
+            fn put(&mut self, fruit: &str)
+            fn count(&self) -> u32
+            fn pour(&mut self, other: Shelf)
+            fn close(self) -> Result<(), StillFull>       // fails if there is fruit on it
+        }
+        """
+
+    Scenario: A script calls the methods of an object, and closes it
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local mine = shelf.open()
+        mine:put("pear")
+        print(mine:count(), shelf.freed())
+        print(pcall(function() mine:close() end))
+        print(shelf.freed())
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout is:
+        """
+        1	0
+        false	main.luau:5: the shelf is still full
+        1
+        """
+
+    Scenario Outline: A wrong use is an error, and frees nothing
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local mine, other = shelf.open(), shelf.open()
+        other:close()
+        print(pcall(function() <use> end))
+        print(shelf.freed(), mine:count())
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout contains "<error>"
+      And stdout contains "1	0"
+
+      Examples:
+        | use              | error                              |
+        | other:count()    | the Shelf is gone, 'close' took it |
+        | other:close()    | the Shelf is gone, 'close' took it |
+        | mine:pour(other) | the Shelf is gone, 'close' took it |
+        | mine:pour(mine)  | this call uses the Shelf already   |
+        | mine:pour({})    | invalid argument #2 to 'pour'      |
+        | mine:put()       | missing argument #2 to 'put'       |
+
+    Scenario: The end of the script frees what it has left, once
+      Given a library whose objects write a line when they are freed
+      When a script makes three of them, closes one, and ends
+      Then there are three lines
+
+    Scenario Outline: An object is there until the call that uses it is over
+      Given a library with a function that <use> an object, and takes a while
+      When <event> meanwhile
+      Then the function gets to its end with the object
+      And the object is freed once, after that
+
+      Examples:
+        | use               | event                                          |
+        | changes           | the time of the only request that has it is up |
+        | returns a text in | the time of the only request that has it is up |
+        | changes           | the time of the script is up                   |
+
+    Scenario: A text that points into an object is whole, also if the collector comes before the script has it
+      Given a library with a function that returns a text in its object
+      When a script calls it on an object that nothing else has, and Luau collects at each step
+      Then the script gets the whole text
+
+    Scenario: One call can read an object twice
+      Given a library with a function that reads two objects
+      When a script passes it one object for both
+      Then that is no error
+
+    Scenario: A module that panics when its objects are freed ends neither the script nor neoc
+      Given a library whose objects panic when they are freed
+      When a script makes one and forgets it
+      Then the script goes on
+
+    Scenario Outline: Old and new versions fit together, or say why not
+      Given a library that has <symbols>, and <content>
+      When <version> of `neoc` loads it
+      Then <outcome>
+
+      Examples:
+        | symbols | content                                         | version            | outcome                                                                |
+        | v1      | functions                                       | this version       | its functions work                                                     |
+        | both    | functions                                       | the version before | its functions work                                                     |
+        | both    | a function `open` for an object                 | this version       | its objects work                                                       |
+        | both    | a function `open` for an object                 | the version before | the error contains "'open' needs a newer version of neoc"              |
+        | v2      | a function `open` with a flag that nobody knows | this version       | the error contains "'open' needs a newer version of neoc"              |
+        | neither | functions                                       | this version       | the error contains "made for another version of neoc, or is no module" |
+
+    Scenario Outline: Functions on other threads cannot have objects
+      Given a library with a function on another thread that <use> an object
+      When this version of `neoc` loads it
+      Then the error names the function, and says that objects stay on the thread of the script
+
+      Examples:
+        | use     |
+        | reads   |
+        | changes |
+        | takes   |
+        | returns |
+
   Rule: A script loads only the native modules that I allow
 
     Scenario Outline: A refusal names the module and where it is from
@@ -294,6 +411,15 @@ Feature: Use a native module
         print(require("./-pears/native").count())
         """
       When I run `neoc --allow=-pears main.luau`
+      Then stdout is "3"
+
+    Scenario: Spaces around a name in `NEOC_ALLOW` do not matter
+      Given a file `main.luau` containing:
+        """
+        print(require("./pears/native").count())
+        """
+      And the environment variable `NEOC_ALLOW` is " plums , pears "
+      When I run `neoc main.luau`
       Then stdout is "3"
 
     Scenario: A native module cannot have a name like those of neoc

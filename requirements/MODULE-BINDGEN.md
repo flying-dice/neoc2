@@ -102,7 +102,8 @@ A line of the report says one of these:
   `nil` after a `None`, and the first one says whether there is any.
   If it takes an `Option`, a script can pass `nil`, or leave the argument out if all behind it are left out too. Bindings do not take an object in
   an `Option` yet. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. For a `Vec<T>` where the caller chooses `T`, a script passes
-  such a table. If another argument or the result is a container with `T` in it, a script passes a `Vec` that it holds instead.
+  such a table or a `Vec` that it holds, which the function takes. Several such lists of one `T` are all tables or all a `Vec`.
+  If the result or any other argument is a container with `T` in it, a script can only pass a `Vec` that it holds.
   A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.
@@ -266,6 +267,8 @@ functions from the program that offers them, and nothing from here. A project ha
   checker sees a table with a metatable there, so it does not report `#count`, which is an error in a script. It does not know `u64` and `i64` as
   results of `typeof` either, so cast the result before you compare it: `(typeof(count) :: string) == "u64"`.
 - The names of parameters come from the crate. One that Luau does not take, such as `end`, is left out.
+- A type parameter has the name that the crate has for it. If the file has a type with that name, as `Value`, it gets a `_` behind it, so that Luau
+  does not read the type as the parameter.
 - The documentation is the crate's own, in front of the function, module or type. Below that of a function that can fail is the code of its error,
   since Luau's types have no word for errors. What a `pub use` adds to the documentation is left out, and so is that of Rust's primitive types.
 - Luau reports most in a script with `--!strict`, or in a project that sets it in `.luaurc`. Without it, even a wrong name can pass. Both

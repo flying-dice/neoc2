@@ -111,6 +111,14 @@ pub trait Files {
     /// the folder of that.
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf>;
 
+    /// Whether scripts can leave out the `@` of an alias: `require("pears")` then means what `require("@pears")` means, with the same
+    /// alias, module and permission. Such a bare name has only ASCII letters, digits, `-`, `_` and `.`, and not only dots.
+    /// `resolveModule` and `typeofModule` in [`luau_functions`](crate::luau_functions) take it too.
+    /// [`Vm::add_require`](crate::Vm::add_require) asks this once. The default is `false`, which is what Luau does.
+    fn has_bare_packages(&self) -> bool {
+        false
+    }
+
     /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
     /// from [`Self::real_path`]. For Luau files of the host itself.
     /// Without one, which is the default, every script gets the file.
@@ -246,8 +254,17 @@ pub struct Refused {
 /// # Safety
 /// `l` must be running a protected call, and the navigator must live as long as the VM.
 pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) {
-    // SAFETY: as above. `configure` fills in what the functions below need.
-    unsafe { luarequire_pushrequire(l, configure, navigator.cast()) };
+    // SAFETY: as above, so nothing else is using the navigator now. `configure` fills in what the functions below need.
+    unsafe {
+        let context = navigator.cast();
+        let has_bare_packages = with_navigator(context, |navigator| navigator.has_bare_packages());
+        let push = if has_bare_packages {
+            lute_push_require_with_bare_packages
+        } else {
+            luarequire_pushrequire
+        };
+        push(l, configure, context);
+    }
 }
 
 /// # Safety

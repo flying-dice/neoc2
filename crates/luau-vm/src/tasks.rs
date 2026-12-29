@@ -251,7 +251,7 @@ unsafe fn run_turns(main: *mut lua_State) -> Result<(), Error> {
     }
 }
 
-/// For before each turn, because one that is only a Rust function does not begin with a place where Luau stops. Fails if there is to be none. The limiter tells the reason.
+/// For before the loop waits and before each turn: a stopped script waits no more, and gets no turn. Fails if so. The limiter tells the reason.
 ///
 /// # Safety
 /// As for [`with_tasks`].

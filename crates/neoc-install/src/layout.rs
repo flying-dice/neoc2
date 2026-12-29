@@ -12,7 +12,7 @@ use crate::{
     aliases::Aliases,
     checksum,
     lock::{Lock, Package, Packages},
-    names::{Dependencies, is_taken},
+    names::{Dependencies, ReservedAliases},
     rust_types,
     source::Source,
     system,
@@ -83,16 +83,20 @@ pub fn record_of(package: &Package) -> String {
     record
 }
 
-/// The aliases for what the project names, without names that are taken already. It can name the [types of `@rust/std`](rust_types).
-pub fn aliases_for_project(lock: &Lock) -> Aliases {
-    let is_free = |name: &str| !is_taken(name) || rust_types::is_named(name);
+/// The aliases for what the project names, without reserved names. It can name the [types of `@rust/std`](rust_types).
+pub fn aliases_for_project(lock: &Lock, reserved: &ReservedAliases) -> Aliases {
+    let is_free = |name: &str| !reserved.has(name) || rust_types::is_named(name, reserved);
     aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT, is_free)
 }
 
 /// The same for what a package names. The types are not for it: they fit the `neoc` of whoever works on the project.
-pub fn aliases_for_package(package: &Package, packages: &Packages) -> Aliases {
+pub fn aliases_for_package(
+    package: &Package,
+    packages: &Packages,
+    reserved: &ReservedAliases,
+) -> Aliases {
     aliases_for(&package.dependencies, packages, FROM_PACKAGE, |name| {
-        !is_taken(name)
+        !reserved.has(name)
     })
 }
 

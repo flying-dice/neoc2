@@ -3,6 +3,8 @@
 
 pub mod allow_list;
 
+pub mod installer;
+
 use std::path::{Path, PathBuf};
 
 /// The folder of all packages, next to the manifest.

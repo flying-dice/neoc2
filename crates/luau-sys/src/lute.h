@@ -17,6 +17,7 @@ struct lute_ModuleFiles
     bool (*is_file)(void* context, const char* path);
     void (*push_input)(lua_State*, void* context);
     int (*prepare_configuration)(lua_State*, void* context);
+    bool has_bare_packages;
 };
 
 extern "C"
@@ -28,7 +29,8 @@ int lute_create_span(lua_State* L);
 int lute_load(lua_State* L);
 int lute_parse(lua_State* L, lute_NativeMemory memory);
 int lute_parse_expression(lua_State* L, lute_NativeMemory memory);
-int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* ctx);
+int lute_push_require_with_bare_packages(lua_State* L, luarequire_Configuration_init init, void* ctx);
+int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* ctx, bool hasBarePackages);
 int lute_type_of_module(lua_State* L, lute_ModuleFiles files, lute_NativeMemory memory, double seconds);
 
 }

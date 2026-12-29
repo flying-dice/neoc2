@@ -54,7 +54,8 @@ CHECK_FIELD(lute_ModuleFiles, 3, push_file, void (*)(lua_State*, void*, const ch
 CHECK_FIELD(lute_ModuleFiles, 4, is_file, bool (*)(void*, const char*));
 CHECK_FIELD(lute_ModuleFiles, 5, push_input, void (*)(lua_State*, void*));
 CHECK_FIELD(lute_ModuleFiles, 6, prepare_configuration, int (*)(lua_State*, void*));
-static_assert(sizeof(lute_ModuleFiles) == 7 * sizeof(void*));
+CHECK_FIELD(lute_ModuleFiles, 7, has_bare_packages, bool);
+static_assert(sizeof(lute_ModuleFiles) == 8 * sizeof(void*));
 
 CHECK_FIELD(lute_NativeMemory, 0, take, bool (*)(lua_State*, size_t));
 CHECK_FIELD(lute_NativeMemory, 1, give_back, void (*)(lua_State*, size_t));
@@ -200,7 +201,8 @@ CHECK(lute_create_span, int (*)(lua_State*));
 CHECK(lute_load, int (*)(lua_State*));
 CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
-CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*));
+CHECK(lute_push_require_with_bare_packages, int (*)(lua_State*, luarequire_Configuration_init, void*));
+CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*, bool));
 CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory, double));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.

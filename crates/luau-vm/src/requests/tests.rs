@@ -7,16 +7,16 @@ use std::{
 
 use crate::{
     Limits, Vm,
-    tasks::tests::{run_in, vm},
+    tasks::tests::{offer_marks, run_in, vm},
 };
 
 /// Long enough for loading modules under Valgrind on a busy machine.
 const LIMIT: Duration = Duration::from_millis(200);
 
-/// Also gives scripts `request(name, f)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
+/// Also gives scripts `request(name, f, waited)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
 fn run(vm: &mut Vm, source: &str) -> (String, Result<(), crate::Error>) {
     let request = "local requests = require('@neoc/requests')
-        local function request(name, f) return requests.spawn(f, function(why) note(name .. ': ' .. why) end) end task.wait() ";
+        local function request(name, f, waited) return requests.spawn(f, function(why) note(name .. ': ' .. why) end, waited) end task.wait() ";
     run_in(vm, &(request.replace('\n', " ") + source))
 }
 
@@ -36,6 +36,23 @@ fn notes(source: &str) -> String {
 }
 
 const TOO_LONG: &str = "the request takes longer than its limit of 200ms";
+
+/// Luau asks nothing on its own before its C code calls a function.
+#[test]
+fn no_rust_function_starts_once_a_request_is_late() {
+    for slow in [
+        "local c = coroutine.create(function() end) coroutine.finally(c, mark) coroutine.finally(c, stop)
+        coroutine.resume(c)",
+        "xpcall(function() stop() while true do end end, mark)",
+    ] {
+        let mut vm = limited_vm();
+        offer_marks(&mut vm, |_| thread::sleep(2 * LIMIT));
+        let source = format!("request('slow', function() {slow} end)");
+        let (notes, result) = run(&mut vm, &source.replace('\n', " "));
+        assert_eq!(result, Ok(()), "{slow}");
+        assert_eq!(notes, format!("slow: main.luau:1: {TOO_LONG}"), "{slow}");
+    }
+}
 
 #[test]
 fn a_late_request_is_stopped_and_the_others_go_on() {
@@ -105,6 +122,57 @@ fn a_failure_after_a_stopped_request_does_not_hide_that() {
         notes(source),
         format!("!main.luau:2: no pears slow: main.luau:3: {TOO_LONG}")
     );
+}
+
+#[test]
+fn the_time_that_a_request_has_waited_counts() {
+    let source = "
+        request('waited', function() task.wait(0.12) note('on') end, 0.15)
+        request('fresh', function() task.wait(0.12) note('fresh') end)";
+    assert_eq!(notes(source), format!("waited: {TOO_LONG} fresh"));
+}
+
+/// Not even its first instruction runs, which no alarm could promise.
+#[test]
+fn one_that_has_waited_too_long_never_starts() {
+    for waited in ["0.2", "60", "1e18"] {
+        let source = format!(
+            "local state = 'untouched'
+            request('late', function() state = 'started' end, {waited})
+            request('next', function() task.wait(0.05) note('next ' .. state) end)"
+        );
+        assert_eq!(
+            notes(&source),
+            format!("late: {TOO_LONG} next untouched"),
+            "{waited}"
+        );
+    }
+}
+
+#[test]
+fn a_request_never_ends_before_one_that_started_earlier() {
+    let source = "
+        request('first', function() task.wait(0.1) note('first') end)
+        request('second', function() task.wait(0.05) note('second') never() end, 0.17)";
+    assert_eq!(notes(source), format!("second first second: {TOO_LONG}"));
+}
+
+#[test]
+fn the_time_waited_is_a_number_of_seconds() {
+    for waited in [
+        "-1",
+        "0 / 0",
+        "math.huge",
+        "-math.huge",
+        "1e300",
+        "'1'",
+        "true",
+    ] {
+        let source = format!("request('bad', function() note('on') end, {waited})");
+        let (notes, result) = run(&mut limited_vm(), &source);
+        let error = "main.luau:1: the time waited must be a number of seconds, 0 or more";
+        assert_eq!((&*notes, result), ("", Err(error.to_owned())), "{waited}");
+    }
 }
 
 #[test]
@@ -193,10 +261,10 @@ fn a_request_can_start_in_a_request() {
 #[test]
 fn without_a_limit_it_is_an_ordinary_task() {
     let source = "
-        local task = request('any', function() task.wait(0.3) note('done') end)
+        local task = request('any', function(...) note(select('#', ...)) task.wait(0.3) note('done') end, 60)
         note(coroutine.status(task))";
     let (notes, result) = run(&mut vm(), source);
-    assert_eq!((&*notes, result), ("suspended done", Ok(())));
+    assert_eq!((&*notes, result), ("0 suspended done", Ok(())));
 }
 
 #[test]
@@ -228,6 +296,96 @@ fn the_other_limits_still_end_the_whole_script() {
         assert_eq!((&*notes, result), ("", Err(expected.to_owned())));
         vm.limit(Limits::default());
         assert_eq!(run(&mut vm, "note('next')"), ("next".into(), Ok(())));
+    }
+}
+
+/// Each request holds 1 MiB in locals of coroutines that the script keeps, and together they hold more than the memory limit.
+#[test]
+fn a_stopped_coroutine_that_the_script_keeps_holds_nothing() {
+    let mut vm = vm();
+    vm.limit(Limits {
+        memory: Some(4 << 20),
+        request: Some(LIMIT),
+        ..Limits::default()
+    });
+    for (handler, then) in [
+        // It is busy.
+        (
+            "local held = buffer.create(1048576) while buffer.len(held) > 0 do end",
+            "",
+        ),
+        // A coroutine inside it is busy.
+        (
+            "local outer = buffer.create(524288)
+            local busy = coroutine.create(function() local inner = buffer.create(524288) while buffer.len(inner) > 0 do end end)
+            table.insert(kept, busy)
+            coroutine.resume(busy)
+            note(buffer.len(outer))",
+            "",
+        ),
+        // It waits.
+        (
+            "local held = buffer.create(1048576) task.wait(60) note(buffer.len(held))",
+            "",
+        ),
+        // Background work has resumed it.
+        (
+            "local held = buffer.create(1048576) coroutine.yield() while buffer.len(held) > 0 do end",
+            "coroutine.resume(kept[#kept])",
+        ),
+    ] {
+        let source = format!(
+            "local kept = {{}}
+            for i = 1, 6 do
+                local over = false
+                requests.spawn(function() table.insert(kept, coroutine.running()) {handler} end, function() over = true end)
+                {then}
+                repeat task.wait() until over
+            end
+            for _, stopped in kept do assert(coroutine.status(stopped) == 'dead') end
+            note('all stopped')"
+        );
+        let (notes, result) = run(&mut vm, &source);
+        assert_eq!(
+            (&*notes, result),
+            ("all stopped", Ok(())),
+            "{handler}{then}"
+        );
+    }
+}
+
+/// `on_stopped` has the first turn after the stop, so everything is released by then. A request beside it keeps what it holds, and goes on.
+#[test]
+fn a_stopped_request_is_released_before_the_next_turn_and_others_keep_theirs() {
+    // The other one has to be there at the stop. One that is busy holds it up until then.
+    for (wait, before_other) in [
+        ("while #held > 0 do end", ""),
+        ("never() note(#held)", "task.wait(0.1)"),
+    ] {
+        let source = format!(
+            "local kept, of_stopped, of_other = nil, setmetatable({{}}, {{ __mode = 'v' }}), setmetatable({{}}, {{ __mode = 'v' }})
+            task.wait(0.05)
+            requests.spawn(function()
+                kept = coroutine.running()
+                local held = {{ 'pears' }}
+                of_stopped[1] = held
+                {wait}
+            end, function()
+                -- Luau collects meanwhile. Without a wait, so this is still the first turn. Looking at what is released would keep it.
+                for _ = 1, 500 do local _ = buffer.create(10000) end
+                note(coroutine.status(kept))
+                note(tostring(of_stopped[1]))
+                note(of_other[1][1])
+            end)
+            {before_other}
+            request('other', function()
+                local held = {{ 'plums' }}
+                of_other[1] = held
+                task.wait(0.15)
+                note('other ' .. held[1])
+            end)"
+        );
+        assert_eq!(notes(&source), "dead nil plums other plums", "{wait}");
     }
 }
 

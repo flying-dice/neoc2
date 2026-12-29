@@ -1,0 +1,20 @@
+[package]
+name = "neoc-disk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+libloading = "0.9"
+luau-vm = { path = "../luau-vm" }
+neoc-module = { path = "../neoc-module" }
+neoc-packages = { path = "../neoc-packages" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", default-features = false, features = ["process"] }

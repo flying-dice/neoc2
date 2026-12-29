@@ -1,8 +1,8 @@
 [workspace]
-members = ["crates/app-databases", "crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/lute-library", "crates/module-bindgen", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/neocloud", "crates/rust-std", "crates/sqlx-module", "bench"]
+members = ["crates/app-databases", "crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/lute-library", "crates/module-bindgen", "crates/neoc-cli", "crates/neoc-disk", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/neocloud", "crates/rust-std", "crates/sqlx-module", "bench"]
 # Without `module-bindgen`: on Windows, rustc's own libraries do not link with `lto`. Nobody needs the bindgen as a
 # release build, since rustc does the work. And without `luau-analyze`, which only its tests run.
-default-members = ["crates/app-databases", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/lute-library", "crates/neoc-cli", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/neocloud", "crates/rust-std", "crates/sqlx-module", "bench"]
+default-members = ["crates/app-databases", "crates/luau-sys", "crates/luau-vm", "crates/lute", "crates/lute-library", "crates/neoc-cli", "crates/neoc-disk", "crates/neoc-install", "crates/neoc-module", "crates/neoc-packages", "crates/neocloud", "crates/rust-std", "crates/sqlx-module", "bench"]
 resolver = "3"
 # Has our patch, so it is built as a dependency, without our checks. vendor/sqlx-postgres.md says more.
 exclude = ["vendor/sqlx-postgres"]
