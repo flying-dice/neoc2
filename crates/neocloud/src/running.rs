@@ -25,7 +25,7 @@ use crate::{
     body::{Body, Rooms},
     database,
     queue::{Queue, Refused},
-    sandbox::HostProviders,
+    sandbox::Packages,
     serving::{self, Answer, Head, NoAnswer, Request},
 };
 
@@ -215,11 +215,7 @@ impl AppVm {
         let mut vm = Vm::new()?;
         let app = self.app.clone();
         vm.report_failed_tasks(move |error| tell(&app, error));
-        HostProviders {
-            lute: true,
-            sqlx: true,
-        }
-        .provision(&mut vm, self.app.clone())?;
+        Packages::DEPLOYED.add_require(&mut vm, self.app.clone())?;
         vm.share_threads(self.threads.clone());
         vm.limit(Limits {
             time: None,

@@ -13,7 +13,7 @@ cargo build --release --manifest-path spike/std/Cargo.toml
 cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-lute -p spike-counter
 python3 spike/check.py
 cargo test -p neoc-spike --doc
-cargo test -p neocloud --bin neocloud host_selects_packages
+cargo test -p neocloud --bin neocloud sandbox::tests
 cargo tree -p neoc-spike --edges normal
 stat -c '%n %s' "$CARGO_TARGET_DIR"/release/neoc*
 ```
@@ -54,7 +54,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 - `@lute/fs` calls the existing Rust async implementation of `exists`. A v1 worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
 - A third-party counter keeps two independent objects and callbacks in Luau. Rust sees only a number. The compile-fail tests exercise the four signatures that v1 cannot directly carry.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
-- NeoCloud explicitly provisions its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
+- NeoCloud uses Packages::DEPLOYED from !135 to provision its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
 
 ## Implementation sequence from a fresh main
 

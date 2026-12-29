@@ -14,9 +14,8 @@ use std::{
 };
 
 use luau_vm::{Module, Permissions};
-use lute_library::{
-    files::modules_to_allow,
-    names::{REACH_NOTHING, is_covered, lute_module_for, name_to_allow, names_that_cover},
+use lute_library::names::{
+    REACH_NOTHING, is_covered, lute_module_for, name_to_allow, names_that_cover,
 };
 use neoc_disk::{NativeOrigins, StartDirectory};
 use neoc_packages::allow_list;
@@ -24,6 +23,7 @@ use neoc_packages::allow_list;
 use crate::{
     answers::{Answers, ToKeep},
     arguments::{Arguments, flag_to_allow, names_in},
+    packages::Packages,
     project::{self, Scope},
     question::{Answer, Question, visible},
     sources::Sources,
@@ -156,29 +156,39 @@ impl SharedGrants {
     }
 }
 
+/// The names in [`VARIABLE`].
+pub fn allowed_in_environment() -> Vec<String> {
+    let names = env::var_os(VARIABLE).unwrap_or_default();
+    names_in(&names.to_string_lossy()).collect()
+}
+
 impl Grants {
-    /// Fails for a name with an `@` that no module has, and for one that no native module can have. `script` is the absolute
+    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that no module of these packages has, and for one that no native module can have. `script` is the absolute
     /// path of the script, if the system says it.
     pub fn new(
         arguments: &Arguments,
-        modules: &[Module],
+        in_environment: Vec<String>,
+        packages: Packages,
         directory: &StartDirectory,
         script: Option<&Path>,
     ) -> Result<Self, String> {
-        let variable = env::var_os(VARIABLE).unwrap_or_default();
-        let variable: Vec<_> = names_in(&variable.to_string_lossy()).collect();
-        let known = LazyCell::new(|| builtin_names(modules));
+        let known = LazyCell::new(|| builtin_names(packages));
         // The names of the modules are only made for a name with an `@`.
         let check = |name: &String| match name.strip_prefix('@') {
             Some(_) => check_builtin_name(name, &known),
             None => check_native_name(name),
         };
-        for (place, names) in [("--allow", &arguments.allowed), (VARIABLE, &variable)] {
+        for (place, names) in [("--allow", &arguments.allowed), (VARIABLE, &in_environment)] {
             let result = names.iter().try_for_each(check);
             result.map_err(|problem| format!("{place}: {problem}"))?;
         }
         let can_ask = arguments.can_ask && !arguments.allows_everything && terminal::can_prompt();
-        let allowed = arguments.allowed.iter().cloned().chain(variable).collect();
+        let allowed = arguments
+            .allowed
+            .iter()
+            .cloned()
+            .chain(in_environment)
+            .collect();
         // With `-A` nothing is left that the project or an earlier answer could add.
         let scope = (!arguments.allows_everything)
             .then(|| project::scope_of(directory, script).ok())
@@ -186,7 +196,7 @@ impl Grants {
         let list_file = scope.as_ref().and_then(Scope::list_file);
         let listed = list_file
             .as_deref()
-            .map_or_else(BTreeSet::new, |file| read_list(directory, file, modules));
+            .map_or_else(BTreeSet::new, |file| read_list(directory, file, packages));
         let answers = scope.and_then(|scope| {
             let answers = Answers::of(&scope)?;
             Some((scope, answers))
@@ -220,8 +230,8 @@ impl Grants {
 }
 
 /// What the project asks for. What neoc cannot use of it is a warning, and allows nothing.
-fn read_list(directory: &StartDirectory, file: &Path, modules: &[Module]) -> BTreeSet<String> {
-    let known = LazyCell::new(|| builtin_names(modules));
+fn read_list(directory: &StartDirectory, file: &Path, packages: Packages) -> BTreeSet<String> {
+    let known = LazyCell::new(|| builtin_names(packages));
     let shown = visible(&file.to_string_lossy());
     let text = directory.read(file).map_err(|error| error.to_string());
     let names = text.and_then(|text| {
@@ -268,9 +278,9 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
 }
 
 /// All the names with an `@` that people can allow, in order.
-fn builtin_names(modules: &[Module]) -> Vec<String> {
-    let mut names = modules_to_allow();
-    let of_rust = modules.iter().flat_map(Module::names_to_allow);
+fn builtin_names(packages: Packages) -> Vec<String> {
+    let mut names = packages.library().modules_to_allow();
+    let of_rust = packages.modules().iter().flat_map(Module::names_to_allow);
     names.extend(of_rust.filter(|name| lute_module_for(name).is_none()));
     names.sort();
     names.dedup();

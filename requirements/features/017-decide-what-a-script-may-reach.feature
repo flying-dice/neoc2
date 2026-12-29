@@ -132,6 +132,20 @@ Feature: Decide what a script may reach
       And it prints a line containing "pears 3"
       And stderr contains "main.luau:3: permission denied for module `@rust/std/process`"
 
+    Scenario Outline: A permission for a module of one library is none for the like one of the other
+      Given a file `main.luau` containing:
+        """
+        <script>
+        """
+      When I run `neoc --allow <allowed> main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `<refused>`"
+
+      Examples:
+        | allowed      | script                         | refused      |
+        | @rust/std/fs | require("@lute/fs")            | @lute/fs     |
+        | @lute/fs     | print(require("@rust/std").fs) | @rust/std/fs |
+
     Scenario: What reaches nothing outside of the script needs no permission
       Given a file `main.luau` containing:
         """
@@ -390,6 +404,23 @@ Feature: Decide what a script may reach
         | { "allow": ["@lute/proces"] }    | there is no module `@lute/proces` to allow          |
 
   Rule: A script cannot give itself permissions
+
+    Scenario: A project's alias `lute` replaces nothing
+      Given a file `.luaurc` containing:
+        """
+        { "aliases": { "lute": "./mine" } }
+        """
+      And a file `mine/fs.luau` containing:
+        """
+        return {}
+        """
+      And a file `main.luau` containing:
+        """
+        require("@lute/fs")
+        """
+      When I run `neoc main.luau`
+      Then it exits with status 1
+      And stderr contains "permission denied for module `@lute/fs`"
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`
