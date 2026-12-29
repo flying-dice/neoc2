@@ -33,6 +33,7 @@ barricade:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: &test_files # everything that a build or a test reads, so that a change of only text runs none of them
         - .cargo/**/*
+        - .devcontainer/install-luau-lsp.sh
         - .github/workflows/ci.yml
         - .gitlab-ci.yml
         - .gitmodules
@@ -95,6 +96,7 @@ test:
       --soname-synonyms=somalloc=nouserintercepts
   script:
     - apt-get install --yes --no-install-recommends postgresql # the tests of `app-databases` and `sqlx-module` start servers of their own
+    - sh .devcontainer/install-luau-lsp.sh # the tests of `neoc-install` ask it what an editor gets
     - cargo fmt --check
     - cargo clippy --workspace --all-targets -- -D warnings
     # Valgrind and the tests of the bindgen run while the other tests do, and tell what they found after them.

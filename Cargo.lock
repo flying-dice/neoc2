@@ -1765,6 +1765,7 @@ dependencies = [
  "rustls",
  "same-file",
  "semver",
+ "serde_json",
  "sha2",
  "tar",
  "tempfile",
