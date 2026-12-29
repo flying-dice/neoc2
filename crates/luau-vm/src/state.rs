@@ -634,11 +634,11 @@ impl<'call> State<'call> {
         try_copy_text(&self.function_name()).unwrap_or_else(|| self.raise(NO_MEMORY))
     }
 
-    /// What [`set_function_with_data`] gave this function, or null.
+    /// The pointer at this place of what [`set_function_with_data`] gave this function, or null.
     #[inline]
-    pub(crate) fn data(&self) -> *const c_void {
+    pub(crate) fn data(&self, place: c_int) -> *const c_void {
         // SAFETY: the call is running. Luau has nothing at this index for a function without data.
-        unsafe { lua_touserdata(self.0, FIRST_UPVALUE - 1) }
+        unsafe { lua_touserdata(self.0, FIRST_UPVALUE - 1 - place) }
     }
 }
 
@@ -872,43 +872,29 @@ pub(crate) unsafe fn set_function(
     function: NativeFunction,
 ) {
     // SAFETY: as above.
-    unsafe { set_function_with_upvalues(l, table, name, function, None) }
+    unsafe { set_function_with_data(l, table, name, &[], function) }
 }
 
-/// Like [`set_function`], for a function that finds the pointer with [`State::data`]. Scripts cannot reach that.
+/// Like [`set_function`], for a function that finds the pointers with [`State::data`]. Scripts cannot reach them. The name is the first
+/// upvalue, where [`State::function_name`] finds it, and then the data.
 ///
 /// # Safety
-/// As for [`set_function`], with room for three values.
+/// As for [`set_function`], with room for a value for each pointer, and two more.
 pub(crate) unsafe fn set_function_with_data(
     l: *mut lua_State,
     table: c_int,
     name: &CStr,
-    data: *const c_void,
+    data: &[*const c_void],
     function: NativeFunction,
-) {
-    // SAFETY: as above.
-    unsafe { set_function_with_upvalues(l, table, name, function, Some(data)) }
-}
-
-/// The name is the first upvalue, where [`State::function_name`] finds it, and the data the second.
-///
-/// # Safety
-/// As for [`set_function`], or [`set_function_with_data`] if there is data.
-unsafe fn set_function_with_upvalues(
-    l: *mut lua_State,
-    table: c_int,
-    name: &CStr,
-    function: NativeFunction,
-    data: Option<*const c_void>,
 ) {
     // SAFETY: as above. The name may be temporary: `lua_pushcclosurek` makes a string of Luau's own
     // from it, with `luaS_new`. `the_name_of_a_function_may_be_temporary` drops one.
     unsafe {
         lua_pushstring(l, name.as_ptr());
-        if let Some(data) = data {
-            lua_pushlightuserdatatagged(l, data.cast_mut(), 0);
+        for pointer in data {
+            lua_pushlightuserdatatagged(l, pointer.cast_mut(), 0);
         }
-        let upvalues = 1 + c_int::from(data.is_some());
+        let upvalues = 1 + data.len() as c_int;
         lua_pushcclosurek(
             l,
             Some(function.call),

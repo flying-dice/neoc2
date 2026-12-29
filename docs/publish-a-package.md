@@ -97,11 +97,72 @@ calls it waits, while the others of the script go on. A script cannot call it wh
 If the script closes that coroutine, the function goes on all the same, and the script waits for it before it ends. The end of `neoc`, such as with `exit`, ends it wherever it is. It can use as many threads as it likes, such as with `rayon`, or start a `tokio` runtime of its own and `block_on` it. [This example](../crates/neoc-module/examples/glob.rs)
 searches folders on several threads, and to a script it is only `glob.find("shop", "**/*.luau")`.
 
+### Objects
+
+For what stays open, such as a database, a function returns a [`neoc_module::Object`](../crates/neoc-module/src/object.rs), and scripts hold it. Its type
+implements `neoc_module::ScriptObject`, which gives the name that `typeof` returns, and the methods that scripts call as `database:count()`:
+
+```rust
+use neoc_module::{Methods, Module, Object, ScriptObject};
+
+struct Database(Vec<String>);
+
+impl ScriptObject for Database {
+    const NAME: &'static str = "Database";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods.add("add", add).add("count", count).add("close", close)
+    }
+}
+
+fn open() -> Object<Database> {
+    Object::new(Database(Vec::new()))
+}
+
+fn add(database: &mut Database, name: &str) {
+    database.0.push(name.to_owned());
+}
+
+fn count(database: &Database) -> u32 {
+    database.0.len() as u32
+}
+
+fn close(_database: Object<Database>) {}
+
+neoc_module::export!(|| Module::new().function("open", open));
+```
+
+- A function reads an object as `&T`, changes it as `&mut T`, and takes it as `Object<T>`. A method is a function that has its object first.
+  A type needs no other mention than in the functions and methods that use it.
+- To close an object, offer a function that takes it, as `close` does. After that, use of it is an error that names the function. Without one, the object is freed only when Luau's collector
+  finds that the script cannot reach it, or when the script ends, and what is slow then holds up the script.
+- **Scripts have to close large objects,** so offer a function for that. Their memory is the library's: `neoc` does not count it for the limit of the script, and it does not make `neoc` collect garbage. A script that
+  opens many large ones in a loop and forgets them can fill the memory of the process.
+- An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
+  For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data.
+- A function cannot take or return an `Option` of an object, and scripts cannot loop over one.
+- An object of one library is no object to another, also if both have the same Rust type.
+- A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
+
 At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 
 ```luau
 return (nil :: any) :: {
     copies: (text: string, count: number) -> string,
+}
+```
+
+The type of an object is a table with its methods, which each take the object first:
+
+```luau
+export type Database = {
+    add: (self: Database, name: string) -> (),
+    count: (self: Database) -> number,
+    close: (self: Database) -> (),
+}
+
+return (nil :: any) :: {
+    open: () -> Database,
 }
 ```
 
