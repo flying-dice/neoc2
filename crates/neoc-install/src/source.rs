@@ -20,7 +20,8 @@ pub enum Source {
     Git(Git),
     /// The address of a `.tar.gz`.
     Web(String),
-    /// The path of a `.tar.gz`, from the project or absolute, with `/` on every system.
+    /// The path of a `.tar.gz`, from the project or absolute, with `/` on every system. One on a Windows network share starts with
+    /// `//server/share`.
     File(String),
     /// The path of a folder. Whoever works on what is in there changes it all the time, so nothing about its content is locked.
     Folder(String),
@@ -207,7 +208,11 @@ impl fmt::Display for Source {
                 }
             }
             Self::Web(address) => formatter.write_str(without_query(address)),
-            Self::File(path) | Self::Folder(path) => write!(formatter, "{FILE_PREFIX}{path}"),
+            Self::File(path) | Self::Folder(path) => {
+                // The `//` of `file://` is taken off when it is read, so a share needs it in front of its own, as in RFC 8089.
+                let before_share = if path.starts_with("//") { "//" } else { "" };
+                write!(formatter, "{FILE_PREFIX}{before_share}{path}")
+            }
         }
     }
 }
@@ -306,24 +311,35 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || std::path::Path::new(path).is_absolute()
 }
 
+/// Whether this starts as `//server/share`, a Windows network share.
+fn is_on_share(path: &str) -> bool {
+    let server = path
+        .strip_prefix("//")
+        .and_then(|rest| rest.split('/').next());
+    server.is_some_and(|server| !["", ".", ".."].contains(&server))
+}
+
 /// Works on the texts only, so that everyone gets the same one. So a `..` after a link leads out of the folder with the link, as in
 /// `require` and in what `cd` does.
 fn join(folder: &str, path: &str) -> String {
-    let whole = if is_absolute(path) {
-        path.to_owned()
+    let (base, whole) = if is_absolute(path) {
+        (path, path.to_owned())
     } else {
-        format!("{folder}/{path}")
+        (folder, format!("{folder}/{path}"))
     };
-    let root = if whole.starts_with('/') && (is_absolute(path) || folder.starts_with('/')) {
-        "/"
+    // A `..` does not take away the server or the share.
+    let (root, kept) = if is_on_share(base) {
+        ("//", 2)
+    } else if base.starts_with('/') {
+        ("/", 0)
     } else {
-        ""
+        ("", 0)
     };
     let mut parts: Vec<&str> = Vec::new();
     for part in whole.split('/') {
         match part {
             "" | "." => {}
-            ".." if parts.last().is_some_and(|last| *last != "..") => {
+            ".." if parts.len() > kept && parts.last().is_some_and(|last| *last != "..") => {
                 parts.pop();
             }
             ".." if !root.is_empty() => {}
@@ -511,6 +527,49 @@ mod tests {
         assert_eq!(
             parse("../plums.tgz").seen_from("shop/src").text(),
             "file:shop/plums.tgz"
+        );
+    }
+
+    #[test]
+    fn a_path_on_a_share_keeps_its_two_slashes() {
+        for (text, path) in [
+            ("//server/share/pears", "//server/share/pears"),
+            ("file:////server/share/pears", "//server/share/pears"),
+            ("//server//share/./a/../pears/", "//server/share/pears"),
+            ("//server/share/../../pears", "//server/share/pears"),
+            ("//server/share/..", "//server/share"),
+            ("//server/..", "//server"),
+            ("//server", "//server"),
+        ] {
+            let source = parse(text);
+            assert_eq!(source, Source::Folder(path.to_owned()), "{text}");
+            assert_eq!(source.text(), format!("file://{path}"), "{text}");
+            assert_eq!(parse(&source.text()), source, "{text}");
+        }
+        assert_eq!(
+            parse("//server/share/pears.tgz"),
+            Source::File("//server/share/pears.tgz".to_owned())
+        );
+        for (text, path) in [
+            ("///server/share", "/server/share"),
+            ("////server/share", "/server/share"),
+            ("//./pears", "/pears"),
+            ("//../pears", "/pears"),
+            ("file://libs/pears", "libs/pears"),
+            ("file:///pears", "/pears"),
+        ] {
+            assert_eq!(parse(text), Source::Folder(path.to_owned()), "{text}");
+        }
+        let used = |text: &str| {
+            let parent = parse("//server/share/pears");
+            parse(text).seen_from_project(&parent).unwrap().text()
+        };
+        assert_eq!(used("../plums"), "file:////server/share/plums");
+        assert_eq!(used("../../../plums"), "file:////server/share/plums");
+        assert_eq!(used("/plums"), "file:/plums");
+        assert_eq!(
+            parse("//server/share/pears").seen_from("libs").text(),
+            "file:////server/share/pears"
         );
     }
 

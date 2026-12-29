@@ -3,14 +3,15 @@ use jsonc_parser::{
     cst::{CstNode, CstRootNode},
 };
 
-use crate::{Error, archive::Files, luau_data::check_parsable, source::Source};
+use crate::{
+    Error,
+    archive::Files,
+    luau_data::check_parsable,
+    shown::{LONGEST_NAME, list_of},
+    source::Source,
+};
 
 const FILE: &str = "neoc.json";
-
-/// Nobody reads more in one line, and a package can list a million.
-const MOST_SHOWN: usize = 20;
-
-const LONGEST_NAME: usize = 100;
 
 /// A line with the modules that the author of a package asks its users to allow, if there are any. It is no error if they cannot
 /// be told: whoever installs a package cannot repair it, and neoc refuses these modules in any case.
@@ -24,14 +25,9 @@ pub fn line_for_requested_modules(source: &Source, files: &Files) -> Option<Stri
             ));
         }
     };
-    let shown = &modules[..modules.len().min(MOST_SHOWN)];
-    let more = match modules.len() - shown.len() {
-        0 => String::new(),
-        more => format!(" and {more} more"),
-    };
     Some(format!(
-        "{source} asks you to allow {}{more}. Installing it has allowed nothing",
-        shown.join(", ")
+        "{source} asks you to allow {}. Installing it has allowed nothing",
+        list_of(&modules)
     ))
 }
 
