@@ -52,6 +52,11 @@ use crate::{
 ///
 /// A panic in any of these functions ends the process. `read` and those for libraries can return an error instead.
 pub trait Files {
+    /// Resolve plain package identifiers through the same aliases as @name.
+    fn bare_packages(&self) -> bool {
+        false
+    }
+
     /// The path of a script from its name, or of an alias in a configuration, which is absolute or starts
     /// with `~` for the home folder. Without one, that script cannot load files.
     ///
@@ -245,9 +250,53 @@ pub struct Refused {
 ///
 /// # Safety
 /// `l` must be running a protected call, and the navigator must live as long as the VM.
-pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) {
+pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator, bare: bool) {
     // SAFETY: as above. `configure` fills in what the functions below need.
-    unsafe { luarequire_pushrequire(l, configure, navigator.cast()) };
+    unsafe {
+        luarequire_pushrequire(l, configure, navigator.cast());
+        if bare {
+            lua_pushcclosurek(
+                l,
+                Some(package_require),
+                c"require".as_ptr(),
+                1,
+                Some(required),
+            );
+        }
+    }
+}
+
+// SAFETY: installed only as a C closure over Luau's require. A C frame is
+// transparent to its caller lookup, including for relative imports.
+unsafe extern "C-unwind" fn package_require(l: *mut lua_State) -> c_int {
+    // SAFETY: Luau supplies the stack and upvalue. The argument stays rooted until replaced.
+    unsafe {
+        let count = lua_gettop(l);
+        if count == 1 && lua_type(l, 1) == LUA_TSTRING {
+            let name = bytes_at(l, 1);
+            if name.first().is_some_and(u8::is_ascii_alphanumeric)
+                && name
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(b))
+            {
+                lua_pushlstring(l, c"@".as_ptr(), 1);
+                lua_pushvalue(l, 1);
+                lua_concat(l, 2);
+                lua_replace(l, 1);
+            }
+        }
+        lua_pushvalue(l, FIRST_UPVALUE);
+        lua_insert(l, 1);
+        lua_pcallyieldable(l, count, 1, 0)
+    }
+}
+
+unsafe extern "C-unwind" fn required(l: *mut lua_State, status: c_int) -> c_int {
+    if status != LUA_OK {
+        // SAFETY: the protected call left its error on top.
+        unsafe { lua_error(l) }
+    }
+    1
 }
 
 /// # Safety

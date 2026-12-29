@@ -24,6 +24,9 @@ static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
 struct Disk(StartDirectory, native::NativeOrigins);
 impl Files for Disk {
+    fn bare_packages(&self) -> bool {
+        true
+    }
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         Some(self.0.path().join(name))
     }
