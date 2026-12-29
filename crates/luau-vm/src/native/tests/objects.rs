@@ -604,7 +604,7 @@ fn what_this_program_does_not_know_in_a_library_with_objects_is_refused() {
         (&[value(kind::LIST_OF_TEXT, 0)], none, 0),
         (&[value(kind::F64, 1)], none, 0),
         (&[], value(kind::F64, 1), 0),
-        (&[], none, 8),
+        (&[], none, 32),
     ] {
         let parameters = keep_all(parameters.to_vec());
         let function = function_of(parameters, result, flags, no_call);

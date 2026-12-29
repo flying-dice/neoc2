@@ -323,6 +323,23 @@ pub mod v2 {
     }
 }
 
+// Both sides are built apart, so none of these can get another size. A new field would be read wrongly without an error, above all in a list.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(size_of::<List<u8>>() == 16);
+    assert!(size_of::<Module>() == 48);
+    assert!(size_of::<Function>() == 48);
+    assert!(size_of::<Payload>() == 16);
+    assert!(size_of::<Returned>() == 40);
+    assert!(size_of::<Data>() == 24);
+    assert!(size_of::<NamedData>() == 40);
+    assert!(size_of::<v2::Library>() == 64);
+    assert!(size_of::<v2::Module>() == 48);
+    assert!(size_of::<v2::Value>() == 8);
+    assert!(size_of::<v2::Function>() == 56);
+    assert!(size_of::<v2::ObjectType>() == 48);
+};
+
 impl<T> List<T> {
     pub const fn new(items: &[T]) -> Self {
         Self {

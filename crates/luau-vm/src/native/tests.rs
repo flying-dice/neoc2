@@ -454,7 +454,7 @@ fn a_flag_that_this_program_does_not_know_is_refused() {
         name: List::new(b"f"),
         parameters: List::new(&[]),
         result: kind::NOTHING,
-        flags: 4,
+        flags: 32,
         call: no_call,
     }]);
     let error = run(module_of(functions), "").unwrap_err();

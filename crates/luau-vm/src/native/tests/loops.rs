@@ -710,7 +710,7 @@ fn assert_loads(library: &'static v2::Library) {
 }
 
 #[test]
-fn only_methods_can_have_the_flags_of_a_loop_and_only_one_of_them() {
+fn only_methods_can_have_the_flags_of_a_loop() {
     assert_loads(library(Vec::new(), vec![starts()], vec![next()]));
     let none = value(kind::NOTHING, 0);
     for flags in [flag::STARTS_LOOP, flag::NEXT] {
@@ -720,17 +720,29 @@ fn only_methods_can_have_the_flags_of_a_loop_and_only_one_of_them() {
             "'f' is not a method, so it can neither start a loop nor give its next entry"
         );
     }
+}
+
+#[test]
+fn no_other_flag_goes_with_one_of_a_loop() {
     let shelf = value(kind::OBJECT, SHELF);
-    for flags in [
-        flag::STARTS_LOOP | flag::NEXT,
-        flag::STARTS_LOOP | flag::ON_THREAD,
-        flag::NEXT | flag::ON_THREAD,
-    ] {
-        let function = method(&[shelf], none, flags);
-        assert_eq!(
-            refused(library(Vec::new(), vec![function], Vec::new())),
-            "'f' has flags that do not go together"
-        );
+    let none = value(kind::NOTHING, 0);
+    // A flag that has no meaning yet.
+    let unknown = 32;
+    for of_loop in [flag::STARTS_LOOP, flag::NEXT] {
+        let other_of_loop = (flag::STARTS_LOOP | flag::NEXT) & !of_loop;
+        for (other, problem) in [
+            (flag::FROM_NEOC, "needs a newer version of neoc"),
+            (flag::ON_THREAD, "has flags that do not go together"),
+            (other_of_loop, "has flags that do not go together"),
+            (unknown, "needs a newer version of neoc"),
+        ] {
+            let method = method(&[shelf], none, of_loop | other);
+            assert_eq!(
+                refused(library(Vec::new(), vec![method], Vec::new())),
+                format!("'f' {problem}"),
+                "{of_loop} with {other}"
+            );
+        }
     }
 }
 
