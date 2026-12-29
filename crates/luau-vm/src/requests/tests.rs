@@ -13,10 +13,10 @@ use crate::{
 /// Long enough for loading modules under Valgrind on a busy machine.
 const LIMIT: Duration = Duration::from_millis(200);
 
-/// Also gives scripts `request(name, f)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
+/// Also gives scripts `request(name, f, waited)`, which notes how the request `name` was stopped. They start in a turn of their own, because loading modules takes long under Valgrind.
 fn run(vm: &mut Vm, source: &str) -> (String, Result<(), crate::Error>) {
     let request = "local requests = require('@neoc/requests')
-        local function request(name, f) return requests.spawn(f, function(why) note(name .. ': ' .. why) end) end task.wait() ";
+        local function request(name, f, waited) return requests.spawn(f, function(why) note(name .. ': ' .. why) end, waited) end task.wait() ";
     run_in(vm, &(request.replace('\n', " ") + source))
 }
 
@@ -108,6 +108,56 @@ fn a_failure_after_a_stopped_request_does_not_hide_that() {
 }
 
 #[test]
+fn the_time_that_a_request_has_waited_counts() {
+    let source = "
+        request('waited', function() task.wait(0.12) note('on') end, 0.15)
+        request('fresh', function() task.wait(0.12) note('fresh') end)";
+    assert_eq!(notes(source), format!("waited: {TOO_LONG} fresh"));
+}
+
+#[test]
+fn one_that_has_waited_too_long_is_stopped_at_once() {
+    for waited in ["0.2", "60", "1e18"] {
+        let source = format!(
+            "
+            request('late', function() note('on') end, {waited})
+            request('next', function() task.wait(0.05) note('next') end)"
+        );
+        assert_eq!(
+            notes(&source),
+            format!("late: main.luau:2: {TOO_LONG} next"),
+            "{waited}"
+        );
+    }
+}
+
+#[test]
+fn a_request_never_ends_before_one_that_started_earlier() {
+    let source = "
+        request('first', function() task.wait(0.1) note('first') end)
+        request('second', function() task.wait(0.05) note('second') never() end, 60)";
+    assert_eq!(notes(source), format!("second first second: {TOO_LONG}"));
+}
+
+#[test]
+fn the_time_waited_is_a_number_of_seconds() {
+    for waited in [
+        "-1",
+        "0 / 0",
+        "math.huge",
+        "-math.huge",
+        "1e300",
+        "'1'",
+        "true",
+    ] {
+        let source = format!("request('bad', function() note('on') end, {waited})");
+        let (notes, result) = run(&mut limited_vm(), &source);
+        let error = "main.luau:1: the time waited must be a number of seconds, 0 or more";
+        assert_eq!((&*notes, result), ("", Err(error.to_owned())), "{waited}");
+    }
+}
+
+#[test]
 fn each_request_has_a_time_of_its_own() {
     let source = "
         for i = 1, 5 do
@@ -193,10 +243,10 @@ fn a_request_can_start_in_a_request() {
 #[test]
 fn without_a_limit_it_is_an_ordinary_task() {
     let source = "
-        local task = request('any', function() task.wait(0.3) note('done') end)
+        local task = request('any', function(...) note(select('#', ...)) task.wait(0.3) note('done') end, 60)
         note(coroutine.status(task))";
     let (notes, result) = run(&mut vm(), source);
-    assert_eq!((&*notes, result), ("suspended done", Ok(())));
+    assert_eq!((&*notes, result), ("0 suspended done", Ok(())));
 }
 
 #[test]

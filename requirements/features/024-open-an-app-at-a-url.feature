@@ -16,8 +16,8 @@ Feature: Open an app at a URL
   are refused too, because each call takes 1 GiB.
 
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
-  once a second. A request has 10 seconds to get its answer. Then the client gets a 504, and the request is stopped, also while it waits. The others of its VM go on. Its URL
-  may have 4 KiB, its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
+  once a second. A request has 10 seconds to get its answer, and the time that it waits for a VM counts. Then the client gets a 504, and the request is stopped, also
+  while it waits. The others of its VM go on. Its URL may have 4 KiB, its head has 10 seconds to come, and its body 30 seconds and 8 MiB. The head of an answer may have 1,000
   headers and 64 KiB. A client that takes nothing of an answer for 10 seconds is cut off. An app may have 2,000 files and 8 MiB of them. Only Luau files and `.luaurc` count.
   Other hidden files and folders are left out, and an app with a link is refused.
 
@@ -75,6 +75,11 @@ Feature: Open an app at a URL
           return { headers = headers }
         end,
         ["/endless"] = function() while true do end end,
+        ["/long"] = function()
+          local start = os.clock()
+          while os.clock() - start < 8 do end
+          return "long"
+        end,
       }
       """
 
@@ -104,6 +109,12 @@ Feature: Open an app at a URL
     When I run `neocloud dev hello`
     Then as many requests as there are cores to `/apps/hello/endless` answer 504
     And as many requests as there are cores to `/apps/hello/` answer 200
+
+  Scenario: A request that has waited for a VM has only the rest of its time
+    When I run `neocloud dev hello`
+    And as many requests as there are cores to `/apps/hello/long` are calculating
+    Then as many requests as there are cores to `/apps/hello/endless` answer 504
+    And as many requests as there are cores to `/apps/hello/` answer 200 within 4 seconds
 
   Scenario: An app uses all cores
     Given a file `cores/main.luau` containing:

@@ -17,8 +17,9 @@ a deadline of its own, waiting included. The others go on when one is stopped. T
 
 ## Decision
 
-- **`Limits::request` is the time for each request**, waiting included, from its start until its function has returned.
-- **A Luau file of the host says what a request is**, with `spawn(f, on_stopped)` of `request_functions`. Lute's server uses it for each call of a handler, so an
+- **`Limits::request` is the time for each request**, waiting included, from when the host has got it until its function has returned. So the time that it has waited for a VM counts, and the host says how much
+  that is. Requests start in the order they came: none ends before one that has started earlier.
+- **A Luau file of the host says what a request is**, with `spawn(f, on_stopped, waited)` of `request_functions`. Lute's server uses it for each call of a handler, so an
   app needs nothing new. Without a limit it is Lute's `task.spawn`.
 - **A coroutine belongs to the request of the one that made it**, as Luau tells us with its callback `userthread`. We do not go by who resumes it: requests wake each other when they wait for
   the same thing, and must not pay for each other then.
