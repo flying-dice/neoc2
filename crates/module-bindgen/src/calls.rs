@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap},
     iter,
+    ops::ControlFlow,
 };
 
 use heck::ToSnakeCase;
@@ -14,8 +15,8 @@ use rustc_hir::{
 };
 use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
-    self, AdtDef, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeVisitableExt,
-    TypingEnv, UintTy,
+    self, AdtDef, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeSuperVisitable,
+    TypeVisitable, TypeVisitableExt, TypeVisitor, TypingEnv, UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
@@ -349,8 +350,7 @@ impl<'tcx> Calls<'tcx> {
         let occurrences: usize = types.map(occurrences_in).sum();
         parameter.index as usize >= self.tcx.generics_of(id).parent_count
             && occurrences == 1
-            // One with a parameter is probably about this one.
-            && !others.any(|clause| clause.has_param())
+            && !others.any(|clause| mentions(clause, of))
     }
 
     /// Whether `luau-vm` calls functions with so many arguments.
@@ -379,6 +379,26 @@ fn name_in_luau(name: Symbol, place: u32) -> String {
         name.to_owned()
     } else {
         format!("T{}", place + 1)
+    }
+}
+
+/// Whether the type is anywhere in the bound: as what it is about, among what the trait gets, or in a projection.
+fn mentions<'tcx>(clause: ty::Clause<'tcx>, of: Ty<'tcx>) -> bool {
+    clause.visit_with(&mut Search(of)).is_break()
+}
+
+/// Breaks off where it finds this type.
+struct Search<'tcx>(Ty<'tcx>);
+
+impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'tcx> {
+    type Result = ControlFlow<()>;
+
+    fn visit_ty(&mut self, of: Ty<'tcx>) -> Self::Result {
+        if of == self.0 {
+            ControlFlow::Break(())
+        } else {
+            of.super_visit_with(self)
+        }
     }
 }
 
@@ -592,7 +612,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     /// Where Rust lets the caller choose the type of an argument, a script has numbers and texts. So
-    /// we decide to try `f64` and `&str`.
+    /// we decide to try `f64` and `&str`. For the `T` of a `Vec<T>` these are `&str`, for a table of texts, and `Item`, for a `Vec`
+    /// that the script holds.
     ///
     /// Each attempt makes the choices of the one before it again, and ends at the next argument without one.
     fn choose(&self, signature: FnSig<'tcx>, chosen: &[Choice<'tcx>]) -> Result<(), Stop<'tcx>> {
@@ -732,22 +753,24 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     fn open_type(&self, input: Ty<'tcx>) -> Option<(Ty<'tcx>, Vec<Ty<'tcx>>)> {
         let types = &self.tcx.types;
         let input = self.infcx.shallow_resolve(input);
+        let text = || Ty::new_imm_ref(self.tcx, self.during, types.str_);
         if input.is_ty_var() {
-            let text = Ty::new_imm_ref(self.tcx, self.during, types.str_);
-            return Some((input, vec![types.f64, text]));
+            return Some((input, vec![types.f64, text()]));
         }
         match *input.kind() {
             ty::Ref(_, to, Mutability::Not) => {
                 let to = self.infcx.shallow_resolve(to);
                 to.is_ty_var().then(|| (to, vec![types.str_]))
             }
-            // A choice that `luau-vm` does not take there, such as a list of numbers, is refused later.
-            ty::Adt(of, inside)
-                if [sym::Option, sym::Vec]
-                    .iter()
-                    .any(|&name| self.tcx.is_diagnostic_item(name, of.did())) =>
-            {
-                self.open_type(inside.type_at(0))
+            _ if let Some(inside) = self.inside_option(input) => self.open_type(inside),
+            ty::Adt(_, inside) if self.is_list(input) => {
+                let element = self.infcx.shallow_resolve(inside.type_at(0));
+                if element.is_ty_var() {
+                    // `luau-vm` takes no `Vec` of numbers.
+                    Some((element, vec![text(), self.calls.item]))
+                } else {
+                    self.open_type(element)
+                }
             }
             _ => None,
         }

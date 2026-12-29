@@ -50,6 +50,8 @@ Feature: Offer a crate to scripts
           pub fn count_or_first(&self, name: Option<&K>) -> Option<&V> { name.map_or_else(|| self.0.values().next(), |name| self.0.get(name)) }
           pub fn first(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
           pub fn into_count(self) -> usize { self.0.len() }
+          pub fn names(&self) -> Vec<K> where K: Clone { self.0.keys().cloned().collect() }
+          pub fn close_with<T>(&self, _: T) {}
           pub fn is_before(&self, one: Option<K>, other: Option<K>) -> bool where Option<K>: Ord { one < other }
           pub fn is_below<W>(&self, one: K, other: &Stock<K, W>) -> bool where W: PartialOrd<K> { other.0.values().any(|other| *other > one) }
       }
@@ -68,6 +70,8 @@ Feature: Offer a crate to scripts
           fn into_iter(self) -> Self::IntoIter { self.0.iter() }
       }
       pub fn close<T>(_: T) {}
+      pub fn close_with_reason<T, R: AsRef<str>>(_: T, reason: R) -> String { reason.as_ref().to_owned() }
+      pub fn total<T>(of: Vec<T>) -> usize { of.len() }
       impl<'a> IntoIterator for &'a Basket {
           type Item = &'a String;
           type IntoIter = std::slice::Iter<'a, String>;
@@ -285,6 +289,58 @@ Feature: Offer a crate to scripts
     Then it fails with "main.luau:5:"
     And it fails with "close"
 
+  Scenario: What a function says about other types does not keep it from taking any value
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:close_with({})
+      stock:close_with(shop.Basket.new())
+      print(shop.close_with_reason({}, "sold"))
+      print(shop.close_with_reason(shop.Basket.new(), "full"))
+      """
+    Then it prints:
+      """
+      sold
+      full
+      """
+
+  Scenario: Such a function takes a container away from the script
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local mine = shop.Basket.new()
+      shop.close_with_reason(mine, "full")
+      mine:count()
+      """
+    Then it fails with "main.luau:4:"
+    And it fails with "close_with_reason"
+
+  Scenario: A function that takes a list of anything takes a table of texts or a `Vec`
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put("pears", 3)
+      stock:put(5, "five")
+      print(shop.total({ "pears", "apples", "plums" }), shop.total(stock:names()))
+      """
+    Then it prints:
+      """
+      3	2
+      """
+
+  Scenario: A `Vec` that such a function has taken is gone
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local names = shop.Stock.new():names()
+      shop.total(names)
+      shop.total(names)
+      """
+    Then it fails with "main.luau:4:"
+    And it fails with "'total' took it"
+
   Scenario: If Rust lets the caller choose a type, the script does so with what it passes
     When the package runs a script `main.luau` containing:
       """
@@ -322,5 +378,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin Queue Stock close full_shelf is_open label put_if_room row sales	nil
+      Basket Coin Queue Stock close close_with_reason full_shelf is_open label put_if_room row sales total	nil
       """
