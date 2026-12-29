@@ -272,9 +272,10 @@ unsafe extern "C-unwind" fn package_require(l: *mut lua_State) -> c_int {
     // SAFETY: Luau supplies the stack and upvalue. The argument stays rooted until replaced.
     unsafe {
         let count = lua_gettop(l);
-        if count == 1 && lua_type(l, 1) == LUA_TSTRING {
+        if count > 0 && lua_type(l, 1) == LUA_TSTRING {
             let name = bytes_at(l, 1);
-            if name.first().is_some_and(u8::is_ascii_alphanumeric)
+            // As for installed package aliases, punctuation may lead but dots alone are paths.
+            if name.iter().any(|b| *b != b'.')
                 && name
                     .iter()
                     .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(b))

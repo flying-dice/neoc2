@@ -77,7 +77,7 @@ impl Files for Memory {
             "top" => Some("/".into()),
             "gone" => Some("/gone".into()),
             "cut" => Some("/home/shop/fruit\0/pears".into()),
-            "stand" => Some("/stand/".into()),
+            "stand" | "_stand" | "-stand" | ".stand" => Some("/stand/".into()),
             "above" => Some("/home/../stand/pears".into()),
             "drive" => Some(r"C:\shop\D:pears".into()),
             _ => None,
@@ -1664,7 +1664,13 @@ fn bare_packages_are_opt_in_and_share_the_alias_cache() {
             r#"
             local ok, pkg=pcall(require,"stand")
             assert(ok == {enabled})
-            if ok then assert(pkg == require("@stand")) end
+            if ok then
+                assert(pkg == require("@stand"))
+                assert(pkg == require(string.gsub("stand","x","y")))
+                assert(pkg == require("_stand"))
+                assert(pkg == require("-stand"))
+                assert(pkg == require(".stand"))
+            end
             assert(require("./local")==17)
             assert(not pcall(require,"missing"))
             assert(not pcall(require))
