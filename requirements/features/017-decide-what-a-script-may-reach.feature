@@ -191,7 +191,8 @@ Feature: Decide what a script may reach
     question shows which of the two it is. A script that comes through a pipe can be another one each time, so for it neoc keeps and uses no answers.
 
     An answer is for one module. For a native module it is also for where that is from: all releases of a repository are one source, but a package from
-    anywhere else needs a new answer once its content has changed. An answer counts without a terminal too, and with `--no-prompt`.
+    anywhere else needs a new answer once its content has changed. That holds within a run too, also for `once`. `--allow` and `NEOC_ALLOW` are for the
+    name, wherever the module is from. An answer that neoc has kept counts without a terminal too, and with `--no-prompt`.
 
     Each answer is a small file in your own configuration: in `neoc/permissions` in the folder `$XDG_CONFIG_HOME` if that is a full path, else in `~/.config`,
     and on Windows in `%APPDATA%`. Answers do not count, and none are kept, if the folder with those of the project belongs to somebody else, if others can write to it, or if neoc

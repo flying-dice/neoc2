@@ -39,7 +39,9 @@ pub struct Grants {
     of_all_vms: SharedGrants,
     /// Set if somebody can answer at a terminal.
     sources_to_show: Option<Sources>,
-    /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes.
+    /// Those that got a no at the terminal, so that a script cannot repeat the question until it gets a yes. A no is for the
+    /// name, also of a native module: else a script that can write files could make new package folders, and each would be a
+    /// new source to ask about. What was accepted before still loads.
     refused: RefCell<BTreeSet<String>>,
 }
 
@@ -49,7 +51,7 @@ pub struct SharedGrants(Arc<Shared>);
 
 struct Shared {
     everything: bool,
-    allowed: Mutex<BTreeSet<String>>,
+    allowed: Mutex<Allowed>,
     native_origins: NativeOrigins,
     /// Whether a script has used `vm.create`, also if all other VMs have ended.
     has_created_vm: AtomicBool,
@@ -58,6 +60,14 @@ struct Shared {
     list_file: Option<PathBuf>,
     /// `None` if neoc can keep nothing for this script.
     answers: Option<(Scope, Answers)>,
+}
+
+/// What is allowed for this run. Answers that neoc has kept are not in here.
+struct Allowed {
+    /// Every module with one of these names: from `--allow` and `NEOC_ALLOW`, and neoc's own that got a yes at the terminal.
+    names: BTreeSet<String>,
+    /// Native modules that got a yes at the terminal, each as its name and [`NativeOrigins::source_of`] it.
+    native: BTreeSet<(String, Vec<u8>)>,
 }
 
 impl SharedGrants {
@@ -76,23 +86,42 @@ impl SharedGrants {
         self.0.native_origins.clone()
     }
 
-    fn allowed(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    fn allowed(&self) -> MutexGuard<'_, Allowed> {
         let allowed = self.0.allowed.lock();
         allowed.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether an earlier run got the answer `always` for this module. `origin` is for a native one.
-    fn is_kept(&self, module: &str, origin: Option<&str>) -> bool {
-        let Some((_, answers)) = &self.0.answers else {
+    /// Whether an answer is for this module: one that an earlier run kept, or for a native one also one of this run. `origin`
+    /// is for a native one.
+    fn is_answered(&self, module: &str, origin: Option<&str>) -> bool {
+        let answers = self.0.answers.as_ref().map(|(_, answers)| answers);
+        let Some(origin) = origin else {
+            return answers.is_some_and(|answers| {
+                names_that_cover(module).any(|name| answers.has(name, None))
+            });
+        };
+        let Some(source) = self.0.native_origins.source_of(module, origin) else {
             return false;
         };
-        match origin {
-            Some(origin) => {
-                let source = self.0.native_origins.source_of(module, origin);
-                source.is_some_and(|source| answers.has(module, Some(&source)))
-            }
-            None => names_that_cover(module).any(|name| answers.has(name, None)),
-        }
+        let native = (module.to_owned(), source);
+        self.allowed().native.contains(&native)
+            || answers.is_some_and(|answers| answers.has(module, Some(&native.1)))
+    }
+
+    /// Remembers a yes at the terminal for the rest of the run. `origin` is for a native module, which `modules` then is
+    /// alone.
+    fn allow_for_run(&self, modules: &[&str], origin: Option<&str>) {
+        let names = modules.iter().map(|&module| module.to_owned());
+        let Some(origin) = origin else {
+            self.allowed().names.extend(names);
+            return;
+        };
+        // Without one source to tell it by, only the load that asked gets it.
+        let native = names.filter_map(|module| {
+            let source = self.0.native_origins.source_of(&module, origin)?;
+            Some((module, source))
+        });
+        self.allowed().native.extend(native);
     }
 
     /// Keeps the answer `always` for these modules. `origin` is for a native one.
@@ -166,7 +195,10 @@ impl Grants {
         Ok(Self {
             of_all_vms: SharedGrants(Arc::new(Shared {
                 everything: arguments.allows_everything,
-                allowed: Mutex::new(allowed),
+                allowed: Mutex::new(Allowed {
+                    names: allowed,
+                    native: BTreeSet::new(),
+                }),
                 native_origins: NativeOrigins::default(),
                 has_created_vm: AtomicBool::new(false),
                 listed,
@@ -302,8 +334,8 @@ impl Permissions for Grants {
         let module = &*name_to_allow(module);
         self.of_all_vms.0.everything
             || REACH_NOTHING.contains(&module)
-            || is_covered(module, &self.of_all_vms.allowed())
-            || self.of_all_vms.is_kept(module, origin)
+            || is_covered(module, &self.of_all_vms.allowed().names)
+            || self.of_all_vms.is_answered(module, origin)
     }
 
     fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
@@ -331,11 +363,11 @@ impl Permissions for Grants {
                     .map(Scope::always_for),
             };
             let answer = question.ask();
-            let owned = names.iter().map(|&name| name.to_owned());
             if answer == Answer::No {
-                self.refused.borrow_mut().extend(owned);
+                let names = names.iter().map(|&name| name.to_owned());
+                self.refused.borrow_mut().extend(names);
             } else {
-                self.of_all_vms.allowed().extend(owned);
+                self.of_all_vms.allow_for_run(&names, origin);
                 if answer == Answer::Always {
                     self.of_all_vms.keep(&names, origin);
                 }

@@ -17,8 +17,8 @@ use neoc_module::{
 
 use crate::start_directory::StartDirectory;
 
-/// Where the native module with each name comes from, for all VMs of this run. People allow a module by its name, so no other one may have that
-/// too.
+/// Where the native module with each name comes from, for all VMs of this run. `--allow` and `NEOC_ALLOW` allow a module by its name alone, so no
+/// module from another place may have that too.
 #[derive(Clone, Default)]
 pub struct NativeOrigins(Arc<Mutex<BTreeMap<String, Origin>>>);
 
@@ -26,7 +26,7 @@ struct Origin {
     place: Place,
     /// The file with the types, as people get to see it.
     shown: String,
-    /// Each file with types that this name was found for, with [`source_of`] its folder. An answer that neoc keeps is for one
+    /// Each file with types that this name was found for, with [`source_of`] its folder. An answer at the terminal is for one
     /// source, but one [`Place`] can have several.
     sources: BTreeSet<(String, Vec<u8>)>,
 }
@@ -135,7 +135,7 @@ fn place_of(folder: &Path) -> Place {
     package.map_or_else(|| Place::Folder(folder.to_owned()), Place::Package)
 }
 
-/// What tells where the module in this folder is from, for an answer that neoc keeps. All releases of a repository are one source.
+/// What tells where the module in this folder is from, for an answer at the terminal. All releases of a repository are one source.
 /// Any other folder is its own, so a package from elsewhere with another content is another source: its path has its id.
 fn source_of(folder: &Path, place: &Place) -> Vec<u8> {
     let is_release = folder.parent().is_some_and(neoc_packages::is_release);

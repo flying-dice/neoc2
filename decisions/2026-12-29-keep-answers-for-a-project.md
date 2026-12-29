@@ -15,7 +15,7 @@ permissions themselves: one file for all answers, which was locked, parsed and c
 - **The script decides which project it is, not the current folder.** Else `neoc ~/Downloads/pears.luau` would get what the project has in which somebody happens to be.
 - **What a project lists under `allow` in its `neoc.json` is a request.** Once a script loads one of these modules, neoc asks for all of them in one question. neoc never writes that file.
 - **A native module that is listed is still asked for by itself**, when it is loaded. Only then neoc knows where it is from, and the question must show that.
-- **An answer for a native module is for its source.** All releases of a repository are one source. A package from anywhere else is a new source with each commit or checksum, because the folder that it is in says no more than that.
+- **An answer for a native module is for its source.** All releases of a repository are one source. A package from anywhere else is a new source with each commit or checksum, because the folder that it is in says no more than that. This holds within a run too, also for `once`. `--allow` and `NEOC_ALLOW` are for the name, whatever the source.
 - **A list that changes later brings nothing with it.** An answer is for the modules that the question showed, not for the file. So neoc asks for a module that is added, and refuses it without a terminal or with
   `--no-prompt`. What was accepted before still counts.
 - **Each answer is one small file**, as [direnv](https://github.com/direnv/direnv/blob/master/internal/cmd/rc.go) does. Its name is a hash of the project, the module and the source. That it is there is the answer, and neoc never reads what is in it. So there are no locks, no

@@ -166,19 +166,40 @@ fn a_native_module_in_a_list_is_asked_for_by_itself() {
     assert!(shown.contains("Allow pears? [n]o"), "{shown}");
 }
 
+/// Two packages with the name `pears` from elsewhere, so with one place but two sources.
+const ONE: &str = "other/pears/pears@0123456789abcdef";
+const OTHER: &str = "other/pears/pears@fedcba9876543210";
+
+/// The file with the types of the module `pears` in this package, as neoc shows it.
+fn types_in(package: &str) -> String {
+    format!("neoc_packages/{package}/pears/native.luau")
+}
+
+/// Loads that module and prints why it could not. The libraries are empty, so it cannot even if it is allowed.
+fn load(package: &str) -> String {
+    let module = types_in(package);
+    let module = module.trim_end_matches(".luau");
+    format!("print(pcall(require, './{module}'))\n")
+}
+
+fn refusal_of(package: &str) -> String {
+    let from = types_in(package);
+    format!("permission denied for module `pears` from {from}")
+}
+
+/// A project with a native module `pears` in each of these packages.
+fn shop_with_packages(packages: &[&str], script: &str) -> TempDir {
+    let dir = shop(script);
+    for package in packages {
+        let folder = dir.path().join("shop").join(types_in(package));
+        native_module(folder.parent().unwrap());
+    }
+    dir
+}
+
 /// Whether the answer `always` for the module in `first` counts for the one in `second`.
 fn keeps_for(first: &str, second: &str) -> bool {
-    let load = |folder| format!("require('./neoc_packages/{folder}/pears/native')");
-    let dir = shop(&load(first));
-    for folder in [first, second] {
-        native_module(
-            &dir.path()
-                .join("shop/neoc_packages")
-                .join(folder)
-                .join("pears"),
-        );
-    }
-    // The library is empty, so loading fails once the script is allowed it.
+    let dir = shop_with_packages(&[first, second], &load(first));
     let shown = run(dir.path(), &["a\n"]);
     assert!(!shown.contains("permission denied"), "{shown}");
     write(dir.path(), "shop/main.luau", &load(second));
@@ -191,33 +212,113 @@ fn an_answer_for_a_native_module_is_for_its_source() {
     let release = "github.com/example/pears@v1.2.0";
     assert!(keeps_for(release, "github.com/example/pears@v1.3.0"));
     assert!(!keeps_for(release, "github.com/other/pears@v1.2.0"));
-    let other = "other/pears/pears@0123456789abcdef";
-    assert!(keeps_for(other, other));
-    assert!(!keeps_for(other, "other/pears/pears@fedcba9876543210"));
+    assert!(keeps_for(ONE, ONE));
+    assert!(!keeps_for(ONE, OTHER));
 }
 
 /// Both have the name and the place of one module, but only one was accepted. The other one is refused, and takes nothing
 /// from that answer.
 #[test]
 fn an_answer_for_one_source_does_not_load_another_with_its_name() {
-    let folder = |id| format!("neoc_packages/other/pears/pears@{id}/pears");
-    let load = |id| format!("print(pcall(require, './{}/native'))\n", folder(id));
-    let [one, other] = ["0123456789abcdef", "fedcba9876543210"];
-    let dir = shop(&load(one));
-    for id in [one, other] {
-        native_module(&dir.path().join("shop").join(folder(id)));
-    }
+    let dir = shop_with_packages(&[ONE, OTHER], &load(ONE));
     run(dir.path(), &["a\n"]);
-    let refusal = |id| {
-        let from = format!("from {}/native.luau", folder(id));
-        format!("permission denied for module `pears` {from}")
-    };
-    for script in [load(other) + &load(one), load(one) + &load(other)] {
+    for script in [load(OTHER) + &load(ONE), load(ONE) + &load(OTHER)] {
         write(dir.path(), "shop/main.luau", &script);
         let shown = run_without_terminal(dir.path(), &["main.luau"]);
         assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
-        assert!(shown.contains(&refusal(other)), "{shown}");
+        assert!(shown.contains(&refusal_of(OTHER)), "{shown}");
     }
+}
+
+/// Loads one, the other and the first one again, with this answer for the first and `no` for the other.
+fn accept_only_the_first(dir: &Path, answer: &str) -> String {
+    let script = load(ONE) + &load(OTHER) + &load(ONE);
+    write(dir, "shop/main.luau", &script);
+    let shown = run(dir, &[answer, "n\n"]);
+    for package in [ONE, OTHER] {
+        let from = format!("  from {}\r\n", types_in(package));
+        assert_eq!(shown.matches(&from).count(), 1, "{shown}");
+    }
+    assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
+    assert!(shown.contains(&refusal_of(OTHER)), "{shown}");
+    shown
+}
+
+#[test]
+fn a_yes_in_this_run_is_for_one_source() {
+    for answer in ["a\n", "o\n"] {
+        let dir = shop_with_packages(&[ONE, OTHER], "");
+        accept_only_the_first(dir.path(), answer);
+    }
+}
+
+#[test]
+fn a_yes_that_cannot_be_kept_is_for_one_source_too() {
+    let dir = shop_with_packages(&[ONE, OTHER], "");
+    write(dir.path(), "configuration", "");
+    let shown = accept_only_the_first(dir.path(), "a\n");
+    assert!(shown.contains("neoc could not keep this answer"), "{shown}");
+}
+
+#[test]
+fn each_source_can_be_accepted_in_one_run() {
+    let dir = shop_with_packages(&[ONE, OTHER], &(load(ONE) + &load(OTHER)));
+    run(dir.path(), &["a\n", "a\n"]);
+    let shown = run_without_terminal(dir.path(), &["main.luau"]);
+    assert!(!shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn a_name_that_is_allowed_from_the_start_is_for_every_source() {
+    let dir = shop_with_packages(&[ONE, OTHER], &(load(ONE) + &load(OTHER)));
+    for command in [
+        "\"$0\" --allow pears main.luau",
+        "NEOC_ALLOW=pears \"$0\" main.luau",
+    ] {
+        // In a shell, because `talk` removes `NEOC_ALLOW` from the command that it gets.
+        let mut shell = Command::new("sh");
+        shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+        let shown = answer_on(SCREEN, shell, dir.path(), &[]);
+        assert!(!shown.contains("permission denied"), "{shown}");
+    }
+}
+
+#[test]
+fn releases_of_one_repository_are_asked_for_once() {
+    let releases = [
+        "github.com/example/pears@v1.2.0",
+        "github.com/example/pears@v1.3.0",
+    ];
+    let script = releases.map(load).concat();
+    let dir = shop_with_packages(&releases, &script);
+    let shown = run(dir.path(), &["o\n"]);
+    assert!(!shown.contains("permission denied"), "{shown}");
+}
+
+/// Else a script that can write files could make new packages until it gets a yes.
+#[test]
+fn a_no_for_one_source_is_for_the_name() {
+    let dir = shop_with_packages(&[ONE, OTHER], &(load(ONE) + &load(OTHER)));
+    let shown = run(dir.path(), &["n\n"]);
+    assert!(shown.contains(&refusal_of(ONE)), "{shown}");
+    assert!(shown.contains(&refusal_of(OTHER)), "{shown}");
+}
+
+#[test]
+fn another_vm_gets_only_the_accepted_source() {
+    let script = load(ONE) + "print(require('@lute/vm').create('./child').found())";
+    let dir = shop_with_packages(&[ONE, OTHER], &script);
+    let child = format!(
+        "local shown = {{}}
+        local print = function(_, problem) table.insert(shown, problem) end
+        {}{}return {{ found = function() return table.concat(shown, '\\n') end }}",
+        load(ONE),
+        load(OTHER)
+    );
+    write(dir.path(), "shop/child.luau", &child);
+    let shown = run(dir.path(), &["o\n"]);
+    assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
+    assert!(shown.contains(&refusal_of(OTHER)), "{shown}");
 }
 
 /// What a pipe in a project gives can be anything, so an answer for the project is not for it.
