@@ -200,6 +200,13 @@ fn a_package_with_neoc_module(world: &mut World, name: String) {
     world.append("package/Cargo.toml", &dependency);
 }
 
+#[given("the package gives no edition")]
+fn a_package_without_an_edition(world: &mut World) {
+    let manifest = "package/Cargo.toml";
+    let with_one = fs::read_to_string(world.dir.path().join(manifest)).unwrap();
+    world.write(manifest, &with_one.replace("edition = '2024'\n", ""));
+}
+
 #[given(regex = r"^the package has a folder `(\w+)`$")]
 fn a_folder_in_the_package(world: &mut World, folder: String) {
     fs::create_dir(world.dir.path().join("package").join(folder)).unwrap();

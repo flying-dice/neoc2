@@ -87,6 +87,18 @@ Feature: Make a native module from a crate
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
     And the package builds with `out/native.rs` as its library
 
+  Scenario Outline: The library compiles in a package that gives no edition
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package gives no edition
+    And the package has a folder `out`
+    When I run `module-bindgen --native out <crate>` in this folder
+    Then the package builds with `out/native.rs` as its library
+
+    Examples:
+      | crate |
+      | shop  |
+      | std   |
+
   Scenario: A `neoc-module` that lacks what the functions use is an error
     Given a Rust crate `neoc_module` containing:
       """
